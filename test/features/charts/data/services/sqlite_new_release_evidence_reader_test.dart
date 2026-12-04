@@ -104,6 +104,10 @@ void main() {
   test('the latest permanent deletion is the Moments cutoff', () async {
     expect((await reader.read(const {})).momentsCutoffUtc, isNull);
     final db = await database.database;
+    // A fixed history origin before the deletion: a new database records
+    // the real time it was created, which would otherwise be the latest
+    // bound once that date passed the deletion.
+    await ChartSchema.resetChartHistoryOrigin(db, DateTime.utc(2026, 11, 1));
     final deletedAt = DateTime.utc(2026, 11, 21, 7);
     await db.insert(DatabaseTables.libraryDeletionJournal, {
       'id': 'deletion-1',

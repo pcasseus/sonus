@@ -9,6 +9,7 @@ import 'package:sonus_next/features/analytics/domain/entities/qualified_play.dar
 import 'package:sonus_next/features/analytics/domain/models/listening_history_cursor.dart';
 import 'package:sonus_next/features/analytics/domain/repositories/playback_session_repository.dart';
 import 'package:sonus_next/features/analytics/domain/repositories/qualified_play_repository.dart';
+import 'package:sonus_next/features/charts/presentation/controllers/charts_controller.dart';
 import 'package:sonus_next/features/charts/presentation/pages/charts_page.dart';
 import 'package:sonus_next/features/charts/presentation/scopes/charts_scope.dart';
 import 'package:sonus_next/features/library/application/repositories/library_query_repository.dart';
@@ -137,6 +138,12 @@ const _hour = Duration(hours: 1);
 
 /// Fires the refresher's debounce (fake time), then lets the database work
 /// finish (real time), then builds the result.
+///
+/// The scope reads a real (FFI) database: a load advances only while real
+/// time runs, and each step's continuation runs on the next pump, so it
+/// takes a varying number of turns (12-22 measured for a file's first, cold
+/// load). A fixed number of turns was not enough, so after the debounce
+/// turns this waits for the controller to finish loading, bounded.
 Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 3; i++) {
     await tester.pump(const Duration(milliseconds: 400));
@@ -144,7 +151,30 @@ Future<void> settle(WidgetTester tester) async {
       () => Future<void>.delayed(const Duration(milliseconds: 200)),
     );
   }
+  for (var turn = 0; _isChartsLoading(tester); turn++) {
+    if (turn == _maxLoadTurns) {
+      fail('Charts were still loading after $_maxLoadTurns more turns.');
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+  }
   await tester.pump();
+}
+
+const _maxLoadTurns = 100;
+
+bool _isChartsLoading(WidgetTester tester) {
+  final page = find.byType(ChartsPage);
+  if (page.evaluate().isEmpty) {
+    return false;
+  }
+  final controller = Provider.of<ChartsController?>(
+    tester.element(page),
+    listen: false,
+  );
+  return controller?.isLoading ?? false;
 }
 
 class _EmptyPlaybackSessions implements PlaybackSessionRepository {
