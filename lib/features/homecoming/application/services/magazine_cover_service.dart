@@ -1,0 +1,618 @@
+// ignore_for_file: prefer_initializing_formals
+
+import 'dart:math' as math;
+
+import '../../../analytics/application/models/analytics_period.dart';
+import '../../../analytics/application/models/analytics_ranked_entity.dart';
+import '../../../analytics/application/services/analytics_artist_listening_duration_service.dart';
+import '../../../analytics/application/services/analytics_entity_ranking_service.dart';
+import '../../../analytics/application/services/listening_artist_attribution.dart';
+import '../../../analytics/domain/repositories/playback_listening_segment_repository.dart';
+import '../../../analytics/domain/repositories/playback_session_repository.dart';
+import '../../../analytics/domain/repositories/qualified_play_repository.dart';
+import '../../../charts/domain/entities/chart_snapshot.dart';
+import '../../../charts/domain/models/chart_type.dart';
+import '../../../charts/domain/services/release_chart_eligibility.dart';
+import '../../../library/application/models/library_album.dart';
+import '../../../library/application/models/library_track.dart';
+import '../../../library/application/repositories/library_query_repository.dart';
+import '../../../player/application/controllers/playback_coordinator.dart';
+import '../models/magazine_cover.dart';
+import '../models/magazine_month.dart';
+
+/// Finalized chart history the cover may cite. Supplied by the caller from
+/// the existing chart source; the service never finalizes or writes charts.
+class MagazineChartHistory {
+  const MagazineChartHistory({this.hot100 = const [], this.albums = const []});
+
+  /// Sonus Hot 100 snapshots ([ChartType.songs]).
+  final List<ChartSnapshot> hot100;
+
+  /// Albums & EPs chart snapshots ([ChartType.albums]).
+  final List<ChartSnapshot> albums;
+}
+
+/// The thresholds of decision D1, in one place.
+abstract final class MagazineCoverRules {
+  /// A cover's leader needs at least this many qualified streams in the
+  /// featured month.
+  static const int minimumLeaderStreams = 3;
+
+  /// A removed artist with no stored name: the original Home's fallback
+  /// (`HomeDataService.unknownArtistName`), never an invented name.
+  static const String unknownArtistName = 'Unknown artist';
+
+  /// Entries at which the current month is ready to replace the previous
+  /// month's ranking.
+  static const int readyEntries = 3;
+
+  /// Fewest entries that ever replace a previous month's ranking.
+  static const int minimumEntriesToReplace = 2;
+
+  /// need(P): eligible current-month entries required, given the previous
+  /// month's eligible entries. With nothing last month, one is enough.
+  static int requiredCurrentEntries(int previousEntries) {
+    if (previousEntries <= 0) return 1;
+    return math.max(
+      minimumEntriesToReplace,
+      math.min(readyEntries, previousEntries),
+    );
+  }
+}
+
+/// Chooses the issue's covers (decisions D1-D4). Read only: it reads
+/// qualified plays, listening time, the library, release eligibility and
+/// the supplied finalized chart history, and writes nothing.
+///
+/// For each template (Artist, Song, Album), independently:
+/// 1. Rank the current month and the previous month with the existing
+///    analytics ranking (qualified streams, then most recent qualified
+///    play, then id). Artists follow the existing listening attribution.
+/// 2. Apply the template's filters, keeping the order: Song skips blocked
+///    songs and songs no longer in the library (the original Home rule);
+///    Album keeps Albums & EPs only (D2) and skips releases no longer in the
+///    library; Artist keeps every artist, a removed one as historical.
+/// 3. The current month features the template when it has at least
+///    need(P) eligible entries and its leader has at least 3 streams.
+///    Otherwise the previous month does, if its leader has at least 3.
+///    Otherwise the template has no cover. Nothing older is ever used.
+///
+/// With no ranked cover at all, the issue shows one fallback cover: the
+/// library cover when the library has playable songs, else the welcome
+/// cover.
+class MagazineCoverService {
+  MagazineCoverService({
+    required LibraryQueryRepository library,
+    required QualifiedPlayRepository qualifiedPlays,
+    required PlaybackSessionRepository playbackSessions,
+    required PlaybackListeningSegmentRepository listeningSegments,
+    required ReleaseChartEligibility releaseEligibility,
+    ListeningArtistAttribution? artistAttribution,
+  }) : _library = library,
+       _qualifiedPlays = qualifiedPlays,
+       _playbackSessions = playbackSessions,
+       _releaseEligibility = releaseEligibility,
+       _artistAttribution = artistAttribution,
+       _rankings = AnalyticsEntityRankingService(
+         qualifiedPlays: qualifiedPlays,
+         artistAttribution: artistAttribution,
+       ),
+       _durations = AnalyticsArtistListeningDurationService(
+         playbackSessions: playbackSessions,
+         listeningSegments: listeningSegments,
+         artistAttribution: artistAttribution,
+       );
+
+  final LibraryQueryRepository _library;
+  final QualifiedPlayRepository _qualifiedPlays;
+  final PlaybackSessionRepository _playbackSessions;
+  final ReleaseChartEligibility _releaseEligibility;
+  final ListeningArtistAttribution? _artistAttribution;
+  final AnalyticsEntityRankingService _rankings;
+  final AnalyticsArtistListeningDurationService _durations;
+
+  Future<MagazineIssueSnapshot> load({
+    required DateTime referenceLocal,
+    MagazineChartHistory charts = const MagazineChartHistory(),
+  }) async {
+    _historicalArtistNames = null;
+    final current = MagazineMonth.containing(referenceLocal);
+    final previous = current.previous;
+
+    final currentRankings = await _rankings.load(
+      period: AnalyticsPeriod.month,
+      referenceLocal: referenceLocal,
+    );
+    final previousRankings = await _rankings.load(
+      period: AnalyticsPeriod.month,
+      referenceLocal: previous.startLocal,
+    );
+    final excludedReleases = await excludedReleaseIds(_releaseEligibility);
+
+    final context = _LoadContext(
+      current: current,
+      previous: previous,
+      charts: charts,
+    );
+
+    final outcomes = [
+      await _choose(
+        context,
+        MagazineCoverTemplate.artist,
+        current: _ArtistCandidates(this, currentRankings.artists),
+        previous: _ArtistCandidates(this, previousRankings.artists),
+      ),
+      await _choose(
+        context,
+        MagazineCoverTemplate.song,
+        current: _SongCandidates(this, currentRankings.songs),
+        previous: _SongCandidates(this, previousRankings.songs),
+      ),
+      await _choose(
+        context,
+        MagazineCoverTemplate.album,
+        current: _AlbumCandidates(
+          this,
+          currentRankings.albums,
+          excludedReleases,
+        ),
+        previous: _AlbumCandidates(
+          this,
+          previousRankings.albums,
+          excludedReleases,
+        ),
+      ),
+    ];
+
+    final ranked = [for (final outcome in outcomes) ?outcome.cover];
+
+    return MagazineIssueSnapshot(
+      issue: MagazineIssue(month: current),
+      covers: List.unmodifiable(
+        ranked.isNotEmpty ? ranked : [await _fallbackCover()],
+      ),
+      outcomes: List.unmodifiable(outcomes),
+    );
+  }
+
+  Future<MagazineTemplateOutcome> _choose(
+    _LoadContext context,
+    MagazineCoverTemplate template, {
+    required _Candidates current,
+    required _Candidates previous,
+  }) async {
+    // The rule never needs more than [readyEntries] eligible entries.
+    final previousEntries = await previous.eligible(
+      MagazineCoverRules.readyEntries,
+    );
+    final currentEntries = await current.eligible(
+      MagazineCoverRules.readyEntries,
+    );
+    final needed = MagazineCoverRules.requiredCurrentEntries(
+      previousEntries.length,
+    );
+
+    _Candidate? leader;
+    MagazineMonth? month;
+    MagazineCoverEligibility? eligibility;
+
+    if (currentEntries.length >= needed &&
+        currentEntries.first.ranking.qualifiedStreamCount >=
+            MagazineCoverRules.minimumLeaderStreams) {
+      leader = currentEntries.first;
+      month = context.current;
+      eligibility = MagazineCoverEligibility.currentMonth;
+    } else if (previousEntries.isNotEmpty &&
+        previousEntries.first.ranking.qualifiedStreamCount >=
+            MagazineCoverRules.minimumLeaderStreams) {
+      leader = previousEntries.first;
+      month = context.previous;
+      eligibility = MagazineCoverEligibility.previousMonthFallback;
+    }
+
+    RankedMagazineCover? cover;
+    if (leader != null && month != null && eligibility != null) {
+      final status = month == context.current
+          ? MagazinePeriodStatus.monthToDate
+          : MagazinePeriodStatus.completedMonth;
+      final chart = _chartFacts(
+        template: template,
+        entityId: leader.ranking.entityId,
+        month: month,
+        status: status,
+        charts: context.charts,
+      );
+      cover = RankedMagazineCover(
+        template: template,
+        featuredMonth: month,
+        status: status,
+        eligibility: eligibility,
+        subject: await leader.subject(),
+        qualifiedStreams: leader.ranking.qualifiedStreamCount,
+        facts: List.unmodifiable([
+          MagazineCoverFact(
+            kind: MagazineFactKind.periodStreams,
+            source: MagazineFactSource.qualifiedPlays,
+            month: month,
+            status: status,
+            count: leader.ranking.qualifiedStreamCount,
+          ),
+          if (template == MagazineCoverTemplate.artist)
+            ...await _artistFacts(leader.ranking.entityId, month, status),
+          ...chart.facts,
+        ]),
+        chartFactsWithheld: chart.withheld,
+      );
+    }
+
+    return MagazineTemplateOutcome(
+      template: template,
+      currentEntries: currentEntries.length,
+      currentLeaderStreams:
+          currentEntries.firstOrNull?.ranking.qualifiedStreamCount,
+      previousEntries: previousEntries.length,
+      previousLeaderStreams:
+          previousEntries.firstOrNull?.ranking.qualifiedStreamCount,
+      requiredCurrentEntries: needed,
+      cover: cover,
+    );
+  }
+
+  /// Listening time and the most-streamed song, both for [month], with the
+  /// same artist attribution as the ranking.
+  Future<List<MagazineCoverFact>> _artistFacts(
+    String artistId,
+    MagazineMonth month,
+    MagazinePeriodStatus status,
+  ) async {
+    final facts = <MagazineCoverFact>[];
+
+    final durations = await _durations.load(
+      period: AnalyticsPeriod.month,
+      referenceLocal: month.startLocal,
+    );
+    final listened = durations[artistId] ?? Duration.zero;
+    if (listened > Duration.zero) {
+      facts.add(
+        MagazineCoverFact(
+          kind: MagazineFactKind.periodListeningTime,
+          source: MagazineFactSource.listeningSegments,
+          month: month,
+          status: status,
+          duration: listened,
+        ),
+      );
+    }
+
+    final attributor = await ArtistAttributor.of(_artistAttribution);
+    final window = month.window;
+    final plays = await _qualifiedPlays.getAll(
+      qualifiedAtOrAfter: window.startUtc,
+      qualifiedBefore: window.endUtc,
+    );
+    final songs = <String, _SongTally>{};
+    for (final play in plays) {
+      final owner = attributor.artistFor(
+        artistId: play.artistId,
+        albumId: play.albumId,
+      );
+      if (owner != artistId) continue;
+      final tally = songs.putIfAbsent(play.songId, () => _SongTally());
+      tally.streams++;
+      final at = play.qualifiedAt.toUtc();
+      final last = tally.lastQualifiedAt;
+      if (last == null || at.isAfter(last)) tally.lastQualifiedAt = at;
+    }
+
+    final ordered = songs.entries.toList()
+      ..sort((a, b) {
+        final byStreams = b.value.streams.compareTo(a.value.streams);
+        if (byStreams != 0) return byStreams;
+        final byRecent = b.value.lastQualifiedAt!.compareTo(
+          a.value.lastQualifiedAt!,
+        );
+        if (byRecent != 0) return byRecent;
+        return a.key.compareTo(b.key);
+      });
+
+    for (final entry in ordered) {
+      final track = await _library.getTrackById(entry.key);
+      if (track == null || track.isBlocked) continue;
+      facts.add(
+        MagazineCoverFact(
+          kind: MagazineFactKind.artistTopSong,
+          source: MagazineFactSource.qualifiedPlays,
+          month: month,
+          status: status,
+          count: entry.value.streams,
+          subject: _songSubject(track),
+        ),
+      );
+      break;
+    }
+
+    return facts;
+  }
+
+  /// Chart facts from finalized weeks that ended in [month]. A claim is
+  /// made only when every such week is of `original` provenance.
+  ({List<MagazineCoverFact> facts, bool withheld}) _chartFacts({
+    required MagazineCoverTemplate template,
+    required String entityId,
+    required MagazineMonth month,
+    required MagazinePeriodStatus status,
+    required MagazineChartHistory charts,
+  }) {
+    // Artist covers make no chart claim: chart rows carry the performer,
+    // not the attributed artist the ranking uses.
+    if (template == MagazineCoverTemplate.artist) {
+      return (facts: const [], withheld: false);
+    }
+
+    final (
+      history,
+      chartType,
+      source,
+      peakKind,
+      numberOneKind,
+    ) = switch (template) {
+      MagazineCoverTemplate.song => (
+        charts.hot100,
+        ChartType.songs,
+        MagazineFactSource.finalizedHot100,
+        MagazineFactKind.hot100Peak,
+        MagazineFactKind.hot100WeeksAtNumberOne,
+      ),
+      MagazineCoverTemplate.album => (
+        charts.albums,
+        ChartType.albums,
+        MagazineFactSource.finalizedAlbumsChart,
+        MagazineFactKind.albumsChartPeak,
+        MagazineFactKind.albumsChartWeeksAtNumberOne,
+      ),
+      MagazineCoverTemplate.artist => throw StateError('unreachable'),
+    };
+
+    final weeks = <DateTime, ChartSnapshot>{};
+    for (final snapshot in history) {
+      if (!snapshot.isFinalized || snapshot.chartType != chartType) continue;
+      if (!month.containsWeekEnding(snapshot.weekEndUtc)) continue;
+      weeks[snapshot.weekStartUtc.toUtc()] = snapshot;
+    }
+    if (weeks.isEmpty) return (facts: const [], withheld: false);
+
+    if (weeks.values.any(
+      (week) => week.provenance != ChartSnapshotProvenance.original,
+    )) {
+      return (facts: const [], withheld: true);
+    }
+
+    int? peak;
+    var weeksAtNumberOne = 0;
+    for (final week in weeks.values) {
+      for (final entry in week.officialEntries) {
+        if (entry.entity.entityId != entityId) continue;
+        peak = peak == null ? entry.rank : math.min(peak, entry.rank);
+        if (entry.rank == 1) weeksAtNumberOne++;
+      }
+    }
+    if (peak == null) return (facts: const [], withheld: false);
+
+    return (
+      facts: List<MagazineCoverFact>.unmodifiable([
+        MagazineCoverFact(
+          kind: peakKind,
+          source: source,
+          month: month,
+          status: status,
+          count: peak,
+          chartWeeks: weeks.length,
+        ),
+        if (weeksAtNumberOne > 0)
+          MagazineCoverFact(
+            kind: numberOneKind,
+            source: source,
+            month: month,
+            status: status,
+            count: weeksAtNumberOne,
+            chartWeeks: weeks.length,
+          ),
+      ]),
+      withheld: false,
+    );
+  }
+
+  Future<MagazineCover> _fallbackCover() async {
+    final tracks = await _library.getTracks();
+    final playable = tracks.where(PlaybackCoordinator.isPlayable).toList();
+    if (playable.isEmpty) return const WelcomeMagazineCover();
+
+    final releaseIds = {for (final track in playable) track.albumId};
+    final albums =
+        (await _library.getAlbums())
+            .where((album) => releaseIds.contains(album.albumId))
+            .toList()
+          ..sort(_newestAddedFirst);
+
+    return LibraryMagazineCover(
+      songCount: playable.length,
+      artistCount: {for (final track in playable) track.artistId}.length,
+      releaseCount: releaseIds.length,
+      newestRelease: albums.isEmpty
+          ? null
+          : _albumSubject(albums.first, isAvailable: true),
+    );
+  }
+
+  /// The original Home's New Releases order.
+  static int _newestAddedFirst(LibraryAlbum a, LibraryAlbum b) {
+    final byDate = b.dateAdded.compareTo(a.dateAdded);
+    if (byDate != 0) return byDate;
+    final byTitle = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    if (byTitle != 0) return byTitle;
+    return a.albumId.compareTo(b.albumId);
+  }
+
+  MagazineCoverSubject _songSubject(LibraryTrack track) => MagazineCoverSubject(
+    entityId: track.songId,
+    title: track.displayTitle,
+    artistId: track.artistId,
+    artistName: track.creditLine,
+    artworkPath: track.artworkPath,
+    isAvailable: PlaybackCoordinator.isPlayable(track),
+  );
+
+  MagazineCoverSubject _albumSubject(
+    LibraryAlbum album, {
+    required bool isAvailable,
+  }) => MagazineCoverSubject(
+    entityId: album.albumId,
+    title: album.displayTitle,
+    artistId: album.artistId,
+    artistName: album.artistName,
+    artworkPath: album.artworkPath,
+    isAvailable: isAvailable,
+  );
+
+  Map<String, String>? _historicalArtistNames;
+
+  /// The most recent stored artist name per artist id in listening
+  /// history, read only when a ranked artist is missing (as on the
+  /// original Home).
+  Future<String?> _historicalArtistName(String artistId) async {
+    final names = _historicalArtistNames ??= await _readHistoricalNames();
+    return names[artistId];
+  }
+
+  Future<Map<String, String>> _readHistoricalNames() async {
+    final latest = <String, (DateTime, String)>{};
+    for (final session in await _playbackSessions.getAll()) {
+      final name = session.artistName.trim();
+      if (name.isEmpty) continue;
+      final known = latest[session.artistId];
+      if (known == null || session.startedAt.isAfter(known.$1)) {
+        latest[session.artistId] = (session.startedAt, name);
+      }
+    }
+    return {for (final MapEntry(:key, :value) in latest.entries) key: value.$2};
+  }
+}
+
+class _LoadContext {
+  const _LoadContext({
+    required this.current,
+    required this.previous,
+    required this.charts,
+  });
+
+  final MagazineMonth current;
+  final MagazineMonth previous;
+  final MagazineChartHistory charts;
+}
+
+class _SongTally {
+  int streams = 0;
+  DateTime? lastQualifiedAt;
+}
+
+/// A ranked entry that passed its template's filters.
+class _Candidate {
+  const _Candidate(this.ranking, this.subject);
+
+  final AnalyticsRankedEntity ranking;
+  final Future<MagazineCoverSubject> Function() subject;
+}
+
+/// One month's ranking for one template, filtered in order.
+abstract class _Candidates {
+  _Candidates(this.service, this.rankings);
+
+  final MagazineCoverService service;
+  final List<AnalyticsRankedEntity> rankings;
+
+  /// Up to [limit] eligible entries, in ranking order.
+  Future<List<_Candidate>> eligible(int limit) async {
+    final result = <_Candidate>[];
+    for (final ranking in rankings) {
+      if (result.length >= limit) break;
+      final candidate = await admit(ranking);
+      if (candidate != null) result.add(candidate);
+    }
+    return result;
+  }
+
+  Future<_Candidate?> admit(AnalyticsRankedEntity ranking);
+}
+
+class _ArtistCandidates extends _Candidates {
+  _ArtistCandidates(super.service, super.rankings);
+
+  @override
+  Future<_Candidate?> admit(AnalyticsRankedEntity ranking) async {
+    final id = ranking.entityId;
+    final artist = await service._library.getArtistById(id);
+    if (artist == null) {
+      // Keeps its place, named from listening history (S2).
+      return _Candidate(ranking, () async {
+        final stored = await service._historicalArtistName(id);
+        return MagazineCoverSubject(
+          entityId: id,
+          title: stored ?? MagazineCoverRules.unknownArtistName,
+          artistId: id,
+          isHistorical: true,
+          isAvailable: false,
+          hasFallbackTitle: stored == null,
+        );
+      });
+    }
+    return _Candidate(ranking, () async {
+      final tracks = await service._library.getTracksByArtistId(id);
+      final topArtists = artist.topArtistsArtworkPath?.trim();
+      final header = artist.headerArtworkPath?.trim();
+      return MagazineCoverSubject(
+        entityId: id,
+        title: artist.name,
+        artistId: id,
+        artistName: artist.name,
+        artworkPath: topArtists != null && topArtists.isNotEmpty
+            ? topArtists
+            : header != null && header.isNotEmpty
+            ? header
+            : null,
+        isAvailable: tracks.any(PlaybackCoordinator.isPlayable),
+      );
+    });
+  }
+}
+
+class _SongCandidates extends _Candidates {
+  _SongCandidates(super.service, super.rankings);
+
+  @override
+  Future<_Candidate?> admit(AnalyticsRankedEntity ranking) async {
+    final track = await service._library.getTrackById(ranking.entityId);
+    if (track == null || track.isBlocked) return null;
+    return _Candidate(ranking, () async => service._songSubject(track));
+  }
+}
+
+class _AlbumCandidates extends _Candidates {
+  _AlbumCandidates(super.service, super.rankings, this.excluded);
+
+  /// Singles (D2), from the shared release chart eligibility.
+  final Set<String> excluded;
+
+  @override
+  Future<_Candidate?> admit(AnalyticsRankedEntity ranking) async {
+    if (excluded.contains(ranking.entityId)) return null;
+    final album = await service._library.getAlbumById(ranking.entityId);
+    if (album == null) return null;
+    return _Candidate(ranking, () async {
+      final tracks = await service._library.getTracksByAlbumId(album.albumId);
+      return service._albumSubject(
+        album,
+        isAvailable: tracks.any(PlaybackCoordinator.isPlayable),
+      );
+    });
+  }
+}
