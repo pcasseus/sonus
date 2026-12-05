@@ -43,6 +43,13 @@ class HomePageSources {
   /// While set, every loader waits for it (a Home still loading).
   Completer<void>? hold;
 
+  /// Phase 5: layout reads and writes (the stored JSON, in order); a read
+  /// waits for [layoutReadHold] while set; writes throw [layoutSaveError].
+  int layoutReads = 0;
+  final List<String> layoutWrites = [];
+  Completer<void>? layoutReadHold;
+  Object? layoutSaveError;
+
   /// How many times each loader ran.
   int coverLoads = 0;
   int continueLoads = 0;
@@ -68,9 +75,16 @@ class HomePageSources {
     chartWeeks: RepositoryFinalizedChartWeeksReader(store),
     moments: moments,
     layoutStore: HomeLayoutPreferencesStore.forTesting(
-      getString: (_) async => storedLayout,
-      setString: (_, _) async =>
-          throw StateError('Home never writes the layout in Phase 3'),
+      getString: (_) async {
+        layoutReads++;
+        await layoutReadHold?.future;
+        return storedLayout;
+      },
+      setString: (_, value) async {
+        if (layoutSaveError case final error?) throw error;
+        layoutWrites.add(value);
+        storedLayout = value;
+      },
     ),
     now: () => homeNow,
   );

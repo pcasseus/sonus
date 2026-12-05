@@ -135,6 +135,43 @@ class HomecomingController extends ChangeNotifier {
   /// The secondary sections' order and visibility (D11; edited in Phase 5).
   HomeLayout get layout => _layout;
 
+  /// Bumped by every edit, so a layout read that began before an edit never
+  /// replaces it.
+  int _layoutEdits = 0;
+  bool _layoutRead = false;
+  Future<void>? _layoutReading;
+
+  /// Reads the stored layout once, without loading any section (Edit Home
+  /// may open before the Living Magazine has loaded).
+  Future<void> ensureLayoutLoaded() {
+    if (_layoutRead || _disposed) return Future<void>.value();
+    return _layoutReading ??= _loadLayout(
+      _generation,
+    ).whenComplete(() => _layoutReading = null);
+  }
+
+  /// Phase 5, Edit Home: shows [layout] at once and saves it on this
+  /// device (the Phase 1 store; no database, backup or sync). A failed save
+  /// is logged; the edit stays for this session.
+  Future<void> updateLayout(HomeLayout layout) async {
+    if (_disposed) return;
+    _layoutEdits++;
+    _layoutRead = true;
+    if (layout == _layout) return;
+    _layout = layout;
+    _notify();
+    final store = _layoutStore;
+    if (store == null) return;
+    try {
+      await store.save(layout);
+    } catch (error, stackTrace) {
+      _log('saving the Home layout', error, stackTrace);
+    }
+  }
+
+  /// Back to the approved default order, every section shown.
+  Future<void> restoreDefaultLayout() => updateLayout(HomeLayout.defaults);
+
   HomeSectionState<MagazineIssueSnapshot> get cover => _cover;
   HomeSectionState<ContinueListeningSnapshot> get continueListening =>
       _continue;
@@ -237,7 +274,10 @@ class HomecomingController extends ChangeNotifier {
     }
     try {
       await Future.wait([
-        _loadLayout(generation),
+        // Read once: this controller is the layout's only writer, so after
+        // the first read (or an edit) its copy is the current one, and a
+        // save still in flight is never raced by a re-read.
+        if (!_layoutRead) _loadLayout(generation),
         _loadChartsAndCover(generation),
         _loadContinueListening(),
         _loadHeavyRotation(generation),
@@ -249,10 +289,16 @@ class HomecomingController extends ChangeNotifier {
 
   Future<void> _loadLayout(int generation) async {
     final store = _layoutStore;
-    if (store == null) return;
+    if (store == null) {
+      _layoutRead = true;
+      return;
+    }
+    final edits = _layoutEdits;
     try {
       final stored = await store.load();
-      if (_stale(generation)) return;
+      if (_stale(generation) || edits != _layoutEdits) return;
+      _layoutRead = true;
+      if (stored.layout == _layout) return;
       _layout = stored.layout;
       _notify();
     } catch (error, stackTrace) {
