@@ -126,9 +126,38 @@ class MagazineCoverView extends StatefulWidget {
   static const List<double> songSteps = [66, 58, 50, 42, 36, 30, 26];
   static const List<double> releaseSteps = [60, 52, 46, 40, 34, 30];
 
-  /// The smallest step a Song title takes to give its artwork room; only
-  /// the stacked rule (facts on screen) goes smaller.
-  static const double songArtworkLedMinStep = 36;
+  /// The smallest step a Song or Album title takes to give its artwork
+  /// room (adaptive framing, App Update 1.4): a title too long for one
+  /// line at [shortTitleMinStep] takes the compact scale down to this step;
+  /// only the stacked rule (facts on screen) goes smaller.
+  static const double songArtworkLedMinStep = 30;
+
+  /// The smallest step a short Song or Album title (one line at this step)
+  /// gives up for its artwork: a short title stays a headline.
+  static const double shortTitleMinStep = 40;
+
+  /// The share of the visible cover (above the pager's controls) the Song's
+  /// and the Album's square artwork aims for before the title stops giving
+  /// up size: about 250 dp on the S26 Ultra's 446 dp.
+  static const double familyArtShare = 0.56;
+
+  /// Where the SONUS letters' ink ends, as a share of the masthead's box
+  /// from its top (measured on the device geometry: 0.885).
+  static const double mastheadInkBottom = 0.89;
+
+  /// Unmeasured artwork (adaptive framing's safe fallback): the masthead's
+  /// letters may cover at most this share of the picture's top, and the
+  /// picture never rises above the family line
+  /// ([familySquareTopShare]) - hair or sky, above a subject's eyes.
+  static const double fallbackInkShare = 0.25;
+
+  /// Measured artwork: the letters stay at least this share of the picture
+  /// above its subject's focus, however quiet its top.
+  static const double focusClearance = 0.12;
+
+  /// The most of a picture's height measured quiet artwork may slide under
+  /// the masthead's letters.
+  static const double maxQuietShare = 0.45;
 
   /// Above this text scale the name stops growing and the cover stacks
   /// (L2).
@@ -143,12 +172,12 @@ class MagazineCoverView extends StatefulWidget {
   /// is placed so this line falls just below the masthead.
   static const double portraitEyeLine = 0.18;
 
-  /// The family rule for the Song's and the Album's square artwork
-  /// (2026-12-05): it starts this share of the masthead's height below the
-  /// masthead's top, so the letters' lower part overlaps only about the
-  /// picture's top sixth, above a subject's eyes, and the issue line never
-  /// lies on it.
-  static const double familySquareTopShare = 0.35;
+  /// The family line for the Song's and the Album's unmeasured square
+  /// artwork (adaptive framing, App Update 1.4): it never rises above this
+  /// share of the masthead's height below the masthead's top, so the issue
+  /// line never lies on it and the letters' upper part stands on the blur;
+  /// [fallbackInkShare] then keeps the letters on its top quarter at most.
+  static const double familySquareTopShare = 0.3;
 
   /// The space between a square artwork and the figure column beside it
   /// (Song and Album), at unit 1.
@@ -546,7 +575,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
                   stats: plan.columnStats,
                   accent: _accent,
                   plan: plan,
-                  cellGap: _CoverPlan.albumCellGap,
+                  cellGap: plan.columnCellGap,
                 ),
               ),
             ),
@@ -873,6 +902,7 @@ class _CoverPlan {
     required this.squareBottomInset,
     required this.columnStats,
     required this.columnLeft,
+    required this.columnCellGap,
     required this.rowStats,
     required this.lowerFacts,
     required this.artGap,
@@ -916,6 +946,9 @@ class _CoverPlan {
   final List<CoverStat> columnStats;
   final double columnLeft;
 
+  /// The space above and below each hairline in the Album's column.
+  final double columnCellGap;
+
   /// The figures and facts the lower block shows.
   final List<CoverStat> rowStats;
   final List<String> lowerFacts;
@@ -931,11 +964,9 @@ class _CoverPlan {
   final bool hasAction;
   final _Gaps gaps;
 
-  /// The space between the Song's artwork and its kicker, at unit 1.
-  static const double songArtGap = 17;
-
-  /// The most of the Song's picture the masthead's box may cover.
-  static const double songMastheadOverlap = 0.27;
+  /// The least space between the Song's or the Album's square and its
+  /// kicker, at unit 1 (the band keeps 4 dp of measuring slack below it).
+  static const double familyArtGap = 11;
 
   /// The family rule's top for the Song's and the Album's square artwork.
   static double familySquareTop(double mastheadTop, double mastheadBottom) =>
@@ -952,18 +983,6 @@ class _CoverPlan {
     double u, {
     double margin = 0,
   }) => width - inset - MagazineCoverView.familyColumnGap * u - column - margin;
-
-  /// The family square's side: as large as its band allows from [top] to
-  /// [bottom], never wider than [maxSide]. The Song sets it flush with the
-  /// right edge, the Album inset on the text's left edge (mirrored).
-  static double familySquareSide({
-    required double maxSide,
-    required double top,
-    required double bottom,
-  }) => math.max(0.0, math.min(maxSide, bottom - top));
-
-  /// The share of a Song cover its artwork aims for.
-  static const double songMinArtShare = 0.4;
 
   /// Where a portrait's top edge goes in a picture area [bottom] tall, so
   /// that its eye line ([MagazineCoverView.portraitEyeLine]) falls just
@@ -1123,7 +1142,8 @@ class _CoverPlan {
         (size.width - mastheadInset * 2) * MagazineCoverView.mastheadScale;
     final mastheadTop = issueTop + issueHeight + 2 * u;
     final mastheadBottom = mastheadTop + mastheadWidth * 0.3;
-    final bottomGap = gaps.bottom;
+    // Song and Album: one bottom margin above the pager's controls.
+    final bottomGap = compact ? 6 * u : gaps.bottom;
 
     // What the lower block carries: the Album may move its figures (and
     // its streams) into a column beside its square (A6).
@@ -1132,7 +1152,9 @@ class _CoverPlan {
     // The Song is artwork-led: its picture stands above a distinct lower
     // editorial area (device review 2026-12-05).
     final cinematic = composition == _Composition.immersive;
-
+    // Song and Album: the family frame (adaptive framing, App Update 1.4).
+    final family = cinematic || release;
+    final columnGap = MagazineCoverView.familyColumnGap * u;
     // The Song's figures stand in a column beside its artwork, under the
     // masthead, when they fit there at normal text sizes: the lower block
     // keeps four groups, as on the Artist cover, and the artwork the room.
@@ -1142,12 +1164,12 @@ class _CoverPlan {
     final statsColumnHeight = cinematic && copy.stats.isNotEmpty
         ? _figureColumnHeight(copy.stats, factStyle, u, scaler, songCellGap)
         : 0.0;
+    final besideCap = maxWidth - columnGap - statsColumnWidth;
     var statsBeside =
         cinematic &&
         !large &&
         copy.stats.isNotEmpty &&
-        besideColumn(size.width, inset, statsColumnWidth, u) >=
-            size.width * 0.5;
+        besideCap >= size.width * 0.5;
     // The lower block, measured with the drawing's styles.
     double measureLower(double nameHeight) {
       double h = 0;
@@ -1197,7 +1219,9 @@ class _CoverPlan {
       if (hasAction && copy.action != null) {
         h += 14 * u + math.max(48.0, 15 * u * textScale * 1.4 + 20);
       }
-      return h + 4;
+      // Measuring slack (the family frame keeps less: every dp goes to
+      // its square).
+      return h + (family ? 2 : 4);
     }
 
     var lowerHeight = measureLower(fit.height);
@@ -1213,16 +1237,8 @@ class _CoverPlan {
                 bottomGap -
                 mastheadBottom -
                 minArtGap;
-    final artGap = cinematic ? songArtGap * u : gaps.spacer;
-    // The Song's artwork is set down [MagazineCoverView.songArtTop] of the
-    // way into the masthead (the family rule shared with the Album): the
-    // letters' upper part stands on the blur and only their lower part
-    // overlaps the picture's top, above a subject's eyes.
-    final songTop = cinematic
-        ? familySquareTop(mastheadTop, mastheadBottom)
-        : 0.0;
-    final stacked =
-        composition == _Composition.release || cinematic || !fitsFullBleed;
+    final artGap = family ? familyArtGap * u : gaps.spacer;
+    final stacked = family || !fitsFullBleed;
     // A stacked cover that would still scroll with its artwork at the
     // smallest height takes a smaller name step first (still whole, never
     // shortened), so the facts stay on screen at rest where possible.
@@ -1249,22 +1265,82 @@ class _CoverPlan {
         lowerHeight = measureLower(fit.height);
       }
     }
-    // Artwork-led: the Song's title gives up size (still two lines or
-    // fewer, never shortened, never below [songArtworkLedMinStep]) until the
-    // picture has [songMinArtShare] of the cover and is tall enough for the
-    // figure column beside it.
-    final columnNeed = statsColumnHeight + (mastheadBottom + 8 * u - songTop);
-    if (cinematic) {
-      double artRoom(double lower) =>
-          size.height - bottomReserve - bottomGap - lower - artGap;
-      final floor = MagazineCoverView.songArtworkLedMinStep * u;
-      final target = math.max(
-        size.height * songMinArtShare,
-        statsBeside ? columnNeed : 0.0,
-      );
-      while (artRoom(lowerHeight) - songTop < target) {
+
+    // ---- The family frame: the Song's and the Album's whole square.
+    //
+    // Its top follows the artwork's framing: measured quiet artwork may
+    // slide up to its quiet share under the masthead's letters (never past
+    // its subject's focus); unmeasured artwork keeps the safe family line,
+    // its letters on at most [MagazineCoverView.fallbackInkShare] of it.
+    // Its side is as large as the band between that top and the lower
+    // block allows; the title gives up size first (compact scale for long
+    // titles), and figures stand beside it where that costs it nothing.
+    final visibleHeight = size.height - bottomReserve;
+    final mastheadHeight = mastheadBottom - mastheadTop;
+    // The letters' ink and their keyline.
+    final clearLine =
+        mastheadTop +
+        MagazineCoverView.mastheadInkBottom * mastheadHeight +
+        4 * u;
+    // A figure column beside the square starts below the letters.
+    final columnTopLimit = clearLine + 2 * u;
+    final framing = analysis?.framing ?? ArtworkFraming.unknown;
+    final confident = framing.confident;
+    final quiet = confident
+        ? math
+              .min(
+                framing.quietTop,
+                framing.focusY - MagazineCoverView.focusClearance,
+              )
+              .clamp(0.0, MagazineCoverView.maxQuietShare)
+              .toDouble()
+        : MagazineCoverView.fallbackInkShare;
+    // Never above the masthead's box (the issue line stays off the
+    // picture); unmeasured, never above the family line.
+    final highest = confident
+        ? mastheadTop
+        : familySquareTop(mastheadTop, mastheadBottom);
+    double frameTop(double bottom, double maxSide) {
+      // Large text scrolls: unmeasured artwork keeps the family line, so
+      // the lower block starts as high as it did.
+      if (large && !confident) return highest;
+      final byHeight = bottom.isFinite
+          ? (clearLine - quiet * bottom) / (1 - quiet)
+          : double.negativeInfinity;
+      final byWidth = clearLine - quiet * maxSide;
+      return math.max(byHeight, byWidth).clamp(highest, clearLine);
+    }
+
+    double bandBottom(double lower) =>
+        visibleHeight - bottomGap - lower - artGap;
+    // The largest square the band allows, at most [cap].
+    double sideFor(double lower, double cap) {
+      final bottom = bandBottom(lower);
+      return math.max(0.0, math.min(cap, bottom - frameTop(bottom, cap)));
+    }
+
+    // Whether the title has to take two lines at the short-title floor:
+    // only such titles take the compact scale.
+    final longTitle =
+        family &&
+        _fitName(copy.name, nameBase, maxWidth, nameScaler, [
+              MagazineCoverView.shortTitleMinStep * u,
+            ], 1).lines >
+            1;
+    final titleFloor =
+        (longTitle
+            ? MagazineCoverView.songArtworkLedMinStep
+            : MagazineCoverView.shortTitleMinStep) *
+        u;
+    final familyTarget = visibleHeight * MagazineCoverView.familyArtShare;
+    // The title gives up size (two lines or fewer, never shortened, never
+    // below [titleFloor]) until the square reaches its target.
+    void titleGivesWay(double cap) {
+      if (large) return;
+      final target = math.min(cap, familyTarget);
+      while (sideFor(lowerHeight, cap) < target - 0.5) {
         final smaller = scaledSteps
-            .where((s) => s < fit.size && s >= floor)
+            .where((s) => s < fit.size && s >= titleFloor - 0.01)
             .toList();
         if (smaller.isEmpty) break;
         final next = _fitName(
@@ -1280,21 +1356,63 @@ class _CoverPlan {
         lowerHeight = measureLower(fit.height);
       }
     }
-    // A6: the Album's square rises under the lower part of the masthead
-    // (the Song's rule), on the text's left edge; its figures stand in a
-    // column beside it, bottom-aligned with it, so the lower block keeps
-    // to the kicker, title, artist, headline and any chart facts.
-    final squareTop = familySquareTop(mastheadTop, mastheadBottom);
-    final visibleHeight = size.height - bottomReserve;
-    final columnGap = MagazineCoverView.familyColumnGap * u;
-    var squareTarget = 0.0;
+
     var columnStats = const <CoverStat>[];
     var columnWidth = 0.0;
-    var releaseArt = 0.0;
+    var columnCellGap = albumCellGap;
+    var squareSide = 0.0;
     var squareBottomInset = 0.0;
-    double releaseRoom(double lower) =>
-        size.height - bottomReserve - bottomGap - lower - gaps.spacer;
-    if (release) {
+    Rect? songArt;
+    var artHeight = 0.0;
+
+    // Large text scrolls anyway: the square keeps a recognisable size
+    // rather than shrinking to a sliver under the masthead.
+    double minSide(double cap) => release
+        ? math.min(cap, MagazineCoverView.albumMinSquare * u)
+        : size.height * 0.24;
+
+    // Where the square goes in a band, and whether a column [height] tall
+    // stands beside it below the masthead (cell gap [cellGap]).
+    ({Rect rect, double bottom}) place(double cap, double left) {
+      final room = bandBottom(lowerHeight);
+      var top = frameTop(room, cap);
+      final least = minSide(cap);
+      // A square held at its least size (the cover scrolls) is framed at
+      // that size.
+      if (room - top < least) top = frameTop(double.infinity, least);
+      final bottom = math.max(room, top + least);
+      final side = math.max(0.0, math.min(cap, bottom - top));
+      // Room to spare sets the square a little lower, between the masthead
+      // and the text (40 % above it).
+      top += (bottom - top - side) * 0.4;
+      return (rect: Rect.fromLTWH(left, top, side, side), bottom: bottom);
+    }
+
+    if (cinematic) {
+      if (statsBeside) {
+        final beforeFit = fit;
+        titleGivesWay(besideCap);
+        final placed = place(besideCap, 0);
+        if (placed.rect.bottom - statsColumnHeight < columnTopLimit) {
+          // No room for the column beside the artwork: the figures go
+          // back into the lower block.
+          statsBeside = false;
+          fit = beforeFit;
+        }
+      }
+      lowerHeight = measureLower(fit.height);
+      final cap = statsBeside ? besideCap : maxWidth;
+      titleGivesWay(cap);
+      final placed = place(cap, 0);
+      final side = placed.rect.width;
+      // Beside its figures, on the right text edge; alone, centred (the
+      // measured focus is not trusted for sideways placement).
+      final left = statsBeside
+          ? size.width - inset - side
+          : (size.width - side) / 2;
+      songArt = Rect.fromLTWH(left, placed.rect.top, side, side);
+      artHeight = placed.bottom;
+    } else if (release) {
       final baseFit = fit;
       final streams = copy.streamsStat;
       final foldable =
@@ -1307,7 +1425,14 @@ class _CoverPlan {
         if (!large && copy.stats.isNotEmpty) copy.stats,
         const [],
       ];
-      for (final column in candidates) {
+      final shareCap =
+          visibleHeight *
+          (large
+              ? MagazineCoverView.albumLargeTextArtShare
+              : MagazineCoverView.albumArtShare);
+      // Each arrangement, measured; the one giving the largest square wins
+      // (a column only where it stands below the masthead).
+      ({Rect rect, double bottom})? evaluate(List<CoverStat> column) {
         columnStats = column;
         rowStats = column.isEmpty ? copy.stats : const [];
         lowerFacts = column.length > copy.stats.length
@@ -1319,157 +1444,65 @@ class _CoverPlan {
         columnWidth = column.isEmpty
             ? 0.0
             : _figureColumnWidth(column, factStyle, u, scaler);
-        final widthRoom = column.isEmpty
-            ? maxWidth
-            : besideColumn(size.width, inset, columnWidth, u, margin: 12 * u);
-        final shareTarget =
-            visibleHeight *
-            (large
-                ? MagazineCoverView.albumLargeTextArtShare
-                : MagazineCoverView.albumArtShare);
-        squareTarget = math.min(widthRoom, shareTarget);
-        // A column so wide (a long genre) that the square would give up
-        // more than 15 % of its size returns the figures to the row.
-        if (column.isNotEmpty &&
-            squareTarget < math.min(maxWidth, shareTarget) * 0.85) {
-          continue;
-        }
-        if (!large) {
-          // The title gives up size (two lines or fewer, never shortened,
-          // never below [songArtworkLedMinStep]) before the square shrinks
-          // below its target; then the rhythm tightens a little.
-          final floor = MagazineCoverView.songArtworkLedMinStep * u;
-          while (releaseRoom(lowerHeight) < squareTop + squareTarget) {
-            final smaller = scaledSteps
-                .where((s) => s < fit.size && s >= floor)
-                .toList();
-            if (smaller.isEmpty) break;
-            final next = _fitName(
-              copy.name,
-              nameBase,
-              maxWidth,
-              nameScaler,
-              smaller,
-              baseLines,
-            );
-            if (next.ellipsized || next.lines > math.max(2, fit.lines)) {
-              break;
-            }
-            fit = next;
-            lowerHeight = measureLower(fit.height);
-          }
-          // Only a clear shortfall tightens the rhythm; a few dp short,
-          // the square gives them up instead.
-          if (releaseRoom(lowerHeight) < squareTop + squareTarget * 0.95) {
-            gaps = _Gaps.album(u, tight: true);
-            lowerHeight = measureLower(fit.height);
-          }
-        }
-        // The square never falls below [albumMinSquare] (a cover that
-        // short scrolls instead).
-        releaseArt = math.max(
-          releaseRoom(lowerHeight),
-          squareTop +
-              math.min(squareTarget, MagazineCoverView.albumMinSquare * u),
+        final cap = math.min(
+          shareCap,
+          column.isEmpty
+              ? maxWidth
+              : besideColumn(size.width, inset, columnWidth, u, margin: 12 * u),
         );
-        final side = familySquareSide(
-          maxSide: squareTarget,
-          top: squareTop,
-          bottom: releaseArt,
-        );
-        // Room to spare sets the square a little lower, between the
-        // masthead and the text, as the Song's picture (40 % above it).
-        squareBottomInset = (releaseArt - squareTop - side) * 0.6;
-        if (column.isEmpty) break;
-        // The column stands beside the square, below the masthead, and
-        // the square keeps most of its target.
-        final columnTop =
-            releaseArt -
-            squareBottomInset -
-            _figureColumnHeight(column, factStyle, u, scaler, albumCellGap);
-        if (columnTop >= mastheadBottom && side >= squareTarget * 0.85) {
-          break;
+        titleGivesWay(cap);
+        // Only a clear shortfall tightens the rhythm.
+        if (!large &&
+            sideFor(lowerHeight, cap) < math.min(cap, familyTarget) * 0.95) {
+          gaps = _Gaps.album(u, tight: true);
+          lowerHeight = measureLower(fit.height);
+        }
+        final placed = place(cap, inset);
+        if (column.isEmpty) return placed;
+        for (final cellGap in [albumCellGap, albumTightCellGap]) {
+          columnCellGap = cellGap;
+          final height = _figureColumnHeight(
+            column,
+            factStyle,
+            u,
+            scaler,
+            cellGap,
+          );
+          if (placed.rect.bottom - height >= columnTopLimit) return placed;
+        }
+        return null;
+      }
+
+      var best = candidates.length - 1;
+      var bestSide = -1.0;
+      for (final (i, column) in candidates.indexed) {
+        final side = evaluate(column)?.rect.width;
+        // A column wins ties: the lower block keeps fewer groups.
+        if (side != null && side > bestSide + 1) {
+          best = i;
+          bestSide = side;
         }
       }
+      final placed = evaluate(candidates[best])!;
+      squareSide = placed.rect.width;
+      artHeight = placed.bottom;
+      squareBottomInset = artHeight - placed.rect.bottom;
     }
     final nameStyle = nameBase.copyWith(fontSize: fit.size);
-    // A stacked cover gives up artwork height before it scrolls: every fact
-    // stays on screen at rest when the artwork can shrink to just below the
-    // masthead and still make room (complete facts without clipping).
-    var roomForArt =
-        size.height - bottomReserve - bottomGap - lowerHeight - artGap;
-    final songMaxSide = statsBeside
-        ? besideColumn(size.width, inset, statsColumnWidth, u)
-        : size.width;
-    if (statsBeside &&
-        math.min(songMaxSide, roomForArt - songTop) < columnNeed) {
-      // No room for the column beside the artwork: the figures go back
-      // into the lower block.
-      statsBeside = false;
-      lowerHeight = measureLower(fit.height);
-      roomForArt =
+    if (!family) {
+      // A stacked cover gives up artwork height before it scrolls: every
+      // fact stays on screen at rest when the artwork can shrink to just
+      // below the masthead and still make room.
+      final roomForArt =
           size.height - bottomReserve - bottomGap - lowerHeight - artGap;
-    }
-    final preferredArt = composition == _Composition.release
-        ? math.min(size.width, size.height * (large ? 0.36 : 0.62))
-        : cinematic
-        ? size.height
-        : math.max(mastheadBottom + 40 * u, size.height * (large ? 0.3 : 0.42));
-    // Large text scrolls anyway: the Song's artwork keeps a recognisable
-    // size rather than shrinking to a sliver under the masthead.
-    final minArt = math.max(
-      mastheadBottom + 16 * u,
-      cinematic && large ? songTop + size.height * 0.24 : 0.0,
-    );
-    final artHeight = release
-        ? releaseArt
-        : stacked
-        ? math.max(math.min(preferredArt, roomForArt), minArt)
-        : preferredArt;
-    final squareSide = release
-        ? familySquareSide(
-            maxSide: squareTarget,
-            top: squareTop,
-            bottom: artHeight,
-          )
-        : 0.0;
-    if (!release) squareBottomInset = 0;
-
-    // The Song's whole square artwork.
-    Rect? songArt;
-    if (cinematic) {
-      // Flush with the cover's right edge; the column it leaves on the left,
-      // under the masthead, carries the side line.
-      // A short cover rises toward the top edge, under more of the
-      // masthead, before its picture falls below [songMinArtShare] of the
-      // visible cover.
-      final short =
-          (size.height - bottomReserve) * songMinArtShare -
-          (artHeight - songTop);
-      var top = !large && short > 0 ? math.max(0.0, songTop - short) : songTop;
-      double sideAt(double t) => familySquareSide(
-        maxSide: statsBeside ? songMaxSide : size.width,
-        top: t,
-        bottom: artHeight,
+      final preferredArt = math.max(
+        mastheadBottom + 40 * u,
+        size.height * (large ? 0.3 : 0.42),
       );
-      // Face clearance (the Song's eye line): the masthead's box covers at
-      // most [songMastheadOverlap] of the picture, so the letters stay on
-      // hair or sky above the eyes. Only a crowded short cover, whose
-      // picture would otherwise shrink below half the width, keeps the
-      // lift instead.
-      var clearTop = top;
-      for (var i = 0; i < 4; i++) {
-        final clear = mastheadBottom - sideAt(clearTop) * songMastheadOverlap;
-        if (clearTop >= clear) break;
-        clearTop = math.min(songTop, clear);
-      }
-      if (clearTop == top || sideAt(clearTop) >= size.width * 0.5) {
-        top = clearTop;
-      }
-      final side = sideAt(top);
-      // The top stays on the family line; any room to spare goes to the
-      // gap above the kicker.
-      songArt = Rect.fromLTWH(size.width - side, top, side, side);
+      final minArt = mastheadBottom + 16 * u;
+      artHeight = stacked
+          ? math.max(math.min(preferredArt, roomForArt), minArt)
+          : preferredArt;
     }
 
     // The Song's and the Album's mastheads are always solid, with letter-local darkening
@@ -1530,7 +1563,7 @@ class _CoverPlan {
     // C7: at large text the Song and the Album scroll; at rest the fold
     // falls between lines (or groups), never through one, and the rest
     // follows just below it.
-    final gapAbove = release ? gaps.spacer : artGap;
+    final gapAbove = artGap;
     final foldPush = large && (cinematic || release)
         ? _foldPush(
             fold: size.height - bottomReserve - artHeight - gapAbove,
@@ -1580,6 +1613,7 @@ class _CoverPlan {
       squareBottomInset: squareBottomInset,
       columnStats: columnStats,
       columnLeft: inset + squareSide + columnGap,
+      columnCellGap: columnCellGap,
       rowStats: rowStats,
       lowerFacts: lowerFacts,
       artGap: gapAbove + foldPush,
@@ -1864,6 +1898,10 @@ class _CoverPlan {
   /// it (at unit 1).
   static const double songCellGap = 7;
   static const double albumCellGap = 7;
+
+  /// The Album column's cell gap when the full one would reach under the
+  /// masthead.
+  static const double albumTightCellGap = 4;
 
   static double _figureColumnWidth(
     List<CoverStat> stats,

@@ -15,6 +15,12 @@
 //
 // Boards are written to SONUS_LAB_OUT (default: the spec folder's
 // renders/). Without SONUS_REAL_ART every test is skipped.
+//
+// Adaptive framing, before the artwork analysis measures it: set
+// SONUS_LAB_FRAMING=<quietTop>,<focusX>,<focusY> to treat every artwork as
+// confidently measured with those values, or SONUS_LAB_FRAMING_FILE=<json>
+// ({"<art file name>": {"quietTop": 0.3, "focusX": 0.5, "focusY": 0.6}})
+// for per-artwork values (artwork not listed stays unmeasured).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -36,6 +42,64 @@ import '../support/lab_board.dart';
 const String _realArt = String.fromEnvironment('SONUS_REAL_ART');
 const String _labOut = String.fromEnvironment('SONUS_LAB_OUT');
 const String _tag = String.fromEnvironment('SONUS_LAB_TAG');
+const String _framingAll = String.fromEnvironment('SONUS_LAB_FRAMING');
+const String _framingFile = String.fromEnvironment('SONUS_LAB_FRAMING_FILE');
+
+/// Lab only: the real analysis with a stated framing in place of the
+/// measured one (see SONUS_LAB_FRAMING above).
+class _FramedInsights extends CoverArtworkInsights {
+  _FramedInsights(this.framingFor);
+
+  final ArtworkFraming? Function(String path) framingFor;
+
+  CoverArtworkAnalysis? _framed(String path, CoverArtworkAnalysis? value) {
+    final framing = framingFor(path);
+    if (value == null || framing == null) return value;
+    return CoverArtworkAnalysis(
+      mastheadBand: value.mastheadBand,
+      leftSide: value.leftSide,
+      rightSide: value.rightSide,
+      baseColor: value.baseColor,
+      framing: framing,
+    );
+  }
+
+  @override
+  CoverArtworkAnalysis? cached(String key) =>
+      _framed(key.substring(0, key.lastIndexOf('@')), super.cached(key));
+
+  @override
+  Future<CoverArtworkAnalysis?> analyse(
+    String path, {
+    double visibleWidth = 1,
+  }) => super
+      .analyse(path, visibleWidth: visibleWidth)
+      .then((value) => _framed(path, value));
+}
+
+ArtworkFraming? Function(String path) _labFraming() {
+  ArtworkFraming read(Map<String, Object?> json) => ArtworkFraming(
+    quietTop: (json['quietTop']! as num).toDouble(),
+    focusX: (json['focusX'] as num?)?.toDouble() ?? 0.5,
+    focusY: (json['focusY'] as num?)?.toDouble() ?? 0.5,
+    confident: true,
+  );
+  if (_framingAll.isNotEmpty) {
+    final v = [for (final s in _framingAll.split(',')) double.parse(s)];
+    final all = read({'quietTop': v[0], 'focusX': v[1], 'focusY': v[2]});
+    return (_) => all;
+  }
+  if (_framingFile.isNotEmpty) {
+    final map =
+        jsonDecode(File(_framingFile).readAsStringSync())
+            as Map<String, Object?>;
+    return (path) {
+      final entry = map[path.split('/').last];
+      return entry == null ? null : read(entry as Map<String, Object?>);
+    };
+  }
+  return (_) => null;
+}
 
 final _captureKey = GlobalKey();
 
@@ -172,7 +236,7 @@ void main() {
     }
   }
   final out = _labOut.isNotEmpty ? _labOut : '$_realArt/renders';
-  final insights = CoverArtworkInsights();
+  final insights = _FramedInsights(_labFraming());
   final report = StringBuffer();
 
   Future<(ui.Image, MagazineCoverLayout)> render(
