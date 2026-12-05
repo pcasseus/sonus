@@ -37,6 +37,12 @@ const String _realArt = String.fromEnvironment('SONUS_REAL_ART');
 const String _labOut = String.fromEnvironment('SONUS_LAB_OUT');
 const String _tag = String.fromEnvironment('SONUS_LAB_TAG');
 
+/// The Album composition to draw: crop, canvas or adaptive (default: the
+/// shipped one).
+const String _albumComposition = String.fromEnvironment(
+  'SONUS_ALBUM_COMPOSITION',
+);
+
 final _captureKey = GlobalKey();
 
 class _Device {
@@ -158,6 +164,16 @@ Future<void> _decode(ImageProvider provider) {
 
 void main() {
   setUpAll(loadHomecomingTestFonts);
+  final shipped = MagazineCoverView.debugAlbumComposition;
+  setUpAll(() {
+    MagazineCoverView.debugAlbumComposition = switch (_albumComposition) {
+      'crop' => AlbumComposition.fullBleedCrop,
+      'canvas' => AlbumComposition.extendedCanvas,
+      'adaptive' => AlbumComposition.adaptive,
+      _ => shipped,
+    };
+  });
+  tearDownAll(() => MagazineCoverView.debugAlbumComposition = shipped);
 
   final skip = _realArt.isEmpty
       ? 'needs --dart-define=SONUS_REAL_ART=<private folder>'
