@@ -26,67 +26,6 @@ abstract final class MagazineCoverColors {
   };
 }
 
-/// How a Song cover frames its artwork (cover revision comparison).
-enum SongArtworkFit {
-  /// The approved layout: the artwork fills its band, cropped.
-  cover,
-
-  /// The whole artwork, on the cover's ink.
-  contain,
-
-  /// The whole artwork over a darkened blur of itself.
-  containOverBackdrop,
-
-  /// At most a limited share of the artwork's height cropped
-  /// ([CoverRevision.limitedCropShown] stays visible); the remaining width
-  /// shows a darkened blur of itself.
-  limitedCrop,
-}
-
-/// How an Album cover's square sits on its blurred backdrop.
-enum AlbumArtworkBlend {
-  /// The approved layout: the blur fills the artwork's band only.
-  band,
-
-  /// The blur fills the whole cover, darkening towards the text; the
-  /// square casts a soft shadow into it.
-  integrated,
-
-  /// As [integrated], and the square's outermost edge dissolves into the
-  /// blur.
-  feathered,
-}
-
-/// A Song / Album layout revision under comparison. The defaults are the
-/// approved layout.
-@visibleForTesting
-@immutable
-class CoverRevision {
-  const CoverRevision({
-    this.songFit = SongArtworkFit.cover,
-    this.limitedCropShown = 0.8,
-    this.compact = false,
-    this.albumArtLed = false,
-    this.albumArtShare = 0.46,
-    this.albumBlend = AlbumArtworkBlend.band,
-  });
-
-  final SongArtworkFit songFit;
-
-  /// The least share of the artwork's height a limited crop keeps.
-  final double limitedCropShown;
-
-  /// Tighter gaps in the lower editorial area and the facts on one line.
-  final bool compact;
-
-  /// The Album title gives up size (two lines or fewer, never shortened)
-  /// before the artwork shrinks below [albumArtShare] of the cover.
-  final bool albumArtLed;
-  final double albumArtShare;
-
-  final AlbumArtworkBlend albumBlend;
-}
-
 /// The layout a cover chose, for tests and the review renders.
 @immutable
 class MagazineCoverLayout {
@@ -212,12 +151,9 @@ class MagazineCoverView extends StatefulWidget {
   /// Below this width side lines are not shown (L3).
   static const double sideLineMinWidth = 340;
 
-  /// Test-only: a Song / Album layout revision under comparison (App
-  /// Update 1.4, cover revision of 2026-12-05). Null draws the approved
-  /// layout; the comparison renders set it. Removed once a revision is
-  /// approved.
-  @visibleForTesting
-  static CoverRevision? debugRevision;
+  /// The share of an Album cover its whole square artwork aims for (cover
+  /// revision A4, approved 2026-12-05); the title gives up size first.
+  static const double albumArtShare = 0.54;
 
   /// The image a cover draws for [path]: decoded once at the screen's
   /// longest side (at most 2048 px), whatever the composition.
@@ -428,17 +364,11 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
     final u = plan.unit;
     final release = plan.composition == _Composition.release;
     final cinematic = plan.composition == _Composition.immersive;
-    final base = release && _analysis != null
-        ? Color.lerp(_analysis!.baseColor, Colors.black, 0.62)!
-        : MagazineCoverColors.ink;
+    const base = MagazineCoverColors.ink;
     final artHeight = plan.artHeight;
-    final revision = plan.revision;
-    // Revision under comparison: the Album's blur fills the whole cover.
-    final integrated =
-        release && art != null && revision.albumBlend != AlbumArtworkBlend.band;
-    final songFit = cinematic && art != null
-        ? revision.songFit
-        : SongArtworkFit.cover;
+    // The Album's blur fills the whole cover behind its whole square
+    // (cover revision A4, approved 2026-12-05).
+    final integrated = release && art != null;
 
     final artBlock = SizedBox(
       height: artHeight,
@@ -446,25 +376,11 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
         fit: StackFit.expand,
         children: [
           if (integrated)
-            _FramedSquare(
-              path: art,
-              feathered: revision.albumBlend == AlbumArtworkBlend.feathered,
-            )
-          else if (songFit != SongArtworkFit.cover) ...[
-            if (songFit != SongArtworkFit.contain)
-              _Backdrop(path: art!, dim: 0.5),
-            if (songFit == SongArtworkFit.limitedCrop)
-              _LimitedCrop(path: art!, shown: revision.limitedCropShown)
-            else
-              _Artwork(
-                path: art!,
-                fit: BoxFit.contain,
-                fallback: const SizedBox.shrink(),
-              ),
-          ] else if (art != null && release) ...[
-            // The whole square cover over a restrained, darkened blur of
-            // itself in place of plain side panels (device review
-            // 2026-12-05). The artwork itself is drawn untouched.
+            _FramedSquare(path: art)
+          else if (cinematic && art != null) ...[
+            // The Song's whole artwork, uncropped and untouched, over a
+            // darkened blur of itself in place of side panels (cover
+            // revision S3, approved 2026-12-05).
             _Backdrop(path: art, dim: 0.5),
             _Artwork(
               path: art,
@@ -528,14 +444,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
               stops: [0, artFraction * 0.7, artFraction, 1],
             ),
           )
-        : BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [base, MagazineCoverColors.ink],
-              stops: const [0.45, 1],
-            ),
-          );
+        : const BoxDecoration(color: MagazineCoverColors.ink);
     final content = DecoratedBox(
       decoration: field,
       // The text scrolls above the pager's controls, never beneath them.
@@ -785,7 +694,6 @@ class _CoverPlan {
     required this.ruleGap,
     required this.hasAction,
     required this.layout,
-    required this.revision,
     required this.gaps,
   });
 
@@ -811,7 +719,6 @@ class _CoverPlan {
   final double artHeight;
   final double ruleGap;
   final bool hasAction;
-  final CoverRevision revision;
   final _Gaps gaps;
 
   static const double ruleThickness = 1.5;
@@ -863,11 +770,11 @@ class _CoverPlan {
       math.min(textScale, MagazineCoverView.largeTextScale),
     );
     final u = (size.width / 393).clamp(0.75, 1.2);
-    final revision = MagazineCoverView.debugRevision ?? const CoverRevision();
+    // Song and Album: the tighter editorial rhythm of cover revisions S3
+    // and A4 (approved 2026-12-05).
     final compact =
-        revision.compact &&
         (composition == _Composition.release ||
-            composition == _Composition.immersive);
+        composition == _Composition.immersive);
     final gaps = _Gaps(u, compact: compact);
     final inset = 20 * u;
     final maxWidth = math.max(1.0, size.width - inset * 2);
@@ -1094,12 +1001,14 @@ class _CoverPlan {
         lowerHeight = measureLower(fit.height);
       }
     }
-    // Revision under comparison: the Album's title likewise gives up size
-    // (two lines or fewer, never shortened, never below
-    // [songArtworkLedMinStep]) before its square shrinks below
-    // [CoverRevision.albumArtShare] of the cover.
-    if (composition == _Composition.release && revision.albumArtLed && !large) {
-      final target = math.min(size.width, size.height * revision.albumArtShare);
+    // The Album's title likewise gives up size (two lines or fewer, never
+    // shortened, never below [songArtworkLedMinStep]) before its square
+    // shrinks below [MagazineCoverView.albumArtShare] of the cover.
+    if (composition == _Composition.release && !large) {
+      final target = math.min(
+        size.width,
+        size.height * MagazineCoverView.albumArtShare,
+      );
       double artRoom(double lower) =>
           size.height - bottomReserve - bottomGap - lower - gaps.spacer;
       final floor = MagazineCoverView.songArtworkLedMinStep * u;
@@ -1201,7 +1110,6 @@ class _CoverPlan {
       artHeight: artHeight,
       ruleGap: gaps.rule,
       hasAction: hasAction,
-      revision: revision,
       gaps: gaps,
       layout: MagazineCoverLayout(
         stacked: stacked,
@@ -1342,7 +1250,7 @@ class _CoverPlan {
 }
 
 /// The lower editorial area's vertical rhythm, shared by the measurement
-/// and the drawing. [compact] is the revision under comparison: tighter
+/// and the drawing. [compact] (Song and Album, covers S3 and A4): tighter
 /// gaps, and the facts on one line.
 class _Gaps {
   _Gaps(double u, {required this.compact})
@@ -1448,43 +1356,13 @@ class _PlacedPortrait extends StatelessWidget {
   }
 }
 
-/// Revision under comparison: the Song's artwork with at most `1 - shown`
-/// of its height cropped; the band's remaining width shows the blur behind
-/// it, into which the picture's side edges fade.
-class _LimitedCrop extends StatelessWidget {
-  const _LimitedCrop({required this.path, required this.shown});
-
-  final String path;
-  final double shown;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = math.min(
-        constraints.maxWidth,
-        constraints.maxHeight / shown,
-      );
-      final picture = _Artwork(path: path, fallback: const SizedBox.shrink());
-      final narrower = width < constraints.maxWidth - 1;
-      return Center(
-        child: SizedBox(
-          width: width,
-          height: constraints.maxHeight,
-          child: narrower ? _Feather(edge: 0.06, child: picture) : picture,
-        ),
-      );
-    },
-  );
-}
-
-/// Revision under comparison: the Album's whole square artwork, centred
-/// in its band, casting a soft shadow into the blur that fills the cover;
-/// [feathered] dissolves its outermost edge into that blur.
+/// The Album's whole square artwork, centred in its band and drawn
+/// untouched (never blurred or feathered), casting a soft shadow into the
+/// blur that fills the cover (cover revision A4).
 class _FramedSquare extends StatelessWidget {
-  const _FramedSquare({required this.path, required this.feathered});
+  const _FramedSquare({required this.path});
 
   final String path;
-  final bool feathered;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -1499,74 +1377,22 @@ class _FramedSquare extends StatelessWidget {
         alignment: Alignment.bottomCenter,
         child: SizedBox.square(
           dimension: side,
-          child: feathered
-              ? _Feather(edge: 0.05, vertical: true, child: picture)
-              : DecoratedBox(
-                  decoration: const BoxDecoration(
-                    boxShadow: [
-                      BoxShadow(
-                        color: Color(0x99000000),
-                        blurRadius: 28,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
-                  child: picture,
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x99000000),
+                  blurRadius: 28,
+                  spreadRadius: 2,
                 ),
+              ],
+            ),
+            child: picture,
+          ),
         ),
       );
     },
   );
-}
-
-/// Fades [child]'s side edges (and, when [vertical], its top and bottom)
-/// out over [edge] of its size.
-class _Feather extends StatelessWidget {
-  const _Feather({
-    required this.edge,
-    required this.child,
-    this.vertical = false,
-  });
-
-  final double edge;
-  final bool vertical;
-  final Widget child;
-
-  static Shader _ramp(
-    Rect bounds,
-    double edge,
-    Alignment begin,
-    Alignment end,
-  ) => LinearGradient(
-    begin: begin,
-    end: end,
-    colors: const [
-      Color(0x00FFFFFF),
-      Color(0xFFFFFFFF),
-      Color(0xFFFFFFFF),
-      Color(0x00FFFFFF),
-    ],
-    stops: [0, edge, 1 - edge, 1],
-  ).createShader(bounds);
-
-  @override
-  Widget build(BuildContext context) {
-    Widget result = ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (bounds) =>
-          _ramp(bounds, edge, Alignment.centerLeft, Alignment.centerRight),
-      child: child,
-    );
-    if (vertical) {
-      result = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (bounds) =>
-            _ramp(bounds, edge, Alignment.topCenter, Alignment.bottomCenter),
-        child: result,
-      );
-    }
-    return RepaintBoundary(child: result);
-  }
 }
 
 /// A restrained blur of the artwork, darkened by [dim]: decoded tiny and

@@ -617,196 +617,104 @@ void main() {
     );
   });
 
-  // ------------------------------------------------ cover revision (12-05)
+  // ------------------------------------------- selected covers (12-05)
   //
-  // The Song and Album revisions under comparison, after the S26 Ultra
-  // screenshots of preview 2: each variant drawn through the real pager at
-  // the in-page size, with the same copy. The approved layout is the first
-  // column. Nothing here changes what production draws.
+  // The Song (S3: whole artwork over a blur of itself) and Album (A4:
+  // whole square at 54 % over a blur filling the cover) revisions approved
+  // on 2026-12-05, drawn through the real pager at the S26 in-page size
+  // with the comparison's cases. The comparison boards (C01, C02) are kept
+  // in the private review folder for reference.
 
   const s26 = _Device('S26 384×504', Size(384, 504), 2.8125);
   const s26Text = _Device('S26 · text 2.0', Size(384, 504), 2.8125, 2.0);
   const narrow420 = _Device('320×420', Size(320, 420), 2.0);
 
-  Future<ui.Image> revised(
+  Future<List<List<BoardCell>>> selected(
     WidgetTester tester,
-    String caption,
-    MagazineIssueSnapshot issue,
-    CoverRevision? revision, {
-    _Device device = s26,
-  }) async {
-    MagazineCoverView.debugRevision = revision;
-    addTearDown(() => MagazineCoverView.debugRevision = null);
-    final (image, layout) = await render(
-      tester,
-      caption,
-      issue,
-      device: device,
-    );
-    expect(layout.nameEllipsized, isFalse, reason: caption);
-    MagazineCoverView.debugRevision = null;
-    final file = caption
-        .toLowerCase()
-        .replaceAll(RegExp('[^a-z0-9]+'), '_')
-        .replaceAll(RegExp(r'^_|_$'), '');
-    await save('revision/$file.png', image, tester);
-    return image;
+    String template,
+    List<(String, MagazineIssueSnapshot, _Device)> cases,
+  ) async {
+    final cells = <BoardCell>[];
+    for (final (label, issue, device) in cases) {
+      final (image, layout) = await render(
+        tester,
+        '$template $label',
+        issue,
+        device: device,
+      );
+      expect(layout.nameEllipsized, isFalse, reason: '$template $label');
+      expect(layout.stacked, isTrue, reason: '$template $label');
+      final file = '${template}_$label'.toLowerCase().replaceAll(
+        RegExp('[^a-z0-9]+'),
+        '_',
+      );
+      await save('selected/$file.png', image, tester);
+      cells.add(BoardCell('$template · $label', image));
+    }
+    return [cells.sublist(0, 4), cells.sublist(4)];
   }
 
-  const compactCover = CoverRevision(compact: true);
-  const songVariants = <(String, CoverRevision?)>[
-    ('S0 approved (cover)', null),
-    ('S1 cover, tighter text', compactCover),
-    (
-      'S2 contain',
-      CoverRevision(songFit: SongArtworkFit.contain, compact: true),
-    ),
-    (
-      'S3 contain over blur',
-      CoverRevision(songFit: SongArtworkFit.containOverBackdrop, compact: true),
-    ),
-    (
-      'S4 limited crop ≤20 %',
-      CoverRevision(songFit: SongArtworkFit.limitedCrop, compact: true),
-    ),
-  ];
-
-  testWidgets('cover revision: Song framing comparison', (tester) async {
+  testWidgets('selected Song cover (S3) at the S26 in-page size', (
+    tester,
+  ) async {
     art = await _paintArtwork(tester);
-    final cases = <(String, CoverArt, String, _Device)>[
-      (
-        'medium title',
-        CoverArt.figureFull,
-        'Paper Satellites [Leak This Edition]',
-        s26,
-      ),
-      ('short title', CoverArt.figureFull, 'Glass Hour', s26),
+    MagazineIssueSnapshot song(CoverArt a, String title) =>
+        issueOf([songCover(a, title: title)]);
+    const medium = 'Paper Satellites [Leak This Edition]';
+    final rows = await selected(tester, 'song', [
+      ('medium title', song(CoverArt.figureFull, medium), s26),
+      ('short title', song(CoverArt.figureFull, 'Glass Hour'), s26),
       (
         'long title',
-        CoverArt.songNeon,
-        'Everything I Never Said Out Loud (Acoustic Version)',
+        song(
+          CoverArt.songNeon,
+          'Everything I Never Said Out Loud (Acoustic Version)',
+        ),
         s26,
       ),
-      ('bright artwork', CoverArt.bright, 'Paper Satellites', s26),
-      (
-        'type at the edges',
-        CoverArt.edgeType,
-        'Paper Satellites [Leak This Edition]',
-        s26,
-      ),
-      (
-        '320 dp',
-        CoverArt.figureFull,
-        'Paper Satellites [Leak This Edition]',
-        narrow420,
-      ),
-      (
-        'text 2.0',
-        CoverArt.figureFull,
-        'Paper Satellites [Leak This Edition]',
-        s26Text,
-      ),
-    ];
-    final rows = <List<BoardCell>>[];
-    for (final (label, artwork, title, device) in cases) {
-      final issue = issueOf([songCover(artwork, title: title)]);
-      rows.add([
-        for (final (name, revision) in songVariants)
-          BoardCell(
-            '$name · $label',
-            await revised(
-              tester,
-              '$name $label',
-              issue,
-              revision,
-              device: device,
-            ),
-          ),
-      ]);
-    }
+      ('bright artwork', song(CoverArt.bright, 'Paper Satellites'), s26),
+      ('type at the edges', song(CoverArt.edgeType, medium), s26),
+      ('320 dp', song(CoverArt.figureFull, medium), narrow420),
+      ('text 2.0', song(CoverArt.figureFull, medium), s26Text),
+    ]);
     await board(
       tester,
-      'C01_song_framing_comparison.png',
-      'Song cover · framing comparison at the S26 in-page size (384×504) · '
-          'stand-in artwork, fixture names',
+      'C03_song_selected_S3.png',
+      'Song cover · selected S3 (whole artwork over its blur) · S26 in-page '
+          'size · stand-in artwork, fixture names',
       rows,
       cellHeight: 760,
     );
   });
 
-  const albumVariants = <(String, CoverRevision?)>[
-    ('A0 approved', null),
-    (
-      'A1 larger square, tighter text',
-      CoverRevision(compact: true, albumArtLed: true),
-    ),
-    (
-      'A2 A1 + integrated blur',
-      CoverRevision(
-        compact: true,
-        albumArtLed: true,
-        albumBlend: AlbumArtworkBlend.integrated,
-      ),
-    ),
-    (
-      'A3 A2 + feathered edge',
-      CoverRevision(
-        compact: true,
-        albumArtLed: true,
-        albumBlend: AlbumArtworkBlend.feathered,
-      ),
-    ),
-    (
-      'A4 A2, square 54 %',
-      CoverRevision(
-        compact: true,
-        albumArtLed: true,
-        albumArtShare: 0.54,
-        albumBlend: AlbumArtworkBlend.integrated,
-      ),
-    ),
-  ];
-
-  testWidgets('cover revision: Album size and blending comparison', (
+  testWidgets('selected Album cover (A4) at the S26 in-page size', (
     tester,
   ) async {
     art = await _paintArtwork(tester);
-    final cases = <(String, CoverArt, String, _Device)>[
-      ('two-line title', CoverArt.figureSmall, 'So Close To Morning', s26),
-      ('short title', CoverArt.albumCharcoal, 'Nightglass', s26),
+    MagazineIssueSnapshot album(CoverArt a, String title) =>
+        issueOf([albumCover(a, title: title)]);
+    final rows = await selected(tester, 'album', [
       (
-        'long title',
-        CoverArt.albumCharcoal,
-        'Live at the Örebro Konserthus',
+        'two-line title',
+        album(CoverArt.figureSmall, 'So Close To Morning'),
         s26,
       ),
-      ('busy artwork', CoverArt.busy, 'Kaleidoscope', s26),
-      ('type at the edges', CoverArt.edgeType, 'Northern Atlas', s26),
-      ('320 dp', CoverArt.figureSmall, 'So Close To Morning', narrow420),
-      ('text 2.0', CoverArt.figureSmall, 'So Close To Morning', s26Text),
-    ];
-    final rows = <List<BoardCell>>[];
-    for (final (label, artwork, title, device) in cases) {
-      final issue = issueOf([albumCover(artwork, title: title)]);
-      rows.add([
-        for (final (name, revision) in albumVariants)
-          BoardCell(
-            '$name · $label',
-            await revised(
-              tester,
-              '$name $label',
-              issue,
-              revision,
-              device: device,
-            ),
-          ),
-      ]);
-    }
+      ('short title', album(CoverArt.albumCharcoal, 'Nightglass'), s26),
+      (
+        'long title',
+        album(CoverArt.albumCharcoal, 'Live at the Örebro Konserthus'),
+        s26,
+      ),
+      ('busy artwork', album(CoverArt.busy, 'Kaleidoscope'), s26),
+      ('type at the edges', album(CoverArt.edgeType, 'Northern Atlas'), s26),
+      ('320 dp', album(CoverArt.figureSmall, 'So Close To Morning'), narrow420),
+      ('text 2.0', album(CoverArt.figureSmall, 'So Close To Morning'), s26Text),
+    ]);
     await board(
       tester,
-      'C02_album_size_and_blend_comparison.png',
-      'Album cover · size and blending comparison at the S26 in-page size '
-          '(384×504) · stand-in artwork, fixture names',
+      'C04_album_selected_A4.png',
+      'Album cover · selected A4 (square at 54 % over its blur) · S26 '
+          'in-page size · stand-in artwork, fixture names',
       rows,
       cellHeight: 760,
     );

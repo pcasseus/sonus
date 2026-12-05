@@ -267,17 +267,28 @@ void main() {
       expect(find.byType(Image), findsNothing);
     });
 
-    testWidgets('artwork is shown as it is: cropped for Artist and Song, '
-        'whole for Album', (tester) async {
+    testWidgets('artwork is shown as it is: whole and untouched for Song '
+        'and Album (covers S3 and A4, 2026-12-05)', (tester) async {
       Image artwork() =>
           tester.widget<Image>(find.byKey(MagazineCoverView.artworkKey));
-      await _pump(
+      final song = await _pump(
         tester,
         _copy(songCover(artworkPath: 'Z:/a.png')),
         artworkPath: 'Z:/a.png',
       );
-      expect(artwork().fit, BoxFit.cover);
-      expect(find.byKey(MagazineCoverView.backdropKey), findsNothing);
+      // S3: the whole artwork, uncropped, over a blur of itself.
+      expect(song.stacked, isTrue);
+      expect(artwork().fit, BoxFit.contain);
+      expect(artwork().color, isNull);
+      expect(artwork().colorBlendMode, isNull);
+      expect(find.byKey(MagazineCoverView.backdropKey), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: find.byKey(MagazineCoverView.artworkKey),
+          matching: find.byType(ImageFiltered),
+        ),
+        findsNothing,
+      );
       final album = await _pump(
         tester,
         _copy(albumCover(artworkPath: 'Z:/b.png')),
@@ -308,6 +319,51 @@ void main() {
       );
       expect(artwork.excludeFromSemantics, isTrue);
       expect(tester.widget<Image>(backdrop).excludeFromSemantics, isTrue);
+    });
+
+    testWidgets('Album A4: the whole square at about 54 % of the cover, '
+        'untouched, over a blur that fills the cover (2026-12-05)', (
+      tester,
+    ) async {
+      const size = Size(384, 504);
+      final layout = await _pump(
+        tester,
+        _copy(albumCover(artworkPath: 'Z:/b.png')),
+        artworkPath: 'Z:/b.png',
+        size: size,
+      );
+      final square = tester.getSize(find.byKey(MagazineCoverView.artworkKey));
+      expect(square.width, moreOrLessEquals(square.height, epsilon: 0.5));
+      // The title gives up size first: the square reaches the share, or the
+      // title is at the smallest step it may take (never shortened). This
+      // fixture carries every album fact, so it is the second case: still a
+      // far larger square than the approved layout's.
+      final floorStep = MagazineCoverView.releaseSteps.lastWhere(
+        (step) => step >= MagazineCoverView.songArtworkLedMinStep,
+      );
+      final share = size.height * MagazineCoverView.albumArtShare;
+      expect(
+        square.height >= share - 1 || layout.nameSize <= floorStep,
+        isTrue,
+        reason: 'square ${square.height}, title ${layout.nameSize}',
+      );
+      expect(layout.nameEllipsized, isFalse);
+      expect(square.height, greaterThan(size.height * 0.45));
+      // The square itself is never blurred or feathered...
+      final artwork = find.byKey(MagazineCoverView.artworkKey);
+      for (final type in [ImageFiltered, ShaderMask, BackdropFilter]) {
+        expect(
+          find.ancestor(of: artwork, matching: find.byType(type)),
+          findsNothing,
+          reason: '$type',
+        );
+      }
+      // ...while its blur fills the whole cover behind it.
+      final backdrop = tester.getSize(
+        find.byKey(MagazineCoverView.backdropKey),
+      );
+      expect(backdrop.width, moreOrLessEquals(size.width, epsilon: 0.5));
+      expect(backdrop.height, moreOrLessEquals(size.height, epsilon: 0.5));
     });
 
     testWidgets('Artist: the photo is set down so its eye line clears the '
