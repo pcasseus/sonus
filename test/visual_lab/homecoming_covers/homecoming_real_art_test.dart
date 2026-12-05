@@ -135,6 +135,10 @@ Future<void> _decode(ImageProvider provider) {
   return done.future;
 }
 
+String _rect(Rect r) =>
+    '${r.width.toStringAsFixed(1)}×${r.height.toStringAsFixed(1)} at '
+    '(${r.left.toStringAsFixed(1)}, ${r.top.toStringAsFixed(1)})';
+
 void main() {
   setUpAll(loadHomecomingTestFonts);
 
@@ -176,6 +180,9 @@ void main() {
         await _decode(
           MagazineCoverView.artworkProviderFor(art, device.size, device.ratio),
         );
+        // The blurred backdrop decodes the artwork tiny; without this the
+        // first cover of a run can be captured before it arrives.
+        await _decode(ResizeImage(FileImage(File(art)), width: 64));
       });
     }
     MagazineCoverLayout? layout;
@@ -219,7 +226,12 @@ void main() {
       await tester.pump();
     }
     expect(tester.takeException(), isNull, reason: c.label);
-    report.writeln('${c.board} · ${c.label} (${device.label}): $layout');
+    final artwork = find.byKey(MagazineCoverView.artworkKey);
+    final rect = artwork.evaluate().isEmpty ? null : tester.getRect(artwork);
+    report.writeln(
+      '${c.board} · ${c.label} (${device.label}): $layout'
+      '${rect == null ? '' : '; artwork ${_rect(rect)}'}',
+    );
     final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(_captureKey),
     );

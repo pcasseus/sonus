@@ -268,7 +268,7 @@ void main() {
     });
 
     testWidgets('artwork is shown as it is: whole and untouched for Song '
-        'and Album (covers S3 and A4, 2026-12-05)', (tester) async {
+        'and Album (covers S3 and A5, 2026-12-05)', (tester) async {
       Image artwork() =>
           tester.widget<Image>(find.byKey(MagazineCoverView.artworkKey));
       final song = await _pump(
@@ -321,49 +321,218 @@ void main() {
       expect(tester.widget<Image>(backdrop).excludeFromSemantics, isTrue);
     });
 
-    testWidgets('Album A4: the whole square at about 54 % of the cover, '
-        'untouched, over a blur that fills the cover (2026-12-05)', (
-      tester,
-    ) async {
-      const size = Size(384, 504);
+    testWidgets('Album A5: the whole square on the text edge, below the '
+        'issue line and clear of the text, untouched, over a blur that '
+        'fills the cover (2026-12-05)', (tester) async {
+      // The in-page cover as the brief gives it, and as the S26 Ultra draws
+      // it (516 dp visible above the pager's 56 dp controls).
+      for (final size in [const Size(384, 504), const Size(384, 572)]) {
+        final copy = _copy(albumCover(artworkPath: 'Z:/b.png'));
+        final layout = await _pump(
+          tester,
+          copy,
+          artworkPath: 'Z:/b.png',
+          size: size,
+        );
+        final square = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
+        expect(square.width, moreOrLessEquals(square.height, epsilon: 0.5));
+        // On the text's left edge, as the masthead and the text are.
+        final u = size.width / 393;
+        expect(square.left, moreOrLessEquals(20 * u, epsilon: 0.5));
+        // Below the issue line, which never lies on the artwork.
+        final issue = tester.getRect(find.text(copy.issueLine.toUpperCase()));
+        expect(square.top, greaterThanOrEqualTo(issue.bottom), reason: '$size');
+        // At least 16 dp of air above the kicker; no text covers it.
+        final kicker = tester.getRect(find.text(copy.kicker.toUpperCase()));
+        expect(kicker.top - square.bottom, greaterThanOrEqualTo(16));
+        // The title gives up size first: the square reaches (nearly) its
+        // share of the visible cover, or the title is at its floor.
+        final visible = size.height - 56;
+        final target = visible * MagazineCoverView.albumArtShare;
+        final floorStep = MagazineCoverView.releaseSteps.lastWhere(
+          (step) => step >= MagazineCoverView.songArtworkLedMinStep,
+        );
+        expect(
+          square.height >= target * 0.9 - 1 || layout.nameSize <= floorStep,
+          isTrue,
+          reason: '$size: square ${square.height}, title ${layout.nameSize}',
+        );
+        expect(square.height, lessThanOrEqualTo(target + 0.5));
+        expect(square.height, greaterThan(visible * 0.38), reason: '$size');
+        expect(layout.nameEllipsized, isFalse);
+        // The square itself is never blurred, feathered, faded or tinted...
+        final artwork = find.byKey(MagazineCoverView.artworkKey);
+        for (final type in [
+          ImageFiltered,
+          ShaderMask,
+          BackdropFilter,
+          Opacity,
+          ColorFiltered,
+        ]) {
+          expect(
+            find.ancestor(of: artwork, matching: find.byType(type)),
+            findsNothing,
+            reason: '$type',
+          );
+        }
+        final image = tester.widget<Image>(artwork);
+        expect(image.fit, BoxFit.contain);
+        expect(image.color, isNull);
+        expect(image.colorBlendMode, isNull);
+        // ...while its blur fills the whole cover behind it, and a blur of
+        // it glows from behind its edges (not around the picture itself).
+        final backdrop = tester.getSize(
+          find.byKey(MagazineCoverView.backdropKey),
+        );
+        expect(backdrop.width, moreOrLessEquals(size.width, epsilon: 0.5));
+        expect(backdrop.height, moreOrLessEquals(size.height, epsilon: 0.5));
+        final halo = find.byKey(
+          const ValueKey<String>('magazine-cover-album-halo'),
+        );
+        expect(halo, findsOneWidget);
+        expect(tester.getRect(halo), square);
+        expect(tester.widget<Image>(halo).excludeFromSemantics, isTrue);
+      }
+    });
+
+    testWidgets('Album A5: the masthead is solid gold, never blended into '
+        'the artwork', (tester) async {
       final layout = await _pump(
         tester,
         _copy(albumCover(artworkPath: 'Z:/b.png')),
         artworkPath: 'Z:/b.png',
-        size: size,
+        size: const Size(384, 572),
       );
-      final square = tester.getSize(find.byKey(MagazineCoverView.artworkKey));
-      expect(square.width, moreOrLessEquals(square.height, epsilon: 0.5));
-      // The title gives up size first: the square reaches the share, or the
-      // title is at the smallest step it may take (never shortened). This
-      // fixture carries every album fact, so it is the second case: still a
-      // far larger square than the approved layout's.
-      final floorStep = MagazineCoverView.releaseSteps.lastWhere(
-        (step) => step >= MagazineCoverView.songArtworkLedMinStep,
-      );
-      final share = size.height * MagazineCoverView.albumArtShare;
-      expect(
-        square.height >= share - 1 || layout.nameSize <= floorStep,
-        isTrue,
-        reason: 'square ${square.height}, title ${layout.nameSize}',
-      );
-      expect(layout.nameEllipsized, isFalse);
-      expect(square.height, greaterThan(size.height * 0.45));
-      // The square itself is never blurred or feathered...
-      final artwork = find.byKey(MagazineCoverView.artworkKey);
-      for (final type in [ImageFiltered, ShaderMask, BackdropFilter]) {
-        expect(
-          find.ancestor(of: artwork, matching: find.byType(type)),
-          findsNothing,
-          reason: '$type',
+      expect(layout.masthead, MastheadTreatment.overlaid);
+      final masthead = tester.widget<Text>(find.text('SONUS'));
+      expect(masthead.style?.foreground, isNull);
+      expect(masthead.style?.color, MagazineCoverColors.album);
+    });
+
+    testWidgets('Album A5: one size of square from album to album', (
+      tester,
+    ) async {
+      const size = Size(384, 572);
+      final sides = <double>[];
+      for (final title in ['So Close To What', 'locket deluxe', 'Nightglass']) {
+        await _pump(
+          tester,
+          _copy(albumCover(title: title, peak: null, artworkPath: 'Z:/b.png')),
+          artworkPath: 'Z:/b.png',
+          size: size,
+        );
+        sides.add(
+          tester.getSize(find.byKey(MagazineCoverView.artworkKey)).height,
         );
       }
-      // ...while its blur fills the whole cover behind it.
-      final backdrop = tester.getSize(
-        find.byKey(MagazineCoverView.backdropKey),
+      for (final side in sides) {
+        expect(
+          side,
+          moreOrLessEquals(sides.first, epsilon: 1),
+          reason: '$sides',
+        );
+      }
+    });
+
+    testWidgets('Album A5: real long titles stay whole, two lines, with every '
+        'fact on screen at rest in page; at text 2.0 the square stays '
+        'recognisable below the masthead', (tester) async {
+      for (final title in [
+        "It's Not That Deep (Unless You Want It To Be)",
+        'THERAPY AT THE CLUB',
+      ]) {
+        for (final size in [
+          const Size(384, 504),
+          const Size(384, 572),
+          const Size(320, 420),
+        ]) {
+          final copy = _copy(
+            albumCover(title: title, peak: 1, artworkPath: 'Z:/b.png'),
+          );
+          final layout = await _pump(
+            tester,
+            copy,
+            artworkPath: 'Z:/b.png',
+            size: size,
+          );
+          expect(tester.takeException(), isNull);
+          expect(layout.nameEllipsized, isFalse, reason: '$title $size');
+          // Narrow screens may take a third line (L1), never an ellipsis.
+          expect(
+            layout.nameLines,
+            lessThanOrEqualTo(size.width < 360 ? 3 : 2),
+            reason: '$title $size',
+          );
+          expect(find.text(title), findsOneWidget);
+          expect(copy.spokenSummary(), contains(title));
+          if (size.height >= 504) {
+            // Every fact on screen at rest, above the pager's controls.
+            for (final fact in [...copy.facts]) {
+              final line = find.textContaining(fact);
+              expect(line, findsOneWidget, reason: fact);
+              expect(
+                tester.getRect(line).bottom,
+                lessThanOrEqualTo(size.height - 56 + 0.5),
+                reason: '$title $size $fact',
+              );
+            }
+            final square = tester.getRect(
+              find.byKey(MagazineCoverView.artworkKey),
+            );
+            // Never below the documented floor (a shorter cover scrolls).
+            expect(
+              square.height,
+              greaterThanOrEqualTo(
+                MagazineCoverView.albumMinSquare * size.width / 393 - 0.5,
+              ),
+            );
+          }
+        }
+        final layout = await _pump(
+          tester,
+          _copy(albumCover(title: title, artworkPath: 'Z:/b.png')),
+          artworkPath: 'Z:/b.png',
+          size: const Size(384, 572),
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull);
+        expect(layout.nameEllipsized, isFalse);
+        final square = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
+        final masthead = tester.getRect(
+          find.ancestor(
+            of: find.text('SONUS'),
+            matching: find.byType(FittedBox),
+          ),
+        );
+        expect(square.height, greaterThanOrEqualTo(120));
+        expect(square.top, greaterThanOrEqualTo(masthead.bottom));
+      }
+    });
+
+    testWidgets('Album: one spoken summary, unchanged; artwork, halo and '
+        'backdrop are not announced', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final copy = _copy(albumCover(artworkPath: 'Z:/b.png'));
+      await _pump(
+        tester,
+        copy,
+        artworkPath: 'Z:/b.png',
+        size: const Size(384, 572),
       );
-      expect(backdrop.width, moreOrLessEquals(size.width, epsilon: 0.5));
-      expect(backdrop.height, moreOrLessEquals(size.height, epsilon: 0.5));
+      expect(find.semantics.byLabel(copy.spokenSummary()), findsOne);
+      expect(find.semantics.byLabel('SONUS'), findsNothing);
+      expect(find.semantics.byLabel(copy.name), findsNothing);
+      for (final key in [
+        MagazineCoverView.artworkKey,
+        MagazineCoverView.backdropKey,
+        const ValueKey<String>('magazine-cover-album-halo'),
+      ]) {
+        expect(
+          tester.widget<Image>(find.byKey(key)).excludeFromSemantics,
+          isTrue,
+        );
+      }
+      semantics.dispose();
     });
 
     testWidgets('Artist: the photo is set down so its eye line clears the '
