@@ -26,6 +26,33 @@ abstract final class MagazineCoverColors {
   };
 }
 
+/// How the Song and the Album covers draw their square artwork (App Update
+/// 1.4, after the user's direction 2026-12-05: never a floating tile inside
+/// the cover). One rule for both, so they read as one family with the
+/// Artist cover; see [frameCoverArtwork].
+enum ArtworkComposition {
+  /// The artwork fills the cover as the Artist's photo does, scaled just
+  /// enough to fill it: a little of its sides is cropped (centred, or
+  /// towards its measured focus), never its top or its subject.
+  fullBleedCrop,
+
+  /// The whole artwork at the cover's full width, never cropped, its top
+  /// (and any bottom) edge dissolving into the blur of itself that fills
+  /// the rest of the cover.
+  extendedCanvas,
+
+  /// Per artwork: [fullBleedCrop] when its framing is confidently measured
+  /// and the crop keeps its focus well inside the cover and above the
+  /// text; otherwise the safe, uncropped [extendedCanvas].
+  adaptive,
+}
+
+/// The Song cover's composition (see [ArtworkComposition]).
+typedef SongComposition = ArtworkComposition;
+
+/// The Album cover's composition (see [ArtworkComposition]).
+typedef AlbumComposition = ArtworkComposition;
+
 /// The layout a cover chose, for tests and the review renders.
 @immutable
 class MagazineCoverLayout {
@@ -68,10 +95,8 @@ class MagazineCoverLayout {
 ///   halo of itself over a blur that fills the cover, its figures in a
 ///   column beside it and its headline under the byline (cover revision S8,
 ///   2026-12-05);
-/// - Album: atmospheric and premium, the release artwork as the cover's
-///   picture at its full width, as the Artist's photo is, framed per
-///   artwork ([AlbumComposition], cover revision A7, 2026-12-05), its title
-///   and figures over a gradient;
+/// - Album: atmospheric and premium, the release artwork whole and uncropped
+///   above a field taken from its own colours;
 /// plus the Library and Welcome fallbacks.
 ///
 /// Artwork is shown as it is: only scrims are laid over it. Facts are never
@@ -132,6 +157,72 @@ class MagazineCoverView extends StatefulWidget {
   /// the stacked rule (facts on screen) goes smaller.
   static const double songArtworkLedMinStep = 36;
 
+  /// The Song's composition in production.
+  static const SongComposition songComposition = SongComposition.adaptive;
+
+  /// Overrides [songComposition] (the review lab and tests).
+  @visibleForTesting
+  static SongComposition? debugSongComposition;
+
+  /// How the Album cover frames its artwork (lab-selectable; the default is
+  /// the shipped composition, cover revision A7, 2026-12-05).
+  @visibleForTesting
+  static AlbumComposition debugAlbumComposition = AlbumComposition.adaptive;
+
+  /// The least share of an Album cover's visible height (above the pager's
+  /// controls) left open between the masthead and the text, so the artwork
+  /// reads as the cover's picture and not as a band behind the text: the
+  /// title gives up size first (never shortened).
+  static const double albumArtWindow = 0.24;
+
+  /// The open share at large text sizes (the cover stacks and scrolls):
+  /// enough of the picture shows at rest to recognise it, and the headline
+  /// still reads.
+  static const double albumLargeTextWindow = 0.12;
+
+  /// Unmeasured artwork whose subject the analysis places this low (as a
+  /// share of its height; a hint only, not trusted) sits as high as the
+  /// masthead rule allows, so more of its lower part clears the text.
+  static const double lowSubjectHint = 0.7;
+
+  /// The smallest step a Song title takes so its text leaves the upper
+  /// [songTextTop] of the cover to the artwork.
+  static const double songCompactMinStep = 30;
+
+  /// The Song's text starts no higher than this share of the visible cover
+  /// (above the pager's controls) where its title can give up size, as
+  /// the Artist's leaves its photo's upper half clear.
+  static const double songTextTop = 0.5;
+
+  /// Where the SONUS letters' ink ends, as a share of the masthead's box
+  /// from its top (measured on the device geometry: 0.885).
+  static const double mastheadInkBottom = 0.89;
+
+  /// Unmeasured artwork: the masthead's letters stand on at most this share
+  /// of the picture's top (hair or sky, above a subject's eyes).
+  static const double fallbackInkShare = 0.2;
+
+  /// Measured artwork: the letters stay at least this share of the picture
+  /// above its subject's focus, however quiet its top.
+  static const double focusClearance = 0.12;
+
+  /// The most a full-bleed Song artwork is enlarged past the cover's
+  /// width (so at most about 8 % of each side is cropped).
+  static const double songMaxCropScale = 1.2;
+
+  /// Unmeasured, the whole-artwork Song canvas sits no lower than this:
+  /// the letters still stand on this share of its top, so it meets the
+  /// masthead as the Artist's photo does.
+  static const double canvasLeastInkShare = 0.08;
+
+  /// How far a full-bleed Song crop moves from centred towards the
+  /// measured focus (a share of the way).
+  static const double focusBias = 0.5;
+
+  /// The most of a picture's height measured quiet artwork may set under
+  /// the masthead's letters.
+  static const double maxQuietShare = 0.45;
+
   /// Above this text scale the name stops growing and the cover stacks
   /// (L2).
   static const double largeTextScale = 1.3;
@@ -152,10 +243,6 @@ class MagazineCoverView extends StatefulWidget {
   /// lies on it.
   static const double familySquareTopShare = 0.35;
 
-  /// The space between a square artwork and the figure column beside it
-  /// (Song and Album), at unit 1.
-  static const double familyColumnGap = 14;
-
   /// The soft dark keyline under the solid masthead letters over artwork
   /// (Song and Album), in the 200 pt masthead's own units (about 4 dp a
   /// side on a phone).
@@ -171,21 +258,6 @@ class MagazineCoverView extends StatefulWidget {
 
   /// Below this width side lines are not shown (L3).
   static const double sideLineMinWidth = 340;
-
-  /// How the Album cover frames its artwork (lab-selectable; the default is
-  /// the shipped composition, cover revision A7, 2026-12-05).
-  @visibleForTesting
-  static AlbumComposition debugAlbumComposition = AlbumComposition.adaptive;
-
-  /// The least share of an Album cover's visible height (above the pager's
-  /// controls) left open between the masthead and the text, so the artwork
-  /// reads as the cover's picture and not as a band behind the text: the
-  /// title gives up size first (never shortened).
-  static const double albumArtWindow = 0.24;
-
-  /// The open share at large text sizes, where the text scrolls over the
-  /// artwork: enough of the picture shows at rest to recognise it.
-  static const double albumLargeTextWindow = 0.12;
 
   /// The image a cover draws for [path]: decoded once at the screen's
   /// longest side (at most 2048 px), whatever the composition.
@@ -392,6 +464,12 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
             top: plan.portraitTop(size.height),
             fallback: _Field(accent: _accent),
           )
+        else if (art != null && plan.canvas != null)
+          _CoverCanvas(
+            path: art,
+            frame: plan.canvas!,
+            band: size.height - widget.bottomReserve,
+          )
         else if (art != null)
           _Artwork(
             path: art,
@@ -400,14 +478,15 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           )
         else
           _Field(accent: _accent),
-        if (plan.composition == _Composition.portrait)
-          const _Vignette()
-        else if (plan.composition == _Composition.immersive)
-          const ColoredBox(color: Color(0x1F000000)),
+        if (plan.composition == _Composition.portrait) const _Vignette(),
+        // Over the Song's and the Album's artwork the solid letters carry
+        // their own darkening: the scrim stays light.
         _TopScrim(
           until: (plan.mastheadBottom + 24 * u) / size.height,
           strong:
-              plan.layout.masthead == MastheadTreatment.overlaid && art != null,
+              plan.layout.masthead == MastheadTreatment.overlaid &&
+              art != null &&
+              plan.canvas == null,
         ),
         IgnorePointer(
           child: DecoratedBox(
@@ -443,35 +522,23 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
   Widget _stacked(_CoverPlan plan, String? art) {
     final size = plan.size;
     final u = plan.unit;
-    final release = plan.composition == _Composition.release;
-    final cinematic = plan.composition == _Composition.immersive;
     const base = MagazineCoverColors.ink;
     final artHeight = plan.artHeight;
-    // The Album's artwork is the cover's picture, over a blur of itself
-    // that fills the cover (cover revision A7).
-    final integrated = release && art != null;
-    // The Song's whole artwork rests on a blur of itself that fills the
-    // cover, under its text too.
-    final song = cinematic && art != null;
+    // The Song's and the Album's artwork fills the artwork block over a
+    // blur of itself (large text: the text below scrolls).
+    final canvas = art != null && plan.canvas != null;
 
     final artBlock = SizedBox(
       height: artHeight,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (integrated)
+          if (canvas) ...[
+            _CoverCanvas(path: art, frame: plan.canvas!, band: artHeight),
             _TopScrim(
               until: (plan.mastheadBottom + 24 * u) / artHeight,
               strong: false,
-            )
-          else if (song) ...[
-            // The Song's scrim darkens only the blur around the masthead,
-            // never the artwork drawn over it.
-            _TopScrim(
-              until: (plan.mastheadBottom + 24 * u) / artHeight,
-              strong: plan.layout.masthead == MastheadTreatment.overlaid,
             ),
-            _FramedArtwork(path: art, rect: plan.songArt!),
           ] else if (art != null && plan.composition == _Composition.portrait)
             _PlacedPortrait(
               path: art,
@@ -485,7 +552,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
             )
           else
             _Field(accent: _accent),
-          if (!integrated && !song)
+          if (!canvas)
             _TopScrim(
               until: (plan.mastheadBottom + 24 * u) / artHeight,
               strong:
@@ -493,47 +560,27 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
                   art != null,
             ),
           // The artwork's lower edge meets the field below.
-          if (!integrated && !song)
-            IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [base.withValues(alpha: 0), base],
-                    stops: const [0.82, 1],
-                  ),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [base.withValues(alpha: 0), base],
+                  stops: const [0.82, 1],
                 ),
               ),
             ),
+          ),
           _issueLine(plan),
           _masthead(plan),
           ..._sideLines(plan),
-          if (song && plan.statsBeside)
-            Positioned(
-              left: plan.inset,
-              bottom: artHeight - plan.songArt!.bottom,
-              child: ExcludeSemantics(
-                child: _FigureColumn(
-                  stats: widget.copy.stats,
-                  accent: _accent,
-                  plan: plan,
-                  cellGap: _CoverPlan.songCellGap,
-                ),
-              ),
-            ),
         ],
       ),
     );
 
-    // The Album's text carries its own shade, which scrolls with it.
-    final field = integrated
-        ? const BoxDecoration()
-        : song
-        ? BoxDecoration(gradient: _songField(plan))
-        : const BoxDecoration(color: MagazineCoverColors.ink);
-    final content = DecoratedBox(
-      decoration: field,
+    return DecoratedBox(
+      decoration: const BoxDecoration(color: MagazineCoverColors.ink),
       // The text scrolls above the pager's controls, never beneath them.
       child: Column(
         children: [
@@ -550,27 +597,11 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
                     children: [
                       artBlock,
                       Expanded(child: SizedBox(height: plan.artGap)),
-                      if (integrated)
-                        _TextShade(
-                          rise: 84 * u,
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                              left: plan.inset,
-                              right: plan.inset,
-                              bottom: plan.bottomGap,
-                            ),
-                            child: _lowerBlock(plan),
-                          ),
-                        )
-                      else ...[
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: plan.inset,
-                          ),
-                          child: _lowerBlock(plan),
-                        ),
-                        SizedBox(height: plan.bottomGap),
-                      ],
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: plan.inset),
+                        child: _lowerBlock(plan),
+                      ),
+                      SizedBox(height: plan.bottomGap),
                     ],
                   ),
                 ),
@@ -580,39 +611,6 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           SizedBox(height: widget.bottomReserve),
         ],
       ),
-    );
-    if (!integrated && !song) return content;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        _Backdrop(path: art, dim: 0, sigma: integrated ? 28 : 18),
-        if (integrated) _AlbumArtwork(path: art, frame: plan.albumFrame!),
-        content,
-      ],
-    );
-  }
-
-  /// The Song's field over its blur: open around the artwork, so the blur
-  /// reads as the artwork's own light, and deepening under the text.
-  LinearGradient _songField(_CoverPlan plan) {
-    final h = plan.size.height;
-    final artBottom = (plan.songArt!.bottom / h).clamp(0.0, 1.0);
-    final textTop = ((plan.songArt!.bottom + plan.artGap) / h).clamp(
-      artBottom,
-      1.0,
-    );
-    final settled = (textTop + 0.12).clamp(textTop, 1.0);
-    return LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: const [
-        Color(0x66000000),
-        Color(0xA6000000),
-        Color(0xB8000000),
-        Color(0xE6000000),
-        Color(0xF0000000),
-      ],
-      stops: [0, artBottom * 0.6, textTop, settled, 1],
     );
   }
 
@@ -665,7 +663,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
     final overArt =
         !blended &&
         widget.artworkPath != null &&
-        (plan.songArt != null || plan.composition == _Composition.release);
+        plan.canvas != null;
     final style = HomecomingType.masthead.copyWith(fontSize: 200);
     final letters = Text(
       'SONUS',
@@ -768,7 +766,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
             ),
           ),
         ],
-        if (plan.rowStats.isNotEmpty && !plan.statsBeside) ...[
+        if (plan.rowStats.isNotEmpty) ...[
           SizedBox(height: plan.gaps.stats),
           ExcludeSemantics(
             child: _StatRow(stats: plan.rowStats, accent: _accent, plan: plan),
@@ -824,12 +822,10 @@ class _CoverPlan {
     required this.lowerHeight,
     required this.bottomGap,
     required this.artHeight,
-    required this.albumFrame,
     required this.rowStats,
     required this.lowerFacts,
     required this.artGap,
-    required this.songArt,
-    required this.statsBeside,
+    required this.canvas,
     required this.hasAction,
     required this.layout,
     required this.gaps,
@@ -856,10 +852,6 @@ class _CoverPlan {
   final double bottomGap;
   final double artHeight;
 
-  /// Where the Album draws its artwork (cover revision A7); null on other
-  /// covers.
-  final AlbumFrame? albumFrame;
-
   /// The figures and facts the lower block shows.
   final List<CoverStat> rowStats;
   final List<String> lowerFacts;
@@ -867,47 +859,24 @@ class _CoverPlan {
   /// The least space between the artwork and the text below it.
   final double artGap;
 
-  /// Where the Song's whole artwork is drawn (null on other covers).
-  final Rect? songArt;
+  /// Where the Song's or the Album's artwork is drawn over the cover
+  /// (null on other covers): see [frameCoverArtwork].
+  final ArtworkFrame? canvas;
 
-  /// The Song's figures stand beside its artwork, not in the lower block.
-  final bool statsBeside;
+  /// The Song's artwork (null on other covers).
+  Rect? get songArt =>
+      composition == _Composition.immersive ? canvas?.art : null;
+
   final bool hasAction;
   final _Gaps gaps;
 
   /// The space between the Song's artwork and its kicker, at unit 1.
   static const double songArtGap = 17;
 
-  /// The most of the Song's picture the masthead's box may cover.
-  static const double songMastheadOverlap = 0.27;
-
   /// The family rule's top for the Song's and the Album's square artwork.
   static double familySquareTop(double mastheadTop, double mastheadBottom) =>
       mastheadTop +
       MagazineCoverView.familySquareTopShare * (mastheadBottom - mastheadTop);
-
-  /// The widest square beside a figure column [column] wide: the cover's
-  /// width less the text inset, the family gap and the column (and any
-  /// [margin] on the square's far side).
-  static double besideColumn(
-    double width,
-    double inset,
-    double column,
-    double u, {
-    double margin = 0,
-  }) => width - inset - MagazineCoverView.familyColumnGap * u - column - margin;
-
-  /// The family square's side: as large as its band allows from [top] to
-  /// [bottom], never wider than [maxSide]. The Song sets it flush with the
-  /// right edge, the Album inset on the text's left edge (mirrored).
-  static double familySquareSide({
-    required double maxSide,
-    required double top,
-    required double bottom,
-  }) => math.max(0.0, math.min(maxSide, bottom - top));
-
-  /// The share of a Song cover its artwork aims for.
-  static const double songMinArtShare = 0.4;
 
   /// Where a portrait's top edge goes in a picture area [bottom] tall, so
   /// that its eye line ([MagazineCoverView.portraitEyeLine]) falls just
@@ -1077,21 +1046,6 @@ class _CoverPlan {
     // editorial area (device review 2026-12-05).
     final cinematic = composition == _Composition.immersive;
 
-    // The Song's figures stand in a column beside its artwork, under the
-    // masthead, when they fit there at normal text sizes: the lower block
-    // keeps four groups, as on the Artist cover, and the artwork the room.
-    final statsColumnWidth = cinematic && copy.stats.isNotEmpty
-        ? _figureColumnWidth(copy.stats, factStyle, u, scaler)
-        : 0.0;
-    final statsColumnHeight = cinematic && copy.stats.isNotEmpty
-        ? _figureColumnHeight(copy.stats, factStyle, u, scaler, songCellGap)
-        : 0.0;
-    var statsBeside =
-        cinematic &&
-        !large &&
-        copy.stats.isNotEmpty &&
-        besideColumn(size.width, inset, statsColumnWidth, u) >=
-            size.width * 0.5;
     // The lower block, measured with the drawing's styles.
     double measureLower(double nameHeight) {
       double h = 0;
@@ -1129,7 +1083,7 @@ class _CoverPlan {
               scaler,
             );
       }
-      if (rowStats.isNotEmpty && !statsBeside) {
+      if (rowStats.isNotEmpty) {
         h +=
             gaps.stats +
             _statRowHeight(rowStats, factStyle, maxWidth, u, scaler);
@@ -1165,8 +1119,10 @@ class _CoverPlan {
     final songTop = cinematic
         ? familySquareTop(mastheadTop, mastheadBottom)
         : 0.0;
-    final stacked =
-        composition == _Composition.release || cinematic || !fitsFullBleed;
+    // The Song and the Album are drawn full bleed, their text over the
+    // artwork as on the Artist cover; only large text stacks (and scrolls),
+    // or text too tall to stand below the masthead.
+    var stacked = (cinematic || release) ? large : !fitsFullBleed;
     // A stacked cover that would still scroll with its artwork at the
     // smallest height takes a smaller name step first (still whole, never
     // shortened), so the facts stay on screen at rest where possible.
@@ -1193,22 +1149,17 @@ class _CoverPlan {
         lowerHeight = measureLower(fit.height);
       }
     }
-    // Artwork-led: the Song's title gives up size (still two lines or
-    // fewer, never shortened, never below [songArtworkLedMinStep]) until the
-    // picture has [songMinArtShare] of the cover and is tall enough for the
-    // figure column beside it.
-    final columnNeed = statsColumnHeight + (mastheadBottom + 8 * u - songTop);
-    if (cinematic) {
-      double artRoom(double lower) =>
-          size.height - bottomReserve - bottomGap - lower - artGap;
-      final floor = MagazineCoverView.songArtworkLedMinStep * u;
-      final target = math.max(
-        size.height * songMinArtShare,
-        statsBeside ? columnNeed : 0.0,
-      );
-      while (artRoom(lowerHeight) - songTop < target) {
+    // The Song's title gives up size (two lines or fewer, never shortened,
+    // never below [MagazineCoverView.songCompactMinStep]) until its text
+    // leaves the upper [MagazineCoverView.songTextTop] of the cover to the
+    // artwork.
+    if (cinematic && !large) {
+      final floor = MagazineCoverView.songCompactMinStep * u;
+      final clearTo =
+          (size.height - bottomReserve) * MagazineCoverView.songTextTop;
+      while (size.height - bottomReserve - bottomGap - lowerHeight < clearTo) {
         final smaller = scaledSteps
-            .where((s) => s < fit.size && s >= floor)
+            .where((s) => s < fit.size && s >= floor - 0.01)
             .toList();
         if (smaller.isEmpty) break;
         final next = _fitName(
@@ -1224,10 +1175,9 @@ class _CoverPlan {
         lowerHeight = measureLower(fit.height);
       }
     }
-    // A7: the Album's artwork is the cover's picture (see
-    // [frameAlbumArtwork]); its figures share one row over the gradient,
-    // with the streams among them when all four fit on one line, so the
-    // lower block stays compact and the picture keeps its window.
+    // A7: the Album's figures share one row over the gradient, with the
+    // streams among them when all four fit on one line, so the lower block
+    // stays compact and the picture keeps its window.
     final visibleHeight = size.height - bottomReserve;
     var releaseArt = 0.0;
     if (release) {
@@ -1275,37 +1225,24 @@ class _CoverPlan {
           gaps = _Gaps.album(u, tight: true);
           lowerHeight = measureLower(fit.height);
         }
+        // Text too tall to stand below the masthead stacks and scrolls.
+        stacked = window(lowerHeight) < 8 * u;
       }
-      // The band above the text holds the issue line and the masthead; the
-      // text sits at the foot of the cover (or, too tall, scrolls from
-      // just below the large-text window).
+      // Stacked, the artwork block holds the issue line, the masthead and
+      // a window of the picture; the text follows (and scrolls).
       final atRest = visibleHeight - bottomGap - lowerHeight - gaps.spacer;
       releaseArt = math.max(
         atRest,
         mastheadBottom +
-            (large
-                ? visibleHeight * MagazineCoverView.albumLargeTextWindow
-                : 8 * u),
+            visibleHeight * MagazineCoverView.albumLargeTextWindow,
       );
     }
     final nameStyle = nameBase.copyWith(fontSize: fit.size);
     // A stacked cover gives up artwork height before it scrolls: every fact
     // stays on screen at rest when the artwork can shrink to just below the
     // masthead and still make room (complete facts without clipping).
-    var roomForArt =
+    final roomForArt =
         size.height - bottomReserve - bottomGap - lowerHeight - artGap;
-    final songMaxSide = statsBeside
-        ? besideColumn(size.width, inset, statsColumnWidth, u)
-        : size.width;
-    if (statsBeside &&
-        math.min(songMaxSide, roomForArt - songTop) < columnNeed) {
-      // No room for the column beside the artwork: the figures go back
-      // into the lower block.
-      statsBeside = false;
-      lowerHeight = measureLower(fit.height);
-      roomForArt =
-          size.height - bottomReserve - bottomGap - lowerHeight - artGap;
-    }
     final preferredArt = cinematic
         ? size.height
         : math.max(mastheadBottom + 40 * u, size.height * (large ? 0.3 : 0.42));
@@ -1321,42 +1258,35 @@ class _CoverPlan {
         ? math.max(math.min(preferredArt, roomForArt), minArt)
         : preferredArt;
 
-    // The Song's whole square artwork.
-    Rect? songArt;
-    if (cinematic) {
-      // Flush with the cover's right edge; the column it leaves on the left,
-      // under the masthead, carries the side line.
-      // A short cover rises toward the top edge, under more of the
-      // masthead, before its picture falls below [songMinArtShare] of the
-      // visible cover.
-      final short =
-          (size.height - bottomReserve) * songMinArtShare -
-          (artHeight - songTop);
-      var top = !large && short > 0 ? math.max(0.0, songTop - short) : songTop;
-      double sideAt(double t) => familySquareSide(
-        maxSide: statsBeside ? songMaxSide : size.width,
-        top: t,
-        bottom: artHeight,
+    // The Song's and the Album's artwork (App Update 1.4): drawn over the
+    // whole cover, never a tile inside it, by one rule (see
+    // [frameCoverArtwork]).
+    ArtworkFrame? canvas;
+    if (cinematic || release) {
+      // The band the artwork fills: the visible cover, or on a stacked
+      // (large text) cover its artwork block.
+      final band = stacked ? artHeight : size.height - bottomReserve;
+      canvas = frameCoverArtwork(
+        width: size.width,
+        band: band,
+        clearLine:
+            mastheadTop +
+            MagazineCoverView.mastheadInkBottom *
+                (mastheadBottom - mastheadTop) +
+            4 * u,
+        textTop: band - bottomGap - lowerHeight,
+        framing: analysis?.framing ?? ArtworkFraming.unknown,
+        composition: stacked
+            ? ArtworkComposition.extendedCanvas
+            : cinematic
+            ? MagazineCoverView.debugSongComposition ??
+                  MagazineCoverView.songComposition
+            : MagazineCoverView.debugAlbumComposition,
+        stacked: stacked,
+        unit: u,
       );
-      // Face clearance (the Song's eye line): the masthead's box covers at
-      // most [songMastheadOverlap] of the picture, so the letters stay on
-      // hair or sky above the eyes. Only a crowded short cover, whose
-      // picture would otherwise shrink below half the width, keeps the
-      // lift instead.
-      var clearTop = top;
-      for (var i = 0; i < 4; i++) {
-        final clear = mastheadBottom - sideAt(clearTop) * songMastheadOverlap;
-        if (clearTop >= clear) break;
-        clearTop = math.min(songTop, clear);
-      }
-      if (clearTop == top || sideAt(clearTop) >= size.width * 0.5) {
-        top = clearTop;
-      }
-      final side = sideAt(top);
-      // The top stays on the family line; any room to spare goes to the
-      // gap above the kicker.
-      songArt = Rect.fromLTWH(size.width - side, top, side, side);
     }
+    final songArt = cinematic ? canvas?.art : null;
 
     // The Song's and the Album's mastheads are always solid, with letter-local darkening
     // over its artwork (family rule with the Album, 2026-12-05).
@@ -1394,7 +1324,6 @@ class _CoverPlan {
         (text != null && _SideLine.widthOf(text, u) + 10 * u <= free);
     final left =
         sideAllowed &&
-        !statsBeside &&
         leftRoom &&
         besideArt(copy.leftSideLine, (songArt?.left ?? 0) - inset) &&
         copy.leftSideLine != null &&
@@ -1433,28 +1362,13 @@ class _CoverPlan {
               bylineStyle: bylineStyle,
               editorialStyle: editorialStyle,
               factStyle: factStyle,
-              rowStats: statsBeside ? const [] : rowStats,
+              rowStats: rowStats,
               lowerFacts: lowerFacts,
               action: hasAction && copy.action != null,
               textScale: textScale,
             ),
           )
         : 0.0;
-
-    // The Album's artwork, framed against where its text starts at rest.
-    final albumFrame = release
-        ? frameAlbumArtwork(
-            visible: Size(size.width, visibleHeight),
-            mastheadBottom: mastheadBottom,
-            textTop: math.max(
-              artHeight + gapAbove + foldPush,
-              visibleHeight - bottomGap - lowerHeight,
-            ),
-            framing: analysis?.framing ?? ArtworkFraming.unknown,
-            composition: MagazineCoverView.debugAlbumComposition,
-            unit: u,
-          )
-        : null;
 
     return _CoverPlan._(
       size: size,
@@ -1477,12 +1391,10 @@ class _CoverPlan {
       lowerHeight: lowerHeight,
       bottomGap: bottomGap,
       artHeight: artHeight,
-      albumFrame: albumFrame,
       rowStats: rowStats,
       lowerFacts: lowerFacts,
       artGap: gapAbove + foldPush,
-      songArt: songArt,
-      statsBeside: statsBeside,
+      canvas: canvas,
       hasAction: hasAction,
       gaps: gaps,
       layout: MagazineCoverLayout(
@@ -1786,51 +1698,6 @@ class _CoverPlan {
     }
     return runs;
   }
-
-  /// The figure column beside a square artwork (Song and Album): one
-  /// cell per figure, a short hairline between, [cellGap] above and below
-  /// it (at unit 1).
-  static const double songCellGap = 7;
-
-  static double _figureColumnWidth(
-    List<CoverStat> stats,
-    TextStyle fact,
-    double u,
-    TextScaler scaler,
-  ) {
-    final value = statValueStyle(fact, Colors.white, u);
-    final label = statLabelStyle(fact, u);
-    var widest = 0.0;
-    for (final stat in stats) {
-      widest = math.max(
-        widest,
-        math.max(
-          _width(stat.value, value, scaler),
-          _width(stat.label, label, scaler),
-        ),
-      );
-    }
-    return widest.ceilToDouble() + 2;
-  }
-
-  static double _figureColumnHeight(
-    List<CoverStat> stats,
-    TextStyle fact,
-    double u,
-    TextScaler scaler,
-    double cellGap,
-  ) {
-    final value = statValueStyle(fact, Colors.white, u);
-    final label = statLabelStyle(fact, u);
-    var h = 0.0;
-    for (final (i, stat) in stats.indexed) {
-      if (i > 0) h += cellGap * u * 2 + 1;
-      h +=
-          _height(stat.value, value, double.infinity, scaler) +
-          _height(stat.label, label, double.infinity, scaler);
-    }
-    return h + 2;
-  }
 }
 
 /// The lower editorial area's vertical rhythm, shared by the measurement
@@ -1967,178 +1834,83 @@ class _PlacedPortrait extends StatelessWidget {
   }
 }
 
-/// A whole square artwork at [rect] in its band (the Song's, cover
-/// revision S8). The picture is
-/// drawn untouched (never blurred, feathered or tinted). Behind it, a blur
-/// of the same artwork at the same place glows out past its edges, so the
-/// square sits in its own atmosphere rather than on it, and a soft shadow
-/// gives it depth without a hard ledge.
-class _FramedArtwork extends StatelessWidget {
-  const _FramedArtwork({required this.path, required this.rect});
+/// The Song's and the Album's artwork over the cover (App Update 1.4): the
+/// picture at [ArtworkFrame.art] - whole ([ArtworkComposition.extendedCanvas])
+/// or filling the cover with a little of its sides cropped
+/// ([ArtworkComposition.fullBleedCrop]) - never blurred, tinted or
+/// distorted. Where it does not reach an edge of its [band], the blur of the
+/// same artwork fills the rest and the picture's edge dissolves into it, so
+/// no boundary shows. One blur and one gradient mask at most: no more
+/// effect layers than the framed square it replaces (blur and halo).
+class _CoverCanvas extends StatelessWidget {
+  const _CoverCanvas({
+    required this.path,
+    required this.frame,
+    required this.band,
+  });
 
   final String path;
-  final Rect rect;
-
-  static const ValueKey<String> haloKey = ValueKey<String>(
-    'magazine-cover-album-halo',
-  );
-
-  @override
-  Widget build(BuildContext context) => Positioned.fromRect(
-    rect: rect,
-    child: Stack(
-      clipBehavior: Clip.none,
-      fit: StackFit.expand,
-      children: [
-        IgnorePointer(
-          child: RepaintBoundary(
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(
-                sigmaX: 28,
-                sigmaY: 28,
-                tileMode: TileMode.decal,
-              ),
-              child: Image(
-                key: haloKey,
-                image: MagazineCoverView.backdropProvider(path),
-                fit: BoxFit.fill,
-                filterQuality: FilterQuality.low,
-                gaplessPlayback: true,
-                excludeFromSemantics: true,
-                errorBuilder: (context, error, stackTrace) =>
-                    const SizedBox.shrink(),
-              ),
-            ),
-          ),
-        ),
-        DecoratedBox(
-          decoration: const BoxDecoration(
-            boxShadow: [BoxShadow(color: Color(0x4D000000), blurRadius: 24)],
-          ),
-          child: _Artwork(
-            path: path,
-            fit: BoxFit.contain,
-            fallback: const SizedBox.shrink(),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-/// The Album's artwork as the cover's picture (cover revision A7): the
-/// whole square at [AlbumFrame.art], drawn untouched (never blurred or
-/// tinted, never distorted), each edge that lies inside the cover
-/// dissolving into the blur of itself behind it, so no square boundary
-/// shows. One mask layer, no image filter of its own.
-class _AlbumArtwork extends StatelessWidget {
-  const _AlbumArtwork({required this.path, required this.frame});
-
-  final String path;
-  final AlbumFrame frame;
+  final ArtworkFrame frame;
+  final double band;
 
   @override
   Widget build(BuildContext context) {
-    final picture = _Artwork(
+    final rect = frame.art;
+    final fadeTop = frame.fadeTop;
+    final fadeBottom = frame.fadeBottom;
+    final cropped = rect.width > rect.height + 0.5 || rect.left < -0.5;
+    Widget picture = _Artwork(
       path: path,
-      // Square artwork fills its square either way; anything else is
-      // shown whole on the uncropped canvas and filled on the crop.
-      fit: frame.composition == AlbumComposition.fullBleedCrop
-          ? BoxFit.cover
-          : BoxFit.contain,
+      fit: cropped ? BoxFit.cover : BoxFit.contain,
       fallback: const SizedBox.shrink(),
     );
-    final mask = frame.mask;
-    return Positioned.fromRect(
-      rect: frame.art,
-      child: RepaintBoundary(
-        child: mask == null
-            ? picture
-            : ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: mask.createShader,
-                child: picture,
-              ),
-      ),
-    );
-  }
-}
-
-/// The shade the Album's text reads on, as the Artist's: rising [rise]
-/// above the text from clear to dark, then deepening to its foot. Part of
-/// the text, so it scrolls with it at large text sizes.
-class _TextShade extends StatelessWidget {
-  const _TextShade({required this.rise, required this.child});
-
-  final double rise;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    clipBehavior: Clip.none,
-    fit: StackFit.passthrough,
-    children: [
-      // One gradient from the rise to the foot (two boxes would leave a
-      // light seam where they meet).
-      Positioned(
-        left: 0,
-        right: 0,
-        top: -rise,
-        bottom: 0,
-        child: IgnorePointer(
-          child: CustomPaint(painter: _ShadePainter(rise)),
+    if (fadeTop > 0 || fadeBottom > 0) {
+      final h = rect.height;
+      picture = RepaintBoundary(
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              fadeTop > 0 ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
+              const Color(0xFFFFFFFF),
+              const Color(0xFFFFFFFF),
+              fadeBottom > 0
+                  ? const Color(0x00FFFFFF)
+                  : const Color(0xFFFFFFFF),
+            ],
+            stops: [
+              0,
+              (fadeTop / h).clamp(0.0, 0.5),
+              (1 - fadeBottom / h).clamp(0.5, 1.0),
+              1,
+            ],
+          ).createShader(bounds),
+          child: picture,
         ),
-      ),
-      child,
-    ],
-  );
-}
-
-class _ShadePainter extends CustomPainter {
-  const _ShadePainter(this.rise);
-
-  final double rise;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final rect = Offset.zero & size;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: const [
-            Color(0x00000000),
-            Color(0x52000000),
-            Color(0xB3000000),
-            Color(0xE6000000),
-            Color(0xF2000000),
-          ],
-          stops: [
-            0,
-            0.45 * rise / size.height,
-            rise / size.height,
-            (rise + 0.35 * (size.height - rise)) / size.height,
-            1,
-          ],
-        ).createShader(rect),
+      );
+    }
+    final covers = rect.top <= 0.5 && rect.bottom >= band - 0.5;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (!covers) _Backdrop(path: path, dim: 0),
+        Positioned.fromRect(rect: rect, child: picture),
+      ],
     );
   }
-
-  @override
-  bool shouldRepaint(_ShadePainter oldDelegate) => oldDelegate.rise != rise;
 }
 
 /// A restrained blur of the artwork, darkened by [dim]: decoded tiny and
 /// drawn once into its own layer, so sliding covers stays cheap.
 class _Backdrop extends StatelessWidget {
-  const _Backdrop({required this.path, required this.dim, this.sigma = 18});
+  const _Backdrop({required this.path, required this.dim});
 
   final String path;
   final double dim;
-  final double sigma;
+
+  static const double sigma = 18;
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
@@ -2375,144 +2147,44 @@ class _MastheadUnderlay extends StatelessWidget {
   );
 }
 
-/// The figures as a column beside a square artwork (Song and Album).
-class _FigureColumn extends StatelessWidget {
-  const _FigureColumn({
-    required this.stats,
-    required this.accent,
-    required this.plan,
-    required this.cellGap,
-  });
-
-  final List<CoverStat> stats;
-  final Color accent;
-  final _CoverPlan plan;
-
-  /// The space above and below each hairline, at unit 1.
-  final double cellGap;
-
-  @override
-  Widget build(BuildContext context) {
-    final u = plan.unit;
-    final value = _CoverPlan.statValueStyle(plan.factStyle, accent, u);
-    final label = _CoverPlan.statLabelStyle(plan.factStyle, u);
-    final gap = cellGap * u;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final (i, stat) in stats.indexed) ...[
-          if (i > 0) ...[
-            SizedBox(height: gap),
-            const SizedBox(
-              width: 22,
-              height: 1,
-              child: ColoredBox(color: Colors.white38),
-            ),
-            SizedBox(height: gap),
-          ],
-          Text(stat.value, style: value, textScaler: plan.scaler),
-          Text(stat.label, style: label, textScaler: plan.scaler),
-        ],
-      ],
-    );
-  }
-}
-
-/// How an Album cover frames its square artwork (cover revision A7,
-/// 2026-12-05). Never a tile floating in the cover: the artwork is the
-/// cover's picture, full width, as the Artist's photo is.
-enum AlbumComposition {
-  /// The square scaled to fill the cover's visible height, a bounded share
-  /// cut off its sides (centred, or around its subject when the analysis is
-  /// confident); the masthead stands on its upper part.
-  fullBleedCrop,
-
-  /// The whole square at the cover's full width, nothing cut: set down so
-  /// the masthead clears its subject, its top edge dissolving into a blur
-  /// of itself that fills the rest of the cover.
-  extendedCanvas,
-
-  /// Per artwork: [fullBleedCrop] when the analysis is confident and the
-  /// crop keeps the subject clear of the masthead and the text, otherwise
-  /// [extendedCanvas] (always when the analysis is not confident).
-  adaptive,
-}
-
-/// Where an Album cover draws its artwork: the whole square [art] (in the
-/// cover's coordinates, possibly reaching past its edges) and how far each
-/// edge that lies inside the visible cover dissolves into the blur behind.
+/// Where a Song or Album cover draws its square artwork: the whole square
+/// [art] (in the cover's coordinates, possibly reaching past its edges) and
+/// how far its top and bottom edges dissolve into the blur behind where
+/// they lie inside the band it fills.
 @immutable
-class AlbumFrame {
-  const AlbumFrame({
+class ArtworkFrame {
+  const ArtworkFrame({
     required this.art,
-    required this.visible,
+    required this.band,
     required this.composition,
     this.fadeTop = 0,
     this.fadeBottom = 0,
-    this.fadeLeft = 0,
-    this.fadeRight = 0,
   });
 
   /// The whole square artwork, never distorted.
   final Rect art;
 
-  /// The cover's visible box (above the pager's controls), from 0,0.
-  final Size visible;
+  /// The band the artwork fills, from 0,0.
+  final Size band;
 
-  /// [AlbumComposition.fullBleedCrop] or [AlbumComposition.extendedCanvas].
-  final AlbumComposition composition;
+  /// [ArtworkComposition.fullBleedCrop] or
+  /// [ArtworkComposition.extendedCanvas].
+  final ArtworkComposition composition;
 
-  /// The length, in dp, over which each edge fades (0: the edge lies on or
-  /// past the cover's edge).
+  /// The length, in dp, over which the top and bottom edges fade (0: the
+  /// edge lies on or past the band's edge).
   final double fadeTop;
   final double fadeBottom;
-  final double fadeLeft;
-  final double fadeRight;
 
-  /// The share of the artwork inside the visible cover.
+  /// The share of the artwork inside the band.
   double get visibleShare {
-    final shown = art.intersect(Offset.zero & visible);
+    final shown = art.intersect(Offset.zero & band);
     if (shown.isEmpty || art.isEmpty) return 0;
     return (shown.width * shown.height) / (art.width * art.height);
   }
 
-  /// The share of the artwork outside the visible cover.
+  /// The share of the artwork outside the band.
   double get cropShare => 1 - visibleShare;
-
-  /// The edge fades as one gradient over the artwork's box (null without
-  /// any). The geometry never fades both a vertical and a horizontal edge.
-  LinearGradient? get mask {
-    final vertical = fadeTop > 0 || fadeBottom > 0;
-    final horizontal = fadeLeft > 0 || fadeRight > 0;
-    if (!vertical && !horizontal) return null;
-    final length = vertical ? art.height : art.width;
-    final start = vertical ? fadeTop : fadeLeft;
-    final end = vertical ? fadeBottom : fadeRight;
-    // An eased ramp, low for its first half (an edge that lies under the
-    // masthead stays dissolved there): a straight one shows a band where
-    // it meets the blur.
-    const ramp = [0.0, 0.45, 0.8, 1.0];
-    const alpha = [0x00, 0x20, 0x90, 0xFF];
-    final colors = <Color>[];
-    final stops = <double>[];
-    for (var i = 0; i < ramp.length; i++) {
-      if (start <= 0 && i < ramp.length - 1) continue;
-      colors.add(Color.fromARGB(alpha[i], 255, 255, 255));
-      stops.add((ramp[i] * start / length).clamp(0.0, 1.0));
-    }
-    for (var i = ramp.length - 1; i >= 0; i--) {
-      if (end <= 0 && i < ramp.length - 1) continue;
-      colors.add(Color.fromARGB(alpha[i], 255, 255, 255));
-      stops.add((1 - ramp[i] * end / length).clamp(0.0, 1.0));
-    }
-    return LinearGradient(
-      begin: vertical ? Alignment.topCenter : Alignment.centerLeft,
-      end: vertical ? Alignment.bottomCenter : Alignment.centerRight,
-      colors: colors,
-      stops: stops,
-    );
-  }
 
   @override
   String toString() =>
@@ -2521,112 +2193,118 @@ class AlbumFrame {
       'visible ${(visibleShare * 100).toStringAsFixed(1)} %';
 }
 
-/// The most of the artwork's height, from its top, the masthead may lie on
-/// when nothing is known of the subject: the Song's eye-line rule, so the
-/// letters stay on hair or sky above a face's eyes.
-const double _albumUnknownOverlap = 0.27;
-
-/// How far above its measured centre a subject is taken to reach, as a
-/// share of the artwork (a face's brow above its centre).
-const double _albumSubjectReach = 0.2;
-
-/// The full-bleed crop's bound: the square at most this many times the
-/// cover's width (a tenth off each side), and the adaptive cover's most
-/// cropped share of the artwork.
-const double _albumMaxCropScale = 1.25;
-const double _albumAdaptiveMaxCrop = 0.2;
-
-/// Where an Album cover of [visible] size draws its square artwork, for
-/// [composition] (see [AlbumComposition]); [mastheadBottom] is the
-/// masthead's foot and [textTop] where the text starts at rest. Pure and
-/// deterministic: computed once per layout, from the artwork's framing
-/// measured once per file.
+/// Where a Song or Album cover [width] wide draws its square artwork in a
+/// [band] that tall (the visible cover, or a stacked cover's artwork
+/// block), for [composition] (see [ArtworkComposition]). [clearLine] lies
+/// just below the masthead letters' ink and [textTop] where the text
+/// starts. Pure and deterministic: computed once per layout from the
+/// artwork's framing, measured once per file.
+///
+/// The masthead rule, shared by both covers: measured artwork may sit up to
+/// its quiet share under the letters, never closer than
+/// [MagazineCoverView.focusClearance] above its subject's focus;
+/// unmeasured artwork lets them stand on at most
+/// [MagazineCoverView.fallbackInkShare] of it, and its whole canvas sits at
+/// the band's foot (or, when the unmeasured analysis places its subject
+/// low, as high as that rule allows, so more of it clears the text).
 @visibleForTesting
-AlbumFrame frameAlbumArtwork({
-  required Size visible,
-  required double mastheadBottom,
+ArtworkFrame frameCoverArtwork({
+  required double width,
+  required double band,
+  required double clearLine,
   required double textTop,
   required ArtworkFraming framing,
-  required AlbumComposition composition,
+  required ArtworkComposition composition,
+  required bool stacked,
   required double unit,
 }) {
-  final w = visible.width;
-  final h = visible.height;
-  final known = framing.confident;
-  // The share of the artwork's height, from its top, the masthead may lie
-  // on: its quiet top or what lies above its subject, or the safe rule.
-  final clear = known
-      ? math.max(framing.quietTop, framing.focusY - _albumSubjectReach)
-            .clamp(0.0, 0.6)
-      : _albumUnknownOverlap;
-
-  AlbumFrame fade(Rect art, AlbumComposition chosen) {
-    double edge(double gap, double side) =>
-        gap <= 0.5 ? 0 : (gap * 0.9).clamp(24 * unit, 0.2 * side);
-    return AlbumFrame(
-      art: art,
-      visible: visible,
-      composition: chosen,
-      fadeTop: edge(art.top, art.height),
-      fadeBottom: edge(h - art.bottom, art.height),
-      fadeLeft: edge(art.left, art.width),
-      fadeRight: edge(w - art.right, art.width),
-    );
-  }
-
-  AlbumFrame extended() {
-    final side = math.min(w, h);
-    final lowest = h - side;
-    var top = lowest;
-    if (known) {
-      final cleared = mastheadBottom - clear * side;
-      // The subject midway between the masthead and the text, where the
-      // masthead still clears it.
-      final ideal = (mastheadBottom + textTop) / 2 - framing.focusY * side;
-      top = math.max(cleared, ideal).clamp(0.0, lowest);
-    }
-    return fade(
-      Rect.fromLTWH((w - side) / 2, top, side, side),
-      AlbumComposition.extendedCanvas,
-    );
-  }
-
-  AlbumFrame crop() {
-    // The square fills the visible height below [top], and [top] keeps the
-    // masthead on the share it may lie on: solved together.
-    var top = math.max(0.0, (mastheadBottom - clear * h) / (1 - clear));
-    var side = h - top;
+  final w = width;
+  final confident = framing.confident;
+  final double quiet = confident
+      ? math
+            .min(
+              framing.quietTop,
+              framing.focusY - MagazineCoverView.focusClearance,
+            )
+            .clamp(0.0, MagazineCoverView.maxQuietShare)
+            .toDouble()
+      : MagazineCoverView.fallbackInkShare;
+  // Full bleed: just large enough to fill the band below its top, and
+  // never cropped by more than [MagazineCoverView.songMaxCropScale] (a
+  // taller band lets its foot dissolve into the blur instead).
+  final maxSide = w * MagazineCoverView.songMaxCropScale;
+  Rect crop() {
+    var top = (clearLine - quiet * band) / (1 - quiet);
+    var side = band - top;
     if (side < w) {
       side = w;
-      top = math.max(0.0, mastheadBottom - clear * w);
+      top = clearLine - quiet * w;
+    } else if (side > maxSide) {
+      side = maxSide;
+      top = clearLine - quiet * maxSide;
     }
-    side = math.min(side, w * _albumMaxCropScale);
-    final fx = known ? framing.focusX : 0.5;
-    final left = (w / 2 - fx * side).clamp(w - side, 0.0);
-    return fade(
-      Rect.fromLTWH(left, top, side, side),
-      AlbumComposition.fullBleedCrop,
-    );
+    top = math.max(0.0, top);
+    side = (band - top).clamp(w, maxSide);
+    // Centred; measured, half-way towards its focus (the measured focus
+    // can be wrong, so it only biases the crop).
+    final centred = (w - side) / 2;
+    final double left = confident
+        ? (centred +
+                  MagazineCoverView.focusBias *
+                      (w / 2 - framing.focusX * side - centred))
+              .clamp(w - side, 0.0)
+        : centred;
+    return Rect.fromLTWH(left, top, side, side);
   }
 
-  switch (composition) {
-    case AlbumComposition.extendedCanvas:
-      return extended();
-    case AlbumComposition.fullBleedCrop:
-      final c = crop();
-      return c.cropShare <= 1 - 1 / _albumMaxCropScale + 0.01 ? c : extended();
-    case AlbumComposition.adaptive:
-      if (!known) return extended();
-      final c = crop();
-      final focus = c.art.top + framing.focusY * c.art.height;
-      final clearOfText = focus <= textTop - 12 * unit;
-      final clearOfMasthead = focus >= mastheadBottom + 12 * unit;
-      return c.cropShare <= _albumAdaptiveMaxCrop &&
-              clearOfText &&
-              clearOfMasthead
-          ? c
-          : extended();
+  // The whole artwork at full width.
+  Rect canvas() {
+    double top;
+    if (confident ||
+        framing.focusY >= MagazineCoverView.lowSubjectHint) {
+      top = clearLine - quiet * w;
+    } else {
+      top = (band - w).clamp(
+        clearLine - quiet * w,
+        clearLine - MagazineCoverView.canvasLeastInkShare * w,
+      );
+    }
+    // Unmeasured, it is never cropped; measured, its subject's clearance
+    // comes first and its foot may pass under the controls, but never its
+    // focus.
+    if (!stacked && band >= w) {
+      top = math.min(
+        top,
+        confident ? band - (framing.focusY + 0.05) * w : band - w,
+      );
+    }
+    return Rect.fromLTWH(0, math.max(0.0, top), w, w);
   }
+
+  var mode = composition;
+  if (mode == ArtworkComposition.adaptive) {
+    final r = crop();
+    final focusX = r.left + framing.focusX * r.width;
+    final focusY = r.top + framing.focusY * r.height;
+    final safe =
+        confident &&
+        focusX >= w * 0.15 &&
+        focusX <= w * 0.85 &&
+        focusY <= textTop - 0.08 * r.height;
+    mode = safe
+        ? ArtworkComposition.fullBleedCrop
+        : ArtworkComposition.extendedCanvas;
+  }
+  final rect = mode == ArtworkComposition.fullBleedCrop ? crop() : canvas();
+  return ArtworkFrame(
+    art: rect,
+    band: Size(w, band),
+    composition: mode,
+    fadeTop: rect.top > 0.5
+        ? (rect.top * 1.2).clamp(24 * unit, rect.height * 0.3)
+        : 0,
+    fadeBottom: !stacked && rect.bottom < band - 0.5 ? rect.height * 0.18 : 0,
+  );
 }
 
 /// A side cover line as short stacked rows, as on the concept board: words

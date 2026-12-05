@@ -645,7 +645,13 @@ void main() {
         device: device,
       );
       expect(layout.nameEllipsized, isFalse, reason: '$template $label');
-      expect(layout.stacked, isTrue, reason: '$template $label');
+      // The Song and the Album are drawn full bleed (App Update 1.4);
+      // only large text stacks them.
+      expect(
+        layout.stacked,
+        (template != 'song' && template != 'album') || device.textScale > 1.3,
+        reason: '$template $label',
+      );
       final file = '${template}_$label'.toLowerCase().replaceAll(
         RegExp('[^a-z0-9]+'),
         '_',
@@ -682,14 +688,14 @@ void main() {
     await board(
       tester,
       'C03_song_selected_S6.png',
-      'Song cover · S6 (whole artwork beside its figures, over its blur) · '
+      'Song cover · canvas (App Update 1.4: the artwork over the cover) · '
           'S26 in-page size · stand-in artwork, fixture names',
       rows,
       cellHeight: 760,
     );
   });
 
-  testWidgets('selected Album cover (A6) at the S26 in-page size', (
+  testWidgets('selected Album cover (A7) at the S26 in-page size', (
     tester,
   ) async {
     art = await _paintArtwork(tester);
@@ -714,8 +720,8 @@ void main() {
     ]);
     await board(
       tester,
-      'C04_album_selected_A6.png',
-      'Album cover · A6 (square on the text edge, figures beside it) · '
+      'C04_album_selected_A7.png',
+      'Album cover · A7 (the artwork over the cover, figures in a row) · '
           'S26 in-page size · stand-in artwork, fixture names',
       rows,
       cellHeight: 760,
