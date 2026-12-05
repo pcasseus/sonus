@@ -112,10 +112,12 @@ Future<void> pumpHomecomingPage(
   CoverArtworkInsights? insights,
   Key? pageKey,
   Key? captureKey,
+  double Function(double viewportHeight)? coverHeightRule,
 }) async {
   setPhone(tester, size: size, ratio: ratio);
   Widget page = HomecomingPage(
     key: pageKey,
+    debugCoverHeightRule: coverHeightRule,
     actions: actions,
     insights: insights,
     now: () => DateTime.utc(2026, 12, 4, 21),

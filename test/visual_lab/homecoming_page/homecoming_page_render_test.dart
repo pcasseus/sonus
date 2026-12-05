@@ -6,6 +6,7 @@
 // Artwork is painted stand-in art; every name and number is the fixture's
 // own.
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -17,6 +18,7 @@ import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/features/homecoming/application/models/continue_listening.dart';
 import 'package:sonus_next/features/homecoming/application/models/heavy_rotation.dart';
 import 'package:sonus_next/features/homecoming/presentation/covers/cover_artwork_analysis.dart';
+import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_pager.dart';
 import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_view.dart';
 
 import '../../features/homecoming/support/homecoming_cover_fixtures.dart';
@@ -176,6 +178,14 @@ Future<void> _settleImages(WidgetTester tester) async {
   }
 }
 
+/// The shorter cover for the comparison: a 112–150 dp peek, so Continue
+/// Listening's heading and the top of its first card show above the
+/// mini-player.
+double shorterCoverHeight(double viewport) => math.max(
+  viewport - (viewport * 0.2).clamp(112.0, 150.0),
+  math.min(viewport, 400),
+);
+
 void main() {
   late Map<CoverArt, String> art;
   final insights = CoverArtworkInsights();
@@ -272,4 +282,84 @@ void main() {
       );
     });
   }
+
+  // Priority 4 of the 2026-12-05 device refinement: the approved cover
+  // height beside a slightly shorter one that shows more of Continue
+  // Listening above the mini-player. For review only; the app keeps the
+  // approved height.
+  testWidgets('cover height comparison: approved and slightly shorter', (
+    tester,
+  ) async {
+    // The S26 Ultra's Home viewport: below the tabs, above the mini-player
+    // (device review 2026-12-05).
+    const size = Size(384, 572);
+    const ratio = 2.8125;
+    art = await _paint(tester);
+    await tester.runAsync(() async {
+      for (final path in art.values) {
+        for (final visible in const [0.45, 1.0]) {
+          await insights.analyse(path, visibleWidth: visible);
+        }
+        await _decode(MagazineCoverView.artworkProviderFor(path, size, ratio));
+      }
+    });
+    final controller = _sources(art).controller();
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final variants = <(String, double Function(double)?)>[
+      ('Approved: viewport less a 68–96 dp peek', null),
+      ('Shorter: viewport less a 112–150 dp peek', shorterCoverHeight),
+    ];
+    final cells = <BoardCell>[];
+    for (final (label, rule) in variants) {
+      for (final page in [0, 1, 2]) {
+        await pumpHomecomingPage(
+          tester,
+          controller: controller,
+          size: size,
+          ratio: ratio,
+          theme: homecomingTheme(themeId: SonusThemeId.neonMixtape),
+          insights: insights,
+          captureKey: _captureKey,
+          coverHeightRule: rule,
+          shell: AppShellController()..attachNavigator((_) {}),
+        );
+        await _settleImages(tester);
+        if (page > 0) {
+          tester
+              .state<MagazineCoverPagerState>(find.byType(MagazineCoverPager))
+              .showCover(page);
+          for (var i = 0; i < 12; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          await _settleImages(tester);
+        }
+        expect(tester.takeException(), isNull, reason: '$label $page');
+        final cover = tester.getSize(find.byType(MagazineCoverPager)).height;
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(_captureKey),
+        );
+        final image = (await tester.runAsync(
+          () => boundary.toImage(pixelRatio: ratio),
+        ))!;
+        cells.add(
+          BoardCell(
+            '${label.split(':').first} · cover ${cover.round()} dp · '
+            '${['artist', 'song', 'album'][page]}',
+            image,
+          ),
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
+    if (_out.isEmpty) return;
+    await writeBoard(
+      tester,
+      '$_out/P4_cover_height_comparison.png',
+      'Cover height on the S26 Home viewport (384×572, Neon Mixtape): '
+          'approved (top) and slightly shorter (bottom) · for review only',
+      [cells.sublist(0, 3), cells.sublist(3)],
+    );
+  });
 }

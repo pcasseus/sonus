@@ -40,6 +40,7 @@ class HomecomingPage extends StatefulWidget {
     this.insights,
     this.now,
     this.toLocal,
+    this.debugCoverHeightRule,
   });
 
   final HomecomingActions actions;
@@ -52,6 +53,12 @@ class HomecomingPage extends StatefulWidget {
 
   /// Local dates for the Bulletin's week; the device zone if null.
   final DateTime Function(DateTime instant)? toLocal;
+
+  /// Review renders only (the cover-height comparison of 2026-12-05):
+  /// another cover height for a viewport height. The app never sets it; the
+  /// approved [coverHeightFor] applies when null.
+  @visibleForTesting
+  final double Function(double viewportHeight)? debugCoverHeightRule;
 
   /// How much of the next section shows below the cover, by screen height.
   static double peekFor(double viewportHeight) =>
@@ -209,7 +216,9 @@ class HomecomingPageState extends State<HomecomingPage> {
           final grown = _collapse?.appliedExtent ?? 0;
           _spacer = grown;
           final height = constraints.maxHeight - grown;
-          _coverHeight = HomecomingPage.coverHeightFor(height);
+          _coverHeight =
+              widget.debugCoverHeightRule?.call(height) ??
+              HomecomingPage.coverHeightFor(height);
           return CustomScrollView(
             key: const PageStorageKey<String>('homecoming-page'),
             controller: _scroll,
