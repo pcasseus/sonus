@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -207,6 +208,14 @@ class HomecomingPageState extends State<HomecomingPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _reportCollapse());
     }
     final active = coverActive;
+    // Built here, not in the layout builder: as the shell's title row
+    // collapses (every scroll frame of its first extent) the viewport
+    // changes size and the builder runs again, and these same widgets let
+    // the cover and the sections skip that rebuild.
+    final cover = _cover(context, controller, active);
+    final sections = controller == null
+        ? const <Widget>[]
+        : _sections(context, controller);
     return ColoredBox(
       color: colors.background,
       child: LayoutBuilder(
@@ -238,10 +247,10 @@ class HomecomingPageState extends State<HomecomingPage> {
                 child: SizedBox(
                   key: const ValueKey<String>('homecoming-cover'),
                   height: _coverHeight,
-                  child: _cover(context, controller, active),
+                  child: cover,
                 ),
               ),
-              if (controller != null) ..._sections(context, controller),
+              ...sections,
             ],
           );
         },
@@ -260,21 +269,47 @@ class HomecomingPageState extends State<HomecomingPage> {
       return _CoverPlaceholder(failed: state?.phase == HomeSectionPhase.failed);
     }
     final actions = widget.actions;
-    return MagazineCoverPager(
-      issue: issue,
-      active: active,
-      inside: controller!.inside,
-      insights: widget.insights,
-      onImportMusic: () => actions.importMusic(context),
-      onShuffleLibrary: actions.canPlay(context)
-          ? () => unawaited(actions.shuffleLibrary(context))
-          : null,
-      onOpenCover: (cover) {
-        final destination = CoverDestination.of(cover);
-        if (destination != null) actions.open(context, destination);
-      },
-      openHintFor: (cover) => CoverDestination.of(cover)?.hint,
+    final inside = controller!.inside;
+    final canPlay = actions.canPlay(context);
+    // The callbacks read only this page's context and [actions].
+    return _memo(
+      'cover',
+      [issue, active, inside, canPlay, actions, widget.insights],
+      () => MagazineCoverPager(
+        issue: issue,
+        active: active,
+        inside: inside,
+        insights: widget.insights,
+        onImportMusic: () => actions.importMusic(context),
+        onShuffleLibrary: canPlay
+            ? () => unawaited(actions.shuffleLibrary(context))
+            : null,
+        onOpenCover: (cover) {
+          final destination = CoverDestination.of(cover);
+          if (destination != null) actions.open(context, destination);
+        },
+        openHintFor: (cover) => CoverDestination.of(cover)?.hint,
+      ),
     );
+  }
+
+  /// Perf (App Update 1.4): the cover's and each section's widget, by
+  /// slot, with what it was built from.
+  final Map<Object, _Built> _built = {};
+
+  /// The widget [build] makes from [inputs], or the same widget as last
+  /// time when [inputs] are unchanged, so it is not rebuilt. The page
+  /// rebuilds for any change to Home's data (a section reloading, the
+  /// shared Moments source, the shell) and as the title row collapses;
+  /// each section then rebuilds only when what it shows changed. A
+  /// section still rebuilds itself for its own dependencies (theme, text
+  /// size). [inputs] must include everything [build] reads.
+  Widget _memo(Object slot, List<Object?> inputs, Widget Function() build) {
+    final previous = _built[slot];
+    if (previous != null && previous.isFrom(inputs)) return previous.widget;
+    final widget = build();
+    _built[slot] = _Built(inputs, widget);
+    return widget;
   }
 
   List<Widget> _sections(BuildContext context, HomecomingController c) {
@@ -285,42 +320,83 @@ class HomecomingPageState extends State<HomecomingPage> {
     final issue = month == null
         ? null
         : HomecomingSectionCopy.issueLabel(month);
+    final actions = widget.actions;
+    final toLocal = widget.toLocal;
     return [
       const SliverToBoxAdapter(child: SizedBox(height: 20)),
       for (final (i, section) in visible.indexed) ...[
         SliverToBoxAdapter(
           child: switch (section) {
-            HomeSectionId.continueListening => ContinueListeningSection(
-              number: i + 1,
-              issue: issue,
-              state: c.continueListening,
-              actions: widget.actions,
-              onRemove: (item) =>
-                  unawaited(c.removeFromContinueListening(item)),
-              onClear: () => unawaited(c.clearContinueListening()),
-              cleared: c.continueListeningCleared,
+            HomeSectionId.continueListening => _memo(
+              section,
+              [
+                i,
+                issue,
+                c.continueListening,
+                actions,
+                c,
+                c.continueListeningCleared,
+              ],
+              () => ContinueListeningSection(
+                number: i + 1,
+                issue: issue,
+                state: c.continueListening,
+                actions: actions,
+                onRemove: (item) =>
+                    unawaited(c.removeFromContinueListening(item)),
+                onClear: () => unawaited(c.clearContinueListening()),
+                cleared: c.continueListeningCleared,
+              ),
             ),
-            HomeSectionId.hot100Bulletin => Hot100BulletinSection(
-              number: i + 1,
-              issue: issue,
-              state: c.bulletin,
-              actions: widget.actions,
-              toLocal: widget.toLocal,
+            HomeSectionId.hot100Bulletin => _memo(
+              section,
+              [i, issue, c.bulletin, actions, toLocal],
+              () => Hot100BulletinSection(
+                number: i + 1,
+                issue: issue,
+                state: c.bulletin,
+                actions: actions,
+                toLocal: toLocal,
+              ),
             ),
-            HomeSectionId.heavyRotation => HeavyRotationSection(
-              number: i + 1,
-              issue: issue,
-              state: c.heavyRotation,
-              actions: widget.actions,
+            HomeSectionId.heavyRotation => _memo(
+              section,
+              [i, issue, c.heavyRotation, actions],
+              () => HeavyRotationSection(
+                number: i + 1,
+                issue: issue,
+                state: c.heavyRotation,
+                actions: actions,
+              ),
             ),
-            HomeSectionId.headlines => MusicHeadlinesSection(
-              number: i + 1,
-              issue: issue,
-              state: c.headlines,
-              actions: widget.actions,
-              now: now,
-              toLocal: widget.toLocal,
-            ),
+            HomeSectionId.headlines => () {
+              final headlines = c.headlines;
+              return _memo(
+                section,
+                [
+                  i,
+                  issue,
+                  headlines,
+                  actions,
+                  toLocal,
+                  // The section's clock-dependent text, not the clock: the
+                  // stories' ages change by the minute, not every build.
+                  MusicHeadlinesSection.nowDependentText(
+                    headlines,
+                    now: now,
+                    toLocal: toLocal,
+                  ),
+                ],
+                () => MusicHeadlinesSection(
+                  number: i + 1,
+                  issue: issue,
+                  state: headlines,
+                  actions: actions,
+                  now: now,
+                  toLocal: toLocal,
+                ),
+              );
+            }(),
           },
         ),
         const SliverToBoxAdapter(
@@ -396,6 +472,37 @@ class HomecomingPageState extends State<HomecomingPage> {
           ),
         ),
     ];
+  }
+}
+
+/// A widget and the inputs it was built from (see
+/// [HomecomingPageState._memo]).
+class _Built {
+  _Built(this.inputs, this.widget);
+
+  final List<Object?> inputs;
+  final Widget widget;
+
+  bool isFrom(List<Object?> next) {
+    if (next.length != inputs.length) return false;
+    for (var i = 0; i < next.length; i++) {
+      if (!_same(inputs[i], next[i])) return false;
+    }
+    return true;
+  }
+
+  /// A section's state is the same when it is in the same phase with the
+  /// very same value (not merely an equal one); lists compare by their
+  /// items; anything else by `==`.
+  static bool _same(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is HomeSectionState && b is HomeSectionState) {
+      return a.phase == b.phase &&
+          a.refreshing == b.refreshing &&
+          identical(a.value, b.value);
+    }
+    if (a is List && b is List) return listEquals(a, b);
+    return a == b;
   }
 }
 

@@ -49,6 +49,21 @@ class MusicHeadlinesSection extends StatelessWidget {
   /// when null), as the Hot 100 Bulletin does.
   final DateTime Function(DateTime instant)? toLocal;
 
+  /// Everything this section shows that depends on [now]: each story's
+  /// qualifier, age and spoken age. Home keeps the section as it is while
+  /// these (and its other inputs) are unchanged.
+  static List<String?> nowDependentText(
+    HomeSectionState<List<HomeHeadline>> state, {
+    required DateTime now,
+    DateTime Function(DateTime instant)? toLocal,
+  }) => [
+    for (final headline in state.value ?? const <HomeHeadline>[]) ...[
+      _qualifier(headline, now, toLocal),
+      momentAge(headline.occurredAt, now),
+      momentAgeSpoken(headline.occurredAt, now),
+    ],
+  ];
+
   @override
   Widget build(BuildContext context) {
     final headlines = state.value;
