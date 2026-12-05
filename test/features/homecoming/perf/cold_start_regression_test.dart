@@ -21,8 +21,10 @@ import 'package:sonus_next/features/analytics/domain/entities/qualified_play.dar
 import 'package:sonus_next/features/charts/domain/entities/chart_snapshot.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_cover.dart';
+import 'package:sonus_next/features/homecoming/application/models/magazine_month.dart';
 import 'package:sonus_next/features/homecoming/application/services/magazine_cover_service.dart';
 import 'package:sonus_next/features/homecoming/application/sources/finalized_chart_weeks.dart';
+import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
 import 'package:sonus_next/features/library/application/models/library_album.dart';
 import 'package:sonus_next/features/library/application/models/library_artist.dart';
 import 'package:sonus_next/features/library/application/models/library_track.dart';
@@ -31,6 +33,7 @@ import 'package:sonus_next/features/library/domain/entities/library_organization
 
 import '../support/homecoming_chart_fixtures.dart';
 import '../support/homecoming_fakes.dart';
+import '../support/homecoming_section_fixtures.dart';
 
 /// Holds every read until [drive] releases the reads waiting at that
 /// moment, all together, as one round.
@@ -320,6 +323,166 @@ void main() {
       await expectLater(read, throwsStateError);
     });
   });
+
+  group('the controller', () {
+    test('starts the cover while the finalized charts are read; the cover '
+        'cites the weeks read', () async {
+      final weeksRead = Completer<FinalizedChartWeeks>();
+      final events = <String>[];
+      MagazineChartHistory? cited;
+      final controller = HomecomingController(
+        covers: ({required referenceLocal, required charts}) =>
+            throw StateError('the early loader is used'),
+        coversWhileChartsLoad: ({required referenceLocal, required charts}) async {
+          events.add('cover started');
+          cited = await charts;
+          events.add('cover has charts');
+          return MagazineIssueSnapshot(
+            issue: MagazineIssue(month: MagazineMonth(2026, 12)),
+            covers: const [WelcomeMagazineCover()],
+            outcomes: const [],
+          );
+        },
+        continueListening:
+            ({required referenceLocal, excludeSongId, dismissals}) async =>
+                continueSnapshot(),
+        heavyRotation: ({required referenceLocal}) async =>
+            rotationSnapshot(),
+        chartWeeks: _CompleterWeeks(weeksRead, events),
+        now: () => _now,
+      );
+      addTearDown(controller.dispose);
+
+      final load = controller.load();
+      await Future<void>.delayed(Duration.zero);
+      expect(events, ['cover started', 'charts read started']);
+      expect(controller.cover.isLoading, isTrue);
+
+      final weeks = FinalizedChartWeeks(
+        hot100: [chartWeek(DateTime.utc(2026, 12, 1))],
+      );
+      weeksRead.complete(weeks);
+      await load;
+      expect(events.last, 'cover has charts');
+      expect(cited!.hot100, same(weeks.hot100));
+      expect(controller.cover.isReady, isTrue);
+      expect(controller.bulletin.isReady, isTrue);
+    });
+
+    test('a failed charts read: the cover still loads, citing no chart',
+        () async {
+      MagazineChartHistory? cited;
+      final controller = HomecomingController(
+        covers: ({required referenceLocal, required charts}) =>
+            throw StateError('the early loader is used'),
+        coversWhileChartsLoad: ({required referenceLocal, required charts}) async {
+          cited = await charts;
+          return MagazineIssueSnapshot(
+            issue: MagazineIssue(month: MagazineMonth(2026, 12)),
+            covers: const [WelcomeMagazineCover()],
+            outcomes: const [],
+          );
+        },
+        continueListening:
+            ({required referenceLocal, excludeSongId, dismissals}) async =>
+                continueSnapshot(),
+        heavyRotation: ({required referenceLocal}) async =>
+            rotationSnapshot(),
+        chartWeeks: _FailingWeeks(),
+        now: () => _now,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.cover.isReady, isTrue);
+      expect(controller.bulletin.isReady, isFalse);
+      expect(cited!.hot100, isEmpty);
+      expect(cited!.albums, isEmpty);
+    });
+
+    test('of two cover loads, the one asked for last is shown, whichever '
+        'finishes first', () async {
+      final answers = <Completer<MagazineIssueSnapshot>>[];
+      MagazineIssueSnapshot issueFor(MagazineMonth month) =>
+          MagazineIssueSnapshot(
+            issue: MagazineIssue(month: month),
+            covers: const [WelcomeMagazineCover()],
+            outcomes: const [],
+          );
+      final weeks = _QueuedWeeks();
+      final controller = HomecomingController(
+        covers: ({required referenceLocal, required charts}) {
+          final answer = Completer<MagazineIssueSnapshot>();
+          answers.add(answer);
+          return answer.future;
+        },
+        coversWhileChartsLoad: ({required referenceLocal, required charts}) {
+          final answer = Completer<MagazineIssueSnapshot>();
+          answers.add(answer);
+          return answer.future;
+        },
+        continueListening:
+            ({required referenceLocal, excludeSongId, dismissals}) async =>
+                continueSnapshot(),
+        heavyRotation: ({required referenceLocal}) async =>
+            rotationSnapshot(),
+        chartWeeks: weeks,
+        now: () => _now,
+      );
+      addTearDown(controller.dispose);
+
+      final load = controller.load();
+      await Future<void>.delayed(Duration.zero);
+      // The shared Charts source finishes a load meanwhile: Home reads the
+      // weeks again before its first read is back.
+      final hint = controller.chartsMayHaveChanged();
+      weeks.answer(FinalizedChartWeeks.none);
+      weeks.answer(
+        FinalizedChartWeeks(hot100: [chartWeek(DateTime.utc(2026, 12, 1))]),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(answers, hasLength(2));
+      // The newer cover finishes first; the older one must not replace it.
+      answers[1].complete(issueFor(MagazineMonth(2026, 12)));
+      await Future<void>.delayed(Duration.zero);
+      answers[0].complete(issueFor(MagazineMonth(2026, 11)));
+      await load;
+      await hint;
+      expect(controller.cover.value!.issue.month, MagazineMonth(2026, 12));
+    });
+  });
+}
+
+class _CompleterWeeks implements FinalizedChartWeeksReader {
+  _CompleterWeeks(this.result, this.events);
+
+  final Completer<FinalizedChartWeeks> result;
+  final List<String> events;
+
+  @override
+  Future<FinalizedChartWeeks> read() {
+    events.add('charts read started');
+    return result.future;
+  }
+}
+
+class _FailingWeeks implements FinalizedChartWeeksReader {
+  @override
+  Future<FinalizedChartWeeks> read() async => throw StateError('charts');
+}
+
+/// Answers reads in the order they were made, when told to.
+class _QueuedWeeks implements FinalizedChartWeeksReader {
+  final List<Completer<FinalizedChartWeeks>> _reads = [];
+  int _answered = 0;
+
+  @override
+  Future<FinalizedChartWeeks> read() {
+    final read = Completer<FinalizedChartWeeks>();
+    _reads.add(read);
+    return read.future;
+  }
+
+  void answer(FinalizedChartWeeks weeks) => _reads[_answered++].complete(weeks);
 }
 
 /// A chart store whose reads wait until released.
