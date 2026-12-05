@@ -1,13 +1,16 @@
 // App Update 1.4 Music Headlines: composed Moments stories with the stored
 // facts the Home streak filter and chart qualifier read (scope, family,
-// daily #1 hold events, chart week). Every name and number is the
-// fixture's own, modelled on a run of daily #1 holds.
+// daily #1 hold events, weekly run events and facts, chart week). Every
+// name and number is the fixture's own, modelled on runs of daily #1
+// holds and of finalized chart weeks.
 import 'package:sonus_next/features/charts/application/models/chart_moment_feed_item.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_entity_snapshot.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
+import 'package:sonus_next/features/charts/domain/moments/chart_moment_artist_dominance.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_event.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_event_type.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_scope.dart';
+import 'package:sonus_next/features/charts/presentation/editorial/chart_jump_facts.dart';
 import 'package:sonus_next/features/charts/presentation/editorial/moment_editorial_desk.dart';
 import 'package:sonus_next/features/charts/presentation/editorial/moment_facts.dart';
 import 'package:sonus_next/features/charts/presentation/editorial/moment_family.dart';
@@ -30,6 +33,12 @@ MomentStory streakFixtureStory({
   DateTime? weekStartUtc,
   DateTime? weekEndUtc,
   List<ChartMomentEvent> events = const [],
+  ChartMomentFeedSubjectType subjectType = ChartMomentFeedSubjectType.entity,
+  int? threshold,
+  int? weeks,
+  bool consecutive = false,
+  ChartJumpFacts? jump,
+  ArtistDominance? dominance,
 }) {
   final entity = ChartEntitySnapshot(
     entityId: entityId,
@@ -45,7 +54,7 @@ MomentStory streakFixtureStory({
   return MomentStory(
     item: ChartMomentFeedItem(
       id: id,
-      subjectType: ChartMomentFeedSubjectType.entity,
+      subjectType: subjectType,
       chartType: chartType,
       scope: scope,
       weekStartUtc: start,
@@ -63,6 +72,11 @@ MomentStory streakFixtureStory({
       weekly: weekly,
       title: title,
       artist: artist,
+      threshold: threshold,
+      weeks: weeks,
+      consecutive: consecutive,
+      jump: jump,
+      dominance: dominance,
     ),
     publisher: publisher,
     variantId: 'v1',
@@ -185,3 +199,219 @@ MomentStory plainStory(
   weekStartUtc: weekStartUtc,
   weekEndUtc: weekEndUtc,
 );
+
+/// A finalized chart week's longevity milestone as the milestone detector
+/// stores it: [type] (consecutive or total weeks), the zone [threshold]
+/// (null for the whole chart) and [weeks] as its milestone value, on the
+/// week starting [weekStart] (local Sunday midnight).
+ChartMomentEvent weeksEvent({
+  required String entityId,
+  required DateTime weekStart,
+  required int weeks,
+  ChartMomentEventType type =
+      ChartMomentEventType.consecutiveThresholdWeeksMilestone,
+  int? threshold = 1,
+  String title = 'Glass Hour',
+  String artist = 'Mira Solenne',
+  ChartType chartType = ChartType.songs,
+  int rank = 1,
+}) {
+  final key =
+      'moment:finalized:${chartType.name}:'
+      '${weekStart.millisecondsSinceEpoch}:$entityId:${type.name}:'
+      '${threshold ?? '-'}:$weeks';
+  final finalized = weekStart.add(const Duration(days: 7, hours: 1));
+  return ChartMomentEvent(
+    id: key,
+    deduplicationKey: key,
+    sourceId: 'snapshot-${chartType.name}-${weekStart.millisecondsSinceEpoch}',
+    chartType: chartType,
+    scope: ChartMomentScope.finalized,
+    eventType: type,
+    entity: ChartEntitySnapshot(
+      entityId: entityId,
+      title: title,
+      artistName: artist,
+    ),
+    weekStartUtc: weekStart,
+    weekEndUtc: weekStart.add(const Duration(days: 7)),
+    occurredAt: finalized,
+    createdAt: finalized,
+    previousRank: rank,
+    currentRank: rank,
+    threshold: threshold,
+    milestoneValue: weeks,
+  );
+}
+
+/// A weekly longevity story (songWeeksMilestone or releaseWeeksMilestone)
+/// telling [weeks] weeks [type] in the zone [threshold], on the week
+/// starting [weekStart]. Its facts say what the event says, as
+/// MomentFacts reads them.
+MomentStory weeksStory(
+  String id, {
+  required DateTime weekStart,
+  required int weeks,
+  ChartMomentEventType type =
+      ChartMomentEventType.consecutiveThresholdWeeksMilestone,
+  int? threshold = 1,
+  String entityId = 'song-glass-hour',
+  String title = 'Glass Hour',
+  String artist = 'Mira Solenne',
+  ChartType chartType = ChartType.songs,
+  MomentPublisher publisher = MomentPublisher.sonusDaily,
+  List<ChartMomentEvent> extraEvents = const [],
+}) {
+  final consecutive =
+      type == ChartMomentEventType.consecutiveWeeksMilestone ||
+      type == ChartMomentEventType.consecutiveThresholdWeeksMilestone;
+  final place = switch (threshold) {
+    null => 'on the weekly chart',
+    1 => 'at #1',
+    final zone => 'in the Top $zone',
+  };
+  final event = weeksEvent(
+    entityId: entityId,
+    weekStart: weekStart,
+    weeks: weeks,
+    type: type,
+    threshold: threshold,
+    title: title,
+    artist: artist,
+    chartType: chartType,
+  );
+  return streakFixtureStory(
+    id: id,
+    headline: consecutive
+        ? '$title spends week $weeks in a row $place.'
+        : '$title has now spent $weeks weeks $place.',
+    family: chartType == ChartType.songs
+        ? MomentFamily.songWeeksMilestone
+        : MomentFamily.releaseWeeksMilestone,
+    scope: ChartMomentScope.finalized,
+    at: event.occurredAt,
+    entityId: entityId,
+    title: title,
+    artist: artist,
+    chartType: chartType,
+    publisher: publisher,
+    weekStartUtc: event.weekStartUtc,
+    weekEndUtc: event.weekEndUtc,
+    events: [event, ...extraEvents],
+    threshold: threshold,
+    weeks: weeks,
+    consecutive: consecutive,
+  );
+}
+
+/// A songHot100ClimbRun story: [weeks] straight weekly climbs within the
+/// Hot 100 ending at [toRank] on the week starting [weekStart].
+MomentStory climbRunStory(
+  String id, {
+  required DateTime weekStart,
+  required int weeks,
+  int toRank = 12,
+  int fromRank = 70,
+  String entityId = 'song-paper-satellites',
+  String title = 'Paper Satellites',
+  String artist = 'Okoye',
+}) {
+  final finalized = weekStart.add(const Duration(days: 7, hours: 1));
+  final rise = ChartMomentEvent(
+    id: 'rise-$entityId-${weekStart.millisecondsSinceEpoch}',
+    deduplicationKey: 'rise|$entityId|${weekStart.millisecondsSinceEpoch}',
+    sourceId: 'snapshot-songs-${weekStart.millisecondsSinceEpoch}',
+    chartType: ChartType.songs,
+    scope: ChartMomentScope.finalized,
+    eventType: ChartMomentEventType.rankRise,
+    entity: ChartEntitySnapshot(
+      entityId: entityId,
+      title: title,
+      artistName: artist,
+    ),
+    weekStartUtc: weekStart,
+    weekEndUtc: weekStart.add(const Duration(days: 7)),
+    occurredAt: finalized,
+    createdAt: finalized,
+    previousRank: toRank + 8,
+    currentRank: toRank,
+  );
+  return streakFixtureStory(
+    id: id,
+    headline: '"$title" climbs for week $weeks in a row, to #$toRank.',
+    family: MomentFamily.songHot100ClimbRun,
+    scope: ChartMomentScope.finalized,
+    at: finalized,
+    entityId: entityId,
+    title: title,
+    artist: artist,
+    publisher: MomentPublisher.pulsePop,
+    weekStartUtc: rise.weekStartUtc,
+    weekEndUtc: rise.weekEndUtc,
+    events: [rise],
+    jump: ChartJumpFacts(fromRank: fromRank, toRank: toRank, weeks: weeks),
+  );
+}
+
+/// An artistChartSweep story: [artistId] sweeps #1 to #[tier], told as the
+/// [weeks]th straight week when [weeks] is 2 or more (a new sweep, with no
+/// streak, otherwise), on the week starting [weekStart].
+MomentStory sweepStory(
+  String id, {
+  required DateTime weekStart,
+  required int weeks,
+  int tier = 3,
+  String artistId = 'artist-mira-solenne',
+  String artist = 'Mira Solenne',
+  String leadSongId = 'song-glass-hour',
+}) {
+  final context = weeks >= 2
+      ? DominanceContext(DominanceContextKind.streak, weeks)
+      : DominanceContext.none;
+  final finalized = weekStart.add(const Duration(days: 7, hours: 1));
+  final key =
+      'moment:finalized:songs:${weekStart.millisecondsSinceEpoch}:'
+      '$artistId:dominance:sweep:$tier';
+  final event = ChartMomentEvent(
+    id: key,
+    deduplicationKey: key,
+    sourceId: ArtistDominance.sourceIdFor(
+      ArtistDominanceKind.sweep,
+      tier,
+      context,
+      'snapshot-songs-${weekStart.millisecondsSinceEpoch}',
+    ),
+    chartType: ChartType.songs,
+    scope: ChartMomentScope.finalized,
+    eventType: ChartMomentEventType.artistSimultaneousThresholdSongs,
+    entity: ChartEntitySnapshot(
+      entityId: leadSongId,
+      title: 'Lead song',
+      artistName: artist,
+      artistId: artistId,
+    ),
+    weekStartUtc: weekStart,
+    weekEndUtc: weekStart.add(const Duration(days: 7)),
+    occurredAt: finalized,
+    createdAt: finalized,
+    currentRank: 1,
+    threshold: tier,
+    milestoneValue: tier,
+  );
+  return streakFixtureStory(
+    id: id,
+    headline: weeks >= 2
+        ? '$artist holds #1 to #$tier for week $weeks.'
+        : '$artist sweeps #1 to #$tier.',
+    family: MomentFamily.artistChartSweep,
+    scope: ChartMomentScope.finalized,
+    at: finalized,
+    entityId: leadSongId,
+    artist: artist,
+    weekStartUtc: event.weekStartUtc,
+    weekEndUtc: event.weekEndUtc,
+    events: [event],
+    subjectType: ChartMomentFeedSubjectType.artist,
+    dominance: ArtistDominance.of(event),
+  );
+}

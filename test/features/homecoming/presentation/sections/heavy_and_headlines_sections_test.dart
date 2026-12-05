@@ -15,6 +15,7 @@ import '../../support/homecoming_page_harness.dart';
 import '../../support/homecoming_playback_fakes.dart';
 import '../../support/homecoming_section_fixtures.dart';
 import '../../support/homecoming_test_fonts.dart';
+import '../../support/shown_text_finder.dart';
 
 const _sizes = [Size(320, 693), Size(393, 600), Size(393, 852)];
 const _scales = [1.0, 1.3, 2.0];
@@ -262,20 +263,17 @@ void main() {
     ) async {
       await pump(tester, HomeSectionState.ready(_headlines()));
       // The fixture's stories are weekly (finalized) ones: App Update 1.4
-      // names the chart week beside the kicker.
+      // names the chart week beside the kicker, compact on screen
+      // (approved 2026-12-05: "Week of Dec 4–10", no year in the current
+      // year); screen readers hear the full period (semantics test below).
       expect(
-        find.text(
-          'SONUS DAILY  ·  SONUS HOT 100  ·  WEEK OF DECEMBER 4–10, 2026  ·  '
-          '12H',
-          findRichText: true,
+        findShownText(
+          'SONUS DAILY  ·  SONUS HOT 100  ·  WEEK OF DEC 4–10  ·  12H',
         ),
         findsOneWidget,
       );
       expect(
-        find.text(
-          'PULSEPOP  ·  BIGGEST CLIMB  ·  WEEK OF DECEMBER 3–9, 2026  ·  1D',
-          findRichText: true,
-        ),
+        findShownText('PULSEPOP  ·  BIGGEST CLIMB  ·  WEEK OF DEC 3–9  ·  1D'),
         findsOneWidget,
       );
     });

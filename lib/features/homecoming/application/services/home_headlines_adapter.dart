@@ -12,11 +12,14 @@ abstract final class HomeHeadlinesAdapter {
 
   /// The first [limit] stories of [stories] (newest first, as the shared
   /// feed orders them), showing only the newest story of each continuing
-  /// #1 streak ([HomeHeadlineStreaks]); the stories after it fill the
-  /// places the skipped ones would have taken. [stories] is never changed.
+  /// streak ([HomeHeadlineStreaks]: daily #1 holds and unbroken weekly
+  /// runs); the stories after it fill the places the skipped ones would
+  /// have taken. [toLocal] places weekly runs in local dates (device local
+  /// time when null). [stories] is never changed.
   static List<HomeHeadline> headlines(
     List<MomentStory> stories, {
     int limit = defaultLimit,
+    HomeHeadlineToLocal? toLocal,
   }) {
     if (limit <= 0) {
       throw ArgumentError.value(limit, 'limit', 'Must be greater than zero.');
@@ -24,6 +27,7 @@ abstract final class HomeHeadlinesAdapter {
     return List.unmodifiable([
       for (final story in HomeHeadlineStreaks.latestOfEachStreak(
         stories,
+        toLocal: toLocal,
       ).take(limit))
         HomeHeadline(story: story),
     ]);

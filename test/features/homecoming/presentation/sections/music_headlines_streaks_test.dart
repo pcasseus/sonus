@@ -20,6 +20,7 @@ import '../../support/headline_streak_fixtures.dart';
 import '../../support/homecoming_page_harness.dart';
 import '../../support/homecoming_playback_fakes.dart';
 import '../../support/homecoming_test_fonts.dart';
+import '../../support/shown_text_finder.dart';
 
 final DateTime _now = DateTime.utc(2026, 12, 5, 11);
 DateTime _utc(DateTime instant) => instant;
@@ -394,6 +395,7 @@ void main() {
       expect(
         MusicHeadlineQualifier.of(
           holdStory('a', day: DateTime.utc(2026, 12, 4), days: 4),
+          now: _now,
         ),
         'Career standings',
       );
@@ -405,23 +407,27 @@ void main() {
             at: DateTime.utc(2026, 12, 4),
             scope: ChartMomentScope.allTime,
           ),
+          now: _now,
         ),
         'Career standings',
       );
     });
 
     test('the finalized week for weekly stories', () {
+      final story = plainStory(
+        'w',
+        'A weekly debut.',
+        at: DateTime.utc(2026, 11, 29, 6),
+        weekStartUtc: DateTime.utc(2026, 11, 22),
+        weekEndUtc: DateTime.utc(2026, 11, 29),
+      );
+      // Shown compact (approved 2026-12-05); read in full.
       expect(
-        MusicHeadlineQualifier.of(
-          plainStory(
-            'w',
-            'A weekly debut.',
-            at: DateTime.utc(2026, 11, 29, 6),
-            weekStartUtc: DateTime.utc(2026, 11, 22),
-            weekEndUtc: DateTime.utc(2026, 11, 29),
-          ),
-          toLocal: _utc,
-        ),
+        MusicHeadlineQualifier.of(story, now: _now, toLocal: _utc),
+        'Week of Nov 22–28',
+      );
+      expect(
+        MusicHeadlineQualifier.spoken(story, toLocal: _utc),
         'Week of November 22–28, 2026',
       );
     });
@@ -435,6 +441,7 @@ void main() {
             at: DateTime.utc(2026, 12, 4),
             scope: ChartMomentScope.live,
           ),
+          now: _now,
         ),
         isNull,
       );
@@ -454,6 +461,7 @@ void main() {
               scope: ChartMomentScope.allTime,
               kicker: 'Streaming milestone',
             ),
+            now: _now,
           ),
           isNull,
           reason: '$family',
@@ -499,9 +507,8 @@ void main() {
       final semantics = tester.ensureSemantics();
       await pumpOne(tester, career);
       expect(
-        find.text(
+        findShownText(
           'SONUS DAILY  ·  SONUS HOT 100  ·  CAREER STANDINGS  ·  6H',
-          findRichText: true,
         ),
         findsOneWidget,
       );
@@ -523,10 +530,8 @@ void main() {
       final semantics = tester.ensureSemantics();
       await pumpOne(tester, weekly);
       expect(
-        find.text(
-          'SONUS DAILY  ·  WEEKLY SONUS HOT 100  ·  '
-          'WEEK OF NOVEMBER 22–28, 2026  ·  6D',
-          findRichText: true,
+        findShownText(
+          'SONUS DAILY  ·  WEEKLY SONUS HOT 100  ·  WEEK OF NOV 22–28  ·  6D',
         ),
         findsOneWidget,
       );
@@ -552,10 +557,7 @@ void main() {
       );
       await pumpOne(tester, milestone);
       expect(
-        find.text(
-          'SONUS DAILY  ·  STREAMING MILESTONE  ·  6H',
-          findRichText: true,
-        ),
+        findShownText('SONUS DAILY  ·  STREAMING MILESTONE  ·  6H'),
         findsOneWidget,
       );
       expect(

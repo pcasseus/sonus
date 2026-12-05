@@ -16,10 +16,13 @@ import 'music_headline_qualifier.dart';
 /// exactly as published in the Hot 100 Moments feed, as a front page: a
 /// lead story, then the next ones. A story opens the Moments story page.
 ///
-/// App Update 1.4: only the newest story of each continuing #1 streak is
-/// listed (HomeHeadlinesAdapter); the deck names only the publishers of
-/// the stories shown; and each story's dateline says which chart its claim
-/// is on (MusicHeadlineQualifier). The stories themselves are untouched.
+/// App Update 1.4: only the newest story of each continuing streak (daily
+/// #1 holds and unbroken weekly runs) is listed (HomeHeadlinesAdapter);
+/// the deck names only the publishers of the stories shown; and each
+/// story's dateline says which chart its claim is on
+/// (MusicHeadlineQualifier): a weekly story's week compact on screen
+/// ("Week of Nov 22–28") and in full for screen readers. The stories
+/// themselves are untouched.
 class MusicHeadlinesSection extends StatelessWidget {
   const MusicHeadlinesSection({
     super.key,
@@ -38,7 +41,8 @@ class MusicHeadlinesSection extends StatelessWidget {
   final HomeSectionState<List<HomeHeadline>> state;
   final HomecomingActions actions;
 
-  /// For each story's age.
+  /// For each story's age, and whether a weekly story's week needs its
+  /// year.
   final DateTime now;
 
   /// Places a weekly story's chart week in local time (device local time
@@ -134,11 +138,16 @@ Color _publisherColor(BuildContext context, MomentPublisher publisher) {
 
 typedef _ToLocal = DateTime Function(DateTime instant)?;
 
-String? _qualifier(HomeHeadline headline, _ToLocal toLocal) =>
-    MusicHeadlineQualifier.of(headline.story, toLocal: toLocal);
+/// The qualifier shown: a weekly story's week in compact form.
+String? _qualifier(HomeHeadline headline, DateTime now, _ToLocal toLocal) =>
+    MusicHeadlineQualifier.of(headline.story, now: now, toLocal: toLocal);
 
+/// The story read as one label: a weekly story's week in full.
 String _spoken(HomeHeadline headline, DateTime now, _ToLocal toLocal) {
-  final qualifier = _qualifier(headline, toLocal);
+  final qualifier = MusicHeadlineQualifier.spoken(
+    headline.story,
+    toLocal: toLocal,
+  );
   return '${headline.publisher.label}, '
       '${momentAgeSpoken(headline.occurredAt, now)}. '
       '${headline.kicker}. ${qualifier == null ? '' : '$qualifier. '}'
@@ -175,13 +184,16 @@ class _Dateline extends StatelessWidget {
             text: '  ·  ${headline.kicker.toUpperCase()}',
             style: caps.copyWith(color: colors.textPrimary),
           ),
-          if (_qualifier(headline, toLocal) case final qualifier?)
+          if (_qualifier(headline, now, toLocal) case final qualifier?)
             TextSpan(
-              text: '  ·  ${qualifier.toUpperCase()}',
+              text: '  ·  ${_unbroken(qualifier.toUpperCase())}',
               style: caps.copyWith(color: colors.textPrimary),
             ),
           TextSpan(
-            text: '  ·  ${momentAge(headline.occurredAt, now).toUpperCase()}',
+            // The age stays with the item before it, never alone on a line.
+            text:
+                '  ·  '
+                '${momentAge(headline.occurredAt, now).toUpperCase()}',
             style: caps.copyWith(color: colors.textSecondary),
           ),
         ],
@@ -304,3 +316,9 @@ class _Story extends StatelessWidget {
     );
   }
 }
+
+/// [text] kept on one line: no-break spaces, and a word joiner after each
+/// en dash, so a week such as "WEEK OF DEC 4–10" never wraps inside its
+/// range (screen readers get the full period separately).
+String _unbroken(String text) =>
+    text.replaceAll(' ', ' ').replaceAll('–', '–⁠');

@@ -129,7 +129,7 @@ abstract final class HomecomingSectionCopy {
       'Music Headlines are not available right now.';
 
   /// App Update 1.4: the deck names only the publishers of the stories
-  /// shown (pending approval: the two single-publisher decks).
+  /// shown (approved: the two single-publisher decks).
   static const String headlinesCaptionSonusDaily = 'From Sonus Daily';
   static const String headlinesCaptionPulsePop = 'From PulsePop';
 
@@ -144,13 +144,14 @@ abstract final class HomecomingSectionCopy {
     _ => headlinesCaption,
   };
 
-  /// App Update 1.4 (pending approval): which chart a story's chart claim
-  /// is on, beside its kicker. Career stories are about the career
-  /// standings (lifetime streams, checked at each day's close); weekly
-  /// ones name their finalized week as the Hot 100 Bulletin does.
+  /// App Update 1.4 (approved): which chart a story's chart claim is on,
+  /// beside its kicker. Career stories are about the career standings
+  /// (lifetime streams, checked at each day's close); weekly ones name
+  /// their finalized week, in the Hot 100 Bulletin's local dates.
   static const String headlineCareerStandings = 'Career standings';
 
-  /// "Week of November 22–28, 2026".
+  /// Shown compact, "Week of Nov 22–28" (the year only when needed); read
+  /// to screen readers in full, "Week of November 22–28, 2026".
   static String headlineWeekOf(String weekLabel) => 'Week of $weekLabel';
 
   // ------------------------------------------------------- Edit Home (P5)
