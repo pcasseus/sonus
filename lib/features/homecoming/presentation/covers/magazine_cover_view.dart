@@ -26,6 +26,67 @@ abstract final class MagazineCoverColors {
   };
 }
 
+/// How a Song cover frames its artwork (cover revision comparison).
+enum SongArtworkFit {
+  /// The approved layout: the artwork fills its band, cropped.
+  cover,
+
+  /// The whole artwork, on the cover's ink.
+  contain,
+
+  /// The whole artwork over a darkened blur of itself.
+  containOverBackdrop,
+
+  /// At most a limited share of the artwork's height cropped
+  /// ([CoverRevision.limitedCropShown] stays visible); the remaining width
+  /// shows a darkened blur of itself.
+  limitedCrop,
+}
+
+/// How an Album cover's square sits on its blurred backdrop.
+enum AlbumArtworkBlend {
+  /// The approved layout: the blur fills the artwork's band only.
+  band,
+
+  /// The blur fills the whole cover, darkening towards the text; the
+  /// square casts a soft shadow into it.
+  integrated,
+
+  /// As [integrated], and the square's outermost edge dissolves into the
+  /// blur.
+  feathered,
+}
+
+/// A Song / Album layout revision under comparison. The defaults are the
+/// approved layout.
+@visibleForTesting
+@immutable
+class CoverRevision {
+  const CoverRevision({
+    this.songFit = SongArtworkFit.cover,
+    this.limitedCropShown = 0.8,
+    this.compact = false,
+    this.albumArtLed = false,
+    this.albumArtShare = 0.46,
+    this.albumBlend = AlbumArtworkBlend.band,
+  });
+
+  final SongArtworkFit songFit;
+
+  /// The least share of the artwork's height a limited crop keeps.
+  final double limitedCropShown;
+
+  /// Tighter gaps in the lower editorial area and the facts on one line.
+  final bool compact;
+
+  /// The Album title gives up size (two lines or fewer, never shortened)
+  /// before the artwork shrinks below [albumArtShare] of the cover.
+  final bool albumArtLed;
+  final double albumArtShare;
+
+  final AlbumArtworkBlend albumBlend;
+}
+
 /// The layout a cover chose, for tests and the review renders.
 @immutable
 class MagazineCoverLayout {
@@ -150,6 +211,13 @@ class MagazineCoverView extends StatefulWidget {
 
   /// Below this width side lines are not shown (L3).
   static const double sideLineMinWidth = 340;
+
+  /// Test-only: a Song / Album layout revision under comparison (App
+  /// Update 1.4, cover revision of 2026-12-05). Null draws the approved
+  /// layout; the comparison renders set it. Removed once a revision is
+  /// approved.
+  @visibleForTesting
+  static CoverRevision? debugRevision;
 
   /// The image a cover draws for [path]: decoded once at the screen's
   /// longest side (at most 2048 px), whatever the composition.
@@ -364,13 +432,36 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
         ? Color.lerp(_analysis!.baseColor, Colors.black, 0.62)!
         : MagazineCoverColors.ink;
     final artHeight = plan.artHeight;
+    final revision = plan.revision;
+    // Revision under comparison: the Album's blur fills the whole cover.
+    final integrated =
+        release && art != null && revision.albumBlend != AlbumArtworkBlend.band;
+    final songFit = cinematic && art != null
+        ? revision.songFit
+        : SongArtworkFit.cover;
 
     final artBlock = SizedBox(
       height: artHeight,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (art != null && release) ...[
+          if (integrated)
+            _FramedSquare(
+              path: art,
+              feathered: revision.albumBlend == AlbumArtworkBlend.feathered,
+            )
+          else if (songFit != SongArtworkFit.cover) ...[
+            if (songFit != SongArtworkFit.contain)
+              _Backdrop(path: art!, dim: 0.5),
+            if (songFit == SongArtworkFit.limitedCrop)
+              _LimitedCrop(path: art!, shown: revision.limitedCropShown)
+            else
+              _Artwork(
+                path: art!,
+                fit: BoxFit.contain,
+                fallback: const SizedBox.shrink(),
+              ),
+          ] else if (art != null && release) ...[
             // The whole square cover over a restrained, darkened blur of
             // itself in place of plain side panels (device review
             // 2026-12-05). The artwork itself is drawn untouched.
@@ -400,18 +491,19 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
                 art != null,
           ),
           // The artwork's lower edge meets the field below.
-          IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [base.withValues(alpha: 0), base],
-                  stops: const [0.82, 1],
+          if (!integrated)
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [base.withValues(alpha: 0), base],
+                    stops: const [0.82, 1],
+                  ),
                 ),
               ),
             ),
-          ),
           _issueLine(plan),
           _masthead(plan),
           ..._sideLines(plan),
@@ -419,15 +511,33 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
       ),
     );
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [base, MagazineCoverColors.ink],
-          stops: const [0.45, 1],
-        ),
-      ),
+    final artFraction = (artHeight / size.height).clamp(0.0, 1.0);
+    final field = integrated
+        // The blur of the artwork fills the cover, darkening towards the
+        // text so it reads on it.
+        ? BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: const [
+                Color(0x47000000),
+                Color(0x8C000000),
+                Color(0xC7000000),
+                Color(0xEB000000),
+              ],
+              stops: [0, artFraction * 0.7, artFraction, 1],
+            ),
+          )
+        : BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [base, MagazineCoverColors.ink],
+              stops: const [0.45, 1],
+            ),
+          );
+    final content = DecoratedBox(
+      decoration: field,
       // The text scrolls above the pager's controls, never beneath them.
       child: Column(
         children: [
@@ -443,7 +553,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       artBlock,
-                      const Expanded(child: SizedBox(height: 12)),
+                      Expanded(child: SizedBox(height: plan.gaps.spacer)),
                       // The Song's lower editorial area starts at a rule in
                       // its accent, under the artwork.
                       if (cinematic) ...[
@@ -472,6 +582,14 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           SizedBox(height: widget.bottomReserve),
         ],
       ),
+    );
+    if (!integrated) return content;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _Backdrop(path: art, dim: 0),
+        content,
+      ],
     );
   }
 
@@ -561,7 +679,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
               textScaler: scaler,
             ),
           ),
-          SizedBox(height: 6 * u),
+          SizedBox(height: plan.gaps.period),
         ],
         ExcludeSemantics(
           child: Container(
@@ -576,7 +694,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
             ),
           ),
         ),
-        SizedBox(height: 10 * u),
+        SizedBox(height: plan.gaps.kicker),
         ExcludeSemantics(
           child: Text(
             copy.name,
@@ -589,7 +707,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           ),
         ),
         if (copy.byline != null) ...[
-          SizedBox(height: 4 * u),
+          SizedBox(height: plan.gaps.byline),
           ExcludeSemantics(
             child: Text(
               copy.byline!,
@@ -599,7 +717,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           ),
         ],
         if (copy.editorial != null) ...[
-          SizedBox(height: 8 * u),
+          SizedBox(height: plan.gaps.editorial),
           ExcludeSemantics(
             child: Text(
               copy.editorial!.displayText,
@@ -609,13 +727,13 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           ),
         ],
         if (copy.stats.isNotEmpty) ...[
-          SizedBox(height: 10 * u),
+          SizedBox(height: plan.gaps.stats),
           ExcludeSemantics(
             child: _StatRow(stats: copy.stats, accent: _accent, plan: plan),
           ),
         ],
-        if (copy.facts.isNotEmpty) SizedBox(height: 8 * u),
-        for (final fact in copy.facts)
+        if (copy.facts.isNotEmpty) SizedBox(height: plan.gaps.facts),
+        for (final fact in plan.gaps.factLines(copy.facts))
           ExcludeSemantics(
             child: Text(fact, style: plan.factStyle, textScaler: scaler),
           ),
@@ -667,6 +785,8 @@ class _CoverPlan {
     required this.ruleGap,
     required this.hasAction,
     required this.layout,
+    required this.revision,
+    required this.gaps,
   });
 
   final Size size;
@@ -691,6 +811,8 @@ class _CoverPlan {
   final double artHeight;
   final double ruleGap;
   final bool hasAction;
+  final CoverRevision revision;
+  final _Gaps gaps;
 
   static const double ruleThickness = 1.5;
 
@@ -741,6 +863,12 @@ class _CoverPlan {
       math.min(textScale, MagazineCoverView.largeTextScale),
     );
     final u = (size.width / 393).clamp(0.75, 1.2);
+    final revision = MagazineCoverView.debugRevision ?? const CoverRevision();
+    final compact =
+        revision.compact &&
+        (composition == _Composition.release ||
+            composition == _Composition.immersive);
+    final gaps = _Gaps(u, compact: compact);
     final inset = 20 * u;
     final maxWidth = math.max(1.0, size.width - inset * 2);
     final accent = MagazineCoverColors.accentFor(copy.kind);
@@ -836,7 +964,7 @@ class _CoverPlan {
         (size.width - mastheadInset * 2) * MagazineCoverView.mastheadScale;
     final mastheadTop = issueTop + issueHeight + 2 * u;
     final mastheadBottom = mastheadTop + mastheadWidth * 0.3;
-    final bottomGap = 10 * u;
+    final bottomGap = gaps.bottom;
 
     // The lower block, measured with the drawing's styles.
     double measureLower(double nameHeight) {
@@ -849,7 +977,7 @@ class _CoverPlan {
               maxWidth,
               scaler,
             ) +
-            6 * u;
+            gaps.period;
       }
       h +=
           _height(
@@ -860,14 +988,14 @@ class _CoverPlan {
           ) +
           8 * u +
           2.4 +
-          10 * u;
+          gaps.kicker;
       h += nameHeight;
       if (copy.byline != null) {
-        h += 4 * u + _height(copy.byline!, bylineStyle, maxWidth, scaler);
+        h += gaps.byline + _height(copy.byline!, bylineStyle, maxWidth, scaler);
       }
       if (copy.editorial != null) {
         h +=
-            8 * u +
+            gaps.editorial +
             _height(
               copy.editorial!.displayText,
               editorialStyle,
@@ -877,10 +1005,11 @@ class _CoverPlan {
       }
       if (copy.stats.isNotEmpty) {
         h +=
-            10 * u + _statRowHeight(copy.stats, factStyle, maxWidth, u, scaler);
+            gaps.stats +
+            _statRowHeight(copy.stats, factStyle, maxWidth, u, scaler);
       }
-      if (copy.facts.isNotEmpty) h += 8 * u;
-      for (final fact in copy.facts) {
+      if (copy.facts.isNotEmpty) h += gaps.facts;
+      for (final fact in gaps.factLines(copy.facts)) {
         h += _height(fact, factStyle, maxWidth, scaler);
       }
       if (hasAction && copy.action != null) {
@@ -905,7 +1034,7 @@ class _CoverPlan {
     // The Song is artwork-led: the picture fills everything above a
     // distinct lower editorial area (device review 2026-12-05).
     final cinematic = composition == _Composition.immersive;
-    final ruleSpace = cinematic ? ruleThickness + 10 * u : 0.0;
+    final ruleSpace = cinematic ? ruleThickness + gaps.rule : 0.0;
     final stacked =
         composition == _Composition.release || cinematic || !fitsFullBleed;
     // A stacked cover that would still scroll with its artwork at the
@@ -916,7 +1045,7 @@ class _CoverPlan {
           size.height -
           bottomReserve -
           bottomGap -
-          12 * u -
+          gaps.spacer -
           ruleSpace -
           (mastheadBottom + 16 * u);
       while (lowerHeight > roomAtSmallestArt) {
@@ -940,9 +1069,41 @@ class _CoverPlan {
     // picture has [songMinArtShare] of the cover.
     if (cinematic) {
       double artRoom(double lower) =>
-          size.height - bottomReserve - bottomGap - lower - 12 * u - ruleSpace;
+          size.height -
+          bottomReserve -
+          bottomGap -
+          lower -
+          gaps.spacer -
+          ruleSpace;
       final floor = MagazineCoverView.songArtworkLedMinStep * u;
       while (artRoom(lowerHeight) < size.height * songMinArtShare) {
+        final smaller = scaledSteps
+            .where((s) => s < fit.size && s >= floor)
+            .toList();
+        if (smaller.isEmpty) break;
+        final next = _fitName(
+          copy.name,
+          nameBase,
+          maxWidth,
+          nameScaler,
+          smaller,
+          baseLines,
+        );
+        if (next.ellipsized || next.lines > math.max(2, fit.lines)) break;
+        fit = next;
+        lowerHeight = measureLower(fit.height);
+      }
+    }
+    // Revision under comparison: the Album's title likewise gives up size
+    // (two lines or fewer, never shortened, never below
+    // [songArtworkLedMinStep]) before its square shrinks below
+    // [CoverRevision.albumArtShare] of the cover.
+    if (composition == _Composition.release && revision.albumArtLed && !large) {
+      final target = math.min(size.width, size.height * revision.albumArtShare);
+      double artRoom(double lower) =>
+          size.height - bottomReserve - bottomGap - lower - gaps.spacer;
+      final floor = MagazineCoverView.songArtworkLedMinStep * u;
+      while (artRoom(lowerHeight) < target) {
         final smaller = scaledSteps
             .where((s) => s < fit.size && s >= floor)
             .toList();
@@ -974,7 +1135,7 @@ class _CoverPlan {
         bottomReserve -
         bottomGap -
         lowerHeight -
-        12 * u -
+        gaps.spacer -
         ruleSpace;
     final artHeight = stacked
         ? math.max(math.min(preferredArt, roomForArt), mastheadBottom + 16 * u)
@@ -1038,8 +1199,10 @@ class _CoverPlan {
       lowerHeight: lowerHeight,
       bottomGap: bottomGap,
       artHeight: artHeight,
-      ruleGap: 10 * u,
+      ruleGap: gaps.rule,
       hasAction: hasAction,
+      revision: revision,
+      gaps: gaps,
       layout: MagazineCoverLayout(
         stacked: stacked,
         nameSize: fit.size / u,
@@ -1178,6 +1341,37 @@ class _CoverPlan {
   }
 }
 
+/// The lower editorial area's vertical rhythm, shared by the measurement
+/// and the drawing. [compact] is the revision under comparison: tighter
+/// gaps, and the facts on one line.
+class _Gaps {
+  _Gaps(double u, {required this.compact})
+    : period = (compact ? 4 : 6) * u,
+      kicker = (compact ? 8 : 10) * u,
+      byline = (compact ? 2 : 4) * u,
+      editorial = (compact ? 6 : 8) * u,
+      stats = (compact ? 8 : 10) * u,
+      facts = (compact ? 6 : 8) * u,
+      spacer = (compact ? 6 : 12) * u,
+      rule = (compact ? 8 : 10) * u,
+      bottom = (compact ? 8 : 10) * u;
+
+  final bool compact;
+  final double period;
+  final double kicker;
+  final double byline;
+  final double editorial;
+  final double stats;
+  final double facts;
+  final double spacer;
+  final double rule;
+  final double bottom;
+
+  /// The facts as drawn: one line each, or (compact) one paragraph.
+  List<String> factLines(List<String> facts) =>
+      compact && facts.length > 1 ? [facts.join('  ·  ')] : facts;
+}
+
 class _Artwork extends StatelessWidget {
   const _Artwork({
     required this.path,
@@ -1251,6 +1445,127 @@ class _PlacedPortrait extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// Revision under comparison: the Song's artwork with at most `1 - shown`
+/// of its height cropped; the band's remaining width shows the blur behind
+/// it, into which the picture's side edges fade.
+class _LimitedCrop extends StatelessWidget {
+  const _LimitedCrop({required this.path, required this.shown});
+
+  final String path;
+  final double shown;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = math.min(
+        constraints.maxWidth,
+        constraints.maxHeight / shown,
+      );
+      final picture = _Artwork(path: path, fallback: const SizedBox.shrink());
+      final narrower = width < constraints.maxWidth - 1;
+      return Center(
+        child: SizedBox(
+          width: width,
+          height: constraints.maxHeight,
+          child: narrower ? _Feather(edge: 0.06, child: picture) : picture,
+        ),
+      );
+    },
+  );
+}
+
+/// Revision under comparison: the Album's whole square artwork, centred
+/// in its band, casting a soft shadow into the blur that fills the cover;
+/// [feathered] dissolves its outermost edge into that blur.
+class _FramedSquare extends StatelessWidget {
+  const _FramedSquare({required this.path, required this.feathered});
+
+  final String path;
+  final bool feathered;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final side = math.min(constraints.maxWidth, constraints.maxHeight);
+      final picture = _Artwork(
+        path: path,
+        fit: BoxFit.contain,
+        fallback: const SizedBox.shrink(),
+      );
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: SizedBox.square(
+          dimension: side,
+          child: feathered
+              ? _Feather(edge: 0.05, vertical: true, child: picture)
+              : DecoratedBox(
+                  decoration: const BoxDecoration(
+                    boxShadow: [
+                      BoxShadow(
+                        color: Color(0x99000000),
+                        blurRadius: 28,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                  child: picture,
+                ),
+        ),
+      );
+    },
+  );
+}
+
+/// Fades [child]'s side edges (and, when [vertical], its top and bottom)
+/// out over [edge] of its size.
+class _Feather extends StatelessWidget {
+  const _Feather({
+    required this.edge,
+    required this.child,
+    this.vertical = false,
+  });
+
+  final double edge;
+  final bool vertical;
+  final Widget child;
+
+  static Shader _ramp(
+    Rect bounds,
+    double edge,
+    Alignment begin,
+    Alignment end,
+  ) => LinearGradient(
+    begin: begin,
+    end: end,
+    colors: const [
+      Color(0x00FFFFFF),
+      Color(0xFFFFFFFF),
+      Color(0xFFFFFFFF),
+      Color(0x00FFFFFF),
+    ],
+    stops: [0, edge, 1 - edge, 1],
+  ).createShader(bounds);
+
+  @override
+  Widget build(BuildContext context) {
+    Widget result = ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) =>
+          _ramp(bounds, edge, Alignment.centerLeft, Alignment.centerRight),
+      child: child,
+    );
+    if (vertical) {
+      result = ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) =>
+            _ramp(bounds, edge, Alignment.topCenter, Alignment.bottomCenter),
+        child: result,
+      );
+    }
+    return RepaintBoundary(child: result);
   }
 }
 

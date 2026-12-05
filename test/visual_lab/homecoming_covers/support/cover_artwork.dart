@@ -19,6 +19,19 @@ enum CoverArt {
   albumCharcoal('Charcoal, gold'),
   bright('Near-white'),
   busy('Busy'),
+
+  /// A standing figure from the frame's top edge to its bottom, beside a
+  /// large star: cropping its height cuts the head or the feet (the real
+  /// Song artwork on the 2026-12-05 device screenshots).
+  figureFull('Figure, head to toe'),
+
+  /// A small seated figure low in the frame under a faint large face (the
+  /// real Album artwork on the 2026-12-05 device screenshots).
+  figureSmall('Small figure, faint face'),
+
+  /// A type-led cover: words along the top and bottom edges inside a thin
+  /// border. Anything that crops or fades an edge shows here.
+  edgeType('Type at the edges'),
   none('No artwork');
 
   const CoverArt(this.label);
@@ -45,6 +58,12 @@ class CoverArtPainter extends CustomPainter {
         _bright(canvas, size);
       case CoverArt.busy:
         _busy(canvas, size);
+      case CoverArt.figureFull:
+        _figureFull(canvas, size);
+      case CoverArt.figureSmall:
+        _figureSmall(canvas, size);
+      case CoverArt.edgeType:
+        _edgeType(canvas, size);
       case CoverArt.none:
         break;
     }
@@ -518,4 +537,207 @@ void _busy(Canvas canvas, Size s) {
       canvas.restore();
     }
   }
+}
+
+void _figureFull(Canvas canvas, Size s) {
+  _vertical(canvas, s, const [Color(0xFF2C2A2E), Color(0xFF18171A)]);
+  final random = math.Random(7);
+  final speck = Paint()..color = const Color(0x66FFFFFF);
+  for (var i = 0; i < 900; i++) {
+    canvas.drawCircle(
+      Offset(random.nextDouble() * s.width, random.nextDouble() * s.height),
+      0.6 + random.nextDouble() * 1.6,
+      speck,
+    );
+  }
+  // A large pink star, right of centre.
+  final star = Path();
+  final c = Offset(s.width * 0.68, s.height * 0.42);
+  for (var i = 0; i < 10; i++) {
+    final r = i.isEven ? s.width * 0.42 : s.width * 0.17;
+    final a = -math.pi / 2 + i * math.pi / 5;
+    final p = c + Offset(math.cos(a) * r, math.sin(a) * r);
+    i == 0 ? star.moveTo(p.dx, p.dy) : star.lineTo(p.dx, p.dy);
+  }
+  star.close();
+  canvas.drawPath(star, Paint()..color = const Color(0xFFE7B9C6));
+  canvas.drawPath(
+    star,
+    Paint()
+      ..color = const Color(0xFFC9A04A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 8,
+  );
+  // The figure: head at the top edge, feet at the bottom.
+  final x = s.width * 0.3;
+  final skin = Paint()..color = const Color(0xFFC99A7A);
+  canvas.drawCircle(Offset(x, s.height * 0.075), s.width * 0.06, skin);
+  canvas.drawCircle(
+    Offset(x - s.width * 0.01, s.height * 0.055),
+    s.width * 0.065,
+    Paint()..color = const Color(0xFF6B4A32),
+  );
+  canvas.drawCircle(Offset(x, s.height * 0.085), s.width * 0.05, skin);
+  final shirt = RRect.fromRectAndRadius(
+    Rect.fromLTRB(
+      x - s.width * 0.13,
+      s.height * 0.15,
+      x + s.width * 0.13,
+      s.height * 0.5,
+    ),
+    Radius.circular(s.width * 0.05),
+  );
+  canvas.drawRRect(shirt, Paint()..color = const Color(0xFFF1F0EC));
+  final text = TextPainter(
+    text: const TextSpan(
+      text: 'LEAK\nTHIS',
+      style: TextStyle(
+        color: Color(0xFF1C1C1C),
+        fontSize: 54,
+        fontWeight: FontWeight.w900,
+        height: 0.95,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+    textAlign: TextAlign.center,
+  )..layout(maxWidth: s.width * 0.26);
+  text.paint(canvas, Offset(x - text.width / 2, s.height * 0.22));
+  final legs = Paint()..color = const Color(0xFF2B3A55);
+  canvas.drawRect(
+    Rect.fromLTRB(
+      x - s.width * 0.1,
+      s.height * 0.5,
+      x - s.width * 0.02,
+      s.height * 0.94,
+    ),
+    legs,
+  );
+  canvas.drawRect(
+    Rect.fromLTRB(
+      x + s.width * 0.02,
+      s.height * 0.5,
+      x + s.width * 0.1,
+      s.height * 0.94,
+    ),
+    legs,
+  );
+  final shoes = Paint()..color = const Color(0xFFEDEDED);
+  canvas.drawOval(
+    Rect.fromLTRB(
+      x - s.width * 0.13,
+      s.height * 0.93,
+      x - s.width * 0.01,
+      s.height * 0.975,
+    ),
+    shoes,
+  );
+  canvas.drawOval(
+    Rect.fromLTRB(
+      x + s.width * 0.01,
+      s.height * 0.93,
+      x + s.width * 0.13,
+      s.height * 0.975,
+    ),
+    shoes,
+  );
+}
+
+void _figureSmall(Canvas canvas, Size s) {
+  _vertical(
+    canvas,
+    s,
+    const [Color(0xFF3A3532), Color(0xFF26221F), Color(0xFF4A4440)],
+    const [0, 0.6, 1],
+  );
+  // A faint large face in the upper half.
+  canvas.drawOval(
+    Rect.fromCenter(
+      center: Offset(s.width * 0.5, s.height * 0.28),
+      width: s.width * 0.5,
+      height: s.height * 0.42,
+    ),
+    _glow(const Color(0x33E8D2C0), 30),
+  );
+  // Floor light.
+  canvas.drawOval(
+    Rect.fromCenter(
+      center: Offset(s.width * 0.5, s.height * 0.86),
+      width: s.width * 0.9,
+      height: s.height * 0.12,
+    ),
+    _glow(const Color(0x22FFFFFF), 24),
+  );
+  // A small seated figure, lower middle.
+  final skin = Paint()..color = const Color(0xFFD7B095);
+  final cx = s.width * 0.42;
+  final cy = s.height * 0.7;
+  canvas.drawCircle(
+    Offset(cx, cy - s.height * 0.09),
+    s.width * 0.035,
+    Paint()..color = const Color(0xFFC9A26B),
+  );
+  canvas.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTRB(
+        cx - s.width * 0.04,
+        cy - s.height * 0.06,
+        cx + s.width * 0.04,
+        cy + s.height * 0.04,
+      ),
+      const Radius.circular(12),
+    ),
+    Paint()..color = const Color(0xFFEDE6DC),
+  );
+  final leg = Path()
+    ..moveTo(cx + s.width * 0.02, cy + s.height * 0.03)
+    ..lineTo(cx + s.width * 0.22, cy + s.height * 0.06)
+    ..lineTo(cx + s.width * 0.3, cy + s.height * 0.12)
+    ..lineTo(cx + s.width * 0.28, cy + s.height * 0.13)
+    ..lineTo(cx + s.width * 0.18, cy + s.height * 0.09)
+    ..lineTo(cx, cy + s.height * 0.06)
+    ..close();
+  canvas.drawPath(leg, skin);
+  canvas.drawRect(
+    Rect.fromLTRB(
+      cx - s.width * 0.09,
+      cy + s.height * 0.02,
+      cx - s.width * 0.075,
+      cy + s.height * 0.1,
+    ),
+    skin,
+  );
+}
+
+void _edgeType(Canvas canvas, Size s) {
+  canvas.drawRect(Offset.zero & s, Paint()..color = const Color(0xFFE9E2D0));
+  canvas.drawRect(
+    (Offset.zero & s).deflate(s.width * 0.03),
+    Paint()
+      ..color = const Color(0xFFB3261E)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = s.width * 0.012,
+  );
+  void words(String text, double top, double size) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: const Color(0xFF151515),
+          fontSize: size,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 4,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    painter.paint(canvas, Offset((s.width - painter.width) / 2, top));
+  }
+
+  words('NORTHERN', s.height * 0.05, s.width * 0.15);
+  canvas.drawCircle(
+    Offset(s.width * 0.5, s.height * 0.5),
+    s.width * 0.2,
+    Paint()..color = const Color(0xFFB3261E),
+  );
+  words('ATLAS', s.height * 0.8, s.width * 0.15);
 }
