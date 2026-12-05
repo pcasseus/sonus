@@ -359,7 +359,7 @@ void main() {
         final masthead = mastheadBox(tester);
         final top =
             masthead.top +
-            MagazineCoverView.albumSquareTopShare * masthead.height;
+            MagazineCoverView.familySquareTopShare * masthead.height;
         expect(square.top, greaterThanOrEqualTo(top - 0.5), reason: '$size');
         expect(square.top, lessThan(masthead.bottom), reason: '$size');
         final issue = tester.getRect(find.text(copy.issueLine.toUpperCase()));
@@ -525,6 +525,35 @@ void main() {
       final tracks = tester.getRect(find.text('TRACKS'));
       expect(tracks.top, greaterThan(square.bottom));
       expect(find.textContaining(copy.facts.first), findsOneWidget);
+    });
+
+    testWidgets('Song and Album share one masthead underlay over their '
+        'artwork (they cannot drift apart)', (tester) async {
+      Future<(Paint, List<Shadow>?)> underlay(MagazineCoverCopy copy) async {
+        await _pump(
+          tester,
+          copy,
+          artworkPath: 'Z:/a.png',
+          size: const Size(384, 572),
+        );
+        final words = tester.widgetList<Text>(find.text('SONUS')).toList();
+        expect(words, hasLength(2));
+        return (words.first.style!.foreground!, words.last.style!.shadows);
+      }
+
+      final (songLine, songShadows) = await underlay(
+        _copy(songCover(artworkPath: 'Z:/a.png')),
+      );
+      final (albumLine, albumShadows) = await underlay(
+        _copy(albumCover(artworkPath: 'Z:/a.png')),
+      );
+      expect(songLine.style, PaintingStyle.stroke);
+      expect(albumLine.style, songLine.style);
+      expect(albumLine.strokeWidth, songLine.strokeWidth);
+      expect(albumLine.color, songLine.color);
+      expect(albumLine.maskFilter, songLine.maskFilter);
+      expect(albumShadows, isNotNull);
+      expect(albumShadows, songShadows);
     });
 
     testWidgets('Album A6: the masthead is solid gold, never blended into '
@@ -802,7 +831,8 @@ void main() {
           // Set down a third of the way into the masthead (the family rule);
           // only a short cover lifts it (never above the top edge) to keep
           // the picture's share.
-          final setDown = m.top + MagazineCoverView.songArtTop * m.height;
+          final setDown =
+              m.top + MagazineCoverView.familySquareTopShare * m.height;
           if (size.height >= 572) {
             expect(art.top, moreOrLessEquals(setDown, epsilon: 0.5));
           }
