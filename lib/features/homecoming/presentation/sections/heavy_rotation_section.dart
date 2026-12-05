@@ -16,7 +16,7 @@ import 'homecoming_section_frame.dart';
 /// qualified streams with the last seven days as momentum; early in a
 /// month, last month's list, labelled with that month. The leader is the
 /// feature, on its own panel with a visible play action; the rest form a
-/// numbered index (two columns when there is room). A tap anywhere on a
+/// numbered index, one song per row in rank order. A tap anywhere on a
 /// song plays it with the list as its queue; a long press (or the screen
 /// reader's action) opens the song's actions.
 class HeavyRotationSection extends StatelessWidget {
@@ -34,10 +34,6 @@ class HeavyRotationSection extends StatelessWidget {
   final String? issue;
   final HomeSectionState<HeavyRotationSnapshot> state;
   final HomecomingActions actions;
-
-  /// The index uses two columns when the section is at least this wide (a
-  /// 360 dp phone) and text is at most 1.3x; otherwise one.
-  static const double twoColumnMinWidth = 320;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +60,9 @@ class HeavyRotationSection extends StatelessWidget {
 class _Body extends StatelessWidget {
   const _Body({required this.snapshot, required this.actions});
 
+  /// Space between the featured panel and the index.
+  static const double indexGap = 14;
+
   final HeavyRotationSnapshot snapshot;
   final HomecomingActions actions;
 
@@ -79,72 +78,34 @@ class _Body extends StatelessWidget {
     final rest = entries.skip(1).toList();
     final decorated = HomecomingSectionType.showsDecoration(context);
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(1);
-        final columns =
-            constraints.maxWidth >= HeavyRotationSection.twoColumnMinWidth &&
-                scale <= 1.3
-            ? 2
-            : 1;
-        final columnWidth = columns == 2
-            ? (constraints.maxWidth - _TwoColumns.gap) / 2
-            : constraints.maxWidth;
-        Widget entry(HeavyRotationEntry entry) => _IndexEntry(
-          entry: entry,
-          queue: queue,
-          momentum: momentum,
-          actions: actions,
-          decorated: decorated,
-          width: columnWidth,
-        );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Feature(
-              entry: entries.first,
-              queue: queue,
-              momentum: momentum,
-              actions: actions,
-              decorated: decorated,
-              width: constraints.maxWidth,
-            ),
-            if (rest.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              if (columns == 1)
-                for (final (i, item) in rest.indexed) ...[
-                  if (i > 0) Divider(height: 1, color: colors.divider),
-                  entry(item),
-                ]
-              else
-                _TwoColumns(children: [for (final item in rest) entry(item)]),
-            ],
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// Two columns read down the left, then down the right (2-6, 7-10), as a
-/// magazine index; screen readers follow the same order.
-class _TwoColumns extends StatelessWidget {
-  const _TwoColumns({required this.children});
-
-  static const double gap = 17;
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final half = (children.length + 1) ~/ 2;
-    final colors = SonusTheme.of(context).colors;
-    return IntrinsicHeight(
-      child: Row(
+      builder: (context, constraints) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: Column(children: children.take(half).toList())),
-          VerticalDivider(width: gap, thickness: 1, color: colors.divider),
-          Expanded(child: Column(children: children.skip(half).toList())),
+          _Feature(
+            entry: entries.first,
+            queue: queue,
+            momentum: momentum,
+            actions: actions,
+            decorated: decorated,
+            width: constraints.maxWidth,
+          ),
+          if (rest.isNotEmpty) ...[
+            const SizedBox(height: indexGap),
+            // One column in rank order, top to bottom (screen readers
+            // follow the same order), a hairline between songs.
+            for (final (i, item) in rest.indexed) ...[
+              if (i > 0)
+                Divider(height: 1, thickness: 1, color: colors.divider),
+              _IndexEntry(
+                entry: item,
+                queue: queue,
+                momentum: momentum,
+                actions: actions,
+                decorated: decorated,
+                width: constraints.maxWidth,
+              ),
+            ],
+          ],
         ],
       ),
     );
@@ -225,116 +186,127 @@ class _Feature extends StatelessWidget {
       color: colors.raisedSurface,
       borderRadius: radius,
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Semantics(
-            button: entry.isPlayable,
-            label: _spoken(entry, momentum: momentum),
-            hint: entry.isPlayable ? 'Plays ${track.displayTitle}' : null,
-            excludeSemantics: true,
-            customSemanticsActions: entry.isPlayable
-                ? _moreAction(context, actions, track, queue)
-                : null,
-            child: InkWell(
-              key: ValueKey<String>('homecoming-heavy-${entry.rank}'),
-              onTap: play,
-              onLongPress: entry.isPlayable
-                  ? () => unawaited(
-                      actions.showTrackActions(context, track, queue),
-                    )
+      // Screen readers hear the song's sentence first, then its Play
+      // button (the button is drawn over the artwork, which put it first).
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        child: Stack(
+          children: [
+            Semantics(
+              sortKey: const OrdinalSortKey(0),
+              button: entry.isPlayable,
+              label: _spoken(entry, momentum: momentum),
+              hint: entry.isPlayable ? 'Plays ${track.displayTitle}' : null,
+              excludeSemantics: true,
+              customSemanticsActions: entry.isPlayable
+                  ? _moreAction(context, actions, track, queue)
                   : null,
-              child: Padding(
-                padding: const EdgeInsets.all(padding),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Opacity(
-                      opacity: entry.isPlayable ? 1 : 0.5,
-                      child: SonusArtworkImage(
-                        path: track.artworkPath,
-                        size: art,
+              child: InkWell(
+                key: ValueKey<String>('homecoming-heavy-${entry.rank}'),
+                onTap: play,
+                onLongPress: entry.isPlayable
+                    ? () => unawaited(
+                        actions.showTrackActions(context, track, queue),
+                      )
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(padding),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Opacity(
+                        opacity: entry.isPlayable ? 1 : 0.5,
+                        child: SonusArtworkImage(
+                          path: track.artworkPath,
+                          size: art,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${entry.rank}',
-                            textScaler: display,
-                            style: HomecomingSectionType.rank.copyWith(
-                              fontSize: decorated ? 52 : 36,
-                              color: colors.accentPrimary,
-                              height: 0.9,
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${entry.rank}',
+                              textScaler: display,
+                              style: HomecomingSectionType.rank.copyWith(
+                                fontSize: decorated ? 52 : 36,
+                                color: colors.accentPrimary,
+                                height: 0.9,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            track.displayTitle,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            textScaler: display,
-                            style: HomecomingSectionType.leadFor(
+                            const SizedBox(height: 6),
+                            Text(
                               track.displayTitle,
-                            ).copyWith(color: colors.textPrimary),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            track.artistName,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: colors.textSecondary,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              textScaler: display,
+                              style: HomecomingSectionType.leadFor(
+                                track.displayTitle,
+                              ).copyWith(color: colors.textPrimary),
                             ),
-                          ),
-                          const SizedBox(height: 10),
-                          _Facts(
-                            entry: entry,
-                            momentum: momentum,
-                            width: textWidth,
-                            // One size down on narrow phones, so the
-                            // momentum line keeps to one line.
-                            large: screen >= 360,
-                          ),
-                        ],
+                            const SizedBox(height: 4),
+                            Text(
+                              track.artistName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            _Facts(
+                              entry: entry,
+                              momentum: momentum,
+                              width: textWidth,
+                              // One size down on narrow phones, so the
+                              // momentum line keeps to one line.
+                              large: screen >= 360,
+                            ),
+                          ],
+                        ),
                       ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (entry.isPlayable)
+              PositionedDirectional(
+                start: offset + art - playDisc,
+                top: offset + art - playDisc,
+                child: Semantics(
+                  sortKey: const OrdinalSortKey(1),
+                  child: IconButton(
+                    key: const ValueKey<String>('homecoming-heavy-play'),
+                    tooltip: HomecomingSectionCopy.playSong(track.displayTitle),
+                    onPressed: play,
+                    style: IconButton.styleFrom(
+                      backgroundColor: colors.playbackControl,
+                      foregroundColor: colors.onPlaybackControl,
+                      fixedSize: const Size.square(playDisc),
+                      minimumSize: const Size.square(playDisc),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      side: BorderSide(color: colors.raisedSurface, width: 2),
                     ),
-                  ],
+                    iconSize: 22,
+                    icon: const Icon(Icons.play_arrow_rounded),
+                  ),
                 ),
               ),
-            ),
-          ),
-          if (entry.isPlayable)
-            PositionedDirectional(
-              start: offset + art - playDisc,
-              top: offset + art - playDisc,
-              child: IconButton(
-                key: const ValueKey<String>('homecoming-heavy-play'),
-                tooltip: HomecomingSectionCopy.playSong(track.displayTitle),
-                onPressed: play,
-                style: IconButton.styleFrom(
-                  backgroundColor: colors.playbackControl,
-                  foregroundColor: colors.onPlaybackControl,
-                  fixedSize: const Size.square(playDisc),
-                  minimumSize: const Size.square(playDisc),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.padded,
-                  side: BorderSide(color: colors.raisedSurface, width: 2),
-                ),
-                iconSize: 22,
-                icon: const Icon(Icons.play_arrow_rounded),
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-/// A song in the index: an upright index numeral ("02"), the title, the
-/// artist and the facts, and (as decoration, up to 1.3x text) a small play
-/// glyph showing that a tap plays it.
+/// A song in the index, one per row across the section: an upright index
+/// numeral ("02"), the title (two lines before it is shortened, more as
+/// text grows), the artist and the facts, and (as decoration, up to 1.3x
+/// text) a small play glyph showing that a tap plays it.
 class _IndexEntry extends StatelessWidget {
   const _IndexEntry({
     required this.entry,
@@ -345,7 +317,25 @@ class _IndexEntry extends StatelessWidget {
     required this.width,
   });
 
-  static const double numeralWidth = 24;
+  static const double numeralWidth = 28;
+
+  /// Between the numeral and the text.
+  static const double numeralGap = 12;
+
+  /// Above and below each row's text; every row keeps the same rhythm.
+  static const double rowPadding = 12;
+
+  /// A row is never shorter than a comfortable touch target.
+  static const double minRowHeight = 56;
+
+  /// The title's lines before it is shortened: two at 1.0x, three up to
+  /// 1.3x, six above, so long titles stay readable as text grows (the row
+  /// grows with them; the facts are never clipped).
+  static int titleLines(double scale) => scale <= 1
+      ? 2
+      : scale <= 1.3
+      ? 3
+      : 6;
 
   final HeavyRotationEntry entry;
   final List<LibraryTrack> queue;
@@ -362,8 +352,10 @@ class _IndexEntry extends StatelessWidget {
     final muted = entry.isPlayable ? 1.0 : 0.5;
     final glyph = decorated && entry.isPlayable;
     // The glyph sits on the title's line, so the facts keep the column.
-    final numeral = MediaQuery.textScalerOf(context).scale(numeralWidth);
-    final textWidth = width - numeral - 6;
+    final scaler = MediaQuery.textScalerOf(context);
+    final numeral = scaler.scale(numeralWidth);
+    final textWidth = width - numeral - numeralGap;
+    final large = scaler.scale(1) > 1.3;
     return Semantics(
       button: entry.isPlayable,
       label: _spoken(entry, momentum: momentum),
@@ -381,9 +373,9 @@ class _IndexEntry extends StatelessWidget {
             ? () => unawaited(actions.showTrackActions(context, track, queue))
             : null,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
+          constraints: const BoxConstraints(minHeight: minRowHeight),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(vertical: rowPadding),
             child: Opacity(
               opacity: muted,
               child: Row(
@@ -404,7 +396,7 @@ class _IndexEntry extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: numeralGap),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -415,7 +407,7 @@ class _IndexEntry extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 track.displayTitle,
-                                maxLines: 2,
+                                maxLines: titleLines(scaler.scale(1)),
                                 overflow: TextOverflow.ellipsis,
                                 style: textTheme.titleSmall?.copyWith(
                                   color: colors.textPrimary,
@@ -444,7 +436,7 @@ class _IndexEntry extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           track.artistName,
-                          maxLines: 2,
+                          maxLines: large ? 3 : 2,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodySmall?.copyWith(
                             color: colors.textSecondary,

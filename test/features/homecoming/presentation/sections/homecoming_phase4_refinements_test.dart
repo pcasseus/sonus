@@ -137,19 +137,21 @@ void main() {
   });
 
   group('the momentum line', () {
-    testWidgets('says "streams" where it fits on one line (one column at '
-        '320 dp)', (tester) async {
-      await pumpHeavy(tester, size: const Size(320, 693));
-      expect(find.text('8 streams in the last 7 days'), findsOneWidget);
-      expect(find.text('2 streams in the last 7 days'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+    testWidgets('says "streams" where it fits on one line (the one-column '
+        'index at 320 dp and 393 dp)', (tester) async {
+      for (final size in const [Size(320, 693), Size(393, 852)]) {
+        await pumpHeavy(tester, size: size);
+        expect(find.text('8 streams in the last 7 days'), findsOneWidget);
+        expect(find.text('2 streams in the last 7 days'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
     });
 
     testWidgets('keeps the short form where it would not fit, and screen '
         'readers always hear "streams"', (tester) async {
       final semantics = tester.ensureSemantics();
-      // Two narrow index columns at 393 dp.
-      await pumpHeavy(tester);
+      // 2.0x text at 320 dp.
+      await pumpHeavy(tester, size: const Size(320, 693), textScale: 2);
       expect(find.text('8 in the last 7 days'), findsOneWidget);
       expect(
         find.semantics.byLabel(

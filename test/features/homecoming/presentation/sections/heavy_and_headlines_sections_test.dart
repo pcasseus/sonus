@@ -73,37 +73,32 @@ void main() {
       expect(find.textContaining('in the last 7 days'), findsNothing);
     });
 
-    testWidgets('two columns read down then across; one column when narrow '
-        'or with large text', (tester) async {
-      await pump(tester, HomeSectionState.ready(rotationSnapshot()));
-      final two = tester.getTopLeft(
-        find.byKey(const ValueKey('homecoming-heavy-2')),
-      );
-      final seven = tester.getTopLeft(
-        find.byKey(const ValueKey('homecoming-heavy-7')),
-      );
-      expect(seven.dx, greaterThan(two.dx), reason: '7 starts the 2nd column');
-      expect(seven.dy, closeTo(two.dy, 1));
-
-      await pump(
-        tester,
-        HomeSectionState.ready(rotationSnapshot()),
-        size: const Size(320, 693),
-      );
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('homecoming-heavy-7'))).dx,
-        tester.getTopLeft(find.byKey(const ValueKey('homecoming-heavy-2'))).dx,
-      );
-
-      await pump(
-        tester,
-        HomeSectionState.ready(rotationSnapshot()),
-        textScale: 1.5,
-      );
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('homecoming-heavy-7'))).dx,
-        tester.getTopLeft(find.byKey(const ValueKey('homecoming-heavy-2'))).dx,
-      );
+    testWidgets('the index is one column in rank order, at every width and '
+        'text size', (tester) async {
+      for (final (size, scale) in const [
+        (Size(393, 852), 1.0),
+        (Size(320, 693), 1.0),
+        (Size(393, 852), 1.5),
+      ]) {
+        await pump(
+          tester,
+          HomeSectionState.ready(rotationSnapshot()),
+          size: size,
+          textScale: scale,
+        );
+        final two = tester.getTopLeft(
+          find.byKey(const ValueKey('homecoming-heavy-2')),
+        );
+        var previous = two.dy;
+        for (var rank = 3; rank <= 10; rank++) {
+          final next = tester.getTopLeft(
+            find.byKey(ValueKey('homecoming-heavy-$rank')),
+          );
+          expect(next.dx, two.dx, reason: '$rank at $size ${scale}x');
+          expect(next.dy, greaterThan(previous), reason: '$rank below');
+          previous = next.dy;
+        }
+      }
     });
 
     testWidgets('a tap plays with the list as queue; a long press opens '
