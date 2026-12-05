@@ -193,6 +193,8 @@ class _HomecomingScopeState extends State<HomecomingScope> {
       layoutStore: widget.layoutStore ?? HomeLayoutPreferencesStore(),
       now: widget.now,
       currentSongId: () => playback?.currentState.queue.currentTrack?.songId,
+        // The Bulletin's song artwork, read-only.
+        library: library,
     );
 
     _moments = moments;

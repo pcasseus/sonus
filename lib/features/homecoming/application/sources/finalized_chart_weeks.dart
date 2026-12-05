@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+
 import 'package:flutter/foundation.dart';
 
 import '../../../charts/domain/entities/chart_snapshot.dart';
 import '../../../charts/domain/models/chart_type.dart';
 import '../../../charts/domain/repositories/chart_repository.dart';
+import '../../../library/application/repositories/library_query_repository.dart';
+import '../services/hot100_bulletin_adapter.dart';
 import '../services/magazine_cover_service.dart';
 
 /// The finalized weekly charts Home reads (the shared read contract,
@@ -10,7 +15,11 @@ import '../services/magazine_cover_service.dart';
 /// first, exactly as stored.
 @immutable
 class FinalizedChartWeeks {
-  const FinalizedChartWeeks({this.hot100 = const [], this.albums = const []});
+  const FinalizedChartWeeks({
+    this.hot100 = const [],
+    this.albums = const [],
+    this.bulletinArtwork = const {},
+  });
 
   static const FinalizedChartWeeks none = FinalizedChartWeeks();
 
@@ -19,6 +28,12 @@ class FinalizedChartWeeks {
 
   /// Finalized Albums & EPs weeks, newest first.
   final List<ChartSnapshot> albums;
+
+  /// Library artwork of the songs the Hot 100 Bulletin shows (the latest
+  /// week's Top 10), by song id. A song without artwork, no longer in the
+  /// library, or whose lookup failed is simply absent: its row shows the
+  /// standard placeholder. Display only; never part of a chart.
+  final Map<String, String> bulletinArtwork;
 
   /// The chart history the cover rules read (D1: only finalized weeks).
   MagazineChartHistory get forCovers =>
@@ -37,28 +52,92 @@ abstract interface class FinalizedChartWeeksReader {
 ///
 /// Weeks are finalized by the existing Charts pipeline only. A week still
 /// being finalized simply appears on the next read.
+///
+/// With a [library], the Bulletin's song artwork is looked up as well:
+/// read-only, failure-tolerant and bounded (see [bulletinArtworkTimeout]).
 class RepositoryFinalizedChartWeeksReader implements FinalizedChartWeeksReader {
   const RepositoryFinalizedChartWeeksReader(
     this._charts, {
     this.weeks = defaultWeeks,
+    this.library,
   });
 
   /// Enough weeks for the latest Bulletin and for cover chart facts, which
   /// come only from weeks ending in the current or the previous month (D1).
   static const int defaultWeeks = 12;
 
+  /// The Bulletin never waits longer than this for its artwork; past it,
+  /// the rows show the placeholder until the next read.
+  static const Duration bulletinArtworkTimeout = Duration(seconds: 2);
+
   final ChartRepository _charts;
+
+  /// Where the Bulletin's song artwork is looked up; none without it.
+  final LibraryQueryRepository? library;
 
   /// The newest finalized weeks read per chart.
   final int weeks;
 
   @override
   Future<FinalizedChartWeeks> read() async {
-    final hot100 = await _charts.getHistory(ChartType.songs, limit: weeks);
+    final hot100 = _finalized(
+      await _charts.getHistory(ChartType.songs, limit: weeks),
+      ChartType.songs,
+    );
+    // The artwork lookups run alongside the albums read.
+    final artwork = _bulletinArtwork(hot100);
     final albums = await _charts.getHistory(ChartType.albums, limit: weeks);
     return FinalizedChartWeeks(
-      hot100: _finalized(hot100, ChartType.songs),
+      hot100: hot100,
       albums: _finalized(albums, ChartType.albums),
+      bulletinArtwork: await artwork,
+    );
+  }
+
+  /// The song's usual artwork for each song the Bulletin shows, exactly as
+  /// the Hot 100 page's song rows use it (`LibraryTrack.artworkPath`, never
+  /// a Single's own cover). One primary-key lookup per shown song (at most
+  /// 10, run together; the library offers no lookup by many ids). Never
+  /// throws: a failed or slow lookup only leaves its songs out.
+  Future<Map<String, String>> _bulletinArtwork(
+    List<ChartSnapshot> hot100,
+  ) async {
+    final library = this.library;
+    if (library == null) return const {};
+    final songIds = Hot100BulletinAdapter.shownSongIds(hot100);
+    if (songIds.isEmpty) return const {};
+
+    Future<(String, String?)> lookUp(String songId) async {
+      try {
+        final path = (await library.getTrackById(songId))?.artworkPath?.trim();
+        return (songId, path == null || path.isEmpty ? null : path);
+      } catch (error, stackTrace) {
+        _log(error, stackTrace);
+        return (songId, null);
+      }
+    }
+
+    try {
+      final found = await Future.wait([
+        for (final songId in songIds) lookUp(songId),
+      ]).timeout(bulletinArtworkTimeout);
+      return Map.unmodifiable({
+        for (final (songId, path) in found) songId: ?path,
+      });
+    } catch (error, stackTrace) {
+      _log(error, stackTrace);
+      return const {};
+    }
+  }
+
+  static void _log(Object error, StackTrace stackTrace) {
+    developer.log(
+      'Hot 100 Bulletin artwork could not be read for Home '
+      '(${error.runtimeType})',
+      name: 'sonus.homecoming',
+      level: 900,
+      error: error,
+      stackTrace: stackTrace,
     );
   }
 

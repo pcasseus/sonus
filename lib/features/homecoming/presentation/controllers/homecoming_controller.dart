@@ -348,7 +348,10 @@ class HomecomingController extends ChangeNotifier {
   static HomeSectionState<Hot100Bulletin> _bulletinOf(
     FinalizedChartWeeks weeks,
   ) {
-    final bulletin = Hot100BulletinAdapter.latest(weeks.hot100);
+    final bulletin = Hot100BulletinAdapter.latest(
+      weeks.hot100,
+      artwork: weeks.bulletinArtwork,
+    );
     if (bulletin == null || bulletin.rows.isEmpty) {
       return const HomeSectionState.empty();
     }

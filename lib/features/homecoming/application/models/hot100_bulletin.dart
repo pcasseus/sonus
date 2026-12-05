@@ -17,6 +17,7 @@ class Hot100BulletinRow {
     required this.weeksOnChart,
     this.artistId,
     this.previousRank,
+    this.artworkPath,
   });
 
   final int rank;
@@ -31,6 +32,11 @@ class Hot100BulletinRow {
   final int? previousRank;
   final int peakRank;
   final int weeksOnChart;
+
+  /// The song's usual library artwork, as the Hot 100 page shows it; null
+  /// when the song has none, is no longer in the library or the lookup
+  /// failed (the row then shows the standard placeholder).
+  final String? artworkPath;
 }
 
 /// The Hot 100 Bulletin: the Top 10 of the latest finalized week. Home

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/design/sonus_theme.dart';
+import '../../../../core/design/widgets/sonus_artwork_image.dart';
 import '../../../charts/domain/models/chart_movement.dart';
 import '../../../charts/presentation/models/chart_week_label.dart';
 import '../../application/models/home_section_state.dart';
@@ -156,10 +157,24 @@ class _BulletinRow extends StatelessWidget {
   final Hot100BulletinRow row;
   final HomecomingActions actions;
 
+  /// The square artwork thumbnail: small enough that a row stays a chart
+  /// line (its 60 dp minimum height is unchanged), never a card.
+  static const double artworkSize = 40;
+
+  /// Below this title width (at text 1.0, scaled with the text) the
+  /// movement and streams move under the artist line instead of beside it.
+  static const double _minimumTitleWidth = 140;
+
+  /// The movement tag and streams figure's width at text 1.0 ("RE-ENTRY",
+  /// "131 streams"), scaled with the text, plus the gap before them.
+  static const double _factsWidth = 80;
+  static const double _factsGap = 10;
+
   @override
   Widget build(BuildContext context) {
     final colors = SonusTheme.of(context).colors;
     final textTheme = Theme.of(context).textTheme;
+    final scaler = MediaQuery.textScalerOf(context);
     final leader = row.rank == 1;
     final display = HomecomingSectionType.displayScaler(context);
     final movement = HomecomingSectionCopy.movement(
@@ -171,6 +186,43 @@ class _BulletinRow extends StatelessWidget {
         'Number ${row.rank}, ${row.title} by ${row.artistName}, '
         '${HomecomingSectionCopy.movementSpoken(row.movement, previous: row.previousRank, rank: row.rank)}, '
         '${HomecomingSectionCopy.streams(row.qualifiedStreams)}';
+    // Room for "10" in the rank face, which grows with the text to 1.4x.
+    final rankWidth = display.scale(38).ceilToDouble();
+
+    final title = Text(
+      row.title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      textScaler: leader ? display : null,
+      style: leader
+          ? HomecomingSectionType.leadFor(
+              row.title,
+              size: 20,
+            ).copyWith(color: colors.textPrimary)
+          : textTheme.titleSmall?.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+    );
+    final artist = Text(
+      row.artistName,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: textTheme.bodySmall?.copyWith(color: colors.textSecondary),
+    );
+    final tag = _MovementTag(
+      key: ValueKey<String>('homecoming-bulletin-move-${row.rank}'),
+      text: movement,
+      movement: row.movement,
+    );
+    final streams = Text(
+      HomecomingSectionCopy.streams(row.qualifiedStreams),
+      style: textTheme.labelSmall?.copyWith(
+        color: colors.textSecondary,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+
     return Semantics(
       button: true,
       label: spoken,
@@ -184,74 +236,90 @@ class _BulletinRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 60),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: 50,
-                  child: Text(
-                    '${row.rank}',
-                    textScaler: display,
-                    style: HomecomingSectionType.rank.copyWith(
-                      fontSize: leader ? 38 : 30,
-                      color: leader ? colors.accentPrimary : colors.textPrimary,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        row.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textScaler: leader ? display : null,
-                        style: leader
-                            ? HomecomingSectionType.leadFor(
-                                row.title,
-                                size: 20,
-                              ).copyWith(color: colors.textPrimary)
-                            : textTheme.titleSmall?.copyWith(
-                                color: colors.textPrimary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        row.artistName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: colors.textSecondary,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final textWidth =
+                    constraints.maxWidth - rankWidth - 10 - artworkSize - 12;
+                final beside =
+                    textWidth - scaler.scale(_factsWidth) - _factsGap >=
+                    scaler.scale(_minimumTitleWidth);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: rankWidth,
+                      child: Text(
+                        '${row.rank}',
+                        textScaler: display,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: HomecomingSectionType.rank.copyWith(
+                          fontSize: leader ? 38 : 30,
+                          color: leader
+                              ? colors.accentPrimary
+                              : colors.textPrimary,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _MovementTag(
-                      key: ValueKey<String>(
-                        'homecoming-bulletin-move-${row.rank}',
-                      ),
-                      text: movement,
-                      movement: row.movement,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      HomecomingSectionCopy.streams(row.qualifiedStreams),
-                      style: textTheme.labelSmall?.copyWith(
-                        color: colors.textSecondary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(width: 10),
+                    // The song's usual artwork, as the Hot 100 page shows
+                    // it, or the standard placeholder. Decorative: the
+                    // row's label already names the song.
+                    SonusArtworkImage(
+                      key: ValueKey<String>(
+                        'homecoming-bulletin-art-${row.rank}',
                       ),
+                      path: row.artworkPath,
+                      size: artworkSize,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: beside
+                          ? Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      title,
+                                      const SizedBox(height: 2),
+                                      artist,
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: _factsGap),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    tag,
+                                    const SizedBox(height: 4),
+                                    streams,
+                                  ],
+                                ),
+                              ],
+                            )
+                          // Narrow screens and large text: the facts move
+                          // under the artist, so the title keeps its room.
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                title,
+                                const SizedBox(height: 2),
+                                artist,
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [tag, streams],
+                                ),
+                              ],
+                            ),
                     ),
                   ],
-                ),
-              ],
+                );
+              },
             ),
           ),
         ),
