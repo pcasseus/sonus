@@ -33,11 +33,22 @@ Object? get perfSkip => perfDbPath.isEmpty
 
 /// One SQL statement as run.
 class SqlCall {
-  SqlCall(this.sql, this.arguments, this.elapsed);
+  SqlCall(this.sql, this.arguments, this.elapsed, [this.endedAt, this.tag]);
 
   final String sql;
   final Object? arguments;
   final Duration elapsed;
+
+  /// When the statement finished, on [SqlCounter.clock] (null for batch
+  /// operations, which report no time).
+  final Duration? endedAt;
+
+  /// Who ran it, when [SqlCounter.tagger] is set.
+  final String? tag;
+
+  /// When the statement was issued (it then waits for the statements
+  /// queued before it), on [SqlCounter.clock].
+  Duration? get startedAt => endedAt == null ? null : endedAt! - elapsed;
 
   /// The statement's first meaningful line, for grouping.
   String get shape {
@@ -53,13 +64,25 @@ class SqlCounter {
   final List<SqlCall> calls = [];
   bool recording = false;
 
+  /// The clock statements are stamped with (restarted by timelines).
+  final Stopwatch clock = Stopwatch()..start();
+
+  /// Names the caller of each statement from its (async) stack, if set.
+  String? Function(StackTrace stack)? tagger;
+
   void reset() => calls.clear();
 
   void _log(SqfliteLoggerEvent event) {
     if (!recording) return;
     if (event is SqfliteLoggerSqlEvent) {
       calls.add(
-        SqlCall(event.sql, event.arguments, event.sw?.elapsed ?? Duration.zero),
+        SqlCall(
+          event.sql,
+          event.arguments,
+          event.sw?.elapsed ?? Duration.zero,
+          clock.elapsed,
+          tagger?.call(StackTrace.current),
+        ),
       );
     } else if (event is SqfliteLoggerBatchEvent) {
       for (final op in event.operations) {
