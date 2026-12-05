@@ -1,0 +1,510 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+
+import '../../../../core/design/sonus_theme.dart';
+import '../../application/models/magazine_cover.dart';
+import '../editorial/magazine_cover_copy.dart';
+import '../editorial/magazine_headline_catalog.dart';
+import 'cover_artwork_analysis.dart';
+import 'magazine_cover_view.dart';
+
+/// How the covers turn (decision D7).
+enum MagazineRotationMode {
+  /// Turning on their own every [MagazineCoverPager.rotationInterval].
+  automatic,
+
+  /// The user swiped or chose a cover: turns only when they do.
+  manual,
+
+  /// The user paused automatic turning with the control.
+  paused,
+}
+
+/// The issue's covers as a hybrid pager (D7, user decisions 2026-12-04):
+/// - automatic turning every 7 seconds when permitted;
+/// - a swipe, an indicator or a Next/Previous action enters manual mode;
+/// - touch and hold pauses; releasing restarts the full interval;
+/// - a state-aware control pauses and resumes;
+/// - leaving Home and returning ([active] false then true, or the pager
+///   being hidden by a covering route) starts automatic again;
+/// - no automatic turning with reduced motion (the app's or the system's)
+///   or a screen reader; then no control is shown;
+/// - explicit Next/Previous cover actions for assistive technology;
+/// - cover gestures never reach the app's swipeable tabs;
+/// - a single fallback cover has no indicator and no control.
+///
+/// Turning only happens while the pager is visible: [active], tickers
+/// enabled (not under a covering route or an offstage tab) and the app
+/// resumed. Phase 3 passes [active] from the shell and Home's scroll.
+class MagazineCoverPager extends StatefulWidget {
+  const MagazineCoverPager({
+    super.key,
+    required this.issue,
+    this.active = true,
+    this.inside = const {},
+    this.onImportMusic,
+    this.onShuffleLibrary,
+    this.insights,
+    this.onLayout,
+    this.initialPage = 0,
+  });
+
+  /// The cover shown first (for example one restored by Phase 3).
+  final int initialPage;
+
+  /// D7: one constant, inside the approved 6-8 s range.
+  static const Duration rotationInterval = Duration(seconds: 7);
+
+  static const Duration turnDuration = Duration(milliseconds: 650);
+
+  /// Height kept for the indicator and control at the bottom of a cover.
+  static const double controlsHeight = 56;
+
+  static const String manualAnnouncement =
+      'Manual mode. Covers change when you swipe.';
+  static const String nextLabel = 'Next cover';
+  static const String previousLabel = 'Previous cover';
+  static const String browseHint =
+      'Swipe, or use actions, for the other covers.';
+
+  final MagazineIssueSnapshot issue;
+
+  /// Whether Home is the visible tab and the covers are in view.
+  final bool active;
+
+  /// Home sections that are visible and not empty, for "Inside" lines.
+  final Set<MagazineInsideSection> inside;
+
+  /// Opens the existing Import music page (Welcome cover).
+  final VoidCallback? onImportMusic;
+
+  /// The existing playback contract's library shuffle (Library cover).
+  /// Without it the Library cover has no button.
+  final VoidCallback? onShuffleLibrary;
+
+  final CoverArtworkInsights? insights;
+
+  /// Reports each cover's chosen layout, by index (tests, review renders).
+  final void Function(int index, MagazineCoverLayout layout)? onLayout;
+
+  @override
+  State<MagazineCoverPager> createState() => MagazineCoverPagerState();
+}
+
+class MagazineCoverPagerState extends State<MagazineCoverPager>
+    with WidgetsBindingObserver {
+  late final PageController _controller;
+  Timer? _timer;
+  late int _page;
+  int _pointers = 0;
+  bool _turning = false;
+  MagazineRotationMode _mode = MagazineRotationMode.automatic;
+  bool _visible = true;
+  bool _resumed = true;
+
+  late List<MagazineCoverCopy> _copies;
+
+  /// Current mode (tests).
+  MagazineRotationMode get mode => _mode;
+
+  /// Whether a turn is scheduled (tests).
+  bool get isRotating => _timer != null;
+
+  int get _count => _copies.length;
+
+  bool get _motionAllowed => !SonusTheme.of(context).motion.reduced;
+
+  bool get _screenReader => MediaQuery.accessibleNavigationOf(context);
+
+  /// Automatic turning is possible at all on this device right now.
+  bool get _autoPermitted => _count > 1 && _motionAllowed && !_screenReader;
+
+  bool get _shouldRotate =>
+      _autoPermitted &&
+      _mode == MagazineRotationMode.automatic &&
+      _pointers == 0 &&
+      !_turning &&
+      widget.active &&
+      _visible &&
+      _resumed;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _resumed = state == null || state == AppLifecycleState.resumed;
+    _copies = _buildCopies();
+    _page = _count == 0 ? 0 : widget.initialPage.clamp(0, _count - 1);
+    _controller = PageController(initialPage: _page);
+  }
+
+  List<MagazineCoverCopy> _buildCopies() => [
+    for (final cover in widget.issue.covers)
+      MagazineCoverCopyBuilder.build(
+        cover,
+        issue: widget.issue.issue,
+        inside: widget.inside,
+        canImportMusic: widget.onImportMusic != null,
+        canShuffleLibrary: widget.onShuffleLibrary != null,
+      ),
+  ];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_visible) _returnToHome();
+    _visible = visible;
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(MagazineCoverPager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.issue != widget.issue ||
+        oldWidget.inside != widget.inside ||
+        (oldWidget.onImportMusic == null) != (widget.onImportMusic == null) ||
+        (oldWidget.onShuffleLibrary == null) !=
+            (widget.onShuffleLibrary == null)) {
+      _copies = _buildCopies();
+      if (_page >= _count) {
+        _page = 0;
+        if (_controller.hasClients) _controller.jumpToPage(0);
+      }
+    }
+    if (widget.active && !oldWidget.active) _returnToHome();
+    _sync();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _resumed = state == AppLifecycleState.resumed;
+    _sync();
+  }
+
+  /// D7: manual mode (and a pause) last only for the current visit.
+  void _returnToHome() {
+    _mode = MagazineRotationMode.automatic;
+    _pointers = 0;
+  }
+
+  void _sync() {
+    if (!mounted) return;
+    if (_shouldRotate) {
+      _timer ??= Timer(MagazineCoverPager.rotationInterval, _advance);
+    } else {
+      _cancel();
+    }
+  }
+
+  void _cancel() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  void _restartInterval() {
+    _cancel();
+    _sync();
+  }
+
+  Future<void> _advance() async {
+    _timer = null;
+    if (!mounted || !_shouldRotate || !_controller.hasClients) return;
+    _turning = true;
+    try {
+      await _controller.animateToPage(
+        (_page + 1) % _count,
+        duration: MagazineCoverPager.turnDuration,
+        curve: Curves.easeInOutCubic,
+      );
+    } finally {
+      _turning = false;
+    }
+    _sync();
+  }
+
+  void _enterManual() {
+    if (_mode != MagazineRotationMode.automatic) return;
+    final wasTurning = _autoPermitted;
+    setState(() => _mode = MagazineRotationMode.manual);
+    _cancel();
+    if (wasTurning) _announce(MagazineCoverPager.manualAnnouncement);
+  }
+
+  void _announce(String message) {
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message,
+        Directionality.of(context),
+        assertiveness: Assertiveness.polite,
+      ),
+    );
+  }
+
+  /// Goes to [index] at the user's request.
+  void showCover(int index) {
+    if (_count < 2) return;
+    _enterManual();
+    final target = index % _count;
+    if (!_controller.hasClients) return;
+    if (_motionAllowed) {
+      unawaited(
+        _controller.animateToPage(
+          target,
+          duration: MagazineCoverPager.turnDuration,
+          curve: Curves.easeInOutCubic,
+        ),
+      );
+    } else {
+      _controller.jumpToPage(target);
+    }
+  }
+
+  void _togglePause() {
+    setState(() {
+      _mode = _mode == MagazineRotationMode.automatic
+          ? MagazineRotationMode.paused
+          : MagazineRotationMode.automatic;
+    });
+    _restartInterval();
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    // Only a drag that moves the covers is a swipe: a tap or a hold also
+    // starts and ends a drag (the pager's recogniser wins the gesture), and
+    // must not leave automatic mode.
+    if (notification.depth == 0 &&
+        notification is UserScrollNotification &&
+        notification.direction != ScrollDirection.idle) {
+      _enterManual();
+    }
+    // Cover gestures stay here: the shell hands nested horizontal
+    // overscroll to its tabs, which a cover swipe must never do.
+    return true;
+  }
+
+  void _onPageChanged(int page) {
+    final manualTurn = _mode != MagazineRotationMode.automatic || !_turning;
+    setState(() => _page = page);
+    if (_screenReader && manualTurn) {
+      _announce('${_copies[page].category}, ${page + 1} of $_count');
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final multiple = _count > 1;
+    final showControl = multiple && _autoPermitted;
+    final reserve = multiple ? MagazineCoverPager.controlsHeight : 0.0;
+    final hint = multiple && !_autoPermitted
+        ? MagazineCoverPager.browseHint
+        : null;
+
+    final pages = PageView.builder(
+      controller: _controller,
+      itemCount: _count,
+      onPageChanged: _onPageChanged,
+      // Covers carry their own Next/Previous actions.
+      allowImplicitScrolling: false,
+      itemBuilder: (context, index) {
+        final copy = _copies[index];
+        final cover = widget.issue.covers[index];
+        return MagazineCoverView(
+          key: ValueKey<String>('magazine-cover-$index'),
+          copy: copy,
+          artworkPath: _artworkOf(cover),
+          bottomReserve: reserve,
+          insights: widget.insights,
+          onAction: switch (copy.action) {
+            MagazineCoverAction.importMusic => widget.onImportMusic,
+            MagazineCoverAction.shuffleLibrary => widget.onShuffleLibrary,
+            null => null,
+          },
+          semanticPosition: multiple ? index + 1 : null,
+          semanticCount: multiple ? _count : null,
+          semanticHint: hint,
+          semanticActions: multiple
+              ? {
+                  const CustomSemanticsAction(
+                    label: MagazineCoverPager.nextLabel,
+                  ): () =>
+                      showCover(_page + 1),
+                  const CustomSemanticsAction(
+                    label: MagazineCoverPager.previousLabel,
+                  ): () =>
+                      showCover(_page - 1 + _count),
+                }
+              : const {},
+          onLayout: widget.onLayout == null
+              ? null
+              : (layout) => widget.onLayout!(index, layout),
+        );
+      },
+    );
+
+    return Listener(
+      onPointerDown: (_) {
+        _pointers++;
+        _cancel();
+      },
+      onPointerUp: (_) => _release(),
+      onPointerCancel: (_) => _release(),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: Stack(
+          children: [
+            Positioned.fill(child: pages),
+            if (multiple)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: MagazineCoverPager.controlsHeight,
+                child: _Controls(
+                  copies: _copies,
+                  page: _page,
+                  mode: _mode,
+                  showControl: showControl,
+                  onSelect: showCover,
+                  onToggle: _togglePause,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _release() {
+    if (_pointers > 0) _pointers--;
+    if (_pointers == 0) _restartInterval();
+  }
+
+  static String? _artworkOf(MagazineCover cover) => switch (cover) {
+    RankedMagazineCover(:final subject) => subject.artworkPath,
+    LibraryMagazineCover(:final newestRelease) => newestRelease?.artworkPath,
+    WelcomeMagazineCover() => null,
+  };
+}
+
+class _Controls extends StatelessWidget {
+  const _Controls({
+    required this.copies,
+    required this.page,
+    required this.mode,
+    required this.showControl,
+    required this.onSelect,
+    required this.onToggle,
+  });
+
+  final List<MagazineCoverCopy> copies;
+  final int page;
+  final MagazineRotationMode mode;
+  final bool showControl;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = MagazineCoverColors.accentFor(copies[page].kind);
+    final count = copies.length;
+    final automatic = mode == MagazineRotationMode.automatic;
+    final seconds = MagazineCoverPager.rotationInterval.inSeconds;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: MagazineCoverColors.ink.withValues(alpha: 0.96),
+        border: Border(top: BorderSide(color: accent.withValues(alpha: 0.6))),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 12, right: 8),
+        child: Row(
+          children: [
+            for (final (i, copy) in copies.indexed)
+              Semantics(
+                button: true,
+                selected: i == page,
+                label: 'Show ${copy.category}, ${i + 1} of $count',
+                excludeSemantics: true,
+                onTap: () => onSelect(i),
+                child: InkWell(
+                  key: ValueKey<String>('magazine-cover-dot-$i'),
+                  onTap: () => onSelect(i),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: i == page ? accent : Colors.white54,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            copy.kind.label.toUpperCase(),
+                            textScaler: TextScaler.noScaling,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              letterSpacing: 1.6,
+                              fontWeight: FontWeight.w700,
+                              color: i == page ? accent : Colors.white70,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            const Spacer(),
+            if (showControl)
+              Semantics(
+                button: true,
+                label: automatic
+                    ? 'Pause automatic covers'
+                    : 'Resume automatic covers',
+                value: switch (mode) {
+                  MagazineRotationMode.automatic =>
+                    'Automatic, changes every $seconds seconds',
+                  MagazineRotationMode.paused => 'Paused',
+                  MagazineRotationMode.manual => 'Manual',
+                },
+                hint: automatic
+                    ? 'Double tap to stop the covers changing on their own.'
+                    : 'Double tap to let the covers change on their own.',
+                excludeSemantics: true,
+                onTap: onToggle,
+                child: IconButton(
+                  key: const ValueKey<String>('magazine-cover-rotation'),
+                  onPressed: onToggle,
+                  color: Colors.white,
+                  icon: Icon(
+                    automatic
+                        ? Icons.pause_circle_outline_rounded
+                        : Icons.play_circle_outline_rounded,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
