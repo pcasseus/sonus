@@ -176,6 +176,8 @@ void main() {
         await _decode(
           MagazineCoverView.artworkProviderFor(art, device.size, device.ratio),
         );
+        // The blurred backdrop reads a 64 px copy of the same file.
+        await _decode(ResizeImage(FileImage(File(art)), width: 64));
       });
     }
     MagazineCoverLayout? layout;
@@ -219,7 +221,17 @@ void main() {
       await tester.pump();
     }
     expect(tester.takeException(), isNull, reason: c.label);
-    report.writeln('${c.board} · ${c.label} (${device.label}): $layout');
+    final artFinder = find.byKey(MagazineCoverView.artworkKey);
+    final artRect = artFinder.evaluate().isEmpty
+        ? null
+        : tester.getRect(artFinder);
+    report.writeln(
+      '${c.board} · ${c.label} (${device.label}): $layout'
+      '${artRect == null ? '' : '; artwork ${artRect.left.toStringAsFixed(1)},'
+                '${artRect.top.toStringAsFixed(1)} '
+                '${artRect.width.toStringAsFixed(1)}×'
+                '${artRect.height.toStringAsFixed(1)}'}',
+    );
     final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(_captureKey),
     );

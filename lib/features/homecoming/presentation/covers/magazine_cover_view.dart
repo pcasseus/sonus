@@ -63,10 +63,10 @@ class MagazineCoverLayout {
 /// One magazine cover (App Update 1.4 Homecoming, Phase 2). Three distinct
 /// ranked compositions after the approved concept board:
 /// - Artist: portrait-led and dramatic, artwork full bleed with a vignette;
-/// - Song: immersive and title-led, the whole artwork set down to the
-///   masthead's middle against the cover's right edge, over a blur of itself
-///   that fills the cover, its figures in a column beside it (cover
-///   revision S6, 2026-12-05);
+/// - Song: immersive and title-led, the whole artwork against the cover's
+///   right edge, its top a third of the way into the masthead, over a blur
+///   of itself that fills the cover, its figures in a column beside it
+///   (cover revision S7, 2026-12-05);
 /// - Album: atmospheric and premium, the release artwork whole and uncropped
 ///   above a field taken from its own colours;
 /// plus the Library and Welcome fallbacks.
@@ -142,6 +142,11 @@ class MagazineCoverView extends StatefulWidget {
   /// is placed so this line falls just below the masthead.
   static const double portraitEyeLine = 0.18;
 
+  /// How far into the masthead the Song's artwork starts, as a share of the
+  /// masthead's height (family rule with the Album, 2026-12-05): its
+  /// letters' lower part overlaps the picture's top edge.
+  static const double songArtTop = 0.35;
+
   /// Keys of the cover's artwork and of its blurred backdrop (tests).
   static const ValueKey<String> artworkKey = ValueKey<String>(
     'magazine-cover-artwork',
@@ -185,6 +190,9 @@ class MagazineCoverView extends StatefulWidget {
 }
 
 enum _Composition { portrait, immersive, release, field }
+
+/// Whether the Song's headline may head the column beside its artwork.
+const bool _songHeadlineBeside = false;
 
 class _MagazineCoverViewState extends State<MagazineCoverView> {
   CoverArtworkAnalysis? _analysis;
@@ -427,6 +435,19 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           _issueLine(plan),
           _masthead(plan),
           ..._sideLines(plan),
+          if (song && plan.headlineBeside)
+            Positioned(
+              left: plan.inset,
+              top: plan.mastheadBottom + 8 * u,
+              width: plan.songColumnWidth,
+              child: ExcludeSemantics(
+                child: Text(
+                  widget.copy.editorial!.displayText,
+                  style: plan.editorialStyle,
+                  textScaler: plan.scaler,
+                ),
+              ),
+            ),
           if (song && plan.statsBeside)
             Positioned(
               left: plan.inset,
@@ -598,7 +619,11 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
                       ..blendMode = BlendMode.screen)
                   : null,
               shadows: shadowed
-                  ? const [Shadow(color: Color(0x99000000), blurRadius: 24)]
+                  ? const [
+                      Shadow(color: Color(0xE6000000), blurRadius: 6),
+                      Shadow(color: Color(0xB3000000), blurRadius: 18),
+                      Shadow(color: Color(0x80000000), blurRadius: 48),
+                    ]
                   : null,
             ),
           ),
@@ -660,7 +685,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
             ),
           ),
         ],
-        if (copy.editorial != null) ...[
+        if (copy.editorial != null && !plan.headlineBeside) ...[
           SizedBox(height: plan.gaps.editorial),
           ExcludeSemantics(
             child: Text(
@@ -729,6 +754,8 @@ class _CoverPlan {
     required this.artGap,
     required this.songArt,
     required this.statsBeside,
+    required this.headlineBeside,
+    required this.songColumnWidth,
     required this.hasAction,
     required this.layout,
     required this.gaps,
@@ -763,14 +790,23 @@ class _CoverPlan {
 
   /// The Song's figures stand beside its artwork, not in the lower block.
   final bool statsBeside;
+
+  /// The Song's headline heads that column, as its cover line.
+  final bool headlineBeside;
+
+  /// The width of the column beside the Song's artwork.
+  final double songColumnWidth;
   final bool hasAction;
   final _Gaps gaps;
 
   /// The space between the Song's artwork and its kicker, at unit 1.
-  static const double songArtGap = 18;
+  static const double songArtGap = 17;
 
   /// The space between the Song's figure column and its artwork, at unit 1.
   static const double songColumnGap = 14;
+
+  /// The least space between the column's headline and its figures.
+  static const double songHeadlineGap = 10;
 
   /// The share of a Song cover its artwork aims for.
   static const double songMinArtShare = 0.4;
@@ -890,7 +926,7 @@ class _CoverPlan {
     // The Song's two-line titles get a little more leading, so descenders
     // clear the line below.
     if (composition == _Composition.immersive && inFraunces) {
-      nameBase = nameBase.copyWith(height: 1.08);
+      nameBase = nameBase.copyWith(height: 1.12);
     }
     final steps = switch (copy.kind) {
       MagazineCoverKind.song => MagazineCoverView.songSteps,
@@ -951,6 +987,22 @@ class _CoverPlan {
         copy.stats.isNotEmpty &&
         size.width - inset - songColumnGap * u - statsColumnWidth >=
             size.width * 0.5;
+    // The headline joins the figures as the column's cover line, at its
+    // top, when the column is wide enough for its longest word.
+    final headline = copy.editorial?.displayText;
+    final headlineWordWidth = headline == null
+        ? 0.0
+        : headline
+              .split(' ')
+              .map((w) => _width(w, editorialStyle, scaler))
+              .fold(0.0, math.max);
+    final minColumnWidth = math.max(statsColumnWidth, headlineWordWidth) + 1;
+    var headlineBeside =
+        _songHeadlineBeside &&
+        statsBeside &&
+        headline != null &&
+        size.width - inset - songColumnGap * u - minColumnWidth >=
+            size.width * 0.5;
 
     // The lower block, measured with the drawing's styles.
     double measureLower(double nameHeight) {
@@ -979,7 +1031,7 @@ class _CoverPlan {
       if (copy.byline != null) {
         h += gaps.byline + _height(copy.byline!, bylineStyle, maxWidth, scaler);
       }
-      if (copy.editorial != null) {
+      if (copy.editorial != null && !headlineBeside) {
         h +=
             gaps.editorial +
             _height(
@@ -1018,11 +1070,14 @@ class _CoverPlan {
                 mastheadBottom -
                 minArtGap;
     final artGap = cinematic ? songArtGap * u : gaps.spacer;
-    // The Song's artwork is set down to the masthead's middle line: the
-    // letters stand on the blur above it and overlap only the picture's
-    // top edge, so a face near the top stays clear of them (as the Artist
-    // photo is set down below its masthead).
-    final songTop = cinematic ? (mastheadTop + mastheadBottom) / 2 : 0.0;
+    // The Song's artwork is set down [MagazineCoverView.songArtTop] of the
+    // way into the masthead (the family rule shared with the Album): the
+    // letters' upper part stands on the blur and only their lower part
+    // overlaps the picture's top, above a subject's eyes.
+    final songTop = cinematic
+        ? mastheadTop +
+              MagazineCoverView.songArtTop * (mastheadBottom - mastheadTop)
+        : 0.0;
     final stacked =
         composition == _Composition.release || cinematic || !fitsFullBleed;
     // A stacked cover that would still scroll with its artwork at the
@@ -1062,7 +1117,18 @@ class _CoverPlan {
       final floor = MagazineCoverView.songArtworkLedMinStep * u;
       final target = math.max(
         size.height * songMinArtShare,
-        statsBeside ? columnNeed : 0.0,
+        statsBeside
+            ? columnNeed +
+                  (headlineBeside
+                      ? _height(
+                              headline,
+                              editorialStyle,
+                              minColumnWidth,
+                              scaler,
+                            ) +
+                            songHeadlineGap * u
+                      : 0.0)
+            : 0.0,
       );
       while (artRoom(lowerHeight) - songTop < target) {
         final smaller = scaledSteps
@@ -1117,10 +1183,30 @@ class _CoverPlan {
     // masthead and still make room (complete facts without clipping).
     var roomForArt =
         size.height - bottomReserve - bottomGap - lowerHeight - artGap;
-    final songMaxSide = statsBeside
+    var songColumnWidth = 0.0;
+    if (headlineBeside) {
+      final maxSide = size.width - inset - songColumnGap * u - minColumnWidth;
+      final side = math.min(maxSide, roomForArt - songTop);
+      songColumnWidth = size.width - inset - songColumnGap * u - side;
+      final need =
+          _height(headline, editorialStyle, songColumnWidth, scaler) +
+          songHeadlineGap * u +
+          columnNeed;
+      if (side < need) {
+        // The headline returns to the lower block; the figures may stay.
+        headlineBeside = false;
+        lowerHeight = measureLower(fit.height);
+        roomForArt =
+            size.height - bottomReserve - bottomGap - lowerHeight - artGap;
+      }
+    }
+    final songMaxSide = headlineBeside
+        ? size.width - inset - songColumnGap * u - minColumnWidth
+        : statsBeside
         ? size.width - inset - songColumnGap * u - statsColumnWidth
         : size.width;
-    if (statsBeside &&
+    if (!headlineBeside &&
+        statsBeside &&
         math.min(songMaxSide, roomForArt - songTop) < columnNeed) {
       // No room for the column beside the artwork: the figures go back
       // into the lower block.
@@ -1138,7 +1224,7 @@ class _CoverPlan {
     // size rather than shrinking to a sliver under the masthead.
     final minArt = math.max(
       mastheadBottom + 16 * u,
-      cinematic && large ? songTop + size.height * 0.3 : 0.0,
+      cinematic && large ? songTop + size.height * 0.24 : 0.0,
     );
     final artHeight = stacked
         ? math.max(math.min(preferredArt, roomForArt), minArt)
@@ -1166,6 +1252,7 @@ class _CoverPlan {
       // between the masthead and the text, rather than leaving one gap.
       final spare = math.max(0.0, artHeight - top - side);
       songArt = Rect.fromLTWH(size.width - side, top + spare * 0.4, side, side);
+      songColumnWidth = math.max(0.0, songArt.left - inset - songColumnGap * u);
     }
 
     final masthead = composition == _Composition.field || analysis == null
@@ -1241,6 +1328,8 @@ class _CoverPlan {
       artGap: artGap,
       songArt: songArt,
       statsBeside: statsBeside,
+      headlineBeside: headlineBeside,
+      songColumnWidth: songColumnWidth,
       hasAction: hasAction,
       gaps: gaps,
       layout: MagazineCoverLayout(
@@ -1430,8 +1519,8 @@ class _CoverPlan {
 class _Gaps {
   _Gaps(double u, {required this.compact, bool song = false})
     : period = (compact ? 4 : 6) * u,
-      kicker = (song ? 10 : (compact ? 8 : 10)) * u,
-      byline = (song ? 7 : (compact ? 2 : 4)) * u,
+      kicker = (song ? 6 : (compact ? 8 : 10)) * u,
+      byline = (song ? 9 : (compact ? 2 : 4)) * u,
       editorial = (compact ? 6 : 8) * u,
       stats = (compact ? 8 : 10) * u,
       facts = (compact ? 6 : 8) * u,

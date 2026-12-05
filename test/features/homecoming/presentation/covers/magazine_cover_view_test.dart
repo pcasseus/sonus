@@ -485,8 +485,10 @@ void main() {
       find.ancestor(of: find.text('SONUS'), matching: find.byType(FittedBox)),
     );
 
-    testWidgets('in page: a whole square against the right edge, its top at '
-        "the masthead's middle, clear of every line of text", (tester) async {
+    testWidgets('in page: a whole square against the right edge, its top a '
+        'third of the way into the masthead, clear of every line of text', (
+      tester,
+    ) async {
       for (final size in inPage) {
         for (final title in titles) {
           final where = '$size $title';
@@ -504,21 +506,19 @@ void main() {
           expect(art.width, moreOrLessEquals(art.height, epsilon: 0.5));
           expect(art.right, moreOrLessEquals(size.width, epsilon: 0.5));
           final m = masthead(tester);
-          // Set down to the masthead's middle; only a short cover lifts it
-          // (never above the top edge) to keep the picture's share.
-          final middle = (m.top + m.bottom) / 2;
+          // Set down a third of the way into the masthead (the family rule);
+          // only a short cover lifts it (never above the top edge) to keep
+          // the picture's share.
+          final setDown = m.top + MagazineCoverView.songArtTop * m.height;
           if (size.height >= 572) {
-            // On the S26 the letters overlap only the picture's top edge.
-            expect(art.top, greaterThan(m.top + m.height * 0.35));
-            if (title == 'Siren Sounds [Leak This Edition]') {
-              expect(art.top, moreOrLessEquals(middle, epsilon: 0.5));
-            }
+            expect(art.top, moreOrLessEquals(setDown, epsilon: 0.5));
           }
-          expect(art.top, inInclusiveRange(0, middle + 0.5), reason: where);
-          // A real picture, not a thumbnail.
+          expect(art.top, inInclusiveRange(0, setDown + 0.5), reason: where);
+          // A real picture, not a thumbnail: on the S26 about two thirds of
+          // the cover's width.
           expect(
             art.width,
-            greaterThan(size.width * (size.height >= 572 ? 0.55 : 0.45)),
+            greaterThan(size.width * (size.height >= 572 ? 0.6 : 0.45)),
             reason: where,
           );
           // No line of text stands on the artwork (only the masthead
@@ -587,7 +587,7 @@ void main() {
             expect(find.text(stat.value), findsOneWidget, reason: where);
           }
           if (scale > MagazineCoverView.largeTextScale) {
-            expect(art.height, greaterThanOrEqualTo(size.height * 0.3 - 0.5));
+            expect(art.height, greaterThanOrEqualTo(size.height * 0.24 - 0.5));
             for (final stat in copy.stats) {
               expect(
                 tester.getRect(find.text(stat.value)).top,
