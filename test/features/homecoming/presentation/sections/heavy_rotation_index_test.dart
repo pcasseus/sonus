@@ -133,7 +133,7 @@ void main() {
         Rect? previous;
         for (var rank = 2; rank <= 10; rank++) {
           final row = tester.getRect(_row(rank));
-          // The full width of the section, under the featured panel.
+          // The full width of the section, under the lead article.
           expect(row.left, closeTo(feature.left, 0.5), reason: '$rank');
           expect(row.width, closeTo(feature.width, 0.5), reason: '$rank');
           expect(

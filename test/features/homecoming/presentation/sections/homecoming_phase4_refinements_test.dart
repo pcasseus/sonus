@@ -80,7 +80,8 @@ void main() {
       final play = find.byTooltip('Play Glass Hour');
       expect(play, findsOneWidget);
       expect(HomecomingSectionCopy.playSong('Glass Hour'), 'Play Glass Hour');
-      // A full touch target, on the artwork's corner, inside the panel.
+      // A full touch target, at the end of the facts' line, inside the lead
+      // article.
       final target = tester.getSize(_key('homecoming-heavy-play'));
       expect(target.width, greaterThanOrEqualTo(48));
       expect(target.height, greaterThanOrEqualTo(48));

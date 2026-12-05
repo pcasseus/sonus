@@ -15,8 +15,9 @@ import 'homecoming_section_frame.dart';
 /// 03 Heavy Rotation (D5): this month's most-streamed songs, ranked by
 /// qualified streams with the last seven days as momentum; early in a
 /// month, last month's list, labelled with that month. The leader is the
-/// feature, on its own panel with a visible play action; the rest form a
-/// numbered index, one song per row in rank order. A tap anywhere on a
+/// lead article, set on the page under a large rank numeral with a
+/// discreet play action; the rest form a numbered index, one song per row
+/// in rank order. A tap anywhere on a
 /// song plays it with the list as its queue; a long press (or the screen
 /// reader's action) opens the song's actions.
 class HeavyRotationSection extends StatelessWidget {
@@ -60,9 +61,6 @@ class HeavyRotationSection extends StatelessWidget {
 class _Body extends StatelessWidget {
   const _Body({required this.snapshot, required this.actions});
 
-  /// Space between the featured panel and the index.
-  static const double indexGap = 14;
-
   final HeavyRotationSnapshot snapshot;
   final HomecomingActions actions;
 
@@ -91,7 +89,7 @@ class _Body extends StatelessWidget {
             width: constraints.maxWidth,
           ),
           if (rest.isNotEmpty) ...[
-            const SizedBox(height: indexGap),
+            const _LeadBreak(),
             // One column in rank order, top to bottom (screen readers
             // follow the same order), a hairline between songs.
             for (final (i, item) in rest.indexed) ...[
@@ -141,9 +139,14 @@ Map<CustomSemanticsAction, VoidCallback> _moreAction(
       unawaited(actions.showTrackActions(context, track, queue)),
 };
 
-/// The featured song: a raised panel with the artwork, a large rank, the
-/// title and artist, and the stream facts; a discreet play button on the
-/// artwork's corner ("Play {Song}"). The whole panel also plays on tap.
+/// The featured song as the section's lead article, on the page itself
+/// (no panel): a large italic rank numeral, the title as a headline and
+/// the artist beneath it, the artwork set to the end beside them; then a
+/// hairline and the stream facts, with a discreet play button ("Play
+/// {Song}") at the end of the facts' line. A tap anywhere on the article
+/// also plays it; a long press opens the song's actions. On narrow phones
+/// and above 1.3x text the artwork moves up beside the numeral, so the
+/// title has the full width.
 class _Feature extends StatelessWidget {
   const _Feature({
     required this.entry,
@@ -155,11 +158,38 @@ class _Feature extends StatelessWidget {
     required this.width,
   });
 
-  static const double padding = 14;
+  /// Between the artwork and the text beside it.
+  static const double artGap = 16;
 
-  /// The play button: a 36 dp disc in a 48 dp touch target.
+  /// Above the hairline over the facts.
+  static const double ruleGap = 16;
+
+  /// Below the facts, before the double rule into the index.
+  static const double bottomPadding = 14;
+
+  /// The play button: a 36 dp ring in a 48 dp touch target, its ring
+  /// aligned with the artwork's end edge.
   static const double playDisc = 36;
   static const double playTarget = 48;
+
+  /// The artwork beside the numeral, title and artist when the text
+  /// column keeps at least [minColumn] dp; otherwise (narrow phones, or
+  /// text above 1.3x) a smaller artwork beside the numeral alone, and the
+  /// title below at the full width.
+  static const double sideArt = 116;
+  static const double minColumn = 200;
+  static bool besideText({required bool decorated, required double width}) =>
+      decorated && width - sideArt - artGap >= minColumn;
+  static double artSize({required bool beside, required bool decorated}) =>
+      beside
+      ? sideArt
+      : decorated
+      ? 84
+      : 72;
+
+  /// The title's lines before it is shortened: generous, so a long live
+  /// or remix title is read whole (five up to 1.3x, eight above).
+  static int titleLines({required bool decorated}) => decorated ? 5 : 8;
 
   final HeavyRotationEntry entry;
 
@@ -173,144 +203,205 @@ class _Feature extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-    final colors = tokens.colors;
+    final colors = SonusTheme.of(context).colors;
     final textTheme = Theme.of(context).textTheme;
     final track = entry.track;
     final display = HomecomingSectionType.displayScaler(context);
     final screen = MediaQuery.sizeOf(context).width;
-    final art = !decorated
-        ? 88.0
-        : screen < 360
-        ? 104.0
-        : 128.0;
-    final radius = BorderRadius.circular(tokens.metrics.cardRadius);
-    final textWidth = width - padding * 2 - art - 16;
+    final beside = besideText(decorated: decorated, width: width);
+    final art = artSize(beside: beside, decorated: decorated);
     final play = entry.isPlayable
         ? () => unawaited(actions.playInContext(context, track, queue))
         : null;
-    // Where the disc sits: inset 5 dp from the artwork's bottom-end corner.
-    const inset = 5.0;
-    const offset = padding - (playTarget - playDisc) / 2 - inset;
-    return Material(
+    // The facts keep clear of the play button at the end of their line.
+    final playRoom = entry.isPlayable ? playTarget : 0.0;
+    final artwork = Opacity(
+      opacity: entry.isPlayable ? 1 : 0.5,
+      child: SonusArtworkImage(path: track.artworkPath, size: art),
+    );
+    final numeral = Text(
+      '${entry.rank}',
+      textScaler: display,
+      style: HomecomingSectionType.rank.copyWith(
+        fontSize: !decorated
+            ? 48
+            : screen < 360
+            ? 56
+            : 64,
+        color: colors.accentPrimary,
+        height: 0.86,
+        letterSpacing: -1.5,
+      ),
+    );
+    final title = Text(
+      track.displayTitle,
+      maxLines: titleLines(decorated: decorated),
+      overflow: TextOverflow.ellipsis,
+      textScaler: display,
+      style: HomecomingSectionType.headlineFor(
+        track.displayTitle,
+        size: screen < 360 ? 22 : 24,
+      ).copyWith(color: colors.textPrimary),
+    );
+    final artist = Text(
+      track.artistName,
+      maxLines: decorated ? 2 : 3,
+      overflow: TextOverflow.ellipsis,
+      style: textTheme.bodyLarge?.copyWith(
+        color: colors.textSecondary,
+        fontWeight: FontWeight.w500,
+        height: 1.3,
+      ),
+    );
+    final headline = beside
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    numeral,
+                    const SizedBox(height: 12),
+                    title,
+                    const SizedBox(height: 6),
+                    artist,
+                  ],
+                ),
+              ),
+              const SizedBox(width: artGap),
+              artwork,
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The numeral sits on the artwork's lower edge, just above
+              // the title it numbers.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(child: numeral),
+                  const SizedBox(width: artGap),
+                  artwork,
+                ],
+              ),
+              const SizedBox(height: 12),
+              title,
+              const SizedBox(height: 6),
+              artist,
+            ],
+          );
+    return Semantics(
       key: const ValueKey<String>('homecoming-heavy-feature'),
-      color: colors.raisedSurface,
-      borderRadius: radius,
-      clipBehavior: Clip.antiAlias,
+      container: true,
+      explicitChildNodes: true,
       // Screen readers hear the song's sentence first, then its Play
-      // button (the button is drawn over the artwork, which put it first).
-      child: Semantics(
-        container: true,
-        explicitChildNodes: true,
-        child: Stack(
-          children: [
-            Semantics(
-              sortKey: const OrdinalSortKey(0),
-              button: entry.isPlayable,
-              label: _spoken(entry, snapshot, momentum: momentum),
-              hint: entry.isPlayable ? 'Plays ${track.displayTitle}' : null,
-              excludeSemantics: true,
-              customSemanticsActions: entry.isPlayable
-                  ? _moreAction(context, actions, track, queue)
+      // button.
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Semantics(
+            sortKey: const OrdinalSortKey(0),
+            button: entry.isPlayable,
+            label: _spoken(entry, snapshot, momentum: momentum),
+            hint: entry.isPlayable ? 'Plays ${track.displayTitle}' : null,
+            excludeSemantics: true,
+            customSemanticsActions: entry.isPlayable
+                ? _moreAction(context, actions, track, queue)
+                : null,
+            child: InkWell(
+              key: ValueKey<String>('homecoming-heavy-${entry.rank}'),
+              onTap: play,
+              onLongPress: entry.isPlayable
+                  ? () => unawaited(
+                      actions.showTrackActions(context, track, queue),
+                    )
                   : null,
-              child: InkWell(
-                key: ValueKey<String>('homecoming-heavy-${entry.rank}'),
-                onTap: play,
-                onLongPress: entry.isPlayable
-                    ? () => unawaited(
-                        actions.showTrackActions(context, track, queue),
-                      )
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsets.all(padding),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Opacity(
-                        opacity: entry.isPlayable ? 1 : 0.5,
-                        child: SonusArtworkImage(
-                          path: track.artworkPath,
-                          size: art,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: bottomPadding),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    headline,
+                    const SizedBox(height: ruleGap),
+                    // A hairline, not a panel: the facts as the article's
+                    // standfirst.
+                    Container(height: 1, color: colors.divider),
+                    ConstrainedBox(
+                      // As tall as the play button beside it.
+                      constraints: const BoxConstraints(minHeight: playTarget),
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          top: 8,
+                          end: playRoom == 0 ? 0 : playRoom + 8,
+                        ),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _Facts(
+                            entry: entry,
+                            snapshot: snapshot,
+                            momentum: momentum,
+                            width: width - (playRoom == 0 ? 0 : playRoom + 8),
+                            large: true,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${entry.rank}',
-                              textScaler: display,
-                              style: HomecomingSectionType.rank.copyWith(
-                                fontSize: decorated ? 52 : 36,
-                                color: colors.accentPrimary,
-                                height: 0.9,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              track.displayTitle,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              textScaler: display,
-                              style: HomecomingSectionType.leadFor(
-                                track.displayTitle,
-                              ).copyWith(color: colors.textPrimary),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              track.artistName,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            _Facts(
-                              entry: entry,
-                              snapshot: snapshot,
-                              momentum: momentum,
-                              width: textWidth,
-                              // One size down on narrow phones, so the
-                              // momentum line keeps to one line.
-                              large: screen >= 360,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            if (entry.isPlayable)
-              PositionedDirectional(
-                start: offset + art - playDisc,
-                top: offset + art - playDisc,
-                child: Semantics(
-                  sortKey: const OrdinalSortKey(1),
-                  child: IconButton(
-                    key: const ValueKey<String>('homecoming-heavy-play'),
-                    tooltip: HomecomingSectionCopy.playSong(track.displayTitle),
-                    onPressed: play,
-                    style: IconButton.styleFrom(
-                      backgroundColor: colors.playbackControl,
-                      foregroundColor: colors.onPlaybackControl,
-                      fixedSize: const Size.square(playDisc),
-                      minimumSize: const Size.square(playDisc),
-                      padding: EdgeInsets.zero,
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                      side: BorderSide(color: colors.raisedSurface, width: 2),
-                    ),
-                    iconSize: 22,
-                    icon: const Icon(Icons.play_arrow_rounded),
+          ),
+          if (entry.isPlayable)
+            PositionedDirectional(
+              // The ring's end edge on the artwork's end edge.
+              end: -(playTarget - playDisc) / 2,
+              bottom: bottomPadding - 4,
+              child: Semantics(
+                sortKey: const OrdinalSortKey(1),
+                child: IconButton(
+                  key: const ValueKey<String>('homecoming-heavy-play'),
+                  tooltip: HomecomingSectionCopy.playSong(track.displayTitle),
+                  onPressed: play,
+                  style: IconButton.styleFrom(
+                    foregroundColor: colors.playbackControl,
+                    fixedSize: const Size.square(playDisc),
+                    minimumSize: const Size.square(playDisc),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    side: BorderSide(color: colors.playbackControl, width: 1.5),
                   ),
+                  iconSize: 22,
+                  icon: const Icon(Icons.play_arrow_rounded),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
+    );
+  }
+}
+
+/// Between the lead article and the index: a light double hairline, as
+/// under Music Headlines' lead story.
+class _LeadBreak extends StatelessWidget {
+  const _LeadBreak();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    return Column(
+      key: const ValueKey<String>('homecoming-heavy-break'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          height: 1,
+          color: colors.textSecondary.withValues(alpha: 0.55),
+        ),
+        const SizedBox(height: 2),
+        Container(height: 1, color: colors.divider),
+      ],
     );
   }
 }
