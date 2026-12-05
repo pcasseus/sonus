@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../library/domain/entities/library_organization.dart';
 import 'magazine_month.dart';
 
 /// The three monthly ranking categories a cover can feature (approved
@@ -108,6 +109,10 @@ class MagazineCoverSubject {
     this.isHistorical = false,
     this.isAvailable = true,
     this.hasFallbackTitle = false,
+    this.releaseFormat,
+    this.duration,
+    this.trackCount,
+    this.genre,
   });
 
   final String entityId;
@@ -134,6 +139,21 @@ class MagazineCoverSubject {
   final bool isAvailable;
 
   bool get hasArtwork => artworkPath?.trim().isNotEmpty ?? false;
+
+  /// For a release: its verified format, [ReleaseFormat.ep] or
+  /// [ReleaseFormat.album] (a release without a stated format is an
+  /// Album). Null when formats were not supplied, or for other subjects.
+  final ReleaseFormat? releaseFormat;
+
+  /// A song's stored length, or a release's total over the tracks of its
+  /// shown edition. Null when unknown or incomplete.
+  final Duration? duration;
+
+  /// For a release: tracks on its shown edition, as stored.
+  final int? trackCount;
+
+  /// For a release: its stored genre, when it has one. Never guessed.
+  final String? genre;
 }
 
 /// A cover in the issue.
@@ -152,6 +172,7 @@ final class RankedMagazineCover extends MagazineCover {
     required this.subject,
     required this.qualifiedStreams,
     required this.facts,
+    this.isOutrightLeader = false,
     this.chartFactsWithheld = false,
   });
 
@@ -172,6 +193,12 @@ final class RankedMagazineCover extends MagazineCover {
   final int qualifiedStreams;
 
   final List<MagazineCoverFact> facts;
+
+  /// The leader has more qualified streams in [featuredMonth] than every
+  /// other entry of the template's ranking (Singles aside for Albums & EPs),
+  /// including entries the template skips. Only then may a cover call the
+  /// subject the "most played".
+  final bool isOutrightLeader;
 
   /// Chart weeks that ended in the month exist but not all are of
   /// `original` provenance, so no chart claim is made for this cover.
@@ -211,6 +238,7 @@ class MagazineTemplateOutcome {
     required this.previousEntries,
     required this.previousLeaderStreams,
     required this.requiredCurrentEntries,
+    this.omittedForMissingName = false,
     this.cover,
   });
 
@@ -226,7 +254,12 @@ class MagazineTemplateOutcome {
   /// need(P) in the D1 rule.
   final int requiredCurrentEntries;
 
-  /// Null when neither month qualifies.
+  /// The featured artist has no reliable name (only the fallback), so the
+  /// template has no cover: no lower-ranked artist is promoted in its place
+  /// and no name is invented (user decision 2026-12-04, C14).
+  final bool omittedForMissingName;
+
+  /// Null when neither month qualifies, or [omittedForMissingName].
   final RankedMagazineCover? cover;
 }
 

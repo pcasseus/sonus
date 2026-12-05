@@ -13,6 +13,7 @@ import 'package:sonus_next/features/homecoming/application/services/magazine_cov
 import 'package:sonus_next/features/library/application/models/library_album.dart';
 import 'package:sonus_next/features/library/application/models/library_artist.dart';
 import 'package:sonus_next/features/library/application/models/library_track.dart';
+import 'package:sonus_next/features/library/domain/entities/library_organization.dart';
 import 'package:sonus_next/features/analytics/domain/entities/playback_session.dart';
 
 import '../../support/homecoming_fakes.dart';
@@ -32,6 +33,7 @@ class _Harness {
     List<PlaybackListeningSegment> segments = const [],
     Set<String> singles = const {},
     Map<String, String>? owners,
+    Map<String, ReleaseFormat?>? formats,
   }) {
     final songIds = {for (final p in plays) p.songId};
     library = FakeLibrary(
@@ -46,6 +48,7 @@ class _Harness {
       listeningSegments: FakeSegments(writes, segments),
       releaseEligibility: FakeReleaseEligibility(singles),
       artistAttribution: owners == null ? null : FakeAttribution(owners),
+      releaseFormats: formats == null ? null : () async => formats,
     );
   }
 
@@ -393,24 +396,284 @@ void main() {
       expect(cover.subject.hasArtwork, isFalse);
     });
 
+    test('the fallback name stays the original Home fallback', () {
+      expect(
+        MagazineCoverRules.unknownArtistName,
+        HomeDataService.unknownArtistName,
+      );
+    });
+  });
+
+  // C14 (user decision 2026-12-04): a leader without a reliable name is
+  // never a cover star, and nobody is promoted in its place.
+  group('Artist template: leader without a reliable name', () {
+    test('omits the Artist cover; Song and Album stay when eligible', () async {
+      final h = _Harness(
+        plays: [
+          ...plays('a', 5, _dec(2), artistId: 'gone'),
+          ...plays('b', 4, _dec(3)),
+        ],
+        tracks: [
+          track('a', artistId: 'other'),
+          track('b'),
+        ],
+        artists: [artist('artist-b'), artist('other')],
+      );
+      final issue = await h.load();
+      final outcome = issue.outcomes.firstWhere(
+        (o) => o.template == MagazineCoverTemplate.artist,
+      );
+      expect(outcome.cover, isNull);
+      expect(outcome.omittedForMissingName, isTrue);
+      expect(
+        issue.covers.whereType<RankedMagazineCover>().map((c) => c.template),
+        [MagazineCoverTemplate.song, MagazineCoverTemplate.album],
+      );
+      expect(_cover(issue, MagazineCoverTemplate.song)!.subject.entityId, 'a');
+    });
+
+    test('never promotes the second-ranked artist', () async {
+      final h = _Harness(
+        plays: [
+          ...plays('a', 6, _dec(2), artistId: 'gone'),
+          ...plays('b', 5, _dec(3)),
+          ...plays('c', 4, _dec(4)),
+        ],
+        artists: [artist('artist-b'), artist('artist-c')],
+      );
+      final issue = await h.load();
+      expect(_cover(issue, MagazineCoverTemplate.artist), isNull);
+      expect(
+        issue.covers.whereType<RankedMagazineCover>().any(
+          (c) =>
+              c.template == MagazineCoverTemplate.artist ||
+              c.subject.entityId == 'artist-b',
+        ),
+        isFalse,
+      );
+    });
+
+    test('does not fall back to last month instead', () async {
+      // December qualifies (two artists), so its unnamed leader decides.
+      final h = _Harness(
+        plays: [
+          ...plays('a', 6, _dec(2), artistId: 'gone'),
+          ...plays('b', 4, _dec(3)),
+          ...plays('n', 9, _nov(3)),
+        ],
+        artists: [artist('artist-b'), artist('artist-n')],
+      );
+      final outcome = (await h.load()).outcomes.firstWhere(
+        (o) => o.template == MagazineCoverTemplate.artist,
+      );
+      expect(outcome.cover, isNull);
+      expect(outcome.omittedForMissingName, isTrue);
+    });
+
+    test('applies to a previous-month leader too', () async {
+      final h = _Harness(
+        plays: plays('a', 5, _nov(2), artistId: 'gone'),
+        artists: [],
+      );
+      final outcome = (await h.load()).outcomes.firstWhere(
+        (o) => o.template == MagazineCoverTemplate.artist,
+      );
+      expect(outcome.cover, isNull);
+      expect(outcome.omittedForMissingName, isTrue);
+    });
+
+    test('a named removed artist is still a cover star', () async {
+      final h = _Harness(
+        plays: plays('a', 5, _dec(2), artistId: 'gone'),
+        artists: [],
+        sessions: [
+          session(
+            's1',
+            'a',
+            startedLocal: _nov(9),
+            artistId: 'gone',
+            artistName: 'Stored',
+          ),
+        ],
+      );
+      final outcome = (await h.load()).outcomes.firstWhere(
+        (o) => o.template == MagazineCoverTemplate.artist,
+      );
+      expect(outcome.omittedForMissingName, isFalse);
+      expect(outcome.cover!.subject.title, 'Stored');
+    });
+
+    test('with nothing else eligible the issue shows its fallback', () async {
+      final h = _Harness(
+        plays: plays('a', 5, _dec(2), artistId: 'gone'),
+        tracks: [track('x')],
+        albums: [album('album-x')],
+        artists: [],
+      );
+      final issue = await h.load();
+      expect(issue.hasRankedCover, isFalse);
+      expect(issue.covers.single, isA<LibraryMagazineCover>());
+    });
+  });
+
+  group('details for cover copy (read only)', () {
+    test('outright leader only with strictly more streams', () async {
+      final ahead = await _Harness(
+        plays: [...plays('a', 5, _dec(2)), ...plays('b', 4, _dec(3))],
+      ).load();
+      expect(
+        _cover(ahead, MagazineCoverTemplate.album)!.isOutrightLeader,
+        isTrue,
+      );
+
+      final tied = await _Harness(
+        plays: [...plays('a', 4, _dec(2)), ...plays('b', 4, _dec(3))],
+      ).load();
+      expect(
+        _cover(tied, MagazineCoverTemplate.album)!.isOutrightLeader,
+        isFalse,
+      );
+    });
+
     test(
-      'a removed artist with no stored name gets the original Home fallback, '
-      'marked as one',
+      'a release the Album cover skips still counts against "most played"',
       () async {
-        final h = _Harness(
-          plays: plays('a', 5, _dec(2), artistId: 'gone'),
-          artists: [],
-        );
-        final cover = _cover(await h.load(), MagazineCoverTemplate.artist)!;
-        expect(cover.subject.title, 'Unknown artist');
-        expect(cover.subject.hasFallbackTitle, isTrue);
-        expect(cover.subject.isHistorical, isTrue);
-        expect(
-          MagazineCoverRules.unknownArtistName,
-          HomeDataService.unknownArtistName,
-        );
+        // album-b leads but has left the library; album-a gets the cover
+        // without being the most-played release.
+        final issue = await _Harness(
+          plays: [...plays('b', 6, _dec(2)), ...plays('a', 4, _dec(3))],
+          albums: [album('album-a')],
+        ).load();
+        final cover = _cover(issue, MagazineCoverTemplate.album)!;
+        expect(cover.subject.entityId, 'album-a');
+        expect(cover.isOutrightLeader, isFalse);
       },
     );
+
+    test('Singles do not count against "most played"', () async {
+      final issue = await _Harness(
+        plays: [
+          ...plays('s', 9, _dec(2), albumId: 'single'),
+          ...plays('e', 4, _dec(2), albumId: 'ep'),
+        ],
+        tracks: [
+          track('s', albumId: 'single'),
+          track('e', albumId: 'ep'),
+        ],
+        albums: [album('single'), album('ep')],
+        singles: {'single'},
+      ).load();
+      expect(
+        _cover(issue, MagazineCoverTemplate.album)!.isOutrightLeader,
+        isTrue,
+      );
+    });
+
+    test('release format from the verified classification', () async {
+      Future<ReleaseFormat?> formatOf(
+        Map<String, ReleaseFormat?>? formats,
+      ) async {
+        final issue = await _Harness(
+          plays: plays('a', 3, _dec(2)),
+          formats: formats,
+        ).load();
+        return _cover(
+          issue,
+          MagazineCoverTemplate.album,
+        )!.subject.releaseFormat;
+      }
+
+      expect(await formatOf({'album-a': ReleaseFormat.ep}), ReleaseFormat.ep);
+      expect(
+        await formatOf({'album-a': ReleaseFormat.album}),
+        ReleaseFormat.album,
+      );
+      expect(
+        await formatOf(const {}),
+        ReleaseFormat.album,
+        reason: 'a release without a stated format is an Album',
+      );
+      expect(await formatOf(null), isNull, reason: 'formats not supplied');
+    });
+
+    test(
+      'release track count, shown-edition length and stored genre',
+      () async {
+        final release = LibraryAlbum(
+          albumId: 'r',
+          title: 'R',
+          artistId: 'artist-r',
+          artistName: 'R artist',
+          primaryEditionId: 'edition-r',
+          genre: '  Electronic ',
+          trackCount: 2,
+          dateAdded: DateTime.utc(2026),
+        );
+        final h = _Harness(
+          plays: [
+            ...plays('a', 4, _dec(2), albumId: 'r'),
+            ...plays('b', 1, _dec(2), albumId: 'r'),
+          ],
+          tracks: [
+            track('a', albumId: 'r', durationSeconds: 200),
+            track('b', albumId: 'r', durationSeconds: 100),
+          ],
+          albums: [release],
+        );
+        final subject = _cover(
+          await h.load(),
+          MagazineCoverTemplate.album,
+        )!.subject;
+        expect(subject.trackCount, 2);
+        expect(subject.duration, const Duration(seconds: 300));
+        expect(subject.genre, 'Electronic');
+      },
+    );
+
+    test(
+      'no length when a track length is unknown or the count differs',
+      () async {
+        Future<Duration?> lengthWith(
+          List<LibraryTrack> tracks,
+          int count,
+        ) async {
+          final release = LibraryAlbum(
+            albumId: 'r',
+            title: 'R',
+            artistId: 'artist-r',
+            artistName: 'R artist',
+            trackCount: count,
+            dateAdded: DateTime.utc(2026),
+          );
+          final h = _Harness(
+            plays: plays('a', 3, _dec(2), albumId: 'r'),
+            tracks: tracks,
+            albums: [release],
+          );
+          final cover = _cover(await h.load(), MagazineCoverTemplate.album)!;
+          expect(cover.subject.genre, isNull);
+          return cover.subject.duration;
+        }
+
+        expect(
+          await lengthWith([
+            track('a', albumId: 'r'),
+            track('b', albumId: 'r', durationSeconds: 0),
+          ], 2),
+          isNull,
+        );
+        expect(await lengthWith([track('a', albumId: 'r')], 2), isNull);
+      },
+    );
+
+    test('song length from the stored duration', () async {
+      final h = _Harness(
+        plays: plays('a', 3, _dec(2)),
+        tracks: [track('a', durationSeconds: 192)],
+      );
+      final song = _cover(await h.load(), MagazineCoverTemplate.song)!;
+      expect(song.subject.duration, const Duration(minutes: 3, seconds: 12));
+    });
 
     test('artwork: Top Artists picture, then header, then none', () async {
       Future<String?> artworkFor(LibraryArtist a) async {

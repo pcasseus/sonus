@@ -16,6 +16,7 @@ import '../../../charts/domain/services/release_chart_eligibility.dart';
 import '../../../library/application/models/library_album.dart';
 import '../../../library/application/models/library_track.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
+import '../../../library/domain/entities/library_organization.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
 import '../models/magazine_cover.dart';
 import '../models/magazine_month.dart';
@@ -77,6 +78,10 @@ abstract final class MagazineCoverRules {
 ///    Otherwise the previous month does, if its leader has at least 3.
 ///    Otherwise the template has no cover. Nothing older is ever used.
 ///
+/// A ranked artist with no reliable name (only the fallback) is never a
+/// cover star: the Artist template then has no cover, and neither a
+/// lower-ranked artist nor the previous month is used in its place (C14).
+///
 /// With no ranked cover at all, the issue shows one fallback cover: the
 /// library cover when the library has playable songs, else the welcome
 /// cover.
@@ -88,7 +93,9 @@ class MagazineCoverService {
     required PlaybackListeningSegmentRepository listeningSegments,
     required ReleaseChartEligibility releaseEligibility,
     ListeningArtistAttribution? artistAttribution,
+    Future<Map<String, ReleaseFormat?>> Function()? releaseFormats,
   }) : _library = library,
+       _loadReleaseFormats = releaseFormats,
        _qualifiedPlays = qualifiedPlays,
        _playbackSessions = playbackSessions,
        _releaseEligibility = releaseEligibility,
@@ -108,6 +115,12 @@ class MagazineCoverService {
   final PlaybackSessionRepository _playbackSessions;
   final ReleaseChartEligibility _releaseEligibility;
   final ListeningArtistAttribution? _artistAttribution;
+
+  /// The existing verified formats for naming releases
+  /// (`LibraryOrganizationService.releaseFormatsForDisplay`): stated formats,
+  /// with releases missing from the map being Albums. Read only.
+  final Future<Map<String, ReleaseFormat?>> Function()? _loadReleaseFormats;
+  Map<String, ReleaseFormat?>? _releaseFormats;
   final AnalyticsEntityRankingService _rankings;
   final AnalyticsArtistListeningDurationService _durations;
 
@@ -116,6 +129,7 @@ class MagazineCoverService {
     MagazineChartHistory charts = const MagazineChartHistory(),
   }) async {
     _historicalArtistNames = null;
+    _releaseFormats = await _loadReleaseFormats?.call();
     final current = MagazineMonth.containing(referenceLocal);
     final previous = current.previous;
 
@@ -211,7 +225,16 @@ class MagazineCoverService {
     }
 
     RankedMagazineCover? cover;
-    if (leader != null && month != null && eligibility != null) {
+    var omittedForMissingName = false;
+    final subject = leader == null ? null : await leader.subject();
+    if (subject != null && subject.hasFallbackTitle) {
+      // C14: no cover star without a reliable name.
+      omittedForMissingName = true;
+    } else if (leader != null &&
+        subject != null &&
+        month != null &&
+        eligibility != null) {
+      final ranking = month == context.current ? current : previous;
       final status = month == context.current
           ? MagazinePeriodStatus.monthToDate
           : MagazinePeriodStatus.completedMonth;
@@ -227,8 +250,9 @@ class MagazineCoverService {
         featuredMonth: month,
         status: status,
         eligibility: eligibility,
-        subject: await leader.subject(),
+        subject: subject,
         qualifiedStreams: leader.ranking.qualifiedStreamCount,
+        isOutrightLeader: ranking.isOutright(leader),
         facts: List.unmodifiable([
           MagazineCoverFact(
             kind: MagazineFactKind.periodStreams,
@@ -254,6 +278,7 @@ class MagazineCoverService {
       previousLeaderStreams:
           previousEntries.firstOrNull?.ranking.qualifiedStreamCount,
       requiredCurrentEntries: needed,
+      omittedForMissingName: omittedForMissingName,
       cover: cover,
     );
   }
@@ -460,19 +485,53 @@ class MagazineCoverService {
     artistName: track.creditLine,
     artworkPath: track.artworkPath,
     isAvailable: PlaybackCoordinator.isPlayable(track),
+    duration: track.durationSeconds > 0
+        ? Duration(seconds: track.durationSeconds)
+        : null,
   );
 
   MagazineCoverSubject _albumSubject(
     LibraryAlbum album, {
     required bool isAvailable,
-  }) => MagazineCoverSubject(
-    entityId: album.albumId,
-    title: album.displayTitle,
-    artistId: album.artistId,
-    artistName: album.artistName,
-    artworkPath: album.artworkPath,
-    isAvailable: isAvailable,
-  );
+    List<LibraryTrack>? tracks,
+  }) {
+    final genre = album.genre?.trim();
+    final formats = _releaseFormats;
+    return MagazineCoverSubject(
+      entityId: album.albumId,
+      title: album.displayTitle,
+      artistId: album.artistId,
+      artistName: album.artistName,
+      artworkPath: album.artworkPath,
+      isAvailable: isAvailable,
+      releaseFormat: formats == null
+          ? null
+          : formats[album.albumId] == ReleaseFormat.ep
+          ? ReleaseFormat.ep
+          : ReleaseFormat.album,
+      trackCount: album.trackCount > 0 ? album.trackCount : null,
+      duration: tracks == null ? null : _shownEditionLength(album, tracks),
+      genre: genre == null || genre.isEmpty ? null : genre,
+    );
+  }
+
+  /// The total length of the tracks [LibraryAlbum.trackCount] counts (the
+  /// shown edition, or every track without one), or null when any length is
+  /// unknown or the tracks don't match the stored count.
+  static Duration? _shownEditionLength(
+    LibraryAlbum album,
+    List<LibraryTrack> tracks,
+  ) {
+    final edition = album.primaryEditionId;
+    final shown = edition == null
+        ? tracks
+        : tracks.where((t) => t.albumEditionId == edition).toList();
+    if (shown.isEmpty || shown.length != album.trackCount) return null;
+    if (shown.any((t) => t.durationSeconds <= 0)) return null;
+    return Duration(
+      seconds: shown.fold(0, (total, t) => total + t.durationSeconds),
+    );
+  }
 
   Map<String, String>? _historicalArtistNames;
 
@@ -542,6 +601,17 @@ abstract class _Candidates {
   }
 
   Future<_Candidate?> admit(AnalyticsRankedEntity ranking);
+
+  /// Ranked entries the template never features in any case.
+  bool ignored(AnalyticsRankedEntity ranking) => false;
+
+  /// Whether [leader] has strictly more streams than every other entry.
+  bool isOutright(_Candidate leader) => rankings.every(
+    (r) =>
+        r.entityId == leader.ranking.entityId ||
+        ignored(r) ||
+        r.qualifiedStreamCount < leader.ranking.qualifiedStreamCount,
+  );
 }
 
 class _ArtistCandidates extends _Candidates {
@@ -603,6 +673,10 @@ class _AlbumCandidates extends _Candidates {
   final Set<String> excluded;
 
   @override
+  bool ignored(AnalyticsRankedEntity ranking) =>
+      excluded.contains(ranking.entityId);
+
+  @override
   Future<_Candidate?> admit(AnalyticsRankedEntity ranking) async {
     if (excluded.contains(ranking.entityId)) return null;
     final album = await service._library.getAlbumById(ranking.entityId);
@@ -612,6 +686,7 @@ class _AlbumCandidates extends _Candidates {
       return service._albumSubject(
         album,
         isAvailable: tracks.any(PlaybackCoordinator.isPlayable),
+        tracks: tracks,
       );
     });
   }
