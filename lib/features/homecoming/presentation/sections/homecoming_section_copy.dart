@@ -88,6 +88,8 @@ abstract final class HomecomingSectionCopy {
           'Your most-streamed songs of ${_month(snapshot.month)}',
       };
 
+  static const String unavailable = 'Unavailable';
+
   /// The momentum line: qualified streams in the last seven days.
   static String lastSevenDays(int count) => '$count in the last 7 days';
 

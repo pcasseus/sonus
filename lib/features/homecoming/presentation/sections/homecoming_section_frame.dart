@@ -72,6 +72,27 @@ abstract final class HomecomingSectionType {
     return style.copyWith(fontSize: size, letterSpacing: -0.2);
   }
 
+  static const List<ui.FontVariation> _headlineAxes = [
+    ui.FontVariation('wght', 600),
+    ui.FontVariation('opsz', 36),
+    ui.FontVariation('SOFT', 0),
+    ui.FontVariation('WONK', 0),
+  ];
+
+  /// A lead headline: upright Fraunces when it can draw every character,
+  /// otherwise wholly in the app font. The words are the story's own.
+  static TextStyle headlineFor(String text, {double size = 23}) =>
+      frauncesCovers(text)
+      ? TextStyle(
+          fontFamily: HomecomingType.fraunces,
+          fontWeight: FontWeight.w600,
+          fontVariations: _headlineAxes,
+          fontSize: size,
+          height: 1.18,
+          letterSpacing: -0.2,
+        )
+      : TextStyle(fontWeight: FontWeight.w700, fontSize: size, height: 1.22);
+
   /// Display type grows with the person's text size, but more gently than
   /// body text so it never crowds a phone screen.
   static TextScaler displayScaler(BuildContext context) {
