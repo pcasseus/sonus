@@ -197,11 +197,28 @@ class HomecomingController extends ChangeNotifier {
         HomeSectionId.headlines => MagazineInsideSection.musicHeadlines,
       };
 
+  bool _started = false;
+
+  /// Whether the first load has begun. Until then the controller does no
+  /// work: refresh signals (library edits, chart loads, song changes) are
+  /// ignored, so a scope mounted at the app root costs nothing while the
+  /// original Home is shown (Phase 4, lazy loading).
+  bool get hasStarted => _started;
+
   /// The first load. Later calls share a load in flight.
-  Future<void> load() => _loading ??= _loadAll(refreshing: false);
+  Future<void> load() {
+    _started = true;
+    return _loading ??= _loadAll(refreshing: false);
+  }
+
+  /// Starts the first load if it has not started; otherwise waits for any
+  /// load in flight. Called when the Living Magazine is first shown.
+  Future<void> ensureLoaded() =>
+      _started ? (_loading ?? Future<void>.value()) : load();
 
   /// Reloads every section, keeping what is shown until each finishes.
   Future<void> refresh() async {
+    if (!_started || _disposed) return;
     final inFlight = _loading;
     if (inFlight != null) await inFlight;
     if (_disposed) return;
@@ -295,7 +312,7 @@ class HomecomingController extends ChangeNotifier {
   /// Re-reads finalized weeks after the shared Charts source finished a
   /// load; the cover is reloaded only if a new week was finalized.
   Future<void> chartsMayHaveChanged() async {
-    if (_disposed) return;
+    if (_disposed || !_started) return;
     final generation = _generation;
     final chartGeneration = ++_chartGeneration;
     try {
@@ -322,7 +339,8 @@ class HomecomingController extends ChangeNotifier {
 
   /// Reloads Continue Listening only (for example when the song in the
   /// player changes, so the playing song is never offered).
-  Future<void> refreshContinueListening() => _loadContinueListening();
+  Future<void> refreshContinueListening() =>
+      !_started || _disposed ? Future<void>.value() : _loadContinueListening();
 
   Future<void> _loadContinueListening() async {
     final generation = ++_continueGeneration;

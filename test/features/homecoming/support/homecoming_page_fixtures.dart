@@ -1,5 +1,7 @@
 // A HomecomingController over fixture sources, and the page pumped above
 // it, for the Phase 3 page tests and renders.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -38,14 +40,31 @@ class HomePageSources {
   Object? coverError;
   String? storedLayout;
 
+  /// While set, every loader waits for it (a Home still loading).
+  Completer<void>? hold;
+
+  /// How many times each loader ran.
+  int coverLoads = 0;
+  int continueLoads = 0;
+  int heavyLoads = 0;
+
   HomecomingController controller() => HomecomingController(
     covers: ({required referenceLocal, required charts}) async {
+      coverLoads++;
+      await hold?.future;
       if (coverError case final error?) throw error;
       return issue;
     },
-    continueListening: ({required referenceLocal, excludeSongId}) async =>
-        continueListening,
-    heavyRotation: ({required referenceLocal}) async => heavy,
+    continueListening: ({required referenceLocal, excludeSongId}) async {
+      continueLoads++;
+      await hold?.future;
+      return continueListening;
+    },
+    heavyRotation: ({required referenceLocal}) async {
+      heavyLoads++;
+      await hold?.future;
+      return heavy;
+    },
     chartWeeks: RepositoryFinalizedChartWeeksReader(store),
     moments: moments,
     layoutStore: HomeLayoutPreferencesStore.forTesting(

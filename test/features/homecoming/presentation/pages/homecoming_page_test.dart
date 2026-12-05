@@ -3,6 +3,8 @@
 // order and numbered as shown, the cover pausing when scrolled away or when
 // Home is not the current tab, the cover and section actions, and every
 // state, at phone sizes and large text.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
@@ -215,9 +217,11 @@ void main() {
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    final controller = HomePageSources().controller();
+    final sources = HomePageSources()..hold = Completer<void>();
+    final controller = sources.controller();
     addTearDown(controller.dispose);
     await pumpHomecomingPage(tester, controller: controller);
+    await tester.pump();
 
     expect(
       find.semantics.byLabel(HomecomingSectionCopy.coverLoading),

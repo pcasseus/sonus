@@ -24,11 +24,12 @@ import '../../application/sources/finalized_chart_weeks.dart';
 import '../../application/sources/published_moments.dart';
 import '../controllers/homecoming_controller.dart';
 
-/// Provides the new Home's [HomecomingController] (Phase 3).
+/// Provides the new Home's [HomecomingController].
 ///
 /// It must sit below the app's `ChartsScope` to read the shared Moments
-/// stories; without one, Music Headlines is simply unavailable. Mounting it
-/// in the app is Phase 4 work (it is not mounted anywhere yet).
+/// stories; without one, Music Headlines is simply unavailable. The app
+/// mounts it at the root with [autoLoad] false (Phase 4): nothing is read
+/// until the Living Magazine is first shown and asks for its data.
 ///
 /// Reads only: library, qualified plays, playback sessions and listening
 /// segments through their existing repositories; finalized weeks from the
@@ -41,9 +42,15 @@ class HomecomingScope extends StatefulWidget {
     this.now,
     this.changes,
     this.layoutStore,
+    this.autoLoad = true,
   });
 
   final Widget child;
+
+  /// Load as soon as the controller is created. When false, the first
+  /// load waits for [HomecomingController.ensureLoaded] (the page calls it)
+  /// and refresh signals are ignored until then.
+  final bool autoLoad;
   final HomecomingNow? now;
 
   /// Reloads after library edits, imports and recorded listening; the
@@ -212,7 +219,7 @@ class _HomecomingScopeState extends State<HomecomingScope> {
         unawaited(controller.refreshContinueListening());
       });
     }
-    unawaited(controller.load());
+    if (widget.autoLoad) unawaited(controller.load());
   }
 
   @override

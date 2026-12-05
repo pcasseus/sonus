@@ -113,9 +113,25 @@ class HomecomingPageState extends State<HomecomingPage> {
     }
   }
 
+  HomecomingController? _loadRequested;
+
+  /// Lazy loading (Phase 4): the scope may sit at the app root without
+  /// loading; the first time this page shows a controller it asks for the
+  /// first load, after the frame (loading notifies listeners).
+  void _requestLoad(HomecomingController? controller) {
+    if (controller == null || identical(controller, _loadRequested)) return;
+    _loadRequested = controller;
+    if (controller.hasStarted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(controller, _loadRequested)) return;
+      unawaited(controller.ensureLoaded());
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = _controllerOf(context);
+    _requestLoad(controller);
     final colors = SonusTheme.of(context).colors;
     final shell = _shellOf(context);
     _homeIsCurrent =
