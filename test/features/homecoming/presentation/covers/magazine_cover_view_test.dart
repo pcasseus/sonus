@@ -836,37 +836,36 @@ void main() {
       }
     });
 
-    testWidgets('Song and Album share one masthead underlay over their '
-        'artwork (they cannot drift apart)', (tester) async {
-      Future<(Paint, List<Shadow>?)> underlay(MagazineCoverCopy copy) async {
+    testWidgets('Song and Album share one faint masthead glow over their '
+        'artwork, with no outline (they cannot drift apart)', (tester) async {
+      Future<List<Shadow>?> glow(MagazineCoverCopy copy) async {
         await _pump(
           tester,
           copy,
           artworkPath: 'Z:/a.png',
           size: const Size(384, 572),
         );
+        // One set of letters: no keyline drawn beneath them.
         final words = tester.widgetList<Text>(find.text('SONUS')).toList();
-        expect(words, hasLength(2));
-        return (words.first.style!.foreground!, words.last.style!.shadows);
+        expect(words, hasLength(1));
+        expect(words.single.style?.foreground, isNull);
+        return words.single.style!.shadows;
       }
 
-      final (songLine, songShadows) = await underlay(
-        _copy(songCover(artworkPath: 'Z:/a.png')),
-      );
-      final (albumLine, albumShadows) = await underlay(
-        _copy(albumCover(artworkPath: 'Z:/a.png')),
-      );
-      expect(songLine.style, PaintingStyle.stroke);
-      expect(albumLine.style, songLine.style);
-      expect(albumLine.strokeWidth, songLine.strokeWidth);
-      expect(albumLine.color, songLine.color);
-      expect(albumLine.maskFilter, songLine.maskFilter);
-      expect(albumShadows, isNotNull);
-      expect(albumShadows, songShadows);
+      final songGlow = await glow(_copy(songCover(artworkPath: 'Z:/a.png')));
+      final albumGlow = await glow(_copy(albumCover(artworkPath: 'Z:/a.png')));
+      expect(songGlow, MagazineCoverView.mastheadGlow);
+      expect(albumGlow, songGlow);
+      // Faint: no shadow darker than half opacity, and each wide and soft.
+      for (final shadow in MagazineCoverView.mastheadGlow) {
+        expect(shadow.color.a, lessThanOrEqualTo(0.5));
+        expect(shadow.blurRadius, greaterThanOrEqualTo(24));
+        expect(shadow.offset, Offset.zero);
+      }
     });
 
     testWidgets('Album A6: the masthead is solid gold, never blended into '
-        'the artwork, over a soft dark keyline of its own', (tester) async {
+        'the artwork, with no outline', (tester) async {
       final layout = await _pump(
         tester,
         _copy(albumCover(artworkPath: 'Z:/b.png')),
@@ -875,11 +874,9 @@ void main() {
       );
       expect(layout.masthead, MastheadTreatment.overlaid);
       final words = tester.widgetList<Text>(find.text('SONUS')).toList();
-      expect(words, hasLength(2));
-      final keyline = words.first.style!.foreground!;
-      expect(keyline.style, PaintingStyle.stroke);
-      expect(words.last.style?.foreground, isNull);
-      expect(words.last.style?.color, MagazineCoverColors.album);
+      expect(words, hasLength(1));
+      expect(words.single.style?.foreground, isNull);
+      expect(words.single.style?.color, MagazineCoverColors.album);
     });
 
     testWidgets('Album: real long titles stay whole, with every fact on '
@@ -1394,8 +1391,8 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('the masthead stays solid over the artwork, darkened only '
-        'around its letters', (tester) async {
+    testWidgets('the masthead stays solid over the artwork, with no '
+        'outline around its letters', (tester) async {
       final layout = await _pump(
         tester,
         _copy(songCover(artworkPath: 'Z:/s.png')),
@@ -1415,7 +1412,11 @@ void main() {
               w.text.style?.foreground?.style == PaintingStyle.stroke,
         ),
       );
-      expect(outline, findsOneWidget);
+      expect(outline, findsNothing);
+      expect(
+        tester.widget<Text>(find.text('SONUS')).style?.shadows,
+        MagazineCoverView.mastheadGlow,
+      );
     });
 
     testWidgets('no side line stands on the artwork', (tester) async {

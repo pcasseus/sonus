@@ -243,10 +243,16 @@ class MagazineCoverView extends StatefulWidget {
   /// lies on it.
   static const double familySquareTopShare = 0.35;
 
-  /// The soft dark keyline under the solid masthead letters over artwork
-  /// (Song and Album), in the 200 pt masthead's own units (about 4 dp a
-  /// side on a phone).
-  static const double mastheadKeyline = 22;
+  /// The faint glow under the solid SONUS letters over the Song's and the
+  /// Album's artwork, in the 200 pt masthead's own units (it is fitted down
+  /// about 2.6 times): wide and low, so the letters keep a little depth
+  /// over bright or busy artwork without the outline the user rejected
+  /// (2026-12-05: the dark keyline and the heavy shadows are gone). One
+  /// list for both covers, so they never drift.
+  static const List<Shadow> mastheadGlow = [
+    Shadow(color: Color(0x73000000), blurRadius: 28),
+    Shadow(color: Color(0x4D000000), blurRadius: 72),
+  ];
 
   /// Keys of the cover's artwork and of its blurred backdrop (tests).
   static const ValueKey<String> artworkKey = ValueKey<String>(
@@ -480,7 +486,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           _Field(accent: _accent),
         if (plan.composition == _Composition.portrait) const _Vignette(),
         // Over the Song's and the Album's artwork the solid letters carry
-        // their own darkening: the scrim stays light.
+        // a faint glow of their own: the scrim stays light.
         _TopScrim(
           until: (plan.mastheadBottom + 24 * u) / size.height,
           strong:
@@ -658,8 +664,9 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
   Widget _masthead(_CoverPlan plan) {
     final blended = plan.layout.masthead == MastheadTreatment.blended;
     // Over the Song's and the Album's untouched artwork the solid letters
-    // carry their own darkening (one style for both, so they never drift)
-    // in place of a scrim on the picture.
+    // carry only a faint, wide glow of their own (one style for both, so
+    // they never drift) in place of a scrim on the picture: no outline, as
+    // clean as the Artist's masthead (user direction 2026-12-05).
     final overArt =
         !blended &&
         widget.artworkPath != null &&
@@ -671,7 +678,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
       style: style.copyWith(
         color: blended ? null : _accent,
         foreground: blended ? _screenPaint(_accent) : null,
-        shadows: overArt ? _MastheadUnderlay.shadows : null,
+        shadows: overArt ? MagazineCoverView.mastheadGlow : null,
       ),
     );
     return Positioned(
@@ -681,17 +688,12 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
       height: plan.mastheadBottom - plan.mastheadTop,
       child: ExcludeSemantics(
         child: overArt
-            // Drawn once into its own layer.
+            // The glow is drawn once into its own layer.
             ? RepaintBoundary(
                 child: FittedBox(
                   fit: BoxFit.fitWidth,
                   alignment: AlignmentDirectional.topStart,
-                  child: Stack(
-                    children: [
-                      _MastheadUnderlay(style: style),
-                      letters,
-                    ],
-                  ),
+                  child: letters,
                 ),
               )
             : FittedBox(
@@ -1288,8 +1290,8 @@ class _CoverPlan {
     }
     final songArt = cinematic ? canvas?.art : null;
 
-    // The Song's and the Album's mastheads are always solid, with letter-local darkening
-    // over its artwork (family rule with the Album, 2026-12-05).
+    // The Song's and the Album's mastheads are always solid, with a faint
+    // glow of their own over the artwork (family rule, 2026-12-05).
     final masthead =
         composition == _Composition.field ||
             composition == _Composition.release ||
@@ -2114,37 +2116,6 @@ class _StatRow extends StatelessWidget {
       ],
     );
   }
-}
-
-/// The masthead's letter-local darkening over artwork, shared by the Song
-/// and the Album: a soft dark keyline hugging the letters, drawn beneath
-/// them, and a soft shadow ([shadows]) on the letters themselves. In the
-/// 200 pt masthead's own units (it is fitted down about 2.6 times).
-class _MastheadUnderlay extends StatelessWidget {
-  const _MastheadUnderlay({required this.style});
-
-  final TextStyle style;
-
-  static const List<Shadow> shadows = [
-    Shadow(color: Color(0xB3000000), blurRadius: 18),
-    Shadow(color: Color(0x80000000), blurRadius: 48),
-  ];
-
-  /// One paint for every build (a text style compares its paint by
-  /// identity: a fresh one would re-lay out the keyline on each rebuild).
-  static final Paint _keyline = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = MagazineCoverView.mastheadKeyline
-    ..strokeJoin = StrokeJoin.round
-    ..color = const Color(0xD9000000)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
-
-  @override
-  Widget build(BuildContext context) => Text(
-    'SONUS',
-    textScaler: TextScaler.noScaling,
-    style: style.copyWith(foreground: _keyline),
-  );
 }
 
 /// Where a Song or Album cover draws its square artwork: the whole square
