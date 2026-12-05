@@ -115,6 +115,16 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
 
   late List<MagazineCoverCopy> _copies;
 
+  /// The covers as built, each with the inputs it was built from, kept
+  /// while those inputs stay the same: turning a page (which rebuilds the
+  /// pager for its indicator) or the parent rebuilding with fresh callbacks
+  /// or a new [MagazineCoverPager.active] then does not rebuild, re-measure
+  /// and repaint the covers in the middle of a turn.
+  final Map<int, (Object, Widget)> _covers = {};
+
+  /// The page whose neighbours were last prepared.
+  int? _prepared;
+
   /// Current mode (tests).
   MagazineRotationMode get mode => _mode;
 
@@ -164,6 +174,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _prepared = null;
     final visible = TickerMode.valuesOf(context).enabled;
     if (visible && !_visible) _returnToHome();
     _visible = visible;
@@ -173,6 +184,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
   @override
   void didUpdateWidget(MagazineCoverPager oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.issue != widget.issue) _prepared = null;
     if (oldWidget.issue != widget.issue ||
         oldWidget.inside != widget.inside ||
         (oldWidget.onImportMusic == null) != (widget.onImportMusic == null) ||
@@ -299,6 +311,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
   void _onPageChanged(int page) {
     final manualTurn = _mode != MagazineRotationMode.automatic || !_turning;
     setState(() => _page = page);
+    _schedulePrepare();
     if (_screenReader && manualTurn) {
       _announce('${_copies[page].category}, ${page + 1} of $_count');
     }
@@ -327,47 +340,10 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
       onPageChanged: _onPageChanged,
       // Covers carry their own Next/Previous actions.
       allowImplicitScrolling: false,
-      itemBuilder: (context, index) {
-        final copy = _copies[index];
-        final cover = widget.issue.covers[index];
-        return MagazineCoverView(
-          key: ValueKey<String>('magazine-cover-$index'),
-          copy: copy,
-          artworkPath: _artworkOf(cover),
-          bottomReserve: reserve,
-          insights: widget.insights,
-          onAction: switch (copy.action) {
-            MagazineCoverAction.importMusic => widget.onImportMusic,
-            MagazineCoverAction.shuffleLibrary => widget.onShuffleLibrary,
-            null => null,
-          },
-          semanticPosition: multiple ? index + 1 : null,
-          semanticCount: multiple ? _count : null,
-          semanticHint: hint,
-          semanticActions: multiple
-              ? {
-                  const CustomSemanticsAction(
-                    label: MagazineCoverPager.nextLabel,
-                  ): () =>
-                      showCover(_page + 1),
-                  const CustomSemanticsAction(
-                    label: MagazineCoverPager.previousLabel,
-                  ): () =>
-                      showCover(_page - 1 + _count),
-                }
-              : const {},
-          onLayout: widget.onLayout == null
-              ? null
-              : (layout) => widget.onLayout!(index, layout),
-          openHint: widget.openHintFor?.call(cover),
-          onOpen:
-              widget.onOpenCover == null ||
-                  widget.openHintFor?.call(cover) == null
-              ? null
-              : () => widget.onOpenCover!(cover),
-        );
-      },
+      itemBuilder: (context, index) =>
+          _coverAt(index, reserve: reserve, hint: hint, multiple: multiple),
     );
+    _schedulePrepare();
 
     return Listener(
       onPointerDown: (_) {
@@ -400,6 +376,127 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
         ),
       ),
     );
+  }
+
+  /// Cover [index]: the one already built when nothing it shows has
+  /// changed. Its callbacks look up the pager's current ones when they run,
+  /// so only whether each is present is part of its inputs.
+  Widget _coverAt(
+    int index, {
+    required double reserve,
+    required String? hint,
+    required bool multiple,
+  }) {
+    final copy = _copies[index];
+    final cover = widget.issue.covers[index];
+    final action = switch (copy.action) {
+      MagazineCoverAction.importMusic => widget.onImportMusic,
+      MagazineCoverAction.shuffleLibrary => widget.onShuffleLibrary,
+      null => null,
+    };
+    final openHint = widget.openHintFor?.call(cover);
+    final canOpen = widget.onOpenCover != null && openHint != null;
+    final inputs = (
+      copy,
+      _artworkOf(cover),
+      reserve,
+      hint,
+      multiple,
+      _count,
+      widget.insights,
+      action != null,
+      openHint,
+      canOpen,
+      widget.onLayout != null,
+    );
+    final known = _covers[index];
+    if (known != null && known.$1 == inputs) return known.$2;
+    final built = MagazineCoverView(
+      key: ValueKey<String>('magazine-cover-$index'),
+      copy: copy,
+      artworkPath: _artworkOf(cover),
+      bottomReserve: reserve,
+      insights: widget.insights,
+      onAction: action == null ? null : () => _runAction(index),
+      semanticPosition: multiple ? index + 1 : null,
+      semanticCount: multiple ? _count : null,
+      semanticHint: hint,
+      semanticActions: multiple
+          ? {
+              const CustomSemanticsAction(
+                label: MagazineCoverPager.nextLabel,
+              ): () =>
+                  showCover(_page + 1),
+              const CustomSemanticsAction(
+                label: MagazineCoverPager.previousLabel,
+              ): () =>
+                  showCover(_page - 1 + _count),
+            }
+          : const {},
+      onLayout: widget.onLayout == null
+          ? null
+          : (layout) => widget.onLayout?.call(index, layout),
+      openHint: openHint,
+      onOpen: canOpen ? () => _open(index) : null,
+    );
+    _covers[index] = (inputs, built);
+    return built;
+  }
+
+  void _runAction(int index) {
+    if (index >= _count) return;
+    switch (_copies[index].action) {
+      case MagazineCoverAction.importMusic:
+        widget.onImportMusic?.call();
+      case MagazineCoverAction.shuffleLibrary:
+        widget.onShuffleLibrary?.call();
+      case null:
+        break;
+    }
+  }
+
+  void _open(int index) {
+    if (index >= _count) return;
+    widget.onOpenCover?.call(widget.issue.covers[index]);
+  }
+
+  /// Once a cover settles, prepares it and then the covers either side of
+  /// it (artwork decoded, its small copy for the blurs, its measurements),
+  /// one at a time, so a turn slides in a finished cover instead of an
+  /// empty one that fills in, and changes its masthead, mid-turn.
+  void _schedulePrepare() {
+    if (_count == 0 || _prepared == _page) return;
+    final page = _page;
+    _prepared = page;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final size = mounted ? context.size : null;
+      if (!mounted || _page != page || !_visible || size == null) {
+        if (mounted && _prepared == page) _prepared = null;
+        return;
+      }
+      if (size.isEmpty) return;
+      unawaited(_prepareAround(page, size));
+    });
+  }
+
+  Future<void> _prepareAround(int page, Size size) async {
+    final order = <int>{
+      page,
+      (page + 1) % _count,
+      (page - 1 + _count) % _count,
+    };
+    for (final index in order) {
+      if (!mounted || _page != page || index >= _count) return;
+      final path = _artworkOf(widget.issue.covers[index])?.trim();
+      if (path == null || path.isEmpty) continue;
+      await MagazineCoverView.prepare(
+        context,
+        path: path,
+        kind: _copies[index].kind,
+        coverSize: size,
+        insights: widget.insights,
+      );
+    }
   }
 
   void _release() {
