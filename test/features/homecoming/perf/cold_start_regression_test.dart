@@ -18,8 +18,11 @@ import 'package:sonus_next/features/analytics/application/services/listening_art
 import 'package:sonus_next/features/analytics/domain/entities/playback_listening_segment.dart';
 import 'package:sonus_next/features/analytics/domain/entities/playback_session.dart';
 import 'package:sonus_next/features/analytics/domain/entities/qualified_play.dart';
+import 'package:sonus_next/features/charts/domain/entities/chart_snapshot.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_cover.dart';
 import 'package:sonus_next/features/homecoming/application/services/magazine_cover_service.dart';
+import 'package:sonus_next/features/homecoming/application/sources/finalized_chart_weeks.dart';
 import 'package:sonus_next/features/library/application/models/library_album.dart';
 import 'package:sonus_next/features/library/application/models/library_artist.dart';
 import 'package:sonus_next/features/library/application/models/library_track.dart';
@@ -291,4 +294,59 @@ void main() {
       expect(_describe(await early), reference);
     });
   });
+
+  group('the finalized charts', () {
+    test('both charts are read together, the Hot 100 first', () async {
+      final store = _GatedChartStore();
+      final reader = RepositoryFinalizedChartWeeksReader(store);
+      final read = reader.read();
+      await Future<void>.delayed(Duration.zero);
+      // Before: the albums read began only once the Hot 100 was read.
+      expect(store.requested, [ChartType.songs, ChartType.albums]);
+      store.releaseAll([chartWeek(DateTime.utc(2026, 12, 1))]);
+      final weeks = await read;
+      expect(weeks.hot100, hasLength(1));
+      expect(weeks.albums, isEmpty);
+    });
+
+    test('a failing albums read while the Hot 100 is read is reported once, '
+        'as the read error, and never as uncaught', () async {
+      final store = _GatedChartStore();
+      final read = RepositoryFinalizedChartWeeksReader(store).read();
+      await Future<void>.delayed(Duration.zero);
+      store.fail(ChartType.albums, StateError('albums'));
+      await Future<void>.delayed(Duration.zero);
+      store.release(ChartType.songs, const []);
+      await expectLater(read, throwsStateError);
+    });
+  });
+}
+
+/// A chart store whose reads wait until released.
+class _GatedChartStore extends ReadOnlyChartStore {
+  _GatedChartStore() : super(const []);
+
+  final List<ChartType> requested = [];
+  final Map<ChartType, Completer<List<ChartSnapshot>>> _pending = {};
+
+  @override
+  Future<List<ChartSnapshot>> getHistory(ChartType chartType, {int? limit}) {
+    requested.add(chartType);
+    return (_pending[chartType] = Completer<List<ChartSnapshot>>()).future;
+  }
+
+  void release(ChartType type, List<ChartSnapshot> weeks) =>
+      _pending[type]!.complete([
+        for (final week in weeks)
+          if (week.chartType == type) week,
+      ]);
+
+  void fail(ChartType type, Object error) =>
+      _pending[type]!.completeError(error);
+
+  void releaseAll(List<ChartSnapshot> weeks) {
+    for (final type in List.of(_pending.keys)) {
+      release(type, weeks);
+    }
+  }
 }
