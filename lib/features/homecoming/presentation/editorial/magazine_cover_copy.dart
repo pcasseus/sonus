@@ -63,6 +63,7 @@ class MagazineCoverCopy {
     this.stats = const [],
     this.facts = const [],
     this.spokenFacts,
+    this.streamsStat,
     this.leftSideLine,
     this.rightSideLine,
     this.action,
@@ -103,6 +104,12 @@ class MagazineCoverCopy {
 
   /// [facts] as spoken, when it differs.
   final List<String>? spokenFacts;
+
+  /// Album: the streams fact (the first of [facts], word for word as
+  /// [CoverStat.spoken]) as a figure, for a layout that shows it among the
+  /// [stats] instead of as a line (cover revision A6). Display only: the
+  /// spoken summary still reads it once, among the facts.
+  final CoverStat? streamsStat;
 
   final String? leftSideLine;
   final String? rightSideLine;
@@ -223,6 +230,7 @@ abstract final class MagazineCoverCopyBuilder {
     final facts = <String>[];
     final spoken = <String>[];
     String? byline;
+    CoverStat? albumStreams;
 
     switch (cover.template) {
       case MagazineCoverTemplate.artist:
@@ -273,6 +281,7 @@ abstract final class MagazineCoverCopyBuilder {
         final genre = subject.genre;
         if (genre != null) stats.add(CoverStat(genre, 'GENRE', 'Genre $genre'));
         facts.add(streamsLine);
+        albumStreams = CoverStat(_grouped(streams), 'STREAMS', streamsLine);
         if (albumPeak != null) {
           facts.add('Peaked at #$albumPeak on Albums & EPs');
         }
@@ -322,6 +331,7 @@ abstract final class MagazineCoverCopyBuilder {
       stats: List.unmodifiable(stats),
       facts: List.unmodifiable(facts),
       spokenFacts: List.unmodifiable(spoken),
+      streamsStat: albumStreams,
       leftSideLine: left,
       rightSideLine: right,
       isHistorical: subject.isHistorical,
