@@ -10,7 +10,8 @@
 //   {"cases": [{"label": "...", "kind": "artist|song|album",
 //               "title": "...", "artist": "...", "art": "<file in folder>",
 //               "streams": 24, "peak": 3, "weeksAtOne": 0, "tracks": 16,
-//               "seconds": 257, "genre": "Pop", "device": "s26|narrow|text",
+//               "seconds": 257, "genre": "Pop",
+//               "device": "s26|narrow|text|tall",
 //               "board": "main|songs|albums"}, ...]}
 //
 // Boards are written to SONUS_LAB_OUT (default: the spec folder's
@@ -130,6 +131,12 @@ const _s26 = _Device('S26 384×502', Size(384, 502), 2.8125);
 const _narrow = _Device('320×420', Size(320, 420), 2.0);
 const _s26Text = _Device('S26 text 2.0', Size(384, 502), 2.8125, 2.0);
 
+/// The S26 Ultra's cover slot with no mini player showing (2026-12-05
+/// device capture): 572 dp, of which the control strip takes 56 dp, so the
+/// cover is about 516 dp tall. The device board draws every case at this
+/// geometry too ("device": "tall" draws a case only here).
+const _s26Tall = _Device('S26 tall 384×572', Size(384, 572), 2.8125);
+
 /// Set SONUS_LAB_SINGLE=true to draw a cover alone (no control strip), as
 /// the lab did before the device calibration; never what the phone shows.
 const bool _single = bool.fromEnvironment('SONUS_LAB_SINGLE');
@@ -151,8 +158,24 @@ class _Case {
       device = switch (json['device']) {
         'narrow' => _narrow,
         'text' => _s26Text,
+        'tall' => _s26Tall,
         _ => _s26,
       };
+
+  /// [c] at another [device], its label marking the geometry.
+  _Case.at(_Case c, this.device, String suffix)
+    : label = '${c.label} $suffix',
+      kind = c.kind,
+      title = c.title,
+      artist = c.artist,
+      art = c.art,
+      streams = c.streams,
+      peak = c.peak,
+      weeksAtOne = c.weeksAtOne,
+      tracks = c.tracks,
+      length = c.length,
+      genre = c.genre,
+      board = c.board;
 
   final String label;
   final String kind;
@@ -363,6 +386,13 @@ void main() {
 
   Future<void> boardFor(WidgetTester tester, String board, String title) async {
     final chosen = cases.where((c) => c.board == board).toList();
+    // The device board also shows each phone case with no mini player.
+    if (board == 'device') {
+      chosen.addAll([
+        for (final c in chosen.toList())
+          if (c.device != _s26Tall) _Case.at(c, _s26Tall, 'tall 516'),
+      ]);
+    }
     if (chosen.isEmpty) return;
     final cells = <BoardCell>[];
     for (final c in chosen) {
@@ -379,9 +409,11 @@ void main() {
           ..writeAsBytesSync(png!.buffer.asUint8List());
       });
     }
+    // The device board: the in-page row above the no-mini-player row.
+    final perRow = board == 'device' ? 3 : 4;
     final rows = <List<BoardCell>>[
-      for (var i = 0; i < cells.length; i += 4)
-        cells.sublist(i, (i + 4).clamp(0, cells.length)),
+      for (var i = 0; i < cells.length; i += perRow)
+        cells.sublist(i, (i + perRow).clamp(0, cells.length)),
     ];
     await writeBoard(
       tester,
