@@ -456,11 +456,23 @@ void main() {
         expect(art.left, moreOrLessEquals(0, epsilon: 0.01));
         expect(art.width, moreOrLessEquals(size.width, epsilon: 0.01));
         expect(art.top, greaterThanOrEqualTo(-0.01), reason: '$size');
-        expect(art.bottom, lessThanOrEqualTo(visible + 0.01), reason: '$size');
-        // On a phone's in-page cover its foot is the cover's (a taller
+        // Never cut but for a few dp of its foot, which is left out under
+        // the text anyway (the masthead's clearance).
+        final slack = MagazineCoverView.albumFootSlack * (size.width / 393);
+        expect(
+          art.bottom,
+          lessThanOrEqualTo(visible + slack + 0.01),
+          reason: '$size',
+        );
+        expect(
+          art.bottom - visible,
+          lessThanOrEqualTo(MagazineCoverView.artworkFootShare * art.height),
+          reason: '$size',
+        );
+        // On a phone's in-page cover it rests on the cover's foot (a taller
         // cover leaves blur below it, under the text).
         if (size.height < 600) {
-          expect(art.bottom, moreOrLessEquals(visible, epsilon: 0.01));
+          expect(art.bottom, greaterThanOrEqualTo(visible - 0.01));
         }
         // The masthead lies on at most the picture's top 27 %, above a
         // face's eyes (the Song's eye-line rule).
@@ -738,6 +750,50 @@ void main() {
         expect(open.fadeBottom, 0);
         // A stacked cover keeps its own lower edge.
         expect(frame(band: 300, textTop: 300, stacked: true).footClear, 0);
+      });
+
+      test("Album: an unmeasured artwork on the cover's foot sits a few dp "
+          'lower only where its foot is left out (masthead clearance)', () {
+        ArtworkFrame frame({double textTop = 249, double slack = 4}) =>
+            frameCoverArtwork(
+              width: 384,
+              band: 446,
+              clearLine: 111,
+              textTop: textTop,
+              framing: ArtworkFraming.unknown,
+              composition: ArtworkComposition.adaptive,
+              stacked: false,
+              unit: 1,
+              footSlack: slack,
+            );
+        // The Song (no slack) rests on the foot, as before.
+        expect(frame(slack: 0).art.top, moreOrLessEquals(62));
+        final lowered = frame();
+        expect(lowered.art.top, moreOrLessEquals(66));
+        expect(lowered.art.width, 384);
+        // What passes under the controls lies inside the foot left out.
+        expect(lowered.art.bottom - 446, lessThanOrEqualTo(lowered.footClear));
+        expect(lowered.footClear, greaterThan(0));
+        // The foot in the open picture (text starting low): not lowered.
+        expect(frame(textTop: 420).art.top, moreOrLessEquals(62));
+        // A low-subject hint already sits as high as the rule allows.
+        final low = frameCoverArtwork(
+          width: 384,
+          band: 446,
+          clearLine: 111,
+          textTop: 249,
+          framing: const ArtworkFraming(
+            quietTop: 0,
+            focusX: 0.43,
+            focusY: 0.79,
+            confident: false,
+          ),
+          composition: ArtworkComposition.adaptive,
+          stacked: false,
+          unit: 1,
+          footSlack: 4,
+        );
+        expect(low.art.top, moreOrLessEquals(111 - 0.2 * 384));
       });
     });
 

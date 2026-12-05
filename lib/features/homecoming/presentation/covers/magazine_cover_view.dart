@@ -256,6 +256,12 @@ class MagazineCoverView extends StatefulWidget {
   /// picture takes to dissolve.
   static const double artworkFootRamp = 0.06;
 
+  /// How much lower (dp) an unmeasured Album artwork resting on the cover's
+  /// foot may sit, its foot passing under the controls only where it is
+  /// left out anyway (2026-12-05: a band across the top of the artwork
+  /// met the lower edge of the SONUS letters on the phone).
+  static const double albumFootSlack = 4;
+
   /// The faint glow under the solid SONUS letters over the Song's and the
   /// Album's artwork, in the 200 pt masthead's own units (it is fitted down
   /// about 2.6 times): wide and low, so the letters keep a little depth
@@ -1299,6 +1305,7 @@ class _CoverPlan {
             : MagazineCoverView.debugAlbumComposition,
         stacked: stacked,
         unit: u,
+        footSlack: release ? MagazineCoverView.albumFootSlack * u : 0,
       );
     }
     final songArt = cinematic ? canvas?.art : null;
@@ -2226,6 +2233,10 @@ class ArtworkFrame {
 /// [MagazineCoverView.fallbackInkShare] of it, and its whole canvas sits at
 /// the band's foot (or, when the unmeasured analysis places its subject
 /// low, as high as that rule allows, so more of it clears the text).
+/// [footSlack] lets such an unmeasured canvas resting on the band's foot
+/// sit that much lower where its foot is left out (see
+/// [MagazineCoverView.artworkFootShare]): the Album's
+/// [MagazineCoverView.albumFootSlack].
 @visibleForTesting
 ArtworkFrame frameCoverArtwork({
   required double width,
@@ -2236,6 +2247,7 @@ ArtworkFrame frameCoverArtwork({
   required ArtworkComposition composition,
   required bool stacked,
   required double unit,
+  double footSlack = 0,
 }) {
   final w = width;
   final confident = framing.confident;
@@ -2277,24 +2289,24 @@ ArtworkFrame frameCoverArtwork({
   }
 
   // The whole artwork at full width.
-  Rect canvas() {
+  Rect canvas({double slack = 0}) {
     double top;
     if (confident ||
         framing.focusY >= MagazineCoverView.lowSubjectHint) {
       top = clearLine - quiet * w;
     } else {
-      top = (band - w).clamp(
+      top = (band - w + slack).clamp(
         clearLine - quiet * w,
         clearLine - MagazineCoverView.canvasLeastInkShare * w,
       );
     }
-    // Unmeasured, it is never cropped; measured, its subject's clearance
-    // comes first and its foot may pass under the controls, but never its
-    // focus.
+    // Unmeasured, it is never cropped (but for [footSlack] of its foot,
+    // which is never drawn); measured, its subject's clearance comes first
+    // and its foot may pass under the controls, but never its focus.
     if (!stacked && band >= w) {
       top = math.min(
         top,
-        confident ? band - (framing.focusY + 0.05) * w : band - w,
+        confident ? band - (framing.focusY + 0.05) * w : band - w + slack,
       );
     }
     return Rect.fromLTWH(0, math.max(0.0, top), w, w);
@@ -2314,30 +2326,44 @@ ArtworkFrame frameCoverArtwork({
         ? ArtworkComposition.fullBleedCrop
         : ArtworkComposition.extendedCanvas;
   }
-  final rect = mode == ArtworkComposition.fullBleedCrop ? crop() : canvas();
-  final fadeTop = rect.top > 0.5
-      ? (rect.top * 1.2).clamp(24 * unit, rect.height * 0.3)
-      : 0.0;
   // The artwork's foot (badges, logos) is left out where it shows on the
   // cover and the picture's whole dissolve lies under the text, past the
   // gradient's opaque edge: the open picture above the text is untouched.
-  final foot = rect.height * MagazineCoverView.artworkFootShare;
-  final ramp = rect.height * MagazineCoverView.artworkFootRamp;
-  final clearsFoot =
+  final foot = w * MagazineCoverView.artworkFootShare;
+  bool clears(Rect r) =>
       !stacked &&
-      rect.bottom - foot < band - 0.5 &&
-      rect.bottom - foot - ramp >= textTop;
+      r.bottom - r.height * MagazineCoverView.artworkFootShare < band - 0.5 &&
+      r.bottom -
+              r.height *
+                  (MagazineCoverView.artworkFootShare +
+                      MagazineCoverView.artworkFootRamp) >=
+          textTop;
+  var rect = mode == ArtworkComposition.fullBleedCrop ? crop() : canvas();
+  // An unmeasured whole artwork resting on the band's foot may sit
+  // [footSlack] lower, its foot passing under the controls only where that
+  // foot is left out anyway: nothing drawn is lost, and its top clears the
+  // masthead's letters by that much more.
+  if (footSlack > 0 && mode == ArtworkComposition.extendedCanvas) {
+    final lowered = canvas(slack: math.min(footSlack, foot));
+    if (lowered.top > rect.top && clears(lowered)) rect = lowered;
+  }
+  final fadeTop = rect.top > 0.5
+      ? (rect.top * 1.2).clamp(24 * unit, rect.height * 0.3)
+      : 0.0;
+  final clearsFoot = clears(rect);
   return ArtworkFrame(
     art: rect,
     band: Size(w, band),
     composition: mode,
     fadeTop: fadeTop,
     fadeBottom: clearsFoot
-        ? ramp
+        ? rect.height * MagazineCoverView.artworkFootRamp
         : !stacked && rect.bottom < band - 0.5
         ? rect.height * 0.18
         : 0,
-    footClear: clearsFoot ? foot : 0,
+    footClear: clearsFoot
+        ? rect.height * MagazineCoverView.artworkFootShare
+        : 0,
   );
 }
 
