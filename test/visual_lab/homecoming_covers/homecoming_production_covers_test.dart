@@ -620,9 +620,9 @@ void main() {
   // ------------------------------------------- selected covers (12-05)
   //
   // The Song (S3: whole artwork over a blur of itself, approved
-  // 2026-12-05) and Album (A5: whole square on the text edge below the
-  // issue line, glowing into a blur filling the cover, solid masthead;
-  // refines A4) revisions, drawn through the real pager at the S26 in-page size
+  // 2026-12-05) and Album (A6: whole square on the text edge under the
+  // masthead's lower part, its figures in a column beside it, glowing into
+  // a blur filling the cover, solid keylined masthead; refines A5) revisions, drawn through the real pager at the S26 in-page size
   // with the comparison's cases. The comparison boards (C01, C02) are kept
   // in the private review folder for reference.
 
@@ -688,7 +688,7 @@ void main() {
     );
   });
 
-  testWidgets('selected Album cover (A5) at the S26 in-page size', (
+  testWidgets('selected Album cover (A6) at the S26 in-page size', (
     tester,
   ) async {
     art = await _paintArtwork(tester);
@@ -713,8 +713,8 @@ void main() {
     ]);
     await board(
       tester,
-      'C04_album_selected_A5.png',
-      'Album cover · A5 (square on the text edge, glowing into its blur) · '
+      'C04_album_selected_A6.png',
+      'Album cover · A6 (square on the text edge, figures beside it) · '
           'S26 in-page size · stand-in artwork, fixture names',
       rows,
       cellHeight: 760,
