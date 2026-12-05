@@ -42,6 +42,23 @@ const _phone = _Device('393×852', Size(393, 852), 2.75);
 const _narrow = _Device('320×693', Size(320, 693), 2.0);
 const _largeText = _Device('393×852 · text 2.0', Size(393, 852), 2.75, 2.0);
 
+/// The cover as it sits in the Living Magazine on the S26 Ultra (device
+/// review 2026-12-05): 384 dp wide, 502 dp from the tabs to the peek.
+const _inPage = _Device('S26 in page 384×502', Size(384, 502), 2.8125);
+const _inPageNarrow = _Device('320×420 in page', Size(320, 420), 2.0);
+const _inPageText = _Device(
+  'S26 in page · text 2.0',
+  Size(384, 502),
+  2.8125,
+  2.0,
+);
+
+/// Which stage of the 2026-12-05 refinement a board shows (file suffix).
+const String _stage = String.fromEnvironment(
+  'SONUS_LAB_STAGE',
+  defaultValue: 'current',
+);
+
 final _december = MagazineMonth(2026, 12);
 final _november = MagazineMonth(2026, 11);
 final _issue = MagazineIssue(month: _december);
@@ -414,6 +431,52 @@ void main() {
       'Implemented covers at 393×852 (Fraunces, adaptive masthead) · '
           'illustrative fixture and stand-in artwork',
       [cells],
+    );
+  });
+
+  testWidgets('device refinement: the covers at the in-page size', (
+    tester,
+  ) async {
+    art = await _paintArtwork(tester);
+    final main = issueOf([
+      artistCover(CoverArt.artistFaceHigh, name: 'Mira Vale'),
+      songCover(
+        CoverArt.songNeon,
+        title: 'Paper Satellites [Leak This Edition]',
+      ),
+      albumCover(CoverArt.albumCharcoal),
+    ]);
+    final rows = <List<BoardCell>>[];
+    for (final device in [_inPage, _inPageNarrow, _inPageText]) {
+      final cells = <BoardCell>[];
+      for (final (i, name) in ['artist', 'song', 'album'].indexed) {
+        final (image, layout) = await render(
+          tester,
+          '${device.label} $name ($_stage)',
+          main,
+          page: i,
+          device: device,
+        );
+        expect(layout.nameEllipsized, isFalse);
+        cells.add(BoardCell('$name · ${device.label}', image));
+      }
+      // A bright, busy album: the backdrop must stay restrained.
+      final (bright, _) = await render(
+        tester,
+        '${device.label} bright album ($_stage)',
+        issueOf([albumCover(CoverArt.busy, title: 'Kaleidoscope')]),
+        device: device,
+      );
+      cells.add(BoardCell('bright album · ${device.label}', bright));
+      rows.add(cells);
+    }
+    await board(
+      tester,
+      'R01_device_covers_$_stage.png',
+      'Covers at the S26 in-page size · $_stage · stand-in artwork, '
+          'fixture names',
+      rows,
+      cellHeight: 760,
     );
   });
 

@@ -11,6 +11,10 @@ import 'package:flutter/material.dart';
 
 enum CoverArt {
   artistNight('Portrait, night'),
+
+  /// Face in the top fifth of the frame, on a light grey studio wall, as
+  /// in the real artist photo on the 2026-12-05 device review.
+  artistFaceHigh('Portrait, face high'),
   songNeon('Neon street'),
   albumCharcoal('Charcoal, gold'),
   bright('Near-white'),
@@ -31,6 +35,8 @@ class CoverArtPainter extends CustomPainter {
     switch (art) {
       case CoverArt.artistNight:
         _artistNight(canvas, size);
+      case CoverArt.artistFaceHigh:
+        _artistFaceHigh(canvas, size);
       case CoverArt.songNeon:
         _songNeon(canvas, size);
       case CoverArt.albumCharcoal:
@@ -224,6 +230,27 @@ void _artistNight(Canvas canvas, Size s) {
     hair: const Color(0xFFE88BC4),
     clothing: const Color(0xFF111114),
     rim: const Color(0xFFFF4FC8),
+  );
+}
+
+void _artistFaceHigh(Canvas canvas, Size s) {
+  _vertical(
+    canvas,
+    s,
+    const [Color(0xFFB9BCC2), Color(0xFF8E9096), Color(0xFF3B3A3E)],
+    const [0, 0.5, 1],
+  );
+  _figure(
+    canvas,
+    s,
+    cx: s.width * 0.55,
+    cy: s.height * 0.2,
+    r: s.width * 0.17,
+    skin: const Color(0xFFD9A98C),
+    skinShade: const Color(0xFF9A6A52),
+    hair: const Color(0xFF3A2A22),
+    clothing: const Color(0xFF8A6B4E),
+    rim: const Color(0xFFF2E6D8),
   );
 }
 
