@@ -490,10 +490,7 @@ void main() {
           matching: find.byType(ShaderMask),
         );
         expect(mask, findsOneWidget);
-        expect(
-          tester.getSize(find.byKey(MagazineCoverView.backdropKey)),
-          size,
-        );
+        expect(tester.getSize(find.byKey(MagazineCoverView.backdropKey)), size);
         expect(
           find.byKey(const ValueKey<String>('magazine-cover-album-halo')),
           findsNothing,
@@ -568,6 +565,61 @@ void main() {
         lessThan(tester.getRect(find.text(copy.kicker.toUpperCase())).top),
       );
       expectUntouched(tester);
+    });
+
+    group('balanced titles', () {
+      // The test font draws every glyph a square: at 10 px a character is
+      // 10 px wide, a space too.
+      const style = TextStyle(fontSize: 10, fontFamily: 'FlutterTest');
+      double? balanced(String name, double width) =>
+          balancedNameWidth(name, style, width, TextScaler.noScaling);
+
+      test('a lone last word wraps balanced: the narrowest two-line width', () {
+        // "U, Me & My / Ego" in 115 px -> "U, Me & / My Ego" (70 px).
+        expect(balanced('U, Me & My Ego', 115), moreOrLessEquals(71));
+        // "THERAPY AT THE / CLUB" -> "THERAPY AT / THE CLUB".
+        expect(balanced('THERAPY AT THE CLUB', 150), moreOrLessEquals(101));
+      });
+
+      test('no orphan, one line, two words or no narrower break: the '
+          "column's own wrapping stands", () {
+        expect(balanced('Nobody Wanna Dance Anymore', 140), isNull);
+        expect(balanced('U, Me & My Ego', 400), isNull);
+        expect(balanced('Glass Hour', 60), isNull);
+        expect(balanced('', 60), isNull);
+      });
+
+      testWidgets('Album at 516 dp: "U, Me & / My Ego", same size and lines, '
+          'nothing else moves', (tester) async {
+        // The phone's album (2026-12-05 device capture).
+        final copy = _copy(
+          albumCover(
+            title: 'U, Me & My Ego',
+            artistName: 'Chxrry',
+            streams: 12,
+            peak: null,
+            trackCount: 10,
+            length: const Duration(seconds: 1717),
+            genre: 'R&B/Soul',
+            artworkPath: 'Z:/b.png',
+          ),
+        );
+        final layout = await _pump(
+          tester,
+          copy,
+          artworkPath: 'Z:/b.png',
+          size: const Size(384, 572),
+        );
+        expect(layout.nameLines, 2);
+        final name = find.text('U, Me & My Ego');
+        expect(name, findsOneWidget);
+        final paragraph = tester.renderObject<RenderParagraph>(name);
+        final lineHeight = paragraph.size.height / 2;
+        final second = paragraph.getPositionForOffset(
+          Offset(1, lineHeight * 1.5),
+        );
+        expect('U, Me & My Ego'.substring(0, second.offset).trim(), 'U, Me &');
+      });
     });
 
     group('A7: frameCoverArtwork (Song and Album)', () {
@@ -707,7 +759,10 @@ void main() {
         );
         final raised = frame(low);
         expect(raised.composition, ArtworkComposition.extendedCanvas);
-        expect(raised.art.top, moreOrLessEquals(111 - 0.2 * 384, epsilon: 0.01));
+        expect(
+          raised.art.top,
+          moreOrLessEquals(111 - 0.2 * 384, epsilon: 0.01),
+        );
         expect(raised.visibleShare, closeTo(1, 1e-9));
       });
 

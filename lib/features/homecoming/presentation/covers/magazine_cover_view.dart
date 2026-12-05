@@ -687,9 +687,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
     // they never drift) in place of a scrim on the picture: no outline, as
     // clean as the Artist's masthead (user direction 2026-12-05).
     final overArt =
-        !blended &&
-        widget.artworkPath != null &&
-        plan.canvas != null;
+        !blended && widget.artworkPath != null && plan.canvas != null;
     final style = HomecomingType.masthead.copyWith(fontSize: 200);
     final letters = Text(
       'SONUS',
@@ -757,14 +755,21 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
         ),
         SizedBox(height: plan.gaps.kickerAbove(plan.nameStyle.fontSize!)),
         ExcludeSemantics(
-          child: Text(
-            copy.name,
-            maxLines: plan.layout.nameEllipsized ? plan.layout.nameLines : null,
-            overflow: plan.layout.nameEllipsized
-                ? TextOverflow.ellipsis
-                : TextOverflow.visible,
-            textScaler: plan.nameScaler,
-            style: plan.nameStyle,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: plan.nameWidth ?? double.infinity,
+            ),
+            child: Text(
+              copy.name,
+              maxLines: plan.layout.nameEllipsized
+                  ? plan.layout.nameLines
+                  : null,
+              overflow: plan.layout.nameEllipsized
+                  ? TextOverflow.ellipsis
+                  : TextOverflow.visible,
+              textScaler: plan.nameScaler,
+              style: plan.nameStyle,
+            ),
           ),
         ),
         if (copy.byline != null) ...[
@@ -850,9 +855,14 @@ class _CoverPlan {
     required this.hasAction,
     required this.layout,
     required this.gaps,
+    this.nameWidth,
   });
 
   final Size size;
+
+  /// The width the name wraps in when narrower than the text column (a
+  /// balanced two-line title, see [balancedNameWidth]); null: the column.
+  final double? nameWidth;
   final double unit;
   final _Composition composition;
   final TextScaler scaler;
@@ -1254,11 +1264,17 @@ class _CoverPlan {
       final atRest = visibleHeight - bottomGap - lowerHeight - gaps.spacer;
       releaseArt = math.max(
         atRest,
-        mastheadBottom +
-            visibleHeight * MagazineCoverView.albumLargeTextWindow,
+        mastheadBottom + visibleHeight * MagazineCoverView.albumLargeTextWindow,
       );
     }
     final nameStyle = nameBase.copyWith(fontSize: fit.size);
+    // A Song or Album title that would leave one word alone on its second
+    // line wraps balanced instead, at the same size and line count (so
+    // nothing else moves): "U, Me & / My Ego", not "U, Me & My / Ego".
+    final nameWidth =
+        (cinematic || release) && fit.lines == 2 && !fit.ellipsized
+        ? balancedNameWidth(copy.name, nameStyle, maxWidth, nameScaler)
+        : null;
     // A stacked cover gives up artwork height before it scrolls: every fact
     // stays on screen at rest when the artwork can shrink to just below the
     // masthead and still make room (complete facts without clipping).
@@ -1419,6 +1435,7 @@ class _CoverPlan {
       canvas: canvas,
       hasAction: hasAction,
       gaps: gaps,
+      nameWidth: nameWidth,
       layout: MagazineCoverLayout(
         stacked: stacked,
         nameSize: fit.size / u,
@@ -2291,8 +2308,7 @@ ArtworkFrame frameCoverArtwork({
   // The whole artwork at full width.
   Rect canvas({double slack = 0}) {
     double top;
-    if (confident ||
-        framing.focusY >= MagazineCoverView.lowSubjectHint) {
+    if (confident || framing.focusY >= MagazineCoverView.lowSubjectHint) {
       top = clearLine - quiet * w;
     } else {
       top = (band - w + slack).clamp(
@@ -2365,6 +2381,39 @@ ArtworkFrame frameCoverArtwork({
         ? rect.height * MagazineCoverView.artworkFootShare
         : 0,
   );
+}
+
+/// The narrowest width at which [name], set in two lines at [style],
+/// still takes two lines - the balanced break - when the text column
+/// [maxWidth] would leave a single word alone on its second line; null
+/// otherwise (the column's own wrapping stands). The name itself is
+/// never changed: only the width it wraps in.
+@visibleForTesting
+double? balancedNameWidth(
+  String name,
+  TextStyle style,
+  double maxWidth,
+  TextScaler scaler,
+) {
+  final words = name.split(' ').where((w) => w.isNotEmpty).toList();
+  if (words.length < 3) return null;
+  double width(int from, int to) =>
+      _CoverPlan._width(words.sublist(from, to).join(' '), style, scaler);
+  if (width(0, words.length) <= maxWidth) return null;
+  // The column's greedy break, and whether it leaves an orphan.
+  var greedy = 0;
+  for (var k = 1; k < words.length; k++) {
+    if (width(0, k) <= maxWidth) greedy = k;
+  }
+  if (greedy != words.length - 1) return null;
+  double? best;
+  for (var k = 1; k < words.length; k++) {
+    final w = math.max(width(0, k), width(k, words.length));
+    if (w <= maxWidth && (best == null || w < best)) best = w;
+  }
+  if (best == null || best >= maxWidth - 0.5) return null;
+  // A hair of room: the paragraph measures as the painter does.
+  return math.min(maxWidth, best + 1);
 }
 
 /// A side cover line as short stacked rows, as on the concept board: words
