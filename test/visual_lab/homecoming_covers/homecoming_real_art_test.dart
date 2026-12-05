@@ -1,0 +1,286 @@
+// App Update 1.4 Homecoming: the three covers drawn with the owner's real
+// artwork, through the real pager, at the S26 Ultra in-page size, so Song
+// and Album can be judged beside the approved Artist cover on the artwork
+// they will actually carry.
+//
+// Lab only, never a protected baseline, and it ships nothing: it runs only
+// with --dart-define=SONUS_REAL_ART=<folder>, a private folder (never
+// committed) holding the artwork files and a spec.json naming each case:
+//
+//   {"cases": [{"label": "...", "kind": "artist|song|album",
+//               "title": "...", "artist": "...", "art": "<file in folder>",
+//               "streams": 24, "peak": 3, "weeksAtOne": 0, "tracks": 16,
+//               "seconds": 257, "genre": "Pop", "device": "s26|narrow|text",
+//               "board": "main|songs|albums"}, ...]}
+//
+// Boards are written to SONUS_LAB_OUT (default: the spec folder's
+// renders/). Without SONUS_REAL_ART every test is skipped.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sonus_next/features/homecoming/application/models/magazine_cover.dart';
+import 'package:sonus_next/features/homecoming/presentation/covers/cover_artwork_analysis.dart';
+import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_pager.dart';
+import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_view.dart';
+
+import '../../features/homecoming/support/homecoming_cover_fixtures.dart';
+import '../../support/device_layout.dart';
+import '../../features/homecoming/support/homecoming_test_fonts.dart';
+import '../support/lab_board.dart';
+
+const String _realArt = String.fromEnvironment('SONUS_REAL_ART');
+const String _labOut = String.fromEnvironment('SONUS_LAB_OUT');
+const String _tag = String.fromEnvironment('SONUS_LAB_TAG');
+
+final _captureKey = GlobalKey();
+
+class _Device {
+  const _Device(this.label, this.size, this.ratio, [this.textScale = 1]);
+  final String label;
+  final Size size;
+  final double ratio;
+  final double textScale;
+}
+
+/// The S26 Ultra's cover inside the Home page (1080×2340 at 2.8125), the
+/// narrowest supported cover, and the S26 cover at text size 2.0.
+const _s26 = _Device('S26 384×504', Size(384, 504), 2.8125);
+const _narrow = _Device('320×420', Size(320, 420), 2.0);
+const _s26Text = _Device('S26 text 2.0', Size(384, 504), 2.8125, 2.0);
+
+class _Case {
+  _Case(Map<String, Object?> json, String folder)
+    : label = json['label']! as String,
+      kind = json['kind']! as String,
+      title = json['title']! as String,
+      artist = (json['artist'] as String?) ?? '',
+      art = json['art'] == null ? null : '$folder/${json['art']}',
+      streams = (json['streams'] as num?)?.toInt() ?? 24,
+      peak = (json['peak'] as num?)?.toInt(),
+      weeksAtOne = (json['weeksAtOne'] as num?)?.toInt() ?? 0,
+      tracks = (json['tracks'] as num?)?.toInt() ?? 12,
+      length = Duration(seconds: (json['seconds'] as num?)?.toInt() ?? 200),
+      genre = json['genre'] as String?,
+      board = (json['board'] as String?) ?? 'main',
+      device = switch (json['device']) {
+        'narrow' => _narrow,
+        'text' => _s26Text,
+        _ => _s26,
+      };
+
+  final String label;
+  final String kind;
+  final String title;
+  final String artist;
+  final String? art;
+  final int streams;
+  final int? peak;
+  final int weeksAtOne;
+  final int tracks;
+  final Duration length;
+  final String? genre;
+  final String board;
+  final _Device device;
+
+  MagazineCover get cover => switch (kind) {
+    'artist' => artistCover(
+      name: title,
+      streams: streams,
+      listening: const Duration(hours: 1),
+      artworkPath: art,
+    ),
+    'song' => songCover(
+      title: title,
+      artistName: artist,
+      streams: streams,
+      peak: peak,
+      weeksAtOne: weeksAtOne,
+      length: length,
+      artworkPath: art,
+    ),
+    _ => albumCover(
+      title: title,
+      artistName: artist,
+      streams: streams,
+      peak: peak,
+      weeksAtOne: weeksAtOne,
+      trackCount: tracks,
+      length: length,
+      genre: genre,
+      artworkPath: art,
+    ),
+  };
+}
+
+Future<void> _decode(ImageProvider provider) {
+  final done = Completer<void>();
+  final stream = provider.resolve(ImageConfiguration.empty);
+  late final ImageStreamListener listener;
+  listener = ImageStreamListener(
+    (_, _) {
+      stream.removeListener(listener);
+      if (!done.isCompleted) done.complete();
+    },
+    onError: (error, stack) {
+      stream.removeListener(listener);
+      if (!done.isCompleted) done.completeError(error, stack);
+    },
+  );
+  stream.addListener(listener);
+  return done.future;
+}
+
+void main() {
+  setUpAll(loadHomecomingTestFonts);
+
+  final skip = _realArt.isEmpty
+      ? 'needs --dart-define=SONUS_REAL_ART=<private folder>'
+      : null;
+  final cases = <_Case>[];
+  if (_realArt.isNotEmpty) {
+    final spec =
+        jsonDecode(File('$_realArt/spec.json').readAsStringSync())
+            as Map<String, Object?>;
+    for (final entry in spec['cases']! as List<Object?>) {
+      cases.add(_Case(entry! as Map<String, Object?>, _realArt));
+    }
+  }
+  final out = _labOut.isNotEmpty ? _labOut : '$_realArt/renders';
+  final insights = CoverArtworkInsights();
+  final report = StringBuffer();
+
+  Future<(ui.Image, MagazineCoverLayout)> render(
+    WidgetTester tester,
+    _Case c,
+  ) async {
+    final device = c.device;
+    tester.view.physicalSize = device.size * device.ratio;
+    tester.view.devicePixelRatio = device.ratio;
+    addTearDown(tester.view.reset);
+    final art = c.art;
+    // Measure and decode in real time, before any cover asks: work started
+    // under the fake clock would never finish here.
+    if (art != null) {
+      await tester.runAsync(() async {
+        final visible = c.kind == 'album'
+            ? 1.0
+            : ((device.size.width / device.size.height).clamp(0.0, 1.0) * 20)
+                      .round() /
+                  20;
+        await insights.analyse(art, visibleWidth: visible);
+        await _decode(
+          MagazineCoverView.artworkProviderFor(art, device.size, device.ratio),
+        );
+      });
+    }
+    MagazineCoverLayout? layout;
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          brightness: Brightness.dark,
+          useMaterial3: true,
+          fontFamily: realRobotoFamily,
+        ),
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(device.textScale)),
+            child: RepaintBoundary(
+              key: _captureKey,
+              child: SizedBox.fromSize(
+                size: device.size,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: MagazineCoverPager(
+                    issue: issueOf([c.cover]),
+                    insights: insights,
+                    onImportMusic: () {},
+                    onShuffleLibrary: () {},
+                    onLayout: (i, value) => layout = value,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 4; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pump();
+    }
+    expect(tester.takeException(), isNull, reason: c.label);
+    report.writeln('${c.board} · ${c.label} (${device.label}): $layout');
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(_captureKey),
+    );
+    final image = (await tester.runAsync(
+      () => boundary.toImage(pixelRatio: device.ratio),
+    ))!;
+    await tester.pumpWidget(const SizedBox());
+    return (image, layout!);
+  }
+
+  Future<void> boardFor(WidgetTester tester, String board, String title) async {
+    final chosen = cases.where((c) => c.board == board).toList();
+    if (chosen.isEmpty) return;
+    final cells = <BoardCell>[];
+    for (final c in chosen) {
+      final (image, layout) = await render(tester, c);
+      expect(layout.nameEllipsized, isFalse, reason: c.label);
+      cells.add(BoardCell(c.label, image));
+      final file =
+          '${_tag.isEmpty ? '' : '${_tag}_'}$board'
+          '_${c.label.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '_')}.png';
+      await tester.runAsync(() async {
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        File('$out/covers/$file')
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync(png!.buffer.asUint8List());
+      });
+    }
+    final rows = <List<BoardCell>>[
+      for (var i = 0; i < cells.length; i += 4)
+        cells.sublist(i, (i + 4).clamp(0, cells.length)),
+    ];
+    await writeBoard(
+      tester,
+      '$out/${_tag.isEmpty ? '' : '${_tag}_'}$board.png',
+      '$title${_tag.isEmpty ? '' : ' · $_tag'}',
+      rows,
+      cellHeight: 760,
+    );
+    File('$out/${_tag.isEmpty ? '' : '${_tag}_'}layout_report.txt')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(report.toString());
+  }
+
+  testWidgets(
+    'real artwork: Artist, Song and Album side by side',
+    skip: skip != null,
+    (tester) async {
+      await boardFor(
+        tester,
+        'main',
+        'Artist (approved benchmark) · Song · Album, real artwork, S26 in page',
+      );
+    },
+  );
+
+  testWidgets('real artwork: Song cases', skip: skip != null, (tester) async {
+    await boardFor(tester, 'songs', 'Song cover, real artwork and titles');
+  });
+
+  testWidgets('real artwork: Album cases', skip: skip != null, (tester) async {
+    await boardFor(tester, 'albums', 'Album cover, real artwork and titles');
+  });
+}
