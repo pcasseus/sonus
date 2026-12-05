@@ -17,9 +17,11 @@ class HomePreviewSettingsSection extends StatelessWidget {
   static const String tileTitle = 'Home preview';
   static const String originalLabel = 'Original Home';
   static const String livingMagazineLabel = 'Living Magazine';
+
+  /// Approved 2026-12-05 (Phase 5, A).
   static const String footer =
-      'Debug and profile builds only. Release builds always show the '
-      'original Home.';
+      'Choose which Home experience to preview. Available in development '
+      'builds only.';
 
   static HomeVariantController? _controllerOf(BuildContext context) {
     try {
@@ -31,6 +33,8 @@ class HomePreviewSettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A compile-time constant: release builds drop everything below.
+    if (!homePreviewAvailable) return const SizedBox.shrink();
     final controller = _controllerOf(context);
     if (controller == null || !controller.isAvailable) {
       return const SizedBox.shrink();

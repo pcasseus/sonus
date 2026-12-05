@@ -177,6 +177,8 @@ class HomeDestination extends StatelessWidget {
   final Widget? livingMagazine;
 
   static HomeVariant variantOf(BuildContext context) {
+    // A compile-time constant: release builds always show the original.
+    if (!homePreviewAvailable) return HomeVariant.original;
     try {
       return context.watch<HomeVariantController?>()?.variant ??
           HomeVariant.original;

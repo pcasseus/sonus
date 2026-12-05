@@ -167,6 +167,16 @@ void main() {
         find.text(HomePreviewSettingsSection.originalLabel),
         findsOneWidget,
       );
+      // The approved wording (Phase 5, A).
+      expect(
+        find.text(
+          'Choose which Home experience to preview. Available in '
+          'development builds only.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Developer'), findsOneWidget);
+      expect(find.text('Home preview'), findsOneWidget);
 
       expect(
         tester.getSemantics(tile).flagsCollection.isToggled.toString(),
