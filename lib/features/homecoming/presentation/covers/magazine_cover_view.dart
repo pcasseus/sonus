@@ -1555,6 +1555,35 @@ class _CoverPlan {
             songArt != null ||
             (analysis?.rightSideReadable ?? false));
 
+    // C7: at large text the Song and the Album scroll; at rest the fold
+    // falls between lines (or groups), never through one, and the rest
+    // follows just below it.
+    final gapAbove = release ? gaps.spacer : artGap;
+    final foldPush = large && (cinematic || release)
+        ? _foldPush(
+            fold: size.height - bottomReserve - artHeight - gapAbove,
+            bottomGap: bottomGap,
+            atoms: _lowerInk(
+              copy: copy,
+              gaps: gaps,
+              u: u,
+              maxWidth: maxWidth,
+              scaler: scaler,
+              nameScaler: nameScaler,
+              kickerStyle: kickerStyle,
+              nameStyle: nameStyle,
+              bylineStyle: bylineStyle,
+              editorialStyle: editorialStyle,
+              factStyle: factStyle,
+              rowStats: statsBeside ? const [] : rowStats,
+              lowerFacts: lowerFacts,
+              headlineBeside: headlineBeside,
+              action: hasAction && copy.action != null,
+              textScale: textScale,
+            ),
+          )
+        : 0.0;
+
     return _CoverPlan._(
       size: size,
       unit: u,
@@ -1582,7 +1611,7 @@ class _CoverPlan {
       columnLeft: inset + squareSide + columnGap,
       rowStats: rowStats,
       lowerFacts: lowerFacts,
-      artGap: release ? gaps.spacer : artGap,
+      artGap: gapAbove + foldPush,
       songArt: songArt,
       statsBeside: statsBeside,
       headlineBeside: headlineBeside,
@@ -1657,6 +1686,142 @@ class _CoverPlan {
     final width = painter.width;
     painter.dispose();
     return width;
+  }
+
+  /// The lower block's ink, line by line from its top, as drawn: each
+  /// line from its font's ascent to its descent (before any line height),
+  /// each framed kicker or figure run whole; then the end of the block.
+  static ({List<(double, double)> ink, double end}) _lowerInk({
+    required MagazineCoverCopy copy,
+    required _Gaps gaps,
+    required double u,
+    required double maxWidth,
+    required TextScaler scaler,
+    required TextScaler nameScaler,
+    required TextStyle kickerStyle,
+    required TextStyle nameStyle,
+    required TextStyle bylineStyle,
+    required TextStyle editorialStyle,
+    required TextStyle factStyle,
+    required List<CoverStat> rowStats,
+    required List<String> lowerFacts,
+    required bool headlineBeside,
+    required bool action,
+    required double textScale,
+  }) {
+    final ink = <(double, double)>[];
+    var y = 0.0;
+    void lines(String text, TextStyle style, double width, TextScaler s) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: s,
+      )..layout(maxWidth: width);
+      for (final line in painter.computeLineMetrics()) {
+        final unscaled = line.ascent > 0
+            ? line.unscaledAscent / line.ascent
+            : 1.0;
+        ink.add((
+          y + line.baseline - line.unscaledAscent,
+          y + line.baseline + line.descent * unscaled,
+        ));
+      }
+      y += painter.height;
+      painter.dispose();
+    }
+
+    void box(double height) {
+      ink.add((y, y + height));
+      y += height;
+    }
+
+    if (copy.periodLabel != null) {
+      lines(copy.periodLabel!.toUpperCase(), kickerStyle, maxWidth, scaler);
+      y += gaps.period;
+    }
+    box(
+      _height(
+            copy.kicker.toUpperCase(),
+            kickerStyle,
+            maxWidth - 16 * u - 2.4,
+            scaler,
+          ) +
+          8 * u +
+          2.4,
+    );
+    y += gaps.kicker;
+    lines(copy.name, nameStyle, maxWidth, nameScaler);
+    if (copy.byline != null) {
+      y += gaps.byline;
+      lines(copy.byline!, bylineStyle, maxWidth, scaler);
+    }
+    if (copy.editorial != null && !headlineBeside) {
+      y += gaps.editorial;
+      lines(copy.editorial!.displayText, editorialStyle, maxWidth, scaler);
+    }
+    if (rowStats.isNotEmpty) {
+      // The figure row's runs, as its Wrap lays them out.
+      y += gaps.stats;
+      final value = statValueStyle(factStyle, Colors.white, u);
+      final label = statLabelStyle(factStyle, u);
+      var used = 0.0;
+      var run = 0.0;
+      for (final (i, stat) in rowStats.indexed) {
+        final w =
+            math.max(
+              _width(stat.value, value, scaler),
+              _width(stat.label, label, scaler),
+            ) +
+            (i == 0 ? 0 : 12 * u + 1) +
+            12 * u;
+        final h =
+            _height(stat.value, value, maxWidth, scaler) +
+            _height(stat.label, label, maxWidth, scaler);
+        if (used > 0 && used + w > maxWidth) {
+          box(run);
+          y += 8 * u;
+          used = 0;
+          run = 0;
+        }
+        used += w;
+        run = math.max(run, h);
+      }
+      box(run);
+    }
+    if (lowerFacts.isNotEmpty) y += gaps.facts;
+    for (final fact in gaps.factLines(lowerFacts)) {
+      lines(fact, factStyle, maxWidth, scaler);
+    }
+    if (action) {
+      y += 14 * u;
+      box(math.max(48.0, 15 * u * textScale * 1.4 + 20));
+    }
+    return (ink: ink, end: y);
+  }
+
+  /// How far to set the lower block down so the fold, [fold] below its
+  /// top, falls clear of every line (by 2 dp); zero when it all fits.
+  static double _foldPush({
+    required double fold,
+    required double bottomGap,
+    required ({List<(double, double)> ink, double end}) atoms,
+  }) {
+    if (fold <= 0 || atoms.end + bottomGap <= fold) return 0;
+    const clear = 2.0;
+    final spans = [for (final (a, b) in atoms.ink) (a - clear, b + clear)]
+      ..sort((x, y) => x.$1.compareTo(y.$1));
+    final merged = <(double, double)>[];
+    for (final span in spans) {
+      if (merged.isNotEmpty && span.$1 <= merged.last.$2) {
+        merged.last = (merged.last.$1, math.max(merged.last.$2, span.$2));
+      } else {
+        merged.add(span);
+      }
+    }
+    for (final (a, b) in merged) {
+      if (fold > a && fold < b) return fold - a;
+    }
+    return 0;
   }
 
   static double _height(

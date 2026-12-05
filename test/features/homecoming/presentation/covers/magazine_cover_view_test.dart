@@ -2,6 +2,7 @@
 // text scaling, long names, the fallback font, side lines and semantics
 // (approved small-screen fixes L1-L6, user decisions 2026-12-04).
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_cover.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_month.dart';
@@ -525,6 +526,99 @@ void main() {
       final tracks = tester.getRect(find.text('TRACKS'));
       expect(tracks.top, greaterThan(square.bottom));
       expect(find.textContaining(copy.facts.first), findsOneWidget);
+    });
+
+    testWidgets('C7: at large text the fold at rest never cuts a line '
+        '(Song and Album); the rest is reachable just below it', (
+      tester,
+    ) async {
+      final covers = <(String, MagazineCoverCopy Function(String))>[
+        for (final title in [
+          'Siren Sounds [Leak This Edition]',
+          "I Can't Be High Around You Anymore",
+          'Everything I Never Said Out Loud (Acoustic Version)',
+        ])
+          (title, (art) => _copy(songCover(title: title, artworkPath: art))),
+        for (final title in [
+          'So Close To What',
+          "It's Not That Deep (Unless You Want It To Be)",
+          'THERAPY AT THE CLUB',
+        ])
+          (title, (art) => _copy(albumCover(title: title, artworkPath: art))),
+      ];
+      for (final (size, reserve) in [
+        (const Size(384, 504), 0.0),
+        (const Size(384, 572), 56.0),
+      ]) {
+        for (final scale in [1.5, 2.0]) {
+          for (final (title, build) in covers) {
+            final where = '$title $size text $scale';
+            final copy = build('Z:/c.png');
+            // A fresh cover, scrolled to the top.
+            await tester.pumpWidget(const SizedBox.shrink());
+            await _pump(
+              tester,
+              copy,
+              artworkPath: 'Z:/c.png',
+              size: size,
+              bottomReserve: reserve,
+              textScale: scale,
+            );
+            expect(tester.takeException(), isNull, reason: where);
+            final fold = size.height - reserve;
+            // Every line of every text: wholly above the fold or wholly
+            // below it.
+            for (final element in find.byType(RichText).evaluate()) {
+              final paragraph = element.renderObject! as RenderParagraph;
+              if (!paragraph.attached || !paragraph.hasSize) continue;
+              final text = paragraph.text.toPlainText();
+              if (text.isEmpty) continue;
+              final origin = paragraph.localToGlobal(Offset.zero);
+              for (final line in paragraph.getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: text.length),
+              )) {
+                final top = origin.dy + line.top;
+                final bottom = origin.dy + line.bottom;
+                expect(
+                  top >= fold - 0.5 || bottom <= fold + 0.5,
+                  isTrue,
+                  reason: '$where: "$text" line $top–$bottom, fold $fold',
+                );
+              }
+            }
+            // The framed kicker is never cut either.
+            final kicker = tester.getRect(
+              find
+                  .ancestor(
+                    of: find.text(copy.kicker.toUpperCase()),
+                    matching: find.byType(Container),
+                  )
+                  .first,
+            );
+            expect(
+              kicker.top >= fold - 0.5 || kicker.bottom <= fold + 0.5,
+              isTrue,
+              reason: '$where: kicker',
+            );
+            // Scrolled, every figure and fact is reachable above the fold.
+            await tester.drag(
+              find.byType(SingleChildScrollView),
+              const Offset(0, -2000),
+            );
+            await tester.pump();
+            final last = copy.facts.isEmpty
+                ? find.text(copy.stats.last.label)
+                : find.textContaining(copy.facts.last);
+            if (last.evaluate().isNotEmpty) {
+              expect(
+                tester.getRect(last.last).bottom,
+                lessThanOrEqualTo(fold + 0.5),
+                reason: '$where: facts after scrolling',
+              );
+            }
+          }
+        }
+      }
     });
 
     testWidgets('Song and Album share one masthead underlay over their '
