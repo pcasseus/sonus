@@ -42,6 +42,15 @@ void main() {
       return actions;
     }
 
+    /// A stream fact on screen whose words match [words] (no-break spaces
+    /// read as spaces).
+    Finder fact(RegExp words) => find.byWidgetPredicate(
+      (widget) =>
+          widget is Text &&
+          words.hasMatch(widget.data?.replaceAll('\u00A0', ' ') ?? ''),
+      description: 'fact $words',
+    );
+
     testWidgets('this month so far: the leader featured, then the index', (
       tester,
     ) async {
@@ -54,12 +63,15 @@ void main() {
       for (var rank = 1; rank <= 10; rank++) {
         expect(find.byKey(ValueKey('homecoming-heavy-$rank')), findsOneWidget);
       }
-      expect(find.text('31 streams'), findsOneWidget);
+      // App Update 1.4: both figures name their period (the last two
+      // words are drawn joined by a no-break space).
+      expect(fact(RegExp(r'^31 streams this month$')), findsOneWidget);
       // "streams" when it fits on one line, the short form otherwise.
       expect(
-        find.textContaining(RegExp(r'^9 (streams )?in the last 7 days$')),
+        fact(RegExp(r'^9 (streams )?in the last 7 days$')),
         findsOneWidget,
       );
+      expect(find.textContaining('November'), findsNothing);
     });
 
     testWidgets('last month, labelled; no momentum line', (tester) async {
@@ -70,7 +82,11 @@ void main() {
         ),
       );
       expect(find.text('Your most-streamed songs of November'), findsOneWidget);
-      expect(find.textContaining('in the last 7 days'), findsNothing);
+      // The month figure names November, never "this month".
+      expect(fact(RegExp(r'^31 streams in November$')), findsOneWidget);
+      expect(find.textContaining('this month'), findsNothing);
+      expect(fact(RegExp('in the last 7 days')), findsNothing);
+      expect(find.textContaining('in the last'), findsNothing);
     });
 
     testWidgets('the index is one column in rank order, at every width and '
@@ -160,8 +176,8 @@ void main() {
         HomeSectionState.ready(rotationSnapshot()),
       );
       final node = find.semantics.byLabel(
-        'Number 1, Glass Hour by Mira Solenne, 31 streams, 9 streams in the '
-        'last 7 days',
+        'Number 1, Glass Hour by Mira Solenne, 31 streams this month, 9 '
+        'streams in the last 7 days',
       );
       expect(node, findsOne);
       final data = node.evaluate().single.getSemanticsData();

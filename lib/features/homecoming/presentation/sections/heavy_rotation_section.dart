@@ -83,6 +83,7 @@ class _Body extends StatelessWidget {
         children: [
           _Feature(
             entry: entries.first,
+            snapshot: snapshot,
             queue: queue,
             momentum: momentum,
             actions: actions,
@@ -98,6 +99,7 @@ class _Body extends StatelessWidget {
                 Divider(height: 1, thickness: 1, color: colors.divider),
               _IndexEntry(
                 entry: item,
+                snapshot: snapshot,
                 queue: queue,
                 momentum: momentum,
                 actions: actions,
@@ -112,11 +114,16 @@ class _Body extends StatelessWidget {
   }
 }
 
-String _spoken(HeavyRotationEntry entry, {required bool momentum}) {
+String _spoken(
+  HeavyRotationEntry entry,
+  HeavyRotationSnapshot snapshot, {
+  required bool momentum,
+}) {
   final track = entry.track;
   return [
     'Number ${entry.rank}, ${track.displayTitle} by ${track.artistName}',
-    HomecomingSectionCopy.streams(entry.monthStreams),
+    // Both figures name their period: the month, then the last 7 days.
+    HomecomingSectionCopy.heavyMonthStreams(entry.monthStreams, snapshot),
     // Always the unambiguous form, whatever fits on screen.
     if (momentum && entry.recentStreams > 0)
       HomecomingSectionCopy.lastSevenDaysStreams(entry.recentStreams),
@@ -140,6 +147,7 @@ Map<CustomSemanticsAction, VoidCallback> _moreAction(
 class _Feature extends StatelessWidget {
   const _Feature({
     required this.entry,
+    required this.snapshot,
     required this.queue,
     required this.momentum,
     required this.actions,
@@ -154,6 +162,9 @@ class _Feature extends StatelessWidget {
   static const double playTarget = 48;
 
   final HeavyRotationEntry entry;
+
+  /// The ranked month, named beside each song's month streams.
+  final HeavyRotationSnapshot snapshot;
   final List<LibraryTrack> queue;
   final bool momentum;
   final HomecomingActions actions;
@@ -196,7 +207,7 @@ class _Feature extends StatelessWidget {
             Semantics(
               sortKey: const OrdinalSortKey(0),
               button: entry.isPlayable,
-              label: _spoken(entry, momentum: momentum),
+              label: _spoken(entry, snapshot, momentum: momentum),
               hint: entry.isPlayable ? 'Plays ${track.displayTitle}' : null,
               excludeSemantics: true,
               customSemanticsActions: entry.isPlayable
@@ -258,6 +269,7 @@ class _Feature extends StatelessWidget {
                             const SizedBox(height: 10),
                             _Facts(
                               entry: entry,
+                              snapshot: snapshot,
                               momentum: momentum,
                               width: textWidth,
                               // One size down on narrow phones, so the
@@ -310,6 +322,7 @@ class _Feature extends StatelessWidget {
 class _IndexEntry extends StatelessWidget {
   const _IndexEntry({
     required this.entry,
+    required this.snapshot,
     required this.queue,
     required this.momentum,
     required this.actions,
@@ -338,6 +351,9 @@ class _IndexEntry extends StatelessWidget {
       : 6;
 
   final HeavyRotationEntry entry;
+
+  /// The ranked month, named beside each song's month streams.
+  final HeavyRotationSnapshot snapshot;
   final List<LibraryTrack> queue;
   final bool momentum;
   final HomecomingActions actions;
@@ -358,7 +374,7 @@ class _IndexEntry extends StatelessWidget {
     final large = scaler.scale(1) > 1.3;
     return Semantics(
       button: entry.isPlayable,
-      label: _spoken(entry, momentum: momentum),
+      label: _spoken(entry, snapshot, momentum: momentum),
       hint: entry.isPlayable ? 'Plays ${track.displayTitle}' : null,
       excludeSemantics: true,
       customSemanticsActions: entry.isPlayable
@@ -445,6 +461,7 @@ class _IndexEntry extends StatelessWidget {
                         const SizedBox(height: 4),
                         _Facts(
                           entry: entry,
+                          snapshot: snapshot,
                           momentum: momentum,
                           width: textWidth,
                         ),
@@ -461,18 +478,34 @@ class _IndexEntry extends StatelessWidget {
   }
 }
 
-/// "31 streams", and momentum "↗ 9 streams in the last 7 days" this month
-/// only; "↗ 9 in the last 7 days" where the longer line would not fit on
-/// one line in [width]. (Screen readers always hear the longer form.)
+/// A fact as drawn: its last two words never part ("this month", "in
+/// November", "7 days"), so a label too long for one line reads
+/// "31 streams / this month" or "9 in the last / 7 days", never leaving
+/// "month" or "days" alone. A no-break space (U+00A0) joins them; the
+/// words, and what screen readers hear, are unchanged.
+String _keepPeriodTogether(String fact) {
+  final last = fact.lastIndexOf(' ');
+  return last < 0
+      ? fact
+      : '${fact.substring(0, last)}\u00A0${fact.substring(last + 1)}';
+}
+
+/// "31 streams this month" ("31 streams in November" for last month's
+/// list), and momentum "↗ 9 streams in the last 7 days" this month only;
+/// "↗ 9 in the last 7 days" where the longer line would not fit on one
+/// line in [width]. Both forms name their period. (Screen readers always
+/// hear the longer forms.)
 class _Facts extends StatelessWidget {
   const _Facts({
     required this.entry,
+    required this.snapshot,
     required this.momentum,
     required this.width,
     this.large = false,
   });
 
   final HeavyRotationEntry entry;
+  final HeavyRotationSnapshot snapshot;
   final bool momentum;
   final double width;
   final bool large;
@@ -499,9 +532,9 @@ class _Facts extends StatelessWidget {
       )..layout();
       final fits = painter.width <= width - iconSize - 3;
       painter.dispose();
-      return fits
-          ? full
-          : HomecomingSectionCopy.lastSevenDays(entry.recentStreams);
+      return _keepPeriodTogether(
+        fits ? full : HomecomingSectionCopy.lastSevenDays(entry.recentStreams),
+      );
     }
 
     return Wrap(
@@ -510,7 +543,12 @@ class _Facts extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(
-          HomecomingSectionCopy.streams(entry.monthStreams),
+          _keepPeriodTogether(
+            HomecomingSectionCopy.heavyMonthStreams(
+              entry.monthStreams,
+              snapshot,
+            ),
+          ),
           style: base?.copyWith(
             color: colors.textPrimary,
             fontWeight: FontWeight.w700,

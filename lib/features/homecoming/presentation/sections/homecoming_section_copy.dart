@@ -93,8 +93,22 @@ abstract final class HomecomingSectionCopy {
 
   static const String unavailable = 'Unavailable';
 
+  /// App Update 1.4 (pending approval): a song's qualified streams in the
+  /// ranked month, naming that month so it is never read as the seven-day
+  /// figure. "2 streams this month" for the month so far (local calendar
+  /// month, from the 1st to the moment of loading); "2 streams in
+  /// November" for the labelled previous-month list, a completed month.
+  /// The same words on screen and for screen readers.
+  static String heavyMonthStreams(int count, HeavyRotationSnapshot snapshot) =>
+      switch (snapshot.status) {
+        MagazinePeriodStatus.monthToDate => '${streams(count)} this month',
+        MagazinePeriodStatus.completedMonth =>
+          '${streams(count)} in ${_month(snapshot.month)}',
+      };
+
   /// The momentum line, short form for narrow space: qualified streams in
-  /// the last seven days.
+  /// the last seven days (a rolling window ending at the moment of
+  /// loading, which can reach back into the previous month).
   static String lastSevenDays(int count) => '$count in the last 7 days';
 
   /// The momentum line when space permits, and always for screen readers:

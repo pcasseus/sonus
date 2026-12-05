@@ -18,6 +18,13 @@ import '../../support/homecoming_test_fonts.dart';
 
 Finder _key(String key) => find.byKey(ValueKey<String>(key));
 
+/// A Heavy Rotation stream fact on screen, by its words (App Update 1.4:
+/// the last two are drawn joined by a no-break space, "7 days").
+Finder _fact(String words) => find.byWidgetPredicate(
+  (widget) => widget is Text && widget.data?.replaceAll('\u00A0', ' ') == words,
+  description: 'fact "$words"',
+);
+
 HeavyRotationSnapshot _leaderUnavailable() {
   final snapshot = rotationSnapshot();
   return HeavyRotationSnapshot(
@@ -141,8 +148,8 @@ void main() {
         'index at 320 dp and 393 dp)', (tester) async {
       for (final size in const [Size(320, 693), Size(393, 852)]) {
         await pumpHeavy(tester, size: size);
-        expect(find.text('8 streams in the last 7 days'), findsOneWidget);
-        expect(find.text('2 streams in the last 7 days'), findsOneWidget);
+        expect(_fact('8 streams in the last 7 days'), findsOneWidget);
+        expect(_fact('2 streams in the last 7 days'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
     });
@@ -152,11 +159,11 @@ void main() {
       final semantics = tester.ensureSemantics();
       // 2.0x text at 320 dp.
       await pumpHeavy(tester, size: const Size(320, 693), textScale: 2);
-      expect(find.text('8 in the last 7 days'), findsOneWidget);
+      expect(_fact('8 in the last 7 days'), findsOneWidget);
       expect(
         find.semantics.byLabel(
-          'Number 2, Saltwater Static by Ines Vale, 28 streams, 8 streams in '
-          'the last 7 days',
+          'Number 2, Saltwater Static by Ines Vale, 28 streams this month, 8 '
+          'streams in the last 7 days',
         ),
         findsOne,
       );
