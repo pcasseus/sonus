@@ -33,6 +33,8 @@ class EditHomeSettingsEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A compile-time constant: release builds drop the entry and Edit Home.
+    if (!homePreviewAvailable) return const SizedBox.shrink();
     final variant = _watch<HomeVariantController>(context)?.variant;
     final controller = _watch<HomecomingController>(context);
     if (variant != HomeVariant.livingMagazine || controller == null) {
