@@ -14,6 +14,7 @@ import '../../../charts/domain/entities/chart_snapshot.dart';
 import '../../../charts/domain/models/chart_type.dart';
 import '../../../charts/domain/services/release_chart_eligibility.dart';
 import '../../../library/application/models/library_album.dart';
+import '../../../library/application/models/library_artist.dart';
 import '../../../library/application/models/library_track.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
 import '../../../library/domain/entities/library_organization.dart';
@@ -99,40 +100,63 @@ class MagazineCoverService {
        _qualifiedPlays = qualifiedPlays,
        _playbackSessions = playbackSessions,
        _releaseEligibility = releaseEligibility,
-       _artistAttribution = artistAttribution,
-       _rankings = AnalyticsEntityRankingService(
-         qualifiedPlays: qualifiedPlays,
-         artistAttribution: artistAttribution,
-       ),
-       _durations = AnalyticsArtistListeningDurationService(
-         playbackSessions: playbackSessions,
-         listeningSegments: listeningSegments,
-         artistAttribution: artistAttribution,
-       );
+       _artistAttribution = artistAttribution == null
+           ? null
+           : _AttributionPerLoad(artistAttribution) {
+    _rankings = AnalyticsEntityRankingService(
+      qualifiedPlays: qualifiedPlays,
+      artistAttribution: _artistAttribution,
+    );
+    _durations = AnalyticsArtistListeningDurationService(
+      playbackSessions: playbackSessions,
+      listeningSegments: listeningSegments,
+      artistAttribution: _artistAttribution,
+    );
+  }
 
   final LibraryQueryRepository _library;
   final QualifiedPlayRepository _qualifiedPlays;
   final PlaybackSessionRepository _playbackSessions;
   final ReleaseChartEligibility _releaseEligibility;
-  final ListeningArtistAttribution? _artistAttribution;
+
+  /// The artist attribution, read once per [load] and shared by every
+  /// ranking and fact of that load.
+  final _AttributionPerLoad? _artistAttribution;
 
   /// The existing verified formats for naming releases
   /// (`LibraryOrganizationService.releaseFormatsForDisplay`): stated formats,
   /// with releases missing from the map being Albums. Read only.
   final Future<Map<String, ReleaseFormat?>> Function()? _loadReleaseFormats;
   Map<String, ReleaseFormat?>? _releaseFormats;
-  final AnalyticsEntityRankingService _rankings;
-  final AnalyticsArtistListeningDurationService _durations;
+  late final AnalyticsEntityRankingService _rankings;
+  late final AnalyticsArtistListeningDurationService _durations;
+
+  /// Library rows read during the current [load], by id: a candidate seen
+  /// in both months, or again for a fact, is read once.
+  final Map<String, Future<LibraryTrack?>> _tracks = {};
+  final Map<String, Future<LibraryAlbum?>> _albums = {};
+  final Map<String, Future<LibraryArtist?>> _artists = {};
+
+  Future<LibraryTrack?> _trackById(String id) =>
+      _tracks.putIfAbsent(id, () => _library.getTrackById(id));
+  Future<LibraryAlbum?> _albumById(String id) =>
+      _albums.putIfAbsent(id, () => _library.getAlbumById(id));
+  Future<LibraryArtist?> _artistById(String id) =>
+      _artists.putIfAbsent(id, () => _library.getArtistById(id));
 
   Future<MagazineIssueSnapshot> load({
     required DateTime referenceLocal,
     MagazineChartHistory charts = const MagazineChartHistory(),
   }) async {
     _historicalArtistNames = null;
-    _releaseFormats = await _loadReleaseFormats?.call();
+    _tracks.clear();
+    _albums.clear();
+    _artists.clear();
+    _artistAttribution?.reset();
     final current = MagazineMonth.containing(referenceLocal);
     final previous = current.previous;
 
+    _releaseFormats = await _loadReleaseFormats?.call();
     final currentRankings = await _rankings.load(
       period: AnalyticsPeriod.month,
       referenceLocal: referenceLocal,
@@ -341,7 +365,7 @@ class MagazineCoverService {
       });
 
     for (final entry in ordered) {
-      final track = await _library.getTrackById(entry.key);
+      final track = await _trackById(entry.key);
       if (track == null || track.isBlocked) continue;
       facts.add(
         MagazineCoverFact(
@@ -620,7 +644,7 @@ class _ArtistCandidates extends _Candidates {
   @override
   Future<_Candidate?> admit(AnalyticsRankedEntity ranking) async {
     final id = ranking.entityId;
-    final artist = await service._library.getArtistById(id);
+    final artist = await service._artistById(id);
     if (artist == null) {
       // Keeps its place, named from listening history (S2).
       return _Candidate(ranking, () async {
@@ -660,7 +684,7 @@ class _SongCandidates extends _Candidates {
 
   @override
   Future<_Candidate?> admit(AnalyticsRankedEntity ranking) async {
-    final track = await service._library.getTrackById(ranking.entityId);
+    final track = await service._trackById(ranking.entityId);
     if (track == null || track.isBlocked) return null;
     return _Candidate(ranking, () async => service._songSubject(track));
   }
@@ -679,7 +703,7 @@ class _AlbumCandidates extends _Candidates {
   @override
   Future<_Candidate?> admit(AnalyticsRankedEntity ranking) async {
     if (excluded.contains(ranking.entityId)) return null;
-    final album = await service._library.getAlbumById(ranking.entityId);
+    final album = await service._albumById(ranking.entityId);
     if (album == null) return null;
     return _Candidate(ranking, () async {
       final tracks = await service._library.getTracksByAlbumId(album.albumId);
@@ -690,4 +714,19 @@ class _AlbumCandidates extends _Candidates {
       );
     });
   }
+}
+
+/// Reads the wrapped attribution at most once between [reset]s: one cover
+/// load ranks two months, totals listening time and tallies an artist's
+/// songs, all with the same attribution.
+class _AttributionPerLoad implements ListeningArtistAttribution {
+  _AttributionPerLoad(this._attribution);
+
+  final ListeningArtistAttribution _attribution;
+  Future<ArtistAttributor>? _loaded;
+
+  void reset() => _loaded = null;
+
+  @override
+  Future<ArtistAttributor> load() => _loaded ??= _attribution.load();
 }

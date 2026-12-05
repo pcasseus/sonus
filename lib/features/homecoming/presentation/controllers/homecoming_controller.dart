@@ -264,11 +264,32 @@ class HomecomingController extends ChangeNotifier {
   Future<void> ensureLoaded() =>
       _started ? (_loading ?? Future<void>.value()) : load();
 
+  /// A reload waiting for the load in flight, shared by every refresh
+  /// asked for meanwhile.
+  Future<void>? _pendingRefresh;
+
   /// Reloads every section, keeping what is shown until each finishes.
+  ///
+  /// Asked for while a load runs, the reload starts once that load ends;
+  /// any number of requests made meanwhile share that one reload, which
+  /// begins after all of them and so reads everything they announced.
   Future<void> refresh() async {
     if (!_started || _disposed) return;
     final inFlight = _loading;
-    if (inFlight != null) await inFlight;
+    if (inFlight != null) {
+      await (_pendingRefresh ??= _refreshAfter(inFlight));
+      return;
+    }
+    _loading = _loadAll(refreshing: true);
+    await _loading;
+  }
+
+  Future<void> _refreshAfter(Future<void> inFlight) async {
+    try {
+      await inFlight;
+    } finally {
+      _pendingRefresh = null;
+    }
     if (_disposed) return;
     _loading = _loadAll(refreshing: true);
     await _loading;
@@ -590,7 +611,31 @@ class HomecomingController extends ChangeNotifier {
     _notify();
   }
 
-  void _onMomentsChanged() => _notify();
+  /// What Music Headlines last told listeners about: the shared source's
+  /// status and its story list (compared by identity, as it is memoized).
+  PublishedMomentsStatus? _toldMomentsStatus;
+  Object? _toldMomentsStories;
+
+  /// The shared Charts controller notifies for every change it makes
+  /// (chart type, week, filters, paging...). Home is told only when what
+  /// Music Headlines shows could differ: the published status or the story
+  /// list. Until the first load, or with nobody listening, every change is
+  /// passed on as before (the list is then not read from here).
+  void _onMomentsChanged() {
+    final reader = _moments;
+    if (reader == null || !_started || !hasListeners) {
+      _notify();
+      return;
+    }
+    final published = reader.read();
+    if (published.status == _toldMomentsStatus &&
+        identical(published.stories, _toldMomentsStories)) {
+      return;
+    }
+    _toldMomentsStatus = published.status;
+    _toldMomentsStories = published.stories;
+    _notify();
+  }
 
   bool _stale(int generation) => _disposed || generation != _generation;
 

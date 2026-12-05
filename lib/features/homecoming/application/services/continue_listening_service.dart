@@ -104,6 +104,13 @@ class ContinueListeningService {
       for (final session in page) {
         if (!decided.add(session.songId)) continue;
         if (hidden.hides(session.songId, session.startedAt)) continue;
+        // Only the first [maximumItems] from-start songs can ever be shown,
+        // so once there are that many, a song that could only start from
+        // the beginning is decided without reading its track.
+        if (fromStart.length >= ContinueListeningRules.maximumItems &&
+            !_couldResume(session)) {
+          continue;
+        }
         final item = await _decide(session, excludeSongId: excludeSongId);
         if (item == null) continue;
         if (item.isResumable) {
@@ -149,16 +156,7 @@ class ContinueListeningService {
     final track = await _library.getTrackById(session.songId);
     if (track == null || !PlaybackCoordinator.isPlayable(track)) return null;
 
-    final unfinished =
-        reason == null ||
-        ContinueListeningRules.resumableEndReasons.contains(reason);
-    final position = session.finalPosition;
-    final remaining = session.trackDuration - position;
-    final resumable =
-        unfinished &&
-        session.trackDuration > Duration.zero &&
-        position >= ContinueListeningRules.minimumPosition &&
-        remaining >= ContinueListeningRules.minimumRemaining;
+    final resumable = _couldResume(session);
 
     return ContinueListeningItem(
       track: track,
@@ -168,8 +166,24 @@ class ContinueListeningService {
       sessionId: session.id,
       lastPlayedAt: session.startedAt.toUtc(),
       trackDuration: session.trackDuration,
-      resumePosition: resumable ? position : null,
+      resumePosition: resumable ? session.finalPosition : null,
       endReason: reason,
     );
+  }
+
+  /// Whether [session] leaves its song resumable (D10), from the session
+  /// alone: unfinished, at least 15 s in and at least 15 s left. A song
+  /// that is resumable this way is still left out when it is not playable.
+  static bool _couldResume(PlaybackSession session) {
+    final reason = session.endReason;
+    final unfinished =
+        reason == null ||
+        ContinueListeningRules.resumableEndReasons.contains(reason);
+    final position = session.finalPosition;
+    final remaining = session.trackDuration - position;
+    return unfinished &&
+        session.trackDuration > Duration.zero &&
+        position >= ContinueListeningRules.minimumPosition &&
+        remaining >= ContinueListeningRules.minimumRemaining;
   }
 }
