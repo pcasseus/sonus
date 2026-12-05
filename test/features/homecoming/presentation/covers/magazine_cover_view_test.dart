@@ -456,11 +456,23 @@ void main() {
         expect(art.left, moreOrLessEquals(0, epsilon: 0.01));
         expect(art.width, moreOrLessEquals(size.width, epsilon: 0.01));
         expect(art.top, greaterThanOrEqualTo(-0.01), reason: '$size');
-        expect(art.bottom, lessThanOrEqualTo(visible + 0.01), reason: '$size');
-        // On a phone's in-page cover its foot is the cover's (a taller
+        // Never cut but for a few dp of its foot, which is left out under
+        // the text anyway (the masthead's clearance).
+        final slack = MagazineCoverView.albumFootSlack * (size.width / 393);
+        expect(
+          art.bottom,
+          lessThanOrEqualTo(visible + slack + 0.01),
+          reason: '$size',
+        );
+        expect(
+          art.bottom - visible,
+          lessThanOrEqualTo(MagazineCoverView.artworkFootShare * art.height),
+          reason: '$size',
+        );
+        // On a phone's in-page cover it rests on the cover's foot (a taller
         // cover leaves blur below it, under the text).
         if (size.height < 600) {
-          expect(art.bottom, moreOrLessEquals(visible, epsilon: 0.01));
+          expect(art.bottom, greaterThanOrEqualTo(visible - 0.01));
         }
         // The masthead lies on at most the picture's top 27 %, above a
         // face's eyes (the Song's eye-line rule).
@@ -478,10 +490,7 @@ void main() {
           matching: find.byType(ShaderMask),
         );
         expect(mask, findsOneWidget);
-        expect(
-          tester.getSize(find.byKey(MagazineCoverView.backdropKey)),
-          size,
-        );
+        expect(tester.getSize(find.byKey(MagazineCoverView.backdropKey)), size);
         expect(
           find.byKey(const ValueKey<String>('magazine-cover-album-halo')),
           findsNothing,
@@ -556,6 +565,61 @@ void main() {
         lessThan(tester.getRect(find.text(copy.kicker.toUpperCase())).top),
       );
       expectUntouched(tester);
+    });
+
+    group('balanced titles', () {
+      // The test font draws every glyph a square: at 10 px a character is
+      // 10 px wide, a space too.
+      const style = TextStyle(fontSize: 10, fontFamily: 'FlutterTest');
+      double? balanced(String name, double width) =>
+          balancedNameWidth(name, style, width, TextScaler.noScaling);
+
+      test('a lone last word wraps balanced: the narrowest two-line width', () {
+        // "U, Me & My / Ego" in 115 px -> "U, Me & / My Ego" (70 px).
+        expect(balanced('U, Me & My Ego', 115), moreOrLessEquals(71));
+        // "THERAPY AT THE / CLUB" -> "THERAPY AT / THE CLUB".
+        expect(balanced('THERAPY AT THE CLUB', 150), moreOrLessEquals(101));
+      });
+
+      test('no orphan, one line, two words or no narrower break: the '
+          "column's own wrapping stands", () {
+        expect(balanced('Nobody Wanna Dance Anymore', 140), isNull);
+        expect(balanced('U, Me & My Ego', 400), isNull);
+        expect(balanced('Glass Hour', 60), isNull);
+        expect(balanced('', 60), isNull);
+      });
+
+      testWidgets('Album at 516 dp: "U, Me & / My Ego", same size and lines, '
+          'nothing else moves', (tester) async {
+        // The phone's album (2026-12-05 device capture).
+        final copy = _copy(
+          albumCover(
+            title: 'U, Me & My Ego',
+            artistName: 'Chxrry',
+            streams: 12,
+            peak: null,
+            trackCount: 10,
+            length: const Duration(seconds: 1717),
+            genre: 'R&B/Soul',
+            artworkPath: 'Z:/b.png',
+          ),
+        );
+        final layout = await _pump(
+          tester,
+          copy,
+          artworkPath: 'Z:/b.png',
+          size: const Size(384, 572),
+        );
+        expect(layout.nameLines, 2);
+        final name = find.text('U, Me & My Ego');
+        expect(name, findsOneWidget);
+        final paragraph = tester.renderObject<RenderParagraph>(name);
+        final lineHeight = paragraph.size.height / 2;
+        final second = paragraph.getPositionForOffset(
+          Offset(1, lineHeight * 1.5),
+        );
+        expect('U, Me & My Ego'.substring(0, second.offset).trim(), 'U, Me &');
+      });
     });
 
     group('A7: frameCoverArtwork (Song and Album)', () {
@@ -695,8 +759,96 @@ void main() {
         );
         final raised = frame(low);
         expect(raised.composition, ArtworkComposition.extendedCanvas);
-        expect(raised.art.top, moreOrLessEquals(111 - 0.2 * 384, epsilon: 0.01));
+        expect(
+          raised.art.top,
+          moreOrLessEquals(111 - 0.2 * 384, epsilon: 0.01),
+        );
         expect(raised.visibleShare, closeTo(1, 1e-9));
+      });
+
+      test("the artwork's foot (a Parental Advisory badge) is left out only "
+          'under the text, never above it; the picture is not moved', () {
+        ArtworkFrame frame({
+          double band = 446,
+          double textTop = 249,
+          bool stacked = false,
+        }) => frameCoverArtwork(
+          width: 384,
+          band: band,
+          clearLine: 111,
+          textTop: textTop,
+          framing: ArtworkFraming.unknown,
+          composition: ArtworkComposition.adaptive,
+          stacked: stacked,
+          unit: 384 / 393,
+        );
+        const foot = MagazineCoverView.artworkFootShare;
+        const ramp = MagazineCoverView.artworkFootRamp;
+        for (final band in [446.0, 516.0]) {
+          final f = frame(band: band);
+          final where = 'band $band';
+          // The phone's covers: the badge's band is left out, the dissolve
+          // starting below the text's top.
+          expect(f.footClear, moreOrLessEquals(foot * 384), reason: where);
+          expect(f.fadeBottom, moreOrLessEquals(ramp * 384), reason: where);
+          expect(
+            f.art.bottom - f.footClear - f.fadeBottom,
+            greaterThanOrEqualTo(249),
+            reason: where,
+          );
+        }
+        // The same picture, placed exactly as before.
+        expect(frame().art, const Rect.fromLTWH(0, 62, 384, 384));
+        // Text that starts low, with the foot in the open picture: drawn.
+        final open = frame(textTop: 420);
+        expect(open.footClear, 0);
+        expect(open.fadeBottom, 0);
+        // A stacked cover keeps its own lower edge.
+        expect(frame(band: 300, textTop: 300, stacked: true).footClear, 0);
+      });
+
+      test("Album: an unmeasured artwork on the cover's foot sits a few dp "
+          'lower only where its foot is left out (masthead clearance)', () {
+        ArtworkFrame frame({double textTop = 249, double slack = 4}) =>
+            frameCoverArtwork(
+              width: 384,
+              band: 446,
+              clearLine: 111,
+              textTop: textTop,
+              framing: ArtworkFraming.unknown,
+              composition: ArtworkComposition.adaptive,
+              stacked: false,
+              unit: 1,
+              footSlack: slack,
+            );
+        // The Song (no slack) rests on the foot, as before.
+        expect(frame(slack: 0).art.top, moreOrLessEquals(62));
+        final lowered = frame();
+        expect(lowered.art.top, moreOrLessEquals(66));
+        expect(lowered.art.width, 384);
+        // What passes under the controls lies inside the foot left out.
+        expect(lowered.art.bottom - 446, lessThanOrEqualTo(lowered.footClear));
+        expect(lowered.footClear, greaterThan(0));
+        // The foot in the open picture (text starting low): not lowered.
+        expect(frame(textTop: 420).art.top, moreOrLessEquals(62));
+        // A low-subject hint already sits as high as the rule allows.
+        final low = frameCoverArtwork(
+          width: 384,
+          band: 446,
+          clearLine: 111,
+          textTop: 249,
+          framing: const ArtworkFraming(
+            quietTop: 0,
+            focusX: 0.43,
+            focusY: 0.79,
+            confident: false,
+          ),
+          composition: ArtworkComposition.adaptive,
+          stacked: false,
+          unit: 1,
+          footSlack: 4,
+        );
+        expect(low.art.top, moreOrLessEquals(111 - 0.2 * 384));
       });
     });
 
@@ -836,37 +988,36 @@ void main() {
       }
     });
 
-    testWidgets('Song and Album share one masthead underlay over their '
-        'artwork (they cannot drift apart)', (tester) async {
-      Future<(Paint, List<Shadow>?)> underlay(MagazineCoverCopy copy) async {
+    testWidgets('Song and Album share one faint masthead glow over their '
+        'artwork, with no outline (they cannot drift apart)', (tester) async {
+      Future<List<Shadow>?> glow(MagazineCoverCopy copy) async {
         await _pump(
           tester,
           copy,
           artworkPath: 'Z:/a.png',
           size: const Size(384, 572),
         );
+        // One set of letters: no keyline drawn beneath them.
         final words = tester.widgetList<Text>(find.text('SONUS')).toList();
-        expect(words, hasLength(2));
-        return (words.first.style!.foreground!, words.last.style!.shadows);
+        expect(words, hasLength(1));
+        expect(words.single.style?.foreground, isNull);
+        return words.single.style!.shadows;
       }
 
-      final (songLine, songShadows) = await underlay(
-        _copy(songCover(artworkPath: 'Z:/a.png')),
-      );
-      final (albumLine, albumShadows) = await underlay(
-        _copy(albumCover(artworkPath: 'Z:/a.png')),
-      );
-      expect(songLine.style, PaintingStyle.stroke);
-      expect(albumLine.style, songLine.style);
-      expect(albumLine.strokeWidth, songLine.strokeWidth);
-      expect(albumLine.color, songLine.color);
-      expect(albumLine.maskFilter, songLine.maskFilter);
-      expect(albumShadows, isNotNull);
-      expect(albumShadows, songShadows);
+      final songGlow = await glow(_copy(songCover(artworkPath: 'Z:/a.png')));
+      final albumGlow = await glow(_copy(albumCover(artworkPath: 'Z:/a.png')));
+      expect(songGlow, MagazineCoverView.mastheadGlow);
+      expect(albumGlow, songGlow);
+      // Faint: no shadow darker than half opacity, and each wide and soft.
+      for (final shadow in MagazineCoverView.mastheadGlow) {
+        expect(shadow.color.a, lessThanOrEqualTo(0.5));
+        expect(shadow.blurRadius, greaterThanOrEqualTo(24));
+        expect(shadow.offset, Offset.zero);
+      }
     });
 
     testWidgets('Album A6: the masthead is solid gold, never blended into '
-        'the artwork, over a soft dark keyline of its own', (tester) async {
+        'the artwork, with no outline', (tester) async {
       final layout = await _pump(
         tester,
         _copy(albumCover(artworkPath: 'Z:/b.png')),
@@ -875,11 +1026,9 @@ void main() {
       );
       expect(layout.masthead, MastheadTreatment.overlaid);
       final words = tester.widgetList<Text>(find.text('SONUS')).toList();
-      expect(words, hasLength(2));
-      final keyline = words.first.style!.foreground!;
-      expect(keyline.style, PaintingStyle.stroke);
-      expect(words.last.style?.foreground, isNull);
-      expect(words.last.style?.color, MagazineCoverColors.album);
+      expect(words, hasLength(1));
+      expect(words.single.style?.foreground, isNull);
+      expect(words.single.style?.color, MagazineCoverColors.album);
     });
 
     testWidgets('Album: real long titles stay whole, with every fact on '
@@ -1394,8 +1543,8 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('the masthead stays solid over the artwork, darkened only '
-        'around its letters', (tester) async {
+    testWidgets('the masthead stays solid over the artwork, with no '
+        'outline around its letters', (tester) async {
       final layout = await _pump(
         tester,
         _copy(songCover(artworkPath: 'Z:/s.png')),
@@ -1415,7 +1564,11 @@ void main() {
               w.text.style?.foreground?.style == PaintingStyle.stroke,
         ),
       );
-      expect(outline, findsOneWidget);
+      expect(outline, findsNothing);
+      expect(
+        tester.widget<Text>(find.text('SONUS')).style?.shadows,
+        MagazineCoverView.mastheadGlow,
+      );
     });
 
     testWidgets('no side line stands on the artwork', (tester) async {

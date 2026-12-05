@@ -243,10 +243,35 @@ class MagazineCoverView extends StatefulWidget {
   /// lies on it.
   static const double familySquareTopShare = 0.35;
 
-  /// The soft dark keyline under the solid masthead letters over artwork
-  /// (Song and Album), in the 200 pt masthead's own units (about 4 dp a
-  /// side on a phone).
-  static const double mastheadKeyline = 22;
+  /// The lowest share of a Song's or Album's square artwork, where
+  /// releases carry their Parental Advisory badge and logos (on the
+  /// owner's covers from 0.89 of the height down). Where it lies under the
+  /// text's gradient on a full-bleed cover, that share of the picture is
+  /// left out of the drawing (the artwork itself is never changed), so a
+  /// badge does not show through the gradient beside the text
+  /// (2026-12-05). The picture dissolves over [artworkFootRamp] above it.
+  static const double artworkFootShare = 0.13;
+
+  /// How much of the artwork's height, above [artworkFootShare], the
+  /// picture takes to dissolve.
+  static const double artworkFootRamp = 0.06;
+
+  /// How much lower (dp) an unmeasured Album artwork resting on the cover's
+  /// foot may sit, its foot passing under the controls only where it is
+  /// left out anyway (2026-12-05: a band across the top of the artwork
+  /// met the lower edge of the SONUS letters on the phone).
+  static const double albumFootSlack = 4;
+
+  /// The faint glow under the solid SONUS letters over the Song's and the
+  /// Album's artwork, in the 200 pt masthead's own units (it is fitted down
+  /// about 2.6 times): wide and low, so the letters keep a little depth
+  /// over bright or busy artwork without the outline the user rejected
+  /// (2026-12-05: the dark keyline and the heavy shadows are gone). One
+  /// list for both covers, so they never drift.
+  static const List<Shadow> mastheadGlow = [
+    Shadow(color: Color(0x73000000), blurRadius: 28),
+    Shadow(color: Color(0x4D000000), blurRadius: 72),
+  ];
 
   /// Keys of the cover's artwork and of its blurred backdrop (tests).
   static const ValueKey<String> artworkKey = ValueKey<String>(
@@ -480,7 +505,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           _Field(accent: _accent),
         if (plan.composition == _Composition.portrait) const _Vignette(),
         // Over the Song's and the Album's artwork the solid letters carry
-        // their own darkening: the scrim stays light.
+        // a faint glow of their own: the scrim stays light.
         _TopScrim(
           until: (plan.mastheadBottom + 24 * u) / size.height,
           strong:
@@ -658,12 +683,11 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
   Widget _masthead(_CoverPlan plan) {
     final blended = plan.layout.masthead == MastheadTreatment.blended;
     // Over the Song's and the Album's untouched artwork the solid letters
-    // carry their own darkening (one style for both, so they never drift)
-    // in place of a scrim on the picture.
+    // carry only a faint, wide glow of their own (one style for both, so
+    // they never drift) in place of a scrim on the picture: no outline, as
+    // clean as the Artist's masthead (user direction 2026-12-05).
     final overArt =
-        !blended &&
-        widget.artworkPath != null &&
-        plan.canvas != null;
+        !blended && widget.artworkPath != null && plan.canvas != null;
     final style = HomecomingType.masthead.copyWith(fontSize: 200);
     final letters = Text(
       'SONUS',
@@ -671,7 +695,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
       style: style.copyWith(
         color: blended ? null : _accent,
         foreground: blended ? _screenPaint(_accent) : null,
-        shadows: overArt ? _MastheadUnderlay.shadows : null,
+        shadows: overArt ? MagazineCoverView.mastheadGlow : null,
       ),
     );
     return Positioned(
@@ -681,17 +705,12 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
       height: plan.mastheadBottom - plan.mastheadTop,
       child: ExcludeSemantics(
         child: overArt
-            // Drawn once into its own layer.
+            // The glow is drawn once into its own layer.
             ? RepaintBoundary(
                 child: FittedBox(
                   fit: BoxFit.fitWidth,
                   alignment: AlignmentDirectional.topStart,
-                  child: Stack(
-                    children: [
-                      _MastheadUnderlay(style: style),
-                      letters,
-                    ],
-                  ),
+                  child: letters,
                 ),
               )
             : FittedBox(
@@ -736,14 +755,21 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
         ),
         SizedBox(height: plan.gaps.kickerAbove(plan.nameStyle.fontSize!)),
         ExcludeSemantics(
-          child: Text(
-            copy.name,
-            maxLines: plan.layout.nameEllipsized ? plan.layout.nameLines : null,
-            overflow: plan.layout.nameEllipsized
-                ? TextOverflow.ellipsis
-                : TextOverflow.visible,
-            textScaler: plan.nameScaler,
-            style: plan.nameStyle,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: plan.nameWidth ?? double.infinity,
+            ),
+            child: Text(
+              copy.name,
+              maxLines: plan.layout.nameEllipsized
+                  ? plan.layout.nameLines
+                  : null,
+              overflow: plan.layout.nameEllipsized
+                  ? TextOverflow.ellipsis
+                  : TextOverflow.visible,
+              textScaler: plan.nameScaler,
+              style: plan.nameStyle,
+            ),
           ),
         ),
         if (copy.byline != null) ...[
@@ -829,9 +855,14 @@ class _CoverPlan {
     required this.hasAction,
     required this.layout,
     required this.gaps,
+    this.nameWidth,
   });
 
   final Size size;
+
+  /// The width the name wraps in when narrower than the text column (a
+  /// balanced two-line title, see [balancedNameWidth]); null: the column.
+  final double? nameWidth;
   final double unit;
   final _Composition composition;
   final TextScaler scaler;
@@ -1233,11 +1264,17 @@ class _CoverPlan {
       final atRest = visibleHeight - bottomGap - lowerHeight - gaps.spacer;
       releaseArt = math.max(
         atRest,
-        mastheadBottom +
-            visibleHeight * MagazineCoverView.albumLargeTextWindow,
+        mastheadBottom + visibleHeight * MagazineCoverView.albumLargeTextWindow,
       );
     }
     final nameStyle = nameBase.copyWith(fontSize: fit.size);
+    // A Song or Album title that would leave one word alone on its second
+    // line wraps balanced instead, at the same size and line count (so
+    // nothing else moves): "U, Me & / My Ego", not "U, Me & My / Ego".
+    final nameWidth =
+        (cinematic || release) && fit.lines == 2 && !fit.ellipsized
+        ? balancedNameWidth(copy.name, nameStyle, maxWidth, nameScaler)
+        : null;
     // A stacked cover gives up artwork height before it scrolls: every fact
     // stays on screen at rest when the artwork can shrink to just below the
     // masthead and still make room (complete facts without clipping).
@@ -1284,12 +1321,13 @@ class _CoverPlan {
             : MagazineCoverView.debugAlbumComposition,
         stacked: stacked,
         unit: u,
+        footSlack: release ? MagazineCoverView.albumFootSlack * u : 0,
       );
     }
     final songArt = cinematic ? canvas?.art : null;
 
-    // The Song's and the Album's mastheads are always solid, with letter-local darkening
-    // over its artwork (family rule with the Album, 2026-12-05).
+    // The Song's and the Album's mastheads are always solid, with a faint
+    // glow of their own over the artwork (family rule, 2026-12-05).
     final masthead =
         composition == _Composition.field ||
             composition == _Composition.release ||
@@ -1397,6 +1435,7 @@ class _CoverPlan {
       canvas: canvas,
       hasAction: hasAction,
       gaps: gaps,
+      nameWidth: nameWidth,
       layout: MagazineCoverLayout(
         stacked: stacked,
         nameSize: fit.size / u,
@@ -1858,13 +1897,42 @@ class _CoverCanvas extends StatelessWidget {
     final rect = frame.art;
     final fadeTop = frame.fadeTop;
     final fadeBottom = frame.fadeBottom;
+    final footClear = frame.footClear;
     final cropped = rect.width > rect.height + 0.5 || rect.left < -0.5;
     Widget picture = _Artwork(
       path: path,
       fit: cropped ? BoxFit.cover : BoxFit.contain,
       fallback: const SizedBox.shrink(),
     );
-    if (fadeTop > 0 || fadeBottom > 0) {
+    if (footClear > 0) {
+      // The picture's foot is left out under the text (see
+      // [MagazineCoverView.artworkFootShare]).
+      final h = rect.height;
+      picture = RepaintBoundary(
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              fadeTop > 0 ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
+              const Color(0xFFFFFFFF),
+              const Color(0xFFFFFFFF),
+              const Color(0x00FFFFFF),
+              const Color(0x00FFFFFF),
+            ],
+            stops: [
+              0,
+              (fadeTop / h).clamp(0.0, 0.5),
+              (1 - (fadeBottom + footClear) / h).clamp(0.5, 1.0),
+              (1 - footClear / h).clamp(0.5, 1.0),
+              1,
+            ],
+          ).createShader(bounds),
+          child: picture,
+        ),
+      );
+    } else if (fadeTop > 0 || fadeBottom > 0) {
       final h = rect.height;
       picture = RepaintBoundary(
         child: ShaderMask(
@@ -2116,37 +2184,6 @@ class _StatRow extends StatelessWidget {
   }
 }
 
-/// The masthead's letter-local darkening over artwork, shared by the Song
-/// and the Album: a soft dark keyline hugging the letters, drawn beneath
-/// them, and a soft shadow ([shadows]) on the letters themselves. In the
-/// 200 pt masthead's own units (it is fitted down about 2.6 times).
-class _MastheadUnderlay extends StatelessWidget {
-  const _MastheadUnderlay({required this.style});
-
-  final TextStyle style;
-
-  static const List<Shadow> shadows = [
-    Shadow(color: Color(0xB3000000), blurRadius: 18),
-    Shadow(color: Color(0x80000000), blurRadius: 48),
-  ];
-
-  /// One paint for every build (a text style compares its paint by
-  /// identity: a fresh one would re-lay out the keyline on each rebuild).
-  static final Paint _keyline = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = MagazineCoverView.mastheadKeyline
-    ..strokeJoin = StrokeJoin.round
-    ..color = const Color(0xD9000000)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
-
-  @override
-  Widget build(BuildContext context) => Text(
-    'SONUS',
-    textScaler: TextScaler.noScaling,
-    style: style.copyWith(foreground: _keyline),
-  );
-}
-
 /// Where a Song or Album cover draws its square artwork: the whole square
 /// [art] (in the cover's coordinates, possibly reaching past its edges) and
 /// how far its top and bottom edges dissolve into the blur behind where
@@ -2159,6 +2196,7 @@ class ArtworkFrame {
     required this.composition,
     this.fadeTop = 0,
     this.fadeBottom = 0,
+    this.footClear = 0,
   });
 
   /// The whole square artwork, never distorted.
@@ -2175,6 +2213,11 @@ class ArtworkFrame {
   /// edge lies on or past the band's edge).
   final double fadeTop;
   final double fadeBottom;
+
+  /// The length, in dp, of the artwork's foot left out of the drawing
+  /// under the text (0: none); the picture dissolves over [fadeBottom]
+  /// above it. See [MagazineCoverView.artworkFootShare].
+  final double footClear;
 
   /// The share of the artwork inside the band.
   double get visibleShare {
@@ -2207,6 +2250,10 @@ class ArtworkFrame {
 /// [MagazineCoverView.fallbackInkShare] of it, and its whole canvas sits at
 /// the band's foot (or, when the unmeasured analysis places its subject
 /// low, as high as that rule allows, so more of it clears the text).
+/// [footSlack] lets such an unmeasured canvas resting on the band's foot
+/// sit that much lower where its foot is left out (see
+/// [MagazineCoverView.artworkFootShare]): the Album's
+/// [MagazineCoverView.albumFootSlack].
 @visibleForTesting
 ArtworkFrame frameCoverArtwork({
   required double width,
@@ -2217,6 +2264,7 @@ ArtworkFrame frameCoverArtwork({
   required ArtworkComposition composition,
   required bool stacked,
   required double unit,
+  double footSlack = 0,
 }) {
   final w = width;
   final confident = framing.confident;
@@ -2258,24 +2306,23 @@ ArtworkFrame frameCoverArtwork({
   }
 
   // The whole artwork at full width.
-  Rect canvas() {
+  Rect canvas({double slack = 0}) {
     double top;
-    if (confident ||
-        framing.focusY >= MagazineCoverView.lowSubjectHint) {
+    if (confident || framing.focusY >= MagazineCoverView.lowSubjectHint) {
       top = clearLine - quiet * w;
     } else {
-      top = (band - w).clamp(
+      top = (band - w + slack).clamp(
         clearLine - quiet * w,
         clearLine - MagazineCoverView.canvasLeastInkShare * w,
       );
     }
-    // Unmeasured, it is never cropped; measured, its subject's clearance
-    // comes first and its foot may pass under the controls, but never its
-    // focus.
+    // Unmeasured, it is never cropped (but for [footSlack] of its foot,
+    // which is never drawn); measured, its subject's clearance comes first
+    // and its foot may pass under the controls, but never its focus.
     if (!stacked && band >= w) {
       top = math.min(
         top,
-        confident ? band - (framing.focusY + 0.05) * w : band - w,
+        confident ? band - (framing.focusY + 0.05) * w : band - w + slack,
       );
     }
     return Rect.fromLTWH(0, math.max(0.0, top), w, w);
@@ -2295,16 +2342,78 @@ ArtworkFrame frameCoverArtwork({
         ? ArtworkComposition.fullBleedCrop
         : ArtworkComposition.extendedCanvas;
   }
-  final rect = mode == ArtworkComposition.fullBleedCrop ? crop() : canvas();
+  // The artwork's foot (badges, logos) is left out where it shows on the
+  // cover and the picture's whole dissolve lies under the text, past the
+  // gradient's opaque edge: the open picture above the text is untouched.
+  final foot = w * MagazineCoverView.artworkFootShare;
+  bool clears(Rect r) =>
+      !stacked &&
+      r.bottom - r.height * MagazineCoverView.artworkFootShare < band - 0.5 &&
+      r.bottom -
+              r.height *
+                  (MagazineCoverView.artworkFootShare +
+                      MagazineCoverView.artworkFootRamp) >=
+          textTop;
+  var rect = mode == ArtworkComposition.fullBleedCrop ? crop() : canvas();
+  // An unmeasured whole artwork resting on the band's foot may sit
+  // [footSlack] lower, its foot passing under the controls only where that
+  // foot is left out anyway: nothing drawn is lost, and its top clears the
+  // masthead's letters by that much more.
+  if (footSlack > 0 && mode == ArtworkComposition.extendedCanvas) {
+    final lowered = canvas(slack: math.min(footSlack, foot));
+    if (lowered.top > rect.top && clears(lowered)) rect = lowered;
+  }
+  final fadeTop = rect.top > 0.5
+      ? (rect.top * 1.2).clamp(24 * unit, rect.height * 0.3)
+      : 0.0;
+  final clearsFoot = clears(rect);
   return ArtworkFrame(
     art: rect,
     band: Size(w, band),
     composition: mode,
-    fadeTop: rect.top > 0.5
-        ? (rect.top * 1.2).clamp(24 * unit, rect.height * 0.3)
+    fadeTop: fadeTop,
+    fadeBottom: clearsFoot
+        ? rect.height * MagazineCoverView.artworkFootRamp
+        : !stacked && rect.bottom < band - 0.5
+        ? rect.height * 0.18
         : 0,
-    fadeBottom: !stacked && rect.bottom < band - 0.5 ? rect.height * 0.18 : 0,
+    footClear: clearsFoot
+        ? rect.height * MagazineCoverView.artworkFootShare
+        : 0,
   );
+}
+
+/// The narrowest width at which [name], set in two lines at [style],
+/// still takes two lines - the balanced break - when the text column
+/// [maxWidth] would leave a single word alone on its second line; null
+/// otherwise (the column's own wrapping stands). The name itself is
+/// never changed: only the width it wraps in.
+@visibleForTesting
+double? balancedNameWidth(
+  String name,
+  TextStyle style,
+  double maxWidth,
+  TextScaler scaler,
+) {
+  final words = name.split(' ').where((w) => w.isNotEmpty).toList();
+  if (words.length < 3) return null;
+  double width(int from, int to) =>
+      _CoverPlan._width(words.sublist(from, to).join(' '), style, scaler);
+  if (width(0, words.length) <= maxWidth) return null;
+  // The column's greedy break, and whether it leaves an orphan.
+  var greedy = 0;
+  for (var k = 1; k < words.length; k++) {
+    if (width(0, k) <= maxWidth) greedy = k;
+  }
+  if (greedy != words.length - 1) return null;
+  double? best;
+  for (var k = 1; k < words.length; k++) {
+    final w = math.max(width(0, k), width(k, words.length));
+    if (w <= maxWidth && (best == null || w < best)) best = w;
+  }
+  if (best == null || best >= maxWidth - 0.5) return null;
+  // A hair of room: the paragraph measures as the painter does.
+  return math.min(maxWidth, best + 1);
 }
 
 /// A side cover line as short stacked rows, as on the concept board: words
