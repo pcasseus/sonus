@@ -1,0 +1,258 @@
+import 'package:flutter/material.dart';
+
+import '../../../../core/design/sonus_theme.dart';
+import '../../../charts/domain/models/chart_movement.dart';
+import '../../../charts/presentation/models/chart_week_label.dart';
+import '../../application/models/home_section_state.dart';
+import '../../application/models/hot100_bulletin.dart';
+import '../navigation/homecoming_actions.dart';
+import 'homecoming_section_copy.dart';
+import 'homecoming_section_frame.dart';
+
+/// 02 Hot 100 Bulletin: the Top 5 of the latest finalized Sonus Hot 100,
+/// expandable to the Top 10. Official ranks and stored facts only; a row
+/// opens the song's stats.
+class Hot100BulletinSection extends StatefulWidget {
+  const Hot100BulletinSection({
+    super.key,
+    required this.number,
+    required this.state,
+    required this.actions,
+    this.toLocal,
+  });
+
+  final int number;
+  final HomeSectionState<Hot100Bulletin> state;
+  final HomecomingActions actions;
+
+  /// Local wall-clock dates for the week label; the device zone if null.
+  final DateTime Function(DateTime instant)? toLocal;
+
+  @override
+  State<Hot100BulletinSection> createState() => _Hot100BulletinSectionState();
+}
+
+class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bulletin = widget.state.value;
+    final ready = widget.state.isReady && bulletin != null;
+    return HomecomingSectionFrame(
+      key: const ValueKey<String>('homecoming-section-bulletin'),
+      number: widget.number,
+      title: HomecomingSectionCopy.bulletinTitle,
+      caption: ready
+          ? HomecomingSectionCopy.bulletinCaption(
+              chartWeekLabel(
+                bulletin.weekStartUtc,
+                bulletin.weekEndUtc,
+                toLocal: widget.toLocal,
+              ),
+            )
+          : null,
+      child: !ready
+          ? HomecomingSectionNotice(
+              phase: widget.state.phase,
+              title: HomecomingSectionCopy.bulletinTitle,
+              empty: HomecomingSectionCopy.bulletinEmpty,
+              failed: HomecomingSectionCopy.bulletinFailed,
+              placeholderRows: 5,
+            )
+          : _board(context, bulletin),
+    );
+  }
+
+  Widget _board(BuildContext context, Hot100Bulletin bulletin) {
+    final colors = SonusTheme.of(context).colors;
+    final motion = SonusTheme.of(context).motion;
+    final rows = _expanded ? bulletin.topTen : bulletin.topFive;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AnimatedSize(
+          duration: motion.medium,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, row) in rows.indexed) ...[
+                if (i > 0) Divider(height: 1, color: colors.divider),
+                _BulletinRow(row: row, actions: widget.actions),
+              ],
+            ],
+          ),
+        ),
+        if (bulletin.canExpand) ...[
+          Divider(height: 1, color: colors.divider),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: MergeSemantics(
+              child: Semantics(
+                expanded: _expanded,
+                child: TextButton.icon(
+                  key: const ValueKey<String>('homecoming-bulletin-expand'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.textPrimary,
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  icon: Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                  ),
+                  label: Text(
+                    _expanded
+                        ? HomecomingSectionCopy.showTopFive
+                        : HomecomingSectionCopy.showTopTen,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _BulletinRow extends StatelessWidget {
+  const _BulletinRow({required this.row, required this.actions});
+
+  final Hot100BulletinRow row;
+  final HomecomingActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    final textTheme = Theme.of(context).textTheme;
+    final leader = row.rank == 1;
+    final display = HomecomingSectionType.displayScaler(context);
+    final movement = HomecomingSectionCopy.movement(
+      row.movement,
+      previous: row.previousRank,
+      rank: row.rank,
+    );
+    final spoken =
+        'Number ${row.rank}, ${row.title} by ${row.artistName}, '
+        '${HomecomingSectionCopy.movementSpoken(row.movement, previous: row.previousRank, rank: row.rank)}, '
+        '${HomecomingSectionCopy.streams(row.qualifiedStreams)}';
+    return Semantics(
+      button: true,
+      label: spoken,
+      hint: 'Opens the stats for ${row.title}',
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey<String>('homecoming-bulletin-${row.rank}'),
+        onTap: () =>
+            actions.openSong(context, songId: row.songId, title: row.title),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 50,
+                  child: Text(
+                    '${row.rank}',
+                    textScaler: display,
+                    style: HomecomingSectionType.rank.copyWith(
+                      fontSize: leader ? 38 : 30,
+                      color: leader ? colors.accentPrimary : colors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        row.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textScaler: leader ? display : null,
+                        style: leader
+                            ? HomecomingSectionType.leadFor(
+                                row.title,
+                                size: 20,
+                              ).copyWith(color: colors.textPrimary)
+                            : textTheme.titleSmall?.copyWith(
+                                color: colors.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        row.artistName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _MovementTag(text: movement, movement: row.movement),
+                    const SizedBox(height: 4),
+                    Text(
+                      HomecomingSectionCopy.streams(row.qualifiedStreams),
+                      style: textTheme.labelSmall?.copyWith(
+                        color: colors.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MovementTag extends StatelessWidget {
+  const _MovementTag({required this.text, required this.movement});
+
+  final String text;
+  final ChartMovement movement;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    final color = switch (movement) {
+      ChartMovement.up => colors.chartUp,
+      ChartMovement.down => colors.chartDown,
+      ChartMovement.newEntry => colors.chartNew,
+      ChartMovement.reentry => colors.chartReentry,
+      ChartMovement.same => colors.chartSteady,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        text.toUpperCase(),
+        style: HomecomingSectionType.caps.copyWith(
+          color: color,
+          fontSize: 10.5,
+          letterSpacing: 1,
+        ),
+      ),
+    );
+  }
+}
