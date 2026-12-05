@@ -36,6 +36,9 @@ abstract final class HomecomingSectionCopy {
   static const String bulletinFailed = 'The Hot 100 Bulletin could not load.';
 
   /// "Week of November 22–28, 2026 · Final".
+  /// Opens the Hot 100 tab on its default Songs chart (Phase 4, D-4).
+  static const String viewFullHot100 = 'View Full Hot 100';
+
   static String bulletinCaption(String weekLabel) =>
       'Week of $weekLabel · $bulletinFinal';
 
@@ -90,8 +93,17 @@ abstract final class HomecomingSectionCopy {
 
   static const String unavailable = 'Unavailable';
 
-  /// The momentum line: qualified streams in the last seven days.
+  /// The momentum line, short form for narrow space: qualified streams in
+  /// the last seven days.
   static String lastSevenDays(int count) => '$count in the last 7 days';
+
+  /// The momentum line when space permits, and always for screen readers:
+  /// "9 streams in the last 7 days".
+  static String lastSevenDaysStreams(int count) =>
+      '${streams(count)} in the last 7 days';
+
+  /// The featured song's play action (Phase 4, D-6).
+  static String playSong(String title) => 'Play $title';
 
   // ------------------------------------------------------ Music Headlines
   static const String headlinesTitle = 'Music Headlines';
@@ -107,8 +119,15 @@ abstract final class HomecomingSectionCopy {
   static const String coverFailed = "This month's cover could not load.";
 
   /// The page's last line: "Sonus · December 2026 issue".
-  static String colophon(MagazineMonth month) =>
-      'Sonus · ${_month(month)} ${month.year} issue';
+  static String colophon(MagazineMonth month) => 'Sonus · ${issueLabel(month)}';
+
+  /// The issue, as in the colophon and the sections' running heads:
+  /// "December 2026 issue".
+  static String issueLabel(MagazineMonth month) =>
+      '${_month(month)} ${month.year} issue';
+
+  /// The running head's masthead word.
+  static const String folioMasthead = 'Sonus';
 
   // ------------------------------------------------------------- shared
   static const String loading = 'Loading';

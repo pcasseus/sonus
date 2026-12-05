@@ -18,12 +18,16 @@ class MusicHeadlinesSection extends StatelessWidget {
   const MusicHeadlinesSection({
     super.key,
     required this.number,
+    this.issue,
     required this.state,
     required this.actions,
     required this.now,
   });
 
   final int number;
+
+  /// The issue for the running head ("December 2026 issue").
+  final String? issue;
   final HomeSectionState<List<HomeHeadline>> state;
   final HomecomingActions actions;
 
@@ -38,6 +42,7 @@ class MusicHeadlinesSection extends StatelessWidget {
     return HomecomingSectionFrame(
       key: const ValueKey<String>('homecoming-section-headlines'),
       number: number,
+      issue: issue,
       title: HomecomingSectionCopy.headlinesTitle,
       caption: HomecomingSectionCopy.headlinesCaption,
       child: !ready
@@ -52,12 +57,39 @@ class MusicHeadlinesSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _Lead(headline: headlines.first, actions: actions, now: now),
-                for (final headline in headlines.skip(1)) ...[
-                  Divider(height: 1, color: colors.divider),
+                if (headlines.length > 1) const _StoryBreak(),
+                for (final (i, headline) in headlines.skip(1).indexed) ...[
+                  if (i > 0) Divider(height: 1, color: colors.divider),
                   _Story(headline: headline, actions: actions, now: now),
                 ],
               ],
             ),
+    );
+  }
+}
+
+/// Between the lead story and the next ones: space and a light double
+/// hairline, so the lead reads as the front-page story.
+class _StoryBreak extends StatelessWidget {
+  const _StoryBreak();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    return Padding(
+      key: const ValueKey<String>('homecoming-headlines-break'),
+      padding: const EdgeInsets.only(top: 10, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 1,
+            color: colors.textSecondary.withValues(alpha: 0.55),
+          ),
+          const SizedBox(height: 2),
+          Container(height: 1, color: colors.divider),
+        ],
+      ),
     );
   }
 }
@@ -135,7 +167,7 @@ class _Lead extends StatelessWidget {
         borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
         onTap: () => actions.openStory(context, headline),
         child: Padding(
-          padding: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.only(bottom: 22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

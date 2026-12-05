@@ -8,9 +8,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
+import 'package:sonus_next/features/charts/presentation/controllers/charts_controller.dart';
+import 'package:sonus_next/features/charts/presentation/models/charts_presentation_mode.dart';
 import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
 import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_pager.dart';
 import 'package:sonus_next/features/homecoming/presentation/pages/homecoming_page.dart';
+import 'package:sonus_next/features/homecoming/presentation/sections/homecoming_section_copy.dart';
 import 'package:sonus_next/features/shell/application/controllers/app_shell_controller.dart';
 import 'package:sonus_next/features/shell/application/controllers/shell_home_coordination.dart';
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
@@ -83,6 +87,35 @@ Future<void> _scrollTo(WidgetTester tester, double offset) async {
   await tester.pump();
 }
 
+/// Records the Hot 100 page's own view controls; reads and changes no
+/// chart data.
+class _RecordingCharts implements ChartsController {
+  final List<String> calls = [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    final name = invocation.memberName.toString();
+    final member = name.substring(8, name.length - 2);
+    final argument = invocation.positionalArguments.isEmpty
+        ? ''
+        : ' ${invocation.positionalArguments.single}';
+    // The provider's own listener bookkeeping is not a chart call.
+    if (!member.endsWith('Listener')) calls.add('$member$argument');
+    return Future<void>.value();
+  }
+}
+
+Future<void> _jumpTo(WidgetTester tester, String key) async {
+  final position = _pagePosition(tester);
+  for (var step = 0; _key(key).evaluate().isEmpty; step++) {
+    if (step > 80) fail('never built: $key');
+    position.jumpTo(position.pixels + 300);
+    await tester.pump();
+  }
+  await tester.ensureVisible(_key(key));
+  await tester.pump();
+}
+
 /// A stand-in for the original Home: scrolls, never reports.
 class _OriginalHome extends StatelessWidget {
   const _OriginalHome();
@@ -106,6 +139,7 @@ void main() {
     bool magazine = true,
     bool accessibleNavigation = false,
     bool disableAnimations = false,
+    ChartsController? charts,
   }) async {
     setPhone(tester);
     controller = HomePageSources().controller();
@@ -121,19 +155,22 @@ void main() {
           ),
           child: child!,
         ),
-        home: AppShellPage(
-          pageBuilder: (destination) => destination == AppDestination.home
-              ? magazine
-                    ? ChangeNotifierProvider<HomecomingController?>.value(
-                        value: controller,
-                        child: HomecomingPage(
-                          actions: RecordingActions(),
-                          now: () => DateTime.utc(2026, 12, 4, 21),
-                          toLocal: (instant) => instant.toUtc(),
-                        ),
-                      )
-                    : const _OriginalHome()
-              : Center(child: Text(destination.name)),
+        home: ChangeNotifierProvider<ChartsController?>.value(
+          value: charts,
+          child: AppShellPage(
+            pageBuilder: (destination) => destination == AppDestination.home
+                ? magazine
+                      ? ChangeNotifierProvider<HomecomingController?>.value(
+                          value: controller,
+                          child: HomecomingPage(
+                            actions: RecordingActions(),
+                            now: () => DateTime.utc(2026, 12, 4, 21),
+                            toLocal: (instant) => instant.toUtc(),
+                          ),
+                        )
+                      : const _OriginalHome()
+                : Center(child: Text(destination.name)),
+          ),
         ),
       ),
     );
@@ -376,6 +413,56 @@ void main() {
       await tester.pumpAndSettle();
       expect(_shell(tester).currentDestination, AppDestination.hot100);
       expect(_transition(tester).settled, isTrue);
+    });
+  });
+
+  group('View Full Hot 100 (D-4)', () {
+    testWidgets('opens the existing Hot 100 tab on its default Songs chart '
+        "through the shell's tab navigation", (tester) async {
+      final charts = _RecordingCharts();
+      await pumpShell(tester, charts: charts);
+      await _jumpTo(tester, 'homecoming-bulletin-full-chart');
+      expect(find.text(HomecomingSectionCopy.viewFullHot100), findsOneWidget);
+      await tester.tap(_key('homecoming-bulletin-full-chart'));
+      await tester.pumpAndSettle();
+      expect(_shell(tester).currentDestination, AppDestination.hot100);
+      expect(find.text('hot100'), findsOneWidget);
+      final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+      expect(tabBar.controller!.index, AppDestination.hot100.index);
+      expect(charts.calls, [
+        'selectPresentationMode ${ChartsPresentationMode.charts}',
+        'showAllTime',
+        'selectBoard ${ChartBoard.top100}',
+        'selectChartType ${ChartType.songs}',
+      ]);
+      // Home's header is released on the way out.
+      expect(_collapse(tester).applied, 0);
+    });
+
+    testWidgets('is an accessible button with the approved words', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpShell(tester);
+      await _jumpTo(tester, 'homecoming-bulletin-full-chart');
+      final node = tester.getSemantics(_key('homecoming-bulletin-full-chart'));
+      expect(node.label, 'View Full Hot 100');
+      expect(node.flagsCollection.isButton, isTrue);
+      expect(
+        tester.getSize(_key('homecoming-bulletin-full-chart')).height,
+        greaterThanOrEqualTo(48),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('outside the app shell it is not offered', (tester) async {
+      final controller = HomePageSources().controller();
+      addTearDown(controller.dispose);
+      await controller.load();
+      await pumpHomecomingPage(tester, controller: controller);
+      await tester.pump();
+      await _jumpTo(tester, 'homecoming-bulletin-expand');
+      expect(_key('homecoming-bulletin-full-chart'), findsNothing);
     });
   });
 

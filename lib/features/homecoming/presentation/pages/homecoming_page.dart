@@ -272,6 +272,9 @@ class HomecomingPageState extends State<HomecomingPage> {
     final visible = c.layout.visible;
     final colors = SonusTheme.of(context).colors;
     final month = c.cover.value?.issue.month;
+    final issue = month == null
+        ? null
+        : HomecomingSectionCopy.issueLabel(month);
     return [
       const SliverToBoxAdapter(child: SizedBox(height: 20)),
       for (final (i, section) in visible.indexed) ...[
@@ -279,22 +282,26 @@ class HomecomingPageState extends State<HomecomingPage> {
           child: switch (section) {
             HomeSectionId.continueListening => ContinueListeningSection(
               number: i + 1,
+              issue: issue,
               state: c.continueListening,
               actions: widget.actions,
             ),
             HomeSectionId.hot100Bulletin => Hot100BulletinSection(
               number: i + 1,
+              issue: issue,
               state: c.bulletin,
               actions: widget.actions,
               toLocal: widget.toLocal,
             ),
             HomeSectionId.heavyRotation => HeavyRotationSection(
               number: i + 1,
+              issue: issue,
               state: c.heavyRotation,
               actions: widget.actions,
             ),
             HomeSectionId.headlines => MusicHeadlinesSection(
               number: i + 1,
+              issue: issue,
               state: c.headlines,
               actions: widget.actions,
               now: now,

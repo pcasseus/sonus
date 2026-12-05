@@ -12,6 +12,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sonus_next/features/shell/application/controllers/app_shell_controller.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/features/homecoming/application/models/continue_listening.dart';
 import 'package:sonus_next/features/homecoming/application/models/heavy_rotation.dart';
@@ -207,6 +208,9 @@ void main() {
         theme: homecomingTheme(themeId: setup.theme),
         insights: insights,
         captureKey: _captureKey,
+        // As in the app: a shell that can show the Hot 100 tab, so View
+        // Full Hot 100 is drawn.
+        shell: AppShellController()..attachNavigator((_) {}),
       );
       await _settleImages(tester);
 

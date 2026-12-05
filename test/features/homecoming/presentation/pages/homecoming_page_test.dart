@@ -100,7 +100,17 @@ void main() {
       await _scrollTo(tester, key);
       tops.add(_pageTop(tester, key));
       expect(
-        find.descendant(of: _key(key), matching: find.text('0${i + 1}')),
+        // The section number (italic Fraunces), not Heavy Rotation's
+        // upright index numerals.
+        find.descendant(
+          of: _key(key),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                w.data == '0${i + 1}' &&
+                w.style?.fontStyle == FontStyle.italic,
+          ),
+        ),
         findsOneWidget,
         reason: key,
       );

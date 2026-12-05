@@ -16,12 +16,16 @@ class Hot100BulletinSection extends StatefulWidget {
   const Hot100BulletinSection({
     super.key,
     required this.number,
+    this.issue,
     required this.state,
     required this.actions,
     this.toLocal,
   });
 
   final int number;
+
+  /// The issue for the running head ("December 2026 issue").
+  final String? issue;
   final HomeSectionState<Hot100Bulletin> state;
   final HomecomingActions actions;
 
@@ -42,6 +46,7 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
     return HomecomingSectionFrame(
       key: const ValueKey<String>('homecoming-section-bulletin'),
       number: widget.number,
+      issue: widget.issue,
       title: HomecomingSectionCopy.bulletinTitle,
       caption: ready
           ? HomecomingSectionCopy.bulletinCaption(
@@ -68,6 +73,7 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
     final colors = SonusTheme.of(context).colors;
     final motion = SonusTheme.of(context).motion;
     final rows = _expanded ? bulletin.topTen : bulletin.topFive;
+    final fullChart = widget.actions.canOpenFullHot100(context);
     final list = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -91,33 +97,52 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
             alignment: Alignment.topCenter,
             child: list,
           ),
-        if (bulletin.canExpand) ...[
+        if (bulletin.canExpand || fullChart) ...[
           Divider(height: 1, color: colors.divider),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: MergeSemantics(
-              child: Semantics(
-                expanded: _expanded,
-                child: TextButton.icon(
-                  key: const ValueKey<String>('homecoming-bulletin-expand'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: colors.textPrimary,
-                    minimumSize: const Size(48, 48),
-                  ),
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  icon: Icon(
-                    _expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                  ),
-                  label: Text(
-                    _expanded
-                        ? HomecomingSectionCopy.showTopFive
-                        : HomecomingSectionCopy.showTopTen,
+          // The two controls share a line when they fit (360 dp and up at
+          // normal text) and stack otherwise.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (bulletin.canExpand)
+                MergeSemantics(
+                  child: Semantics(
+                    expanded: _expanded,
+                    child: TextButton.icon(
+                      key: const ValueKey<String>('homecoming-bulletin-expand'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.textPrimary,
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () => setState(() => _expanded = !_expanded),
+                      icon: Icon(
+                        _expanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                      ),
+                      label: Text(
+                        _expanded
+                            ? HomecomingSectionCopy.showTopFive
+                            : HomecomingSectionCopy.showTopTen,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
+              if (fullChart)
+                TextButton.icon(
+                  key: const ValueKey<String>('homecoming-bulletin-full-chart'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.accentPrimary,
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: () => widget.actions.openFullHot100(context),
+                  // The arrow follows the words (and the reading direction).
+                  iconAlignment: IconAlignment.end,
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                  label: const Text(HomecomingSectionCopy.viewFullHot100),
+                ),
+            ],
           ),
         ],
       ],

@@ -57,6 +57,16 @@ abstract final class HomecomingSectionType {
     letterSpacing: -0.6,
   );
 
+  /// Heavy Rotation's index numeral ("02"): upright, tabular, in the app
+  /// font - an index, distinct from the charts' italic ranks.
+  static const TextStyle indexNumeral = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0.6,
+    height: 1.25,
+    fontFeatures: [ui.FontFeature.tabularFigures()],
+  );
+
   /// Small spaced capitals (captions, kickers, publishers).
   static const TextStyle caps = TextStyle(
     fontSize: 11.5,
@@ -93,6 +103,54 @@ abstract final class HomecomingSectionType {
         )
       : TextStyle(fontWeight: FontWeight.w700, fontSize: size, height: 1.22);
 
+  static const List<ui.FontVariation> _deckAxes = [
+    ui.FontVariation('wght', 420),
+    ui.FontVariation('opsz', 18),
+    ui.FontVariation('SOFT', 0),
+    ui.FontVariation('WONK', 0),
+  ];
+
+  /// A section's deck (its caption): restrained italic Fraunces in
+  /// sentence case, or the app font's italic when Fraunces lacks a
+  /// character. Secondary to the title; never decoration.
+  static TextStyle deckFor(String text) => frauncesCovers(text)
+      ? const TextStyle(
+          fontFamily: HomecomingType.fraunces,
+          fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w400,
+          fontVariations: _deckAxes,
+          fontSize: 15.5,
+          height: 1.3,
+        )
+      : const TextStyle(
+          fontStyle: FontStyle.italic,
+          fontSize: 14.5,
+          height: 1.3,
+        );
+
+  /// The running head above a section's rule: masthead word and issue.
+  static const TextStyle folio = TextStyle(
+    fontSize: 10,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 1.8,
+    height: 1.2,
+  );
+
+  /// The running head's masthead word, in the masthead's face.
+  static const TextStyle folioMasthead = TextStyle(
+    fontFamily: HomecomingType.fraunces,
+    fontWeight: FontWeight.w900,
+    fontVariations: HomecomingType.mastheadAxes,
+    fontSize: 12,
+    height: 1.2,
+    letterSpacing: 0.4,
+  );
+
+  /// Optional editorial decoration (running heads, ornaments, index play
+  /// glyphs) gives way first as text grows: shown only up to 1.3x.
+  static bool showsDecoration(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(1) <= 1.3;
+
   /// Display type grows with the person's text size, but more gently than
   /// body text so it never crowds a phone screen.
   static TextScaler displayScaler(BuildContext context) {
@@ -107,9 +165,10 @@ abstract final class HomecomingSpacing {
   static const double gutter = 20;
 }
 
-/// A numbered editorial section: a heavy rule, the number, the title and a
-/// caption, then the section's body. The title is a heading for screen
-/// readers; the number is decoration.
+/// A numbered editorial section: a running head (the issue), a heavy rule
+/// over a hairline, the number, the title and a deck, then the section's
+/// body. The title is a heading for screen readers; the number and the
+/// running head are decoration.
 class HomecomingSectionFrame extends StatelessWidget {
   const HomecomingSectionFrame({
     super.key,
@@ -118,7 +177,12 @@ class HomecomingSectionFrame extends StatelessWidget {
     required this.child,
     this.caption,
     this.trailing,
+    this.issue,
   });
+
+  /// The issue for the running head ("December 2026 issue"); none while the
+  /// cover is unknown. Dropped above 1.3x text.
+  final String? issue;
 
   /// 1-based position among the shown sections.
   final int number;
@@ -135,12 +199,46 @@ class HomecomingSectionFrame extends StatelessWidget {
     final colors = tokens.colors;
     final display = HomecomingSectionType.displayScaler(context);
     final caption = this.caption;
+    final issue = this.issue;
+    final decorated = HomecomingSectionType.showsDecoration(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: HomecomingSpacing.gutter),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (decorated && issue != null)
+            ExcludeSemantics(
+              child: Padding(
+                key: const ValueKey<String>('homecoming-section-folio'),
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      HomecomingSectionCopy.folioMasthead.toUpperCase(),
+                      style: HomecomingSectionType.folioMasthead.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        issue.toUpperCase(),
+                        textAlign: TextAlign.end,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: HomecomingSectionType.folio.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Container(height: 2, color: colors.textPrimary),
+          const SizedBox(height: 2),
+          Container(height: 1, color: colors.divider),
           const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -170,12 +268,12 @@ class HomecomingSectionFrame extends StatelessWidget {
                       ),
                     ),
                     if (caption != null) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Text(
-                        caption.toUpperCase(),
-                        style: HomecomingSectionType.caps.copyWith(
-                          color: colors.textSecondary,
-                        ),
+                        caption,
+                        style: HomecomingSectionType.deckFor(
+                          caption,
+                        ).copyWith(color: colors.textSecondary),
                       ),
                     ],
                   ],

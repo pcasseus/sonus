@@ -48,14 +48,18 @@ void main() {
       await pump(tester, HomeSectionState.ready(rotationSnapshot()));
       expect(find.text('Heavy Rotation'), findsOneWidget);
       expect(
-        find.text('YOUR MOST-STREAMED SONGS, DECEMBER SO FAR'),
+        find.text('Your most-streamed songs, December so far'),
         findsOneWidget,
       );
       for (var rank = 1; rank <= 10; rank++) {
         expect(find.byKey(ValueKey('homecoming-heavy-$rank')), findsOneWidget);
       }
       expect(find.text('31 streams'), findsOneWidget);
-      expect(find.text('9 in the last 7 days'), findsOneWidget);
+      // "streams" when it fits on one line, the short form otherwise.
+      expect(
+        find.textContaining(RegExp(r'^9 (streams )?in the last 7 days$')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('last month, labelled; no momentum line', (tester) async {
@@ -65,7 +69,7 @@ void main() {
           rotationSnapshot(basis: HeavyRotationBasis.previousMonthFallback),
         ),
       );
-      expect(find.text('YOUR MOST-STREAMED SONGS OF NOVEMBER'), findsOneWidget);
+      expect(find.text('Your most-streamed songs of November'), findsOneWidget);
       expect(find.textContaining('in the last 7 days'), findsNothing);
     });
 
@@ -161,8 +165,8 @@ void main() {
         HomeSectionState.ready(rotationSnapshot()),
       );
       final node = find.semantics.byLabel(
-        'Number 1, Glass Hour by Mira Solenne, 31 streams, 9 in the last 7 '
-        'days',
+        'Number 1, Glass Hour by Mira Solenne, 31 streams, 9 streams in the '
+        'last 7 days',
       );
       expect(node, findsOne);
       final data = node.evaluate().single.getSemanticsData();
@@ -238,7 +242,7 @@ void main() {
         tester.getTopLeft(find.text(stories[0].headline)).dy,
         lessThan(tester.getTopLeft(find.text(stories[1].headline)).dy),
       );
-      expect(find.text('FROM SONUS DAILY AND PULSEPOP'), findsOneWidget);
+      expect(find.text('From Sonus Daily and PulsePop'), findsOneWidget);
     });
 
     testWidgets('each story names its publisher, kicker and age', (

@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../charts/application/services/moment_chart_journey_service.dart';
+import '../../../charts/domain/models/chart_type.dart';
 import '../../../charts/presentation/controllers/charts_controller.dart';
 import '../../../charts/presentation/editorial/moment_editorial_desk.dart';
 import '../../../charts/presentation/editorial/moment_visuals.dart';
+import '../../../charts/presentation/models/charts_presentation_mode.dart';
 import '../../../charts/presentation/pages/moment_story_page.dart';
 import '../../../import/presentation/pages/imports_page.dart';
 import '../../../library/application/models/library_track.dart';
@@ -17,6 +19,8 @@ import '../../../library/presentation/pages/album_profile_page.dart';
 import '../../../library/presentation/pages/artist_profile_page.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
 import '../../../playlists/presentation/widgets/add_to_playlist_sheet.dart';
+import '../../../shell/application/controllers/app_shell_controller.dart';
+import '../../../shell/domain/models/app_destination.dart';
 import '../../../song_stats/presentation/song_stats_navigation.dart';
 import '../../application/models/continue_listening.dart';
 import '../../application/models/home_headline.dart';
@@ -248,6 +252,39 @@ class HomecomingActions {
       title: target.album.displayTitle,
       editionId: target.editionId,
     );
+  }
+
+  // ------------------------------------------- the full chart (D-4)
+
+  static AppShellController? _shellOf(BuildContext context) {
+    try {
+      return context.read<AppShellController?>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  /// Whether a shell can show the Hot 100 tab (in the app; not in a page
+  /// shown on its own).
+  bool canOpenFullHot100(BuildContext context) =>
+      _shellOf(context)?.canNavigate ?? false;
+
+  /// View Full Hot 100: the existing Hot 100 tab on its default Songs
+  /// chart, through the shell's own tab navigation. The chart view is reset
+  /// with the Hot 100 page's own controls (Charts, not Moments; the default
+  /// week view; the Top 100 board; Songs); no chart data changes.
+  void openFullHot100(BuildContext context) {
+    final shell = _shellOf(context);
+    if (shell == null) return;
+    final charts = _chartsOf(context);
+    if (charts != null) {
+      charts
+        ..selectPresentationMode(ChartsPresentationMode.charts)
+        ..showAllTime();
+      unawaited(charts.selectBoard(ChartBoard.top100));
+      unawaited(charts.selectChartType(ChartType.songs));
+    }
+    shell.requestDestination(AppDestination.hot100);
   }
 
   static ChartsController? _chartsOf(BuildContext context) {

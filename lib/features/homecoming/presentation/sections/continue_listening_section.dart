@@ -17,11 +17,15 @@ class ContinueListeningSection extends StatelessWidget {
   const ContinueListeningSection({
     super.key,
     required this.number,
+    this.issue,
     required this.state,
     required this.actions,
   });
 
   final int number;
+
+  /// The issue for the running head ("December 2026 issue").
+  final String? issue;
   final HomeSectionState<ContinueListeningSnapshot> state;
   final HomecomingActions actions;
 
@@ -31,6 +35,7 @@ class ContinueListeningSection extends StatelessWidget {
     return HomecomingSectionFrame(
       key: const ValueKey<String>('homecoming-section-continue'),
       number: number,
+      issue: issue,
       title: HomecomingSectionCopy.continueTitle,
       caption: HomecomingSectionCopy.continueCaption,
       child: !state.isReady || snapshot == null

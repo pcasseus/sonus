@@ -62,7 +62,7 @@ void main() {
     ) async {
       await pump(tester, HomeSectionState.ready(continueSnapshot()));
       expect(find.text('Continue Listening'), findsOneWidget);
-      expect(find.text('PICK UP WHERE YOU LEFT OFF'), findsOneWidget);
+      expect(find.text('Pick up where you left off'), findsOneWidget);
       expect(find.text('RESUME'), findsOneWidget);
       expect(find.text('Glass Hour'), findsOneWidget);
       expect(find.text('1:42 of 3:32'), findsOneWidget);
@@ -203,7 +203,7 @@ void main() {
     ) async {
       await pump(tester, HomeSectionState.ready(_bulletin()));
       expect(find.text('Hot 100 Bulletin'), findsOneWidget);
-      expect(find.text('WEEK OF NOVEMBER 22–28, 2026 · FINAL'), findsOneWidget);
+      expect(find.text('Week of November 22–28, 2026 · Final'), findsOneWidget);
       for (var rank = 1; rank <= 5; rank++) {
         expect(
           find.byKey(ValueKey('homecoming-bulletin-$rank')),
