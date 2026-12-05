@@ -41,6 +41,48 @@ class ArtworkRegion {
       'detail ${detail.toStringAsFixed(3)}';
 }
 
+/// Where a release's artwork can be framed (App Update 1.4 adaptive
+/// framing): read from the same small copy as the rest of the analysis,
+/// once per artwork, and never used to crop or alter the artwork - only to
+/// size and place it whole.
+///
+/// All values are shares of the artwork (0 = top or left, 1 = bottom or
+/// right). When [confident] is false the layout must ignore the rest and
+/// use its safe, centred, uncropped framing.
+class ArtworkFraming {
+  const ArtworkFraming({
+    required this.quietTop,
+    required this.focusX,
+    required this.focusY,
+    required this.confident,
+  });
+
+  /// Nothing measured: frame safely.
+  static const ArtworkFraming unknown = ArtworkFraming(
+    quietTop: 0,
+    focusX: 0.5,
+    focusY: 0.5,
+    confident: false,
+  );
+
+  /// How much of the artwork's height, from the top, is quiet enough
+  /// (plain, low detail, no subject) to sit under the SONUS masthead.
+  final double quietTop;
+
+  /// The artwork's visual centre: where its subject is.
+  final double focusX;
+  final double focusY;
+
+  /// Whether the measurement can be trusted.
+  final bool confident;
+
+  @override
+  String toString() =>
+      'quietTop ${quietTop.toStringAsFixed(2)} focus '
+      '${focusX.toStringAsFixed(2)},${focusY.toStringAsFixed(2)}'
+      '${confident ? '' : ' (not confident)'}';
+}
+
 /// Measurements of a cover's artwork, read once per file. The artwork is
 /// only measured, never changed.
 class CoverArtworkAnalysis {
@@ -49,7 +91,11 @@ class CoverArtworkAnalysis {
     required this.leftSide,
     required this.rightSide,
     required this.baseColor,
+    this.framing = ArtworkFraming.unknown,
   });
+
+  /// Where the artwork can be framed (adaptive framing).
+  final ArtworkFraming framing;
 
   /// Where the masthead sits: the top of the artwork.
   final ArtworkRegion mastheadBand;
