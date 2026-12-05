@@ -47,11 +47,18 @@ class _Device {
   final double textScale;
 }
 
-/// The S26 Ultra's cover inside the Home page (1080×2340 at 2.8125), the
-/// narrowest supported cover, and the S26 cover at text size 2.0.
-const _s26 = _Device('S26 384×504', Size(384, 504), 2.8125);
+/// The S26 Ultra's cover slot inside the Home page (1080×2340 at 2.8125):
+/// 502 dp measured on the phone (2026-12-05 calibration), of which the
+/// pager's control strip takes 56 dp whenever the issue has more than one
+/// cover - as it always does on the phone. Also the narrowest supported
+/// cover, and the S26 cover at text size 2.0.
+const _s26 = _Device('S26 384×502', Size(384, 502), 2.8125);
 const _narrow = _Device('320×420', Size(320, 420), 2.0);
-const _s26Text = _Device('S26 text 2.0', Size(384, 504), 2.8125, 2.0);
+const _s26Text = _Device('S26 text 2.0', Size(384, 502), 2.8125, 2.0);
+
+/// Set SONUS_LAB_SINGLE=true to draw a cover alone (no control strip), as
+/// the lab did before the device calibration; never what the phone shows.
+const bool _single = bool.fromEnvironment('SONUS_LAB_SINGLE');
 
 class _Case {
   _Case(Map<String, Object?> json, String folder)
@@ -115,6 +122,20 @@ class _Case {
       artworkPath: art,
     ),
   };
+}
+
+int _pageFor(_Case c) => switch (c.kind) {
+  'artist' => 0,
+  'song' => 1,
+  _ => 2,
+};
+
+/// Artist, Song and Album, with the case's own cover in its place; the
+/// other two are artwork-less stand-ins that are never on screen.
+List<MagazineCover> _issueFor(_Case c) {
+  final covers = <MagazineCover>[artistCover(), songCover(), albumCover()];
+  covers[_pageFor(c)] = c.cover;
+  return covers;
 }
 
 Future<void> _decode(ImageProvider provider) {
@@ -202,7 +223,11 @@ void main() {
                 child: Material(
                   type: MaterialType.transparency,
                   child: MagazineCoverPager(
-                    issue: issueOf([c.cover]),
+                    // The case's cover on its own page of a three-cover
+                    // issue, so the control strip is reserved as on the
+                    // phone (the pager drops it for a single cover).
+                    issue: issueOf(_single ? [c.cover] : _issueFor(c)),
+                    initialPage: _single ? 0 : _pageFor(c),
                     insights: insights,
                     onImportMusic: () {},
                     onShuffleLibrary: () {},
@@ -296,4 +321,12 @@ void main() {
   testWidgets('real artwork: Album cases', skip: skip != null, (tester) async {
     await boardFor(tester, 'albums', 'Album cover, real artwork and titles');
   });
+
+  testWidgets(
+    'real artwork: the three covers as the phone shows them now',
+    skip: skip != null,
+    (tester) async {
+      await boardFor(tester, 'device', 'Artist · Song · Album, phone data');
+    },
+  );
 }
