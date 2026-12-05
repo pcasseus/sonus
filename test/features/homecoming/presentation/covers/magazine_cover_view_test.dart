@@ -514,6 +514,17 @@ void main() {
             expect(art.top, moreOrLessEquals(setDown, epsilon: 0.5));
           }
           expect(art.top, inInclusiveRange(0, setDown + 0.5), reason: where);
+          // Face clearance (the Song's eye line): the masthead's box covers
+          // at most about the picture's top quarter (its letters' ink about
+          // the top sixth), where a subject's hair or sky sits, not the eyes.
+          // Only a crowded short cover lifts its picture under more of it.
+          if (size.height >= 572 || art.top >= setDown - 0.5) {
+            expect(
+              m.bottom - art.top,
+              lessThan(art.height * 0.28),
+              reason: where,
+            );
+          }
           // A real picture, not a thumbnail: on the S26 about two thirds of
           // the cover's width.
           expect(
@@ -543,6 +554,18 @@ void main() {
               tester.getRect(find.text(copy.stats.first.value)).top <
               art.bottom;
           expect(beside || size.height < 572, isTrue, reason: where);
+          // The headline heads the column as its cover line, when it fits.
+          final headline = tester.getRect(
+            find.text(copy.editorial!.displayText),
+          );
+          if (headline.right < art.left) {
+            expect(headline.top, greaterThan(m.bottom), reason: where);
+            expect(
+              headline.bottom,
+              lessThan(tester.getRect(find.text(copy.stats.first.value)).top),
+              reason: where,
+            );
+          }
           for (final stat in copy.stats.where((_) => beside)) {
             final rect = tester.getRect(find.text(stat.value));
             expect(rect.right, lessThan(art.left), reason: '$where $stat');
@@ -598,6 +621,68 @@ void main() {
           }
         }
       }
+    });
+
+    testWidgets('on the S26 a song with two figures carries its headline '
+        'and figures beside a square of about 270 dp', (tester) async {
+      const size = Size(384, 572);
+      for (final title in titles) {
+        final copy = _copy(
+          songCover(
+            title: title,
+            peak: null,
+            weeksAtOne: 0,
+            artworkPath: 'Z:/s.png',
+          ),
+        );
+        final layout = await _pump(
+          tester,
+          copy,
+          size: size,
+          artworkPath: 'Z:/s.png',
+        );
+        expect(layout.nameEllipsized, isFalse, reason: title);
+        final art = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
+        expect(art.width, greaterThanOrEqualTo(255), reason: title);
+        final headline = tester.getRect(find.text(copy.editorial!.displayText));
+        expect(headline.right, lessThan(art.left), reason: title);
+        for (final stat in copy.stats) {
+          expect(
+            tester.getRect(find.text(stat.value)).right,
+            lessThan(art.left),
+            reason: '$title $stat',
+          );
+        }
+        // The lower block: kicker, title and byline, under the picture.
+        expect(
+          tester.getRect(find.text(copy.byline!)).bottom,
+          lessThanOrEqualTo(size.height - 56),
+        );
+      }
+    });
+
+    testWidgets('the masthead stays solid over the artwork, darkened only '
+        'around its letters', (tester) async {
+      final layout = await _pump(
+        tester,
+        _copy(songCover(artworkPath: 'Z:/s.png')),
+        artworkPath: 'Z:/s.png',
+        size: const Size(384, 572),
+      );
+      expect(layout.masthead, MastheadTreatment.overlaid);
+      final outline = find.descendant(
+        of: find.ancestor(
+          of: find.text('SONUS'),
+          matching: find.byType(FittedBox),
+        ),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is RichText &&
+              w.text.toPlainText() == 'SONUS' &&
+              w.text.style?.foreground?.style == PaintingStyle.stroke,
+        ),
+      );
+      expect(outline, findsOneWidget);
     });
 
     testWidgets('the side line never stands on the artwork', (tester) async {
