@@ -281,6 +281,7 @@ class _SectionRow extends StatelessWidget {
         style: TextButton.styleFrom(
           foregroundColor: colors.textPrimary,
           minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
         ),
         onPressed: onPressed,
         icon: Icon(icon, size: 20),
@@ -344,9 +345,10 @@ class _SectionRow extends StatelessWidget {
             ],
           ),
           Padding(
-            padding: const EdgeInsetsDirectional.only(start: 48, bottom: 4),
+            // Under the name; the two share a line down to 320 dp.
+            padding: const EdgeInsetsDirectional.only(start: 40, bottom: 4),
             child: Wrap(
-              spacing: 4,
+              spacing: 0,
               children: [
                 move(
                   label: HomecomingSectionCopy.moveUp,
