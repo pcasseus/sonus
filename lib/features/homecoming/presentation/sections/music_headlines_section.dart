@@ -10,10 +10,16 @@ import '../../application/models/home_section_state.dart';
 import '../navigation/homecoming_actions.dart';
 import 'homecoming_section_copy.dart';
 import 'homecoming_section_frame.dart';
+import 'music_headline_qualifier.dart';
 
 /// 04 Music Headlines (D8): the newest Sonus Daily and PulsePop stories,
 /// exactly as published in the Hot 100 Moments feed, as a front page: a
 /// lead story, then the next ones. A story opens the Moments story page.
+///
+/// App Update 1.4: only the newest story of each continuing #1 streak is
+/// listed (HomeHeadlinesAdapter); the deck names only the publishers of
+/// the stories shown; and each story's dateline says which chart its claim
+/// is on (MusicHeadlineQualifier). The stories themselves are untouched.
 class MusicHeadlinesSection extends StatelessWidget {
   const MusicHeadlinesSection({
     super.key,
@@ -22,6 +28,7 @@ class MusicHeadlinesSection extends StatelessWidget {
     required this.state,
     required this.actions,
     required this.now,
+    this.toLocal,
   });
 
   final int number;
@@ -34,6 +41,10 @@ class MusicHeadlinesSection extends StatelessWidget {
   /// For each story's age.
   final DateTime now;
 
+  /// Places a weekly story's chart week in local time (device local time
+  /// when null), as the Hot 100 Bulletin does.
+  final DateTime Function(DateTime instant)? toLocal;
+
   @override
   Widget build(BuildContext context) {
     final headlines = state.value;
@@ -44,7 +55,16 @@ class MusicHeadlinesSection extends StatelessWidget {
       number: number,
       issue: issue,
       title: HomecomingSectionCopy.headlinesTitle,
-      caption: HomecomingSectionCopy.headlinesCaption,
+      caption: ready
+          ? HomecomingSectionCopy.headlinesCaptionFor(
+              sonusDaily: headlines.any(
+                (h) => h.publisher == MomentPublisher.sonusDaily,
+              ),
+              pulsePop: headlines.any(
+                (h) => h.publisher == MomentPublisher.pulsePop,
+              ),
+            )
+          : HomecomingSectionCopy.headlinesCaption,
       child: !ready
           ? HomecomingSectionNotice(
               phase: state.phase,
@@ -56,11 +76,21 @@ class MusicHeadlinesSection extends StatelessWidget {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _Lead(headline: headlines.first, actions: actions, now: now),
+                _Lead(
+                  headline: headlines.first,
+                  actions: actions,
+                  now: now,
+                  toLocal: toLocal,
+                ),
                 if (headlines.length > 1) const _StoryBreak(),
                 for (final (i, headline) in headlines.skip(1).indexed) ...[
                   if (i > 0) Divider(height: 1, color: colors.divider),
-                  _Story(headline: headline, actions: actions, now: now),
+                  _Story(
+                    headline: headline,
+                    actions: actions,
+                    now: now,
+                    toLocal: toLocal,
+                  ),
                 ],
               ],
             ),
@@ -102,16 +132,31 @@ Color _publisherColor(BuildContext context, MomentPublisher publisher) {
   };
 }
 
-String _spoken(HomeHeadline headline, DateTime now) =>
-    '${headline.publisher.label}, ${momentAgeSpoken(headline.occurredAt, now)}. '
-    '${headline.kicker}. ${headline.headline}';
+typedef _ToLocal = DateTime Function(DateTime instant)?;
 
-/// The publisher, the kicker and the age, in small capitals.
+String? _qualifier(HomeHeadline headline, _ToLocal toLocal) =>
+    MusicHeadlineQualifier.of(headline.story, toLocal: toLocal);
+
+String _spoken(HomeHeadline headline, DateTime now, _ToLocal toLocal) {
+  final qualifier = _qualifier(headline, toLocal);
+  return '${headline.publisher.label}, '
+      '${momentAgeSpoken(headline.occurredAt, now)}. '
+      '${headline.kicker}. ${qualifier == null ? '' : '$qualifier. '}'
+      '${headline.headline}';
+}
+
+/// The publisher, the kicker, which chart the claim is on, and the age, in
+/// small capitals.
 class _Dateline extends StatelessWidget {
-  const _Dateline({required this.headline, required this.now});
+  const _Dateline({
+    required this.headline,
+    required this.now,
+    required this.toLocal,
+  });
 
   final HomeHeadline headline;
   final DateTime now;
+  final _ToLocal toLocal;
 
   @override
   Widget build(BuildContext context) {
@@ -130,6 +175,11 @@ class _Dateline extends StatelessWidget {
             text: '  ·  ${headline.kicker.toUpperCase()}',
             style: caps.copyWith(color: colors.textPrimary),
           ),
+          if (_qualifier(headline, toLocal) case final qualifier?)
+            TextSpan(
+              text: '  ·  ${qualifier.toUpperCase()}',
+              style: caps.copyWith(color: colors.textPrimary),
+            ),
           TextSpan(
             text: '  ·  ${momentAge(headline.occurredAt, now).toUpperCase()}',
             style: caps.copyWith(color: colors.textSecondary),
@@ -145,11 +195,13 @@ class _Lead extends StatelessWidget {
     required this.headline,
     required this.actions,
     required this.now,
+    required this.toLocal,
   });
 
   final HomeHeadline headline;
   final HomecomingActions actions;
   final DateTime now;
+  final _ToLocal toLocal;
 
   @override
   Widget build(BuildContext context) {
@@ -159,7 +211,7 @@ class _Lead extends StatelessWidget {
     final path = image.path?.trim();
     return Semantics(
       button: true,
-      label: _spoken(headline, now),
+      label: _spoken(headline, now, toLocal),
       hint: 'Opens the story',
       excludeSemantics: true,
       child: InkWell(
@@ -171,7 +223,7 @@ class _Lead extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Dateline(headline: headline, now: now),
+              _Dateline(headline: headline, now: now, toLocal: toLocal),
               const SizedBox(height: 10),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -208,18 +260,20 @@ class _Story extends StatelessWidget {
     required this.headline,
     required this.actions,
     required this.now,
+    required this.toLocal,
   });
 
   final HomeHeadline headline;
   final HomecomingActions actions;
   final DateTime now;
+  final _ToLocal toLocal;
 
   @override
   Widget build(BuildContext context) {
     final colors = SonusTheme.of(context).colors;
     return Semantics(
       button: true,
-      label: _spoken(headline, now),
+      label: _spoken(headline, now, toLocal),
       hint: 'Opens the story',
       excludeSemantics: true,
       child: InkWell(
@@ -232,7 +286,7 @@ class _Story extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Dateline(headline: headline, now: now),
+                _Dateline(headline: headline, now: now, toLocal: toLocal),
                 const SizedBox(height: 6),
                 Text(
                   headline.headline,

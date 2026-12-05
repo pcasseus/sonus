@@ -306,6 +306,7 @@ class HomecomingPageState extends State<HomecomingPage> {
               state: c.headlines,
               actions: widget.actions,
               now: now,
+              toLocal: widget.toLocal,
             ),
           },
         ),

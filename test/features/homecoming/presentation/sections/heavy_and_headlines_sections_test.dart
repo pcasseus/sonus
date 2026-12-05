@@ -217,6 +217,7 @@ void main() {
           state: state,
           actions: actions,
           now: DateTime.utc(2026, 12, 4, 21),
+          toLocal: (instant) => instant,
         ),
         size: size,
         textScale: textScale,
@@ -240,16 +241,25 @@ void main() {
       expect(find.text('From Sonus Daily and PulsePop'), findsOneWidget);
     });
 
-    testWidgets('each story names its publisher, kicker and age', (
+    testWidgets('each story names its publisher, kicker, chart week and age', (
       tester,
     ) async {
       await pump(tester, HomeSectionState.ready(_headlines()));
+      // The fixture's stories are weekly (finalized) ones: App Update 1.4
+      // names the chart week beside the kicker.
       expect(
-        find.text('SONUS DAILY  ·  SONUS HOT 100  ·  12H', findRichText: true),
+        find.text(
+          'SONUS DAILY  ·  SONUS HOT 100  ·  WEEK OF DECEMBER 4–10, 2026  ·  '
+          '12H',
+          findRichText: true,
+        ),
         findsOneWidget,
       );
       expect(
-        find.text('PULSEPOP  ·  BIGGEST CLIMB  ·  1D', findRichText: true),
+        find.text(
+          'PULSEPOP  ·  BIGGEST CLIMB  ·  WEEK OF DECEMBER 3–9, 2026  ·  1D',
+          findRichText: true,
+        ),
         findsOneWidget,
       );
     });
@@ -261,15 +271,14 @@ void main() {
       expect(actions.log, ['story m-4', 'story m-2']);
     });
 
-    testWidgets('semantics: publisher, age, kicker and headline, once', (
-      tester,
-    ) async {
+    testWidgets('semantics: publisher, age, kicker, chart week and headline, '
+        'once', (tester) async {
       final semantics = tester.ensureSemantics();
       await pump(tester, HomeSectionState.ready(_headlines()));
       expect(
         find.semantics.byLabel(
-          'PulsePop, 1 day ago. BIGGEST CLIMB. Okoye\'s "Paper Satellites" '
-          'climbs 9 spots to #3.',
+          'PulsePop, 1 day ago. BIGGEST CLIMB. Week of December 3–9, 2026. '
+          'Okoye\'s "Paper Satellites" climbs 9 spots to #3.',
         ),
         findsOne,
       );

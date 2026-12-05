@@ -1,5 +1,6 @@
 import '../../../charts/presentation/editorial/moment_editorial_desk.dart';
 import '../models/home_headline.dart';
+import 'home_headline_streaks.dart';
 
 /// Maps the shared, already composed Moments story list to Home headlines
 /// (D8). Pure: it takes stories it is given, in their order, with their
@@ -10,7 +11,9 @@ abstract final class HomeHeadlinesAdapter {
   static const int defaultLimit = 3;
 
   /// The first [limit] stories of [stories] (newest first, as the shared
-  /// feed orders them).
+  /// feed orders them), showing only the newest story of each continuing
+  /// #1 streak ([HomeHeadlineStreaks]); the stories after it fill the
+  /// places the skipped ones would have taken. [stories] is never changed.
   static List<HomeHeadline> headlines(
     List<MomentStory> stories, {
     int limit = defaultLimit,
@@ -19,7 +22,10 @@ abstract final class HomeHeadlinesAdapter {
       throw ArgumentError.value(limit, 'limit', 'Must be greater than zero.');
     }
     return List.unmodifiable([
-      for (final story in stories.take(limit)) HomeHeadline(story: story),
+      for (final story in HomeHeadlineStreaks.latestOfEachStreak(
+        stories,
+      ).take(limit))
+        HomeHeadline(story: story),
     ]);
   }
 }
