@@ -698,6 +698,47 @@ void main() {
         expect(raised.art.top, moreOrLessEquals(111 - 0.2 * 384, epsilon: 0.01));
         expect(raised.visibleShare, closeTo(1, 1e-9));
       });
+
+      test("the artwork's foot (a Parental Advisory badge) is left out only "
+          'under the text, never above it; the picture is not moved', () {
+        ArtworkFrame frame({
+          double band = 446,
+          double textTop = 249,
+          bool stacked = false,
+        }) => frameCoverArtwork(
+          width: 384,
+          band: band,
+          clearLine: 111,
+          textTop: textTop,
+          framing: ArtworkFraming.unknown,
+          composition: ArtworkComposition.adaptive,
+          stacked: stacked,
+          unit: 384 / 393,
+        );
+        const foot = MagazineCoverView.artworkFootShare;
+        const ramp = MagazineCoverView.artworkFootRamp;
+        for (final band in [446.0, 516.0]) {
+          final f = frame(band: band);
+          final where = 'band $band';
+          // The phone's covers: the badge's band is left out, the dissolve
+          // starting below the text's top.
+          expect(f.footClear, moreOrLessEquals(foot * 384), reason: where);
+          expect(f.fadeBottom, moreOrLessEquals(ramp * 384), reason: where);
+          expect(
+            f.art.bottom - f.footClear - f.fadeBottom,
+            greaterThanOrEqualTo(249),
+            reason: where,
+          );
+        }
+        // The same picture, placed exactly as before.
+        expect(frame().art, const Rect.fromLTWH(0, 62, 384, 384));
+        // Text that starts low, with the foot in the open picture: drawn.
+        final open = frame(textTop: 420);
+        expect(open.footClear, 0);
+        expect(open.fadeBottom, 0);
+        // A stacked cover keeps its own lower edge.
+        expect(frame(band: 300, textTop: 300, stacked: true).footClear, 0);
+      });
     });
 
     testWidgets('Album A7: the figures share one row over the gradient, the '

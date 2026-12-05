@@ -243,6 +243,19 @@ class MagazineCoverView extends StatefulWidget {
   /// lies on it.
   static const double familySquareTopShare = 0.35;
 
+  /// The lowest share of a Song's or Album's square artwork, where
+  /// releases carry their Parental Advisory badge and logos (on the
+  /// owner's covers from 0.89 of the height down). Where it lies under the
+  /// text's gradient on a full-bleed cover, that share of the picture is
+  /// left out of the drawing (the artwork itself is never changed), so a
+  /// badge does not show through the gradient beside the text
+  /// (2026-12-05). The picture dissolves over [artworkFootRamp] above it.
+  static const double artworkFootShare = 0.13;
+
+  /// How much of the artwork's height, above [artworkFootShare], the
+  /// picture takes to dissolve.
+  static const double artworkFootRamp = 0.06;
+
   /// The faint glow under the solid SONUS letters over the Song's and the
   /// Album's artwork, in the 200 pt masthead's own units (it is fitted down
   /// about 2.6 times): wide and low, so the letters keep a little depth
@@ -1860,13 +1873,42 @@ class _CoverCanvas extends StatelessWidget {
     final rect = frame.art;
     final fadeTop = frame.fadeTop;
     final fadeBottom = frame.fadeBottom;
+    final footClear = frame.footClear;
     final cropped = rect.width > rect.height + 0.5 || rect.left < -0.5;
     Widget picture = _Artwork(
       path: path,
       fit: cropped ? BoxFit.cover : BoxFit.contain,
       fallback: const SizedBox.shrink(),
     );
-    if (fadeTop > 0 || fadeBottom > 0) {
+    if (footClear > 0) {
+      // The picture's foot is left out under the text (see
+      // [MagazineCoverView.artworkFootShare]).
+      final h = rect.height;
+      picture = RepaintBoundary(
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              fadeTop > 0 ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
+              const Color(0xFFFFFFFF),
+              const Color(0xFFFFFFFF),
+              const Color(0x00FFFFFF),
+              const Color(0x00FFFFFF),
+            ],
+            stops: [
+              0,
+              (fadeTop / h).clamp(0.0, 0.5),
+              (1 - (fadeBottom + footClear) / h).clamp(0.5, 1.0),
+              (1 - footClear / h).clamp(0.5, 1.0),
+              1,
+            ],
+          ).createShader(bounds),
+          child: picture,
+        ),
+      );
+    } else if (fadeTop > 0 || fadeBottom > 0) {
       final h = rect.height;
       picture = RepaintBoundary(
         child: ShaderMask(
@@ -2130,6 +2172,7 @@ class ArtworkFrame {
     required this.composition,
     this.fadeTop = 0,
     this.fadeBottom = 0,
+    this.footClear = 0,
   });
 
   /// The whole square artwork, never distorted.
@@ -2146,6 +2189,11 @@ class ArtworkFrame {
   /// edge lies on or past the band's edge).
   final double fadeTop;
   final double fadeBottom;
+
+  /// The length, in dp, of the artwork's foot left out of the drawing
+  /// under the text (0: none); the picture dissolves over [fadeBottom]
+  /// above it. See [MagazineCoverView.artworkFootShare].
+  final double footClear;
 
   /// The share of the artwork inside the band.
   double get visibleShare {
@@ -2267,14 +2315,29 @@ ArtworkFrame frameCoverArtwork({
         : ArtworkComposition.extendedCanvas;
   }
   final rect = mode == ArtworkComposition.fullBleedCrop ? crop() : canvas();
+  final fadeTop = rect.top > 0.5
+      ? (rect.top * 1.2).clamp(24 * unit, rect.height * 0.3)
+      : 0.0;
+  // The artwork's foot (badges, logos) is left out where it shows on the
+  // cover and the picture's whole dissolve lies under the text, past the
+  // gradient's opaque edge: the open picture above the text is untouched.
+  final foot = rect.height * MagazineCoverView.artworkFootShare;
+  final ramp = rect.height * MagazineCoverView.artworkFootRamp;
+  final clearsFoot =
+      !stacked &&
+      rect.bottom - foot < band - 0.5 &&
+      rect.bottom - foot - ramp >= textTop;
   return ArtworkFrame(
     art: rect,
     band: Size(w, band),
     composition: mode,
-    fadeTop: rect.top > 0.5
-        ? (rect.top * 1.2).clamp(24 * unit, rect.height * 0.3)
+    fadeTop: fadeTop,
+    fadeBottom: clearsFoot
+        ? ramp
+        : !stacked && rect.bottom < band - 0.5
+        ? rect.height * 0.18
         : 0,
-    fadeBottom: !stacked && rect.bottom < band - 0.5 ? rect.height * 0.18 : 0,
+    footClear: clearsFoot ? foot : 0,
   );
 }
 

@@ -298,6 +298,7 @@ void main() {
     tester.view.devicePixelRatio = device.ratio;
     addTearDown(tester.view.reset);
     final art = c.art;
+    CoverArtworkAnalysis? analysis;
     // Measure and decode in real time, before any cover asks: work started
     // under the fake clock would never finish here.
     if (art != null) {
@@ -307,7 +308,7 @@ void main() {
             : ((device.size.width / device.size.height).clamp(0.0, 1.0) * 20)
                       .round() /
                   20;
-        await insights.analyse(art, visibleWidth: visible);
+        analysis = await insights.analyse(art, visibleWidth: visible);
         await _decode(
           MagazineCoverView.artworkProviderFor(art, device.size, device.ratio),
         );
@@ -372,7 +373,8 @@ void main() {
                 '${artRect.top.toStringAsFixed(1)} '
                 '${artRect.width.toStringAsFixed(1)}×'
                 '${artRect.height.toStringAsFixed(1)}'}'
-      '${kicker.evaluate().isEmpty ? '' : '; text from ${tester.getRect(kicker.first).top.toStringAsFixed(1)}'}',
+      '${kicker.evaluate().isEmpty ? '' : '; text from ${tester.getRect(kicker.first).top.toStringAsFixed(1)}'}'
+      '${analysis == null ? '' : '; framing ${analysis!.framing}'}',
     );
     final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(_captureKey),
