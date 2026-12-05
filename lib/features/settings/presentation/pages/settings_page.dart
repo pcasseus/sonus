@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_page_header.dart';
 import '../../../account/application/controllers/account_controller.dart';
+import '../../../homecoming/presentation/preview/home_preview_settings_section.dart';
 import '../../../player/application/controllers/playback_preferences_controller.dart';
 import '../../../recovery/application/controllers/backup_restore_controller.dart';
 import '../../../recovery/presentation/pages/backup_restore_page.dart';
@@ -112,6 +113,8 @@ class SettingsPage extends StatelessWidget {
               ),
             ],
           ),
+          // Debug and profile builds only (nothing in release builds).
+          const HomePreviewSettingsSection(),
         ],
       ),
     );
