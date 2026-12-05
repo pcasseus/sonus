@@ -645,7 +645,13 @@ void main() {
         device: device,
       );
       expect(layout.nameEllipsized, isFalse, reason: '$template $label');
-      expect(layout.stacked, isTrue, reason: '$template $label');
+      // The Song is drawn full bleed (App Update 1.4); only large text
+      // stacks it.
+      expect(
+        layout.stacked,
+        template != 'song' || device.textScale > 1.3,
+        reason: '$template $label',
+      );
       final file = '${template}_$label'.toLowerCase().replaceAll(
         RegExp('[^a-z0-9]+'),
         '_',
@@ -682,7 +688,7 @@ void main() {
     await board(
       tester,
       'C03_song_selected_S6.png',
-      'Song cover · S6 (whole artwork beside its figures, over its blur) · '
+      'Song cover · canvas (App Update 1.4: the artwork over the cover) · '
           'S26 in-page size · stand-in artwork, fixture names',
       rows,
       cellHeight: 760,

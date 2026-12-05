@@ -21,6 +21,9 @@
 // confidently measured with those values, or SONUS_LAB_FRAMING_FILE=<json>
 // ({"<art file name>": {"quietTop": 0.3, "focusX": 0.5, "focusY": 0.6}})
 // for per-artwork values (artwork not listed stays unmeasured).
+//
+// SONUS_LAB_SONG=crop|canvas|adaptive draws the Song in that composition
+// (default: production's).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -44,6 +47,7 @@ const String _labOut = String.fromEnvironment('SONUS_LAB_OUT');
 const String _tag = String.fromEnvironment('SONUS_LAB_TAG');
 const String _framingAll = String.fromEnvironment('SONUS_LAB_FRAMING');
 const String _framingFile = String.fromEnvironment('SONUS_LAB_FRAMING_FILE');
+const String _song = String.fromEnvironment('SONUS_LAB_SONG');
 
 /// Lab only: the real analysis with a stated framing in place of the
 /// measured one (see SONUS_LAB_FRAMING above).
@@ -222,6 +226,13 @@ Future<void> _decode(ImageProvider provider) {
 
 void main() {
   setUpAll(loadHomecomingTestFonts);
+  MagazineCoverView.debugSongComposition = switch (_song) {
+    'crop' => SongComposition.fullBleedCrop,
+    'canvas' => SongComposition.extendedCanvas,
+    'adaptive' => SongComposition.adaptive,
+    _ => null,
+  };
+  tearDownAll(() => MagazineCoverView.debugSongComposition = null);
 
   final skip = _realArt.isEmpty
       ? 'needs --dart-define=SONUS_REAL_ART=<private folder>'
@@ -315,12 +326,14 @@ void main() {
     final artRect = artFinder.evaluate().isEmpty
         ? null
         : tester.getRect(artFinder);
+    final kicker = find.textContaining(RegExp('^TOP '));
     report.writeln(
       '${c.board} · ${c.label} (${device.label}): $layout'
       '${artRect == null ? '' : '; artwork ${artRect.left.toStringAsFixed(1)},'
                 '${artRect.top.toStringAsFixed(1)} '
                 '${artRect.width.toStringAsFixed(1)}×'
-                '${artRect.height.toStringAsFixed(1)}'}',
+                '${artRect.height.toStringAsFixed(1)}'}'
+      '${kicker.evaluate().isEmpty ? '' : '; text from ${tester.getRect(kicker.first).top.toStringAsFixed(1)}'}',
     );
     final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(_captureKey),
