@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
 import '../../../shell/application/controllers/app_shell_controller.dart';
+import '../../../shell/application/controllers/shell_home_coordination.dart';
 import '../../../shell/domain/models/app_destination.dart';
 import '../../application/models/home_layout.dart';
 import '../../application/models/home_section_state.dart';
@@ -68,12 +69,56 @@ class HomecomingPage extends StatefulWidget {
 class HomecomingPageState extends State<HomecomingPage> {
   final ScrollController _scroll = ScrollController();
   double _coverHeight = 0;
+  double _spacer = 0;
   bool _coverInView = true;
 
   bool _homeIsCurrent = true;
+  bool _shellSettled = true;
+  bool _screenReader = false;
+  ShellHeaderCollapse? _collapse;
 
-  /// Whether the cover may turn, as of the last build (tests).
-  bool get coverActive => _coverInView && _homeIsCurrent;
+  /// Whether the cover may turn, as of the last build (tests): mostly on
+  /// screen, Home the current destination, and the shell's pages settled
+  /// (not mid-swipe or mid-slide between tabs).
+  bool get coverActive => _coverInView && _homeIsCurrent && _shellSettled;
+
+  static T? _maybeWatch<T>(BuildContext context) {
+    try {
+      return context.watch<T?>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    ShellHeaderCollapse? collapse;
+    try {
+      collapse = context.read<ShellHeaderCollapse?>();
+    } on ProviderNotFoundException {
+      collapse = null;
+    }
+    if (!identical(collapse, _collapse)) {
+      _collapse?.release(this);
+      _collapse = collapse;
+    }
+  }
+
+  /// NAV-HOMECOMING-1: the shell's title row follows the first
+  /// [ShellHeaderCollapse.extent] of scrolling, so it returns as the page
+  /// nears the top. With a screen reader it never collapses (Search,
+  /// Imports and Settings stay reachable).
+  void _reportCollapse() {
+    final collapse = _collapse;
+    if (collapse == null || !mounted) return;
+    if (_screenReader || !_scroll.hasClients) {
+      collapse.request(0, owner: this);
+      return;
+    }
+    final extent = collapse.extent > 0 ? collapse.extent : kToolbarHeight;
+    collapse.request(_scroll.offset / extent, owner: this);
+  }
 
   static AppShellController? _shellOf(BuildContext context) {
     try {
@@ -87,6 +132,8 @@ class HomecomingPageState extends State<HomecomingPage> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    // A restored scroll position (returning to Home) sets the header.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reportCollapse());
   }
 
   /// D7: the cover pauses once it is mostly scrolled out of view.
@@ -94,12 +141,21 @@ class HomecomingPageState extends State<HomecomingPage> {
     final inView =
         !_scroll.hasClients ||
         _coverHeight == 0 ||
-        _scroll.offset < _coverHeight * 0.5;
+        _scroll.offset - _spacer < _coverHeight * 0.5;
     if (inView != _coverInView) setState(() => _coverInView = inView);
+    _reportCollapse();
   }
 
   @override
   void dispose() {
+    // Expand the title row again once this frame is done (the shell's
+    // header must not be rebuilt while the tree is being finalized).
+    final collapse = _collapse;
+    if (collapse != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => collapse.release(this),
+      );
+    }
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
     super.dispose();
@@ -136,17 +192,38 @@ class HomecomingPageState extends State<HomecomingPage> {
     final shell = _shellOf(context);
     _homeIsCurrent =
         shell == null || shell.currentDestination == AppDestination.home;
+    _shellSettled = _maybeWatch<ShellTransition>(context)?.settled ?? true;
+    final screenReader = MediaQuery.accessibleNavigationOf(context);
+    if (screenReader != _screenReader) {
+      _screenReader = screenReader;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reportCollapse());
+    }
     final active = coverActive;
     return ColoredBox(
       color: colors.background,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final height = constraints.maxHeight;
+          // Sized from the viewport with the title row expanded, so the
+          // cover keeps its height while the row collapses.
+          final grown = _collapse?.appliedExtent ?? 0;
+          _spacer = grown;
+          final height = constraints.maxHeight - grown;
           _coverHeight = HomecomingPage.coverHeightFor(height);
           return CustomScrollView(
             key: const PageStorageKey<String>('homecoming-page'),
             controller: _scroll,
             slivers: [
+              // As the shell's title row collapses the viewport grows
+              // upward by the same amount; this spacer (always above the
+              // scroll offset, never seen) keeps the content moving with
+              // the finger instead of twice as fast. Always present (0 high
+              // when expanded) so the cover keeps its element and state.
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  key: const ValueKey<String>('homecoming-header-spacer'),
+                  height: grown,
+                ),
+              ),
               SliverToBoxAdapter(
                 child: SizedBox(
                   key: const ValueKey<String>('homecoming-cover'),

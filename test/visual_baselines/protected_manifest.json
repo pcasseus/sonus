@@ -53,6 +53,7 @@
         "lib/features/library/presentation/pages/library_page.dart",
         "lib/features/settings/presentation/scopes/appearance_scope.dart",
         "lib/features/shell/application/controllers/app_shell_controller.dart",
+        "lib/features/shell/application/controllers/shell_home_coordination.dart",
         "lib/features/shell/domain/models/app_destination.dart",
         "lib/features/shell/presentation/pages/app_shell_page.dart",
         "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart",
@@ -111,6 +112,7 @@
         "lib/core/design/widgets/sonus_horizontal_rail.dart",
         "lib/features/settings/presentation/scopes/appearance_scope.dart",
         "lib/features/shell/application/controllers/app_shell_controller.dart",
+        "lib/features/shell/application/controllers/shell_home_coordination.dart",
         "lib/features/shell/domain/models/app_destination.dart",
         "lib/features/shell/presentation/pages/app_shell_page.dart",
         "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart",
@@ -165,6 +167,7 @@
         "lib/core/design/widgets/sonus_decorations.dart",
         "lib/features/settings/presentation/scopes/appearance_scope.dart",
         "lib/features/shell/application/controllers/app_shell_controller.dart",
+        "lib/features/shell/application/controllers/shell_home_coordination.dart",
         "lib/features/shell/domain/models/app_destination.dart",
         "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart"
       ]
@@ -222,7 +225,7 @@
     }
   },
   "hashes": {
-    "lib/app/sonus_app.dart": "3a701c3ce633e3547e4f29a432e018e6bfb0e81656ff626542b02d1cfe5f288b",
+    "lib/app/sonus_app.dart": "86d27354f8d6ae4856a477333bb4f8c5b0b06d9dd8b70ff19fec4544d32b2389",
     "lib/core/design/artwork/sonus_artwork_tint.dart": "4337fded6fe7b67fc361e961dc194965aba4cfe2b5f8d7a610e7635d83937756",
     "lib/core/design/sonus_artwork_palette.dart": "69a301095818852c7d648e49728644c2a983cd44f8fac8d3188222c389495074",
     "lib/core/design/sonus_atmosphere_colors.dart": "f5d6386a6564800bf5c3d22f4dab18ef70c743a41de7a291429d01e05daaa510",
@@ -266,9 +269,10 @@
     "lib/features/library/presentation/widgets/roster/artist_roster.dart": "b6805622975d89c52a258c5b521873ed074cb7e16a820f87c20bcd2a36a9a796",
     "lib/features/player/presentation/pages/now_playing_page.dart": "4d7805a22dea9d129df996ce14a88979fd5bd06058d86e0c28b784616c3ef6b3",
     "lib/features/settings/presentation/scopes/appearance_scope.dart": "f39d676979c07c14c3c918a4aab4b7be417b8c0d0e28532d735e5cda66bdbf04",
-    "lib/features/shell/application/controllers/app_shell_controller.dart": "c337f5b8b9367c58ced794a575bafe46bc9f898b0ba1e524c963aae651af92f4",
+    "lib/features/shell/application/controllers/app_shell_controller.dart": "de59aef79c3275661e8b2775942b9d81db26a5f0105bedad0264bcbb85746dbd",
+    "lib/features/shell/application/controllers/shell_home_coordination.dart": "050e8391274bc3e81ec2c2d873c56c57820254d6ecced2f7aa83169f5ac20f91",
     "lib/features/shell/domain/models/app_destination.dart": "7577c6f325de8bcc9f42d2bcf6c501b4b3c6d2be46079be7886fb61213d8a5ba",
-    "lib/features/shell/presentation/pages/app_shell_page.dart": "a277d792e163063fbcfb3532c80bb18659eb449e02411975d883766e80945558",
+    "lib/features/shell/presentation/pages/app_shell_page.dart": "981c18ff4f8c0a2f38282cbe7928797e800a25ba9f76be132623a423bfedc8fe",
     "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart": "8cfab0be0d1e02a5b23f07a56e76224eba76f6d6942ee43241b65ddcb10c2477",
     "lib/features/shell/presentation/widgets/playback_host.dart": "58767d4e69fa73c2f248bf6660fa67812bbcd77e85282920396cbb7a77a805ac",
     "lib/features/shell/presentation/widgets/shell_playback_slot.dart": "32a1edeff6d2eabea7f33fd5e2a4f5b3c6de5b18082f57f64dd781fcbde1a517",
@@ -535,6 +539,42 @@
       },
       "dependencyListChanges": [
         "home: shared now includes lib/core/design/widgets/sonus_horizontal_rail.dart"
+      ]
+    },
+    {
+      "date": "2026-12-05",
+      "approval": "NAV-HOMECOMING-1: App Update 1.4 Phase 4 reversible Home integration (debug/profile Home preview, Home-only collapsing title row, shell navigation to Hot 100, tab/scroll/cover coordination); all protected goldens and geometry unchanged",
+      "protectedChanges": {
+        "navigation": [
+          "lib/features/shell/presentation/pages/app_shell_page.dart"
+        ]
+      },
+      "sharedChanges": {
+        "roster": [
+          "lib/app/sonus_app.dart",
+          "lib/features/shell/application/controllers/app_shell_controller.dart",
+          "lib/features/shell/application/controllers/shell_home_coordination.dart",
+          "lib/features/shell/presentation/pages/app_shell_page.dart"
+        ],
+        "home": [
+          "lib/app/sonus_app.dart",
+          "lib/features/shell/application/controllers/app_shell_controller.dart",
+          "lib/features/shell/application/controllers/shell_home_coordination.dart",
+          "lib/features/shell/presentation/pages/app_shell_page.dart"
+        ],
+        "navigation": [
+          "lib/app/sonus_app.dart",
+          "lib/features/shell/application/controllers/app_shell_controller.dart",
+          "lib/features/shell/application/controllers/shell_home_coordination.dart"
+        ],
+        "now_playing": [
+          "lib/app/sonus_app.dart"
+        ]
+      },
+      "dependencyListChanges": [
+        "roster: shared now includes lib/features/shell/application/controllers/shell_home_coordination.dart",
+        "home: shared now includes lib/features/shell/application/controllers/shell_home_coordination.dart",
+        "navigation: shared now includes lib/features/shell/application/controllers/shell_home_coordination.dart"
       ]
     }
   ]
