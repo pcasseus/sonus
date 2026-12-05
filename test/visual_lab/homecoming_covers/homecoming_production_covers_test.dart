@@ -619,7 +619,8 @@ void main() {
 
   // ------------------------------------------- selected covers (12-05)
   //
-  // The Song (S3: whole artwork over a blur of itself) and Album (A4:
+  // The Song (S6: whole artwork set down against the right edge beside its
+  // figures, over a blur of itself filling the cover) and Album (A4:
   // whole square at 54 % over a blur filling the cover) revisions approved
   // on 2026-12-05, drawn through the real pager at the S26 in-page size
   // with the comparison's cases. The comparison boards (C01, C02) are kept
@@ -654,7 +655,7 @@ void main() {
     return [cells.sublist(0, 4), cells.sublist(4)];
   }
 
-  testWidgets('selected Song cover (S3) at the S26 in-page size', (
+  testWidgets('selected Song cover (S6) at the S26 in-page size', (
     tester,
   ) async {
     art = await _paintArtwork(tester);
@@ -679,9 +680,9 @@ void main() {
     ]);
     await board(
       tester,
-      'C03_song_selected_S3.png',
-      'Song cover · selected S3 (whole artwork over its blur) · S26 in-page '
-          'size · stand-in artwork, fixture names',
+      'C03_song_selected_S6.png',
+      'Song cover · S6 (whole artwork beside its figures, over its blur) · '
+          'S26 in-page size · stand-in artwork, fixture names',
       rows,
       cellHeight: 760,
     );
