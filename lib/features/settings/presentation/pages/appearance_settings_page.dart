@@ -8,6 +8,7 @@ import '../../../../core/design/sonus_theme_id.dart';
 import '../../../../core/design/sonus_tokens.dart';
 import '../../../../core/design/sonus_typography.dart';
 import '../../../../core/design/widgets/sonus_decorations.dart';
+import '../../../homecoming/presentation/pages/edit_home_settings_entry.dart';
 import '../../application/controllers/appearance_controller.dart';
 import '../widgets/appearance/appearance_accessibility_controls.dart';
 import '../widgets/appearance/appearance_preview.dart';
@@ -76,6 +77,8 @@ class _AppearanceSettingsBody extends StatelessWidget {
         AppearanceAccessibilityControls(controller: controller),
         heading('Scheduled themes'),
         AppearanceScheduleSection(controller: controller),
+        // Home › Edit Home, only while the Living Magazine is shown.
+        const EditHomeSettingsEntry(),
       ],
     );
   }

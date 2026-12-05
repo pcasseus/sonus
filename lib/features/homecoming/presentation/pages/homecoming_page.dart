@@ -22,6 +22,7 @@ import '../sections/homecoming_section_frame.dart';
 import '../sections/hot100_bulletin_section.dart';
 import '../sections/music_headlines_section.dart';
 import '../typography/homecoming_typography.dart';
+import 'edit_home_page.dart';
 
 /// SONUS — The Living Magazine (App Update 1.4 Phase 3): the new Home.
 ///
@@ -312,6 +313,50 @@ class HomecomingPageState extends State<HomecomingPage> {
           child: SizedBox(height: HomecomingSpacing.sectionGap),
         ),
       ],
+      // Phase 5: everything below the cover hidden, said plainly.
+      if (visible.isEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            key: const ValueKey<String>('homecoming-all-hidden'),
+            padding: const EdgeInsets.fromLTRB(
+              HomecomingSpacing.gutter,
+              0,
+              HomecomingSpacing.gutter,
+              12,
+            ),
+            child: Text(
+              HomecomingSectionCopy.allSectionsHidden,
+              textAlign: TextAlign.center,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: colors.textSecondary),
+            ),
+          ),
+        ),
+      // Phase 5: Edit Home, at the end of the magazine.
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            HomecomingSpacing.gutter,
+            0,
+            HomecomingSpacing.gutter,
+            28,
+          ),
+          child: Center(
+            child: OutlinedButton.icon(
+              key: const ValueKey<String>('homecoming-edit-home'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: colors.textPrimary,
+                side: BorderSide(color: colors.divider),
+                minimumSize: const Size(48, 48),
+              ),
+              onPressed: () => unawaited(EditHomePage.open(context, c)),
+              icon: const Icon(Icons.tune_rounded),
+              label: const Text(HomecomingSectionCopy.editHome),
+            ),
+          ),
+        ),
+      ),
       if (month != null)
         SliverToBoxAdapter(
           child: Padding(

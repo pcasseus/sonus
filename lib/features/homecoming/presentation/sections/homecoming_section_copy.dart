@@ -114,6 +114,29 @@ abstract final class HomecomingSectionCopy {
   static const String headlinesUnavailable =
       'Music Headlines are not available right now.';
 
+  // ------------------------------------------------------- Edit Home (P5)
+  static const String editHome = 'Edit Home';
+  static const String editHomeHelp =
+      'Drag to reorder, or use Move up and Move down. Changes are saved on '
+      'this device.';
+  static const String coverRowTitle = 'Magazine Cover';
+  static const String coverRowNote = 'Always first';
+  static const String sectionShown = 'Shown';
+  static const String sectionHidden = 'Hidden';
+  static const String sectionShownEmpty = 'Shown, nothing to show right now';
+  static const String sectionShownUnavailable =
+      'Shown, temporarily unavailable';
+  static const String moveUp = 'Move up';
+  static const String moveDown = 'Move down';
+  static const String restoreDefaultLayout = 'Restore default layout';
+  static const String defaultLayoutRestored = 'Default layout restored';
+  static const String allSectionsHidden =
+      'Every section below the cover is hidden.';
+
+  static String moveSectionUp(String title) => 'Move $title up';
+  static String moveSectionDown(String title) => 'Move $title down';
+  static String showSection(String title) => 'Show $title';
+
   // ---------------------------------------------------------------- page
   static const String coverLoading = "Loading this month's cover";
   static const String coverFailed = "This month's cover could not load.";
