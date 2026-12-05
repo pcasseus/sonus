@@ -300,10 +300,12 @@ class _IndexEntry extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 30,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 30),
                     child: Text(
                       '${entry.rank}',
+                      maxLines: 1,
+                      softWrap: false,
                       textScaler: HomecomingSectionType.displayScaler(context),
                       style: HomecomingSectionType.rank.copyWith(
                         fontSize: 22,
@@ -329,7 +331,7 @@ class _IndexEntry extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           track.artistName,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodySmall?.copyWith(
                             color: colors.textSecondary,
@@ -384,10 +386,11 @@ class _Facts extends StatelessWidget {
         if (recent)
           Row(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
                 Icons.trending_up_rounded,
-                size: large ? 16 : 13,
+                size: MediaQuery.textScalerOf(context).scale(large ? 16 : 13),
                 color: colors.accentPrimary,
               ),
               const SizedBox(width: 3),

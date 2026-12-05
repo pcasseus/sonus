@@ -218,9 +218,15 @@ void main() {
     testWidgets('movement as the chart records it', (tester) async {
       await pump(tester, HomeSectionState.ready(_bulletin()));
       expect(find.text('='), findsOneWidget);
-      expect(find.text('▲ 2'), findsOneWidget);
+      Finder tag(int rank, Finder inner) => find.descendant(
+        of: find.byKey(ValueKey('homecoming-bulletin-move-$rank')),
+        matching: inner,
+      );
+      expect(tag(2, find.byIcon(Icons.arrow_upward_rounded)), findsOneWidget);
+      expect(tag(2, find.text('2')), findsOneWidget);
+      expect(tag(4, find.byIcon(Icons.arrow_downward_rounded)), findsOneWidget);
+      expect(tag(4, find.text('2')), findsOneWidget);
       expect(find.text('NEW'), findsOneWidget);
-      expect(find.text('▼ 2'), findsOneWidget);
       expect(find.text('RE-ENTRY'), findsOneWidget);
     });
 

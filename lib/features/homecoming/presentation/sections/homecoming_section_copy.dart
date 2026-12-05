@@ -45,12 +45,12 @@ abstract final class HomecomingSectionCopy {
         ChartMovement.newEntry => 'New',
         ChartMovement.reentry => 'Re-entry',
         ChartMovement.same => '=',
+        // Up and down are drawn as arrows beside these counts.
         ChartMovement.up when previous != null && rank != null =>
-          '▲ ${previous - rank}',
+          '${previous - rank}',
         ChartMovement.down when previous != null && rank != null =>
-          '▼ ${rank - previous}',
-        ChartMovement.up => '▲',
-        ChartMovement.down => '▼',
+          '${rank - previous}',
+        ChartMovement.up || ChartMovement.down => '',
       };
 
   static String movementSpoken(
@@ -101,6 +101,14 @@ abstract final class HomecomingSectionCopy {
   static const String headlinesFailed = 'Music Headlines could not load.';
   static const String headlinesUnavailable =
       'Music Headlines are not available right now.';
+
+  // ---------------------------------------------------------------- page
+  static const String coverLoading = "Loading this month's cover";
+  static const String coverFailed = "This month's cover could not load.";
+
+  /// The page's last line: "Sonus · December 2026 issue".
+  static String colophon(MagazineMonth month) =>
+      'Sonus · ${_month(month)} ${month.year} issue';
 
   // ------------------------------------------------------------- shared
   static const String loading = 'Loading';

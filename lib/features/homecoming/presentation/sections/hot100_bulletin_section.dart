@@ -203,7 +203,13 @@ class _BulletinRow extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    _MovementTag(text: movement, movement: row.movement),
+                    _MovementTag(
+                      key: ValueKey<String>(
+                        'homecoming-bulletin-move-${row.rank}',
+                      ),
+                      text: movement,
+                      movement: row.movement,
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       HomecomingSectionCopy.streams(row.qualifiedStreams),
@@ -224,7 +230,7 @@ class _BulletinRow extends StatelessWidget {
 }
 
 class _MovementTag extends StatelessWidget {
-  const _MovementTag({required this.text, required this.movement});
+  const _MovementTag({super.key, required this.text, required this.movement});
 
   final String text;
   final ChartMovement movement;
@@ -239,19 +245,38 @@ class _MovementTag extends StatelessWidget {
       ChartMovement.reentry => colors.chartReentry,
       ChartMovement.same => colors.chartSteady,
     };
+    final arrow = switch (movement) {
+      ChartMovement.up => Icons.arrow_upward_rounded,
+      ChartMovement.down => Icons.arrow_downward_rounded,
+      _ => null,
+    };
     return Container(
+      key: key,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         border: Border.all(color: color),
         borderRadius: BorderRadius.circular(3),
       ),
-      child: Text(
-        text.toUpperCase(),
-        style: HomecomingSectionType.caps.copyWith(
-          color: color,
-          fontSize: 10.5,
-          letterSpacing: 1,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (arrow != null)
+            Icon(
+              arrow,
+              size: MediaQuery.textScalerOf(context).scale(12),
+              color: color,
+            ),
+          if (arrow != null && text.isNotEmpty) const SizedBox(width: 2),
+          if (text.isNotEmpty)
+            Text(
+              text.toUpperCase(),
+              style: HomecomingSectionType.caps.copyWith(
+                color: color,
+                fontSize: 10.5,
+                letterSpacing: 1,
+              ),
+            ),
+        ],
       ),
     );
   }

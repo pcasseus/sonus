@@ -271,7 +271,7 @@ class _Row extends StatelessWidget {
                                   ? '${track.artistName} · '
                                         '${HomecomingSectionCopy.resumeAt(position, item.trackDuration)}'
                                   : track.artistName,
-                              maxLines: 2,
+                              maxLines: 3,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.bodySmall?.copyWith(
                                 color: colors.textSecondary,

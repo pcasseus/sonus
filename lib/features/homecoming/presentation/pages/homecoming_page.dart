@@ -1,0 +1,299 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../../core/design/sonus_theme.dart';
+import '../../../shell/application/controllers/app_shell_controller.dart';
+import '../../../shell/domain/models/app_destination.dart';
+import '../../application/models/home_layout.dart';
+import '../../application/models/home_section_state.dart';
+import '../controllers/homecoming_controller.dart';
+import '../covers/cover_artwork_analysis.dart';
+import '../covers/magazine_cover_pager.dart';
+import '../covers/magazine_cover_view.dart';
+import '../navigation/homecoming_actions.dart';
+import '../sections/continue_listening_section.dart';
+import '../sections/heavy_rotation_section.dart';
+import '../sections/homecoming_section_copy.dart';
+import '../sections/homecoming_section_frame.dart';
+import '../sections/hot100_bulletin_section.dart';
+import '../sections/music_headlines_section.dart';
+import '../typography/homecoming_typography.dart';
+
+/// SONUS — The Living Magazine (App Update 1.4 Phase 3): the new Home.
+///
+/// The month's cover fills nearly the whole screen, with the top of the
+/// next section showing beneath it; then the four sections in the stored
+/// order (default: Continue Listening, Hot 100 Bulletin, Heavy Rotation,
+/// Music Headlines), numbered as shown. The cover is always first.
+///
+/// Reads [HomecomingController] from a [HomecomingScope] above it. Not used
+/// by the app yet: the original Home stays in place until Phase 4.
+class HomecomingPage extends StatefulWidget {
+  const HomecomingPage({
+    super.key,
+    this.actions = const HomecomingActions(),
+    this.insights,
+    this.now,
+    this.toLocal,
+  });
+
+  final HomecomingActions actions;
+
+  /// Artwork measurement for the covers; the shared cache if null.
+  final CoverArtworkInsights? insights;
+
+  /// For headline ages; the clock if null.
+  final DateTime Function()? now;
+
+  /// Local dates for the Bulletin's week; the device zone if null.
+  final DateTime Function(DateTime instant)? toLocal;
+
+  /// How much of the next section shows below the cover, by screen height.
+  static double peekFor(double viewportHeight) =>
+      (viewportHeight * 0.105).clamp(68.0, 96.0);
+
+  /// The cover's height in a viewport of [viewportHeight].
+  static double coverHeightFor(double viewportHeight) => math.max(
+    viewportHeight - peekFor(viewportHeight),
+    math.min(viewportHeight, 440),
+  );
+
+  @override
+  State<HomecomingPage> createState() => HomecomingPageState();
+}
+
+class HomecomingPageState extends State<HomecomingPage> {
+  final ScrollController _scroll = ScrollController();
+  double _coverHeight = 0;
+  bool _coverInView = true;
+
+  bool _homeIsCurrent = true;
+
+  /// Whether the cover may turn, as of the last build (tests).
+  bool get coverActive => _coverInView && _homeIsCurrent;
+
+  static AppShellController? _shellOf(BuildContext context) {
+    try {
+      return context.watch<AppShellController?>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+  }
+
+  /// D7: the cover pauses once it is mostly scrolled out of view.
+  void _onScroll() {
+    final inView =
+        !_scroll.hasClients ||
+        _coverHeight == 0 ||
+        _scroll.offset < _coverHeight * 0.5;
+    if (inView != _coverInView) setState(() => _coverInView = inView);
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  HomecomingController? _controllerOf(BuildContext context) {
+    try {
+      return context.watch<HomecomingController?>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controllerOf(context);
+    final colors = SonusTheme.of(context).colors;
+    final shell = _shellOf(context);
+    _homeIsCurrent =
+        shell == null || shell.currentDestination == AppDestination.home;
+    final active = coverActive;
+    return ColoredBox(
+      color: colors.background,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final height = constraints.maxHeight;
+          _coverHeight = HomecomingPage.coverHeightFor(height);
+          return CustomScrollView(
+            key: const PageStorageKey<String>('homecoming-page'),
+            controller: _scroll,
+            slivers: [
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  key: const ValueKey<String>('homecoming-cover'),
+                  height: _coverHeight,
+                  child: _cover(context, controller, active),
+                ),
+              ),
+              if (controller != null) ..._sections(context, controller),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _cover(
+    BuildContext context,
+    HomecomingController? controller,
+    bool active,
+  ) {
+    final state = controller?.cover;
+    final issue = state?.value;
+    if (state == null || issue == null) {
+      return _CoverPlaceholder(failed: state?.phase == HomeSectionPhase.failed);
+    }
+    final actions = widget.actions;
+    return MagazineCoverPager(
+      issue: issue,
+      active: active,
+      inside: controller!.inside,
+      insights: widget.insights,
+      onImportMusic: () => actions.importMusic(context),
+      onShuffleLibrary: actions.canPlay(context)
+          ? () => unawaited(actions.shuffleLibrary(context))
+          : null,
+      onOpenCover: (cover) {
+        final destination = CoverDestination.of(cover);
+        if (destination != null) actions.open(context, destination);
+      },
+      openHintFor: (cover) => CoverDestination.of(cover)?.hint,
+    );
+  }
+
+  List<Widget> _sections(BuildContext context, HomecomingController c) {
+    final now = (widget.now ?? DateTime.now)();
+    final visible = c.layout.visible;
+    final colors = SonusTheme.of(context).colors;
+    final month = c.cover.value?.issue.month;
+    return [
+      const SliverToBoxAdapter(child: SizedBox(height: 20)),
+      for (final (i, section) in visible.indexed) ...[
+        SliverToBoxAdapter(
+          child: switch (section) {
+            HomeSectionId.continueListening => ContinueListeningSection(
+              number: i + 1,
+              state: c.continueListening,
+              actions: widget.actions,
+            ),
+            HomeSectionId.hot100Bulletin => Hot100BulletinSection(
+              number: i + 1,
+              state: c.bulletin,
+              actions: widget.actions,
+              toLocal: widget.toLocal,
+            ),
+            HomeSectionId.heavyRotation => HeavyRotationSection(
+              number: i + 1,
+              state: c.heavyRotation,
+              actions: widget.actions,
+            ),
+            HomeSectionId.headlines => MusicHeadlinesSection(
+              number: i + 1,
+              state: c.headlines,
+              actions: widget.actions,
+              now: now,
+            ),
+          },
+        ),
+        const SliverToBoxAdapter(
+          child: SizedBox(height: HomecomingSpacing.sectionGap),
+        ),
+      ],
+      if (month != null)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              HomecomingSpacing.gutter,
+              0,
+              HomecomingSpacing.gutter,
+              40,
+            ),
+            child: Column(
+              children: [
+                Container(height: 1, color: colors.divider),
+                const SizedBox(height: 14),
+                Text(
+                  HomecomingSectionCopy.colophon(month).toUpperCase(),
+                  textAlign: TextAlign.center,
+                  style: HomecomingSectionType.caps.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+}
+
+/// The cover's place while it loads, or if it failed: the ink page with
+/// the masthead, nothing invented.
+class _CoverPlaceholder extends StatelessWidget {
+  const _CoverPlaceholder({required this.failed});
+
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      label: failed
+          ? HomecomingSectionCopy.coverFailed
+          : HomecomingSectionCopy.coverLoading,
+      child: ExcludeSemantics(
+        child: ColoredBox(
+          color: MagazineCoverColors.ink,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              return Stack(
+                children: [
+                  Positioned(
+                    left: width * 0.04,
+                    right: width * 0.04,
+                    top: width * 0.12,
+                    child: FittedBox(
+                      fit: BoxFit.fitWidth,
+                      child: Text(
+                        'SONUS',
+                        style: HomecomingType.masthead.copyWith(
+                          color: Colors.white.withValues(alpha: 0.14),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (failed)
+                    Positioned(
+                      left: 24,
+                      right: 24,
+                      bottom: 40,
+                      child: Text(
+                        HomecomingSectionCopy.coverFailed,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
