@@ -6,6 +6,7 @@ import '../../../analytics/domain/repositories/playback_session_repository.dart'
 import '../../../library/application/repositories/library_query_repository.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
 import '../models/continue_listening.dart';
+import '../models/continue_listening_dismissals.dart';
 
 /// The thresholds of decision D10, in one place.
 abstract final class ContinueListeningRules {
@@ -51,6 +52,9 @@ abstract final class ContinueListeningRules {
 /// - Otherwise (it completed, or stopped too near either end) the song is
 ///   a from-start fallback.
 /// - [excludeSongId] (the song already loaded in the player) is left out.
+/// - A song whose latest session the listener took out of the section
+///   ([ContinueListeningDismissals]) is left out until it is played again;
+///   older sessions never stand in for it.
 /// - Resumable songs come first, then fallbacks; six at most.
 ///
 /// Resuming is the caller's job, with existing calls only: load paused,
@@ -68,7 +72,9 @@ class ContinueListeningService {
   Future<ContinueListeningSnapshot> load({
     required DateTime referenceLocal,
     String? excludeSongId,
+    ContinueListeningDismissals? dismissals,
   }) async {
+    final hidden = dismissals ?? ContinueListeningDismissals.none;
     final windowStartUtc = DateTime(
       referenceLocal.year,
       referenceLocal.month,
@@ -97,6 +103,7 @@ class ContinueListeningService {
 
       for (final session in page) {
         if (!decided.add(session.songId)) continue;
+        if (hidden.hides(session.songId, session.startedAt)) continue;
         final item = await _decide(session, excludeSongId: excludeSongId);
         if (item == null) continue;
         if (item.isResumable) {

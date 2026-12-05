@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_artwork_image.dart';
@@ -13,6 +14,11 @@ import 'homecoming_section_frame.dart';
 /// 01 Continue Listening (D10): the songs with a genuine resume position,
 /// newest first, led by the latest; then recent songs that start from the
 /// beginning, under their own clearly labelled heading.
+///
+/// Each song's More menu can take it out of the section ([onRemove]), and
+/// a control beside the title clears the section after a confirmation
+/// ([onClear]). Both only hide songs on this device; neither is offered
+/// when its callback is null.
 class ContinueListeningSection extends StatelessWidget {
   const ContinueListeningSection({
     super.key,
@@ -20,6 +26,8 @@ class ContinueListeningSection extends StatelessWidget {
     this.issue,
     required this.state,
     required this.actions,
+    this.onRemove,
+    this.onClear,
   });
 
   final int number;
@@ -29,15 +37,26 @@ class ContinueListeningSection extends StatelessWidget {
   final HomeSectionState<ContinueListeningSnapshot> state;
   final HomecomingActions actions;
 
+  /// "Remove from Continue Listening" for one song.
+  final ValueChanged<ContinueListeningItem>? onRemove;
+
+  /// "Clear Continue Listening", once confirmed.
+  final VoidCallback? onClear;
+
   @override
   Widget build(BuildContext context) {
     final snapshot = state.value;
+    final ready = state.isReady && snapshot != null && !snapshot.isEmpty;
+    final onClear = this.onClear;
     return HomecomingSectionFrame(
       key: const ValueKey<String>('homecoming-section-continue'),
       number: number,
       issue: issue,
       title: HomecomingSectionCopy.continueTitle,
       caption: HomecomingSectionCopy.continueCaption,
+      trailing: ready && onClear != null
+          ? _ClearButton(onConfirmed: onClear)
+          : null,
       child: !state.isReady || snapshot == null
           ? HomecomingSectionNotice(
               phase: state.phase,
@@ -45,16 +64,104 @@ class ContinueListeningSection extends StatelessWidget {
               empty: HomecomingSectionCopy.continueEmpty,
               failed: HomecomingSectionCopy.continueFailed,
             )
-          : _Body(snapshot: snapshot, actions: actions),
+          : _Body(snapshot: snapshot, actions: actions, onRemove: onRemove),
     );
   }
 }
 
+/// Spoken once a song is taken out or the section cleared, as the control
+/// that was used goes away with it.
+void _announce(BuildContext context, String message) {
+  if (!context.mounted) return;
+  unawaited(
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      message,
+      Directionality.of(context),
+    ),
+  );
+}
+
+/// Opens the song's actions, with "Remove from Continue Listening" when
+/// the section can remove songs.
+void _showActions(
+  BuildContext context,
+  HomecomingActions actions,
+  ContinueListeningItem item,
+  ValueChanged<ContinueListeningItem>? onRemove,
+) {
+  final track = item.track;
+  unawaited(
+    actions.showTrackActions(
+      context,
+      track,
+      [track],
+      onRemoveFromContinueListening: onRemove == null
+          ? null
+          : () {
+              _announce(
+                context,
+                HomecomingSectionCopy.removedFromContinue(track.displayTitle),
+              );
+              onRemove(item);
+            },
+    ),
+  );
+}
+
+/// "Clear Continue Listening": a 48 dp control beside the title that asks
+/// first.
+class _ClearButton extends StatelessWidget {
+  const _ClearButton({required this.onConfirmed});
+
+  final VoidCallback onConfirmed;
+
+  Future<void> _confirm(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text(HomecomingSectionCopy.clearContinueQuestion),
+        content: const Text(HomecomingSectionCopy.clearContinueBody),
+        actions: [
+          TextButton(
+            key: const ValueKey<String>('homecoming-continue-clear-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text(HomecomingSectionCopy.clearContinueCancel),
+          ),
+          TextButton(
+            key: const ValueKey<String>('homecoming-continue-clear-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text(HomecomingSectionCopy.clearContinueConfirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    _announce(context, HomecomingSectionCopy.continueCleared);
+    onConfirmed();
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    key: const ValueKey<String>('homecoming-continue-clear'),
+    tooltip: HomecomingSectionCopy.clearContinue,
+    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+    onPressed: () => unawaited(_confirm(context)),
+    icon: const Icon(Icons.clear_all_rounded),
+    color: SonusTheme.of(context).colors.textSecondary,
+  );
+}
+
 class _Body extends StatelessWidget {
-  const _Body({required this.snapshot, required this.actions});
+  const _Body({
+    required this.snapshot,
+    required this.actions,
+    required this.onRemove,
+  });
 
   final ContinueListeningSnapshot snapshot;
   final HomecomingActions actions;
+  final ValueChanged<ContinueListeningItem>? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -66,10 +173,21 @@ class _Body extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (lead != null) _Lead(item: lead, actions: actions),
+        if (lead != null)
+          _Lead(
+            key: ValueKey<String>('continue-${lead.track.songId}'),
+            item: lead,
+            actions: actions,
+            onRemove: onRemove,
+          ),
         for (final item in rest) ...[
           Divider(height: 1, color: colors.divider),
-          _Row(item: item, actions: actions),
+          _Row(
+            key: ValueKey<String>('continue-${item.track.songId}'),
+            item: item,
+            actions: actions,
+            onRemove: onRemove,
+          ),
         ],
         if (fromStart.isNotEmpty) ...[
           if (lead != null) const SizedBox(height: 22),
@@ -92,7 +210,12 @@ class _Body extends StatelessWidget {
           const SizedBox(height: 6),
           for (final (i, item) in fromStart.indexed) ...[
             if (i > 0) Divider(height: 1, color: colors.divider),
-            _Row(item: item, actions: actions),
+            _Row(
+              key: ValueKey<String>('continue-${item.track.songId}'),
+              item: item,
+              actions: actions,
+              onRemove: onRemove,
+            ),
           ],
         ],
       ],
@@ -102,10 +225,16 @@ class _Body extends StatelessWidget {
 
 /// The latest resumable song, given the most room.
 class _Lead extends StatelessWidget {
-  const _Lead({required this.item, required this.actions});
+  const _Lead({
+    super.key,
+    required this.item,
+    required this.actions,
+    required this.onRemove,
+  });
 
   final ContinueListeningItem item;
   final HomecomingActions actions;
+  final ValueChanged<ContinueListeningItem>? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -209,8 +338,7 @@ class _Lead extends StatelessWidget {
           ),
           HomecomingMoreButton(
             title: track.displayTitle,
-            onPressed: () =>
-                unawaited(actions.showTrackActions(context, track, [track])),
+            onPressed: () => _showActions(context, actions, item, onRemove),
           ),
         ],
       ),
@@ -221,10 +349,16 @@ class _Lead extends StatelessWidget {
 /// Any other song: resumable ones show their position, from-start ones
 /// say so in their label.
 class _Row extends StatelessWidget {
-  const _Row({required this.item, required this.actions});
+  const _Row({
+    super.key,
+    required this.item,
+    required this.actions,
+    required this.onRemove,
+  });
 
   final ContinueListeningItem item;
   final HomecomingActions actions;
+  final ValueChanged<ContinueListeningItem>? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -301,8 +435,7 @@ class _Row extends StatelessWidget {
         ),
         HomecomingMoreButton(
           title: track.displayTitle,
-          onPressed: () =>
-              unawaited(actions.showTrackActions(context, track, [track])),
+          onPressed: () => _showActions(context, actions, item, onRemove),
         ),
       ],
     );

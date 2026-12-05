@@ -90,6 +90,10 @@ final class AlbumDestination extends CoverDestination {
 class HomecomingActions {
   const HomecomingActions();
 
+  /// The Continue Listening entry's own action in [showTrackActions].
+  static const String removeFromContinueListeningLabel =
+      'Remove from Continue Listening';
+
   // ------------------------------------------------------------ navigation
 
   void open(BuildContext context, CoverDestination destination) {
@@ -375,11 +379,16 @@ class HomecomingActions {
 
   /// The song's actions, as the original Home offers them: play, play
   /// next, add to queue or a playlist, stats, album and artist.
+  ///
+  /// Continue Listening alone passes [onRemoveFromContinueListening], which
+  /// adds "Remove from Continue Listening" first, under the song's name; it
+  /// is called after the sheet closes.
   Future<void> showTrackActions(
     BuildContext context,
     LibraryTrack track,
-    List<LibraryTrack> list,
-  ) async {
+    List<LibraryTrack> list, {
+    VoidCallback? onRemoveFromContinueListening,
+  }) async {
     if (track.isBlocked || !track.isAvailable) return;
     final playback = playbackOf(context);
     await showModalBottomSheet<void>(
@@ -410,6 +419,19 @@ class HomecomingActions {
                   ),
                 ),
                 const Divider(height: 1),
+                // The section's own action first, where it is seen without
+                // scrolling the sheet.
+                if (onRemoveFromContinueListening != null) ...[
+                  ListTile(
+                    key: const ValueKey<String>(
+                      'homecoming-track-remove-continue',
+                    ),
+                    leading: const Icon(Icons.remove_circle_outline_rounded),
+                    title: const Text(removeFromContinueListeningLabel),
+                    onTap: () => then(onRemoveFromContinueListening),
+                  ),
+                  const Divider(height: 1),
+                ],
                 ListTile(
                   key: const ValueKey<String>('homecoming-track-play'),
                   leading: const Icon(Icons.play_arrow_rounded),

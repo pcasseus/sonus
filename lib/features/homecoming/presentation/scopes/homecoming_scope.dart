@@ -15,6 +15,7 @@ import '../../../charts/presentation/controllers/charts_controller.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
 import '../../../library/application/services/library_organization_service.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
+import '../../application/services/continue_listening_dismissal_store.dart';
 import '../../application/services/continue_listening_service.dart';
 import '../../application/services/heavy_rotation_service.dart';
 import '../../application/services/home_layout_preferences_store.dart';
@@ -42,6 +43,7 @@ class HomecomingScope extends StatefulWidget {
     this.now,
     this.changes,
     this.layoutStore,
+    this.dismissalStore,
     this.autoLoad = true,
   });
 
@@ -59,6 +61,9 @@ class HomecomingScope extends StatefulWidget {
 
   /// Device preferences if null.
   final HomeLayoutPreferencesStore? layoutStore;
+
+  /// What was taken out of Continue Listening; device preferences if null.
+  final ContinueListeningDismissalStore? dismissalStore;
 
   @override
   State<HomecomingScope> createState() => _HomecomingScopeState();
@@ -188,13 +193,15 @@ class _HomecomingScopeState extends State<HomecomingScope> {
       ),
       chartWeeks: RepositoryFinalizedChartWeeksReader(
         SqliteChartRepository(database),
+        // The Bulletin's song artwork, read-only.
+        library: library,
       ),
       moments: moments,
       layoutStore: widget.layoutStore ?? HomeLayoutPreferencesStore(),
+      dismissalStore:
+          widget.dismissalStore ?? ContinueListeningDismissalStore(),
       now: widget.now,
       currentSongId: () => playback?.currentState.queue.currentTrack?.songId,
-        // The Bulletin's song artwork, read-only.
-        library: library,
     );
 
     _moments = moments;

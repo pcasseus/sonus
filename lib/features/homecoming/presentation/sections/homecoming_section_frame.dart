@@ -190,7 +190,7 @@ class HomecomingSectionFrame extends StatelessWidget {
   final String? caption;
   final Widget child;
 
-  /// An optional control beside the title (none today).
+  /// An optional control beside the title (Continue Listening's Clear).
   final Widget? trailing;
 
   @override

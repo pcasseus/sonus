@@ -153,10 +153,18 @@ class RecordingActions extends HomecomingActions {
     return true;
   }
 
+  /// The last "Remove from Continue Listening" offered (null when the
+  /// caller offered none).
+  VoidCallback? lastRemoveFromContinueListening;
+
   @override
   Future<void> showTrackActions(
     BuildContext context,
     LibraryTrack track,
-    List<LibraryTrack> list,
-  ) async => log.add('actions ${track.songId}');
+    List<LibraryTrack> list, {
+    VoidCallback? onRemoveFromContinueListening,
+  }) async {
+    lastRemoveFromContinueListening = onRemoveFromContinueListening;
+    log.add('actions ${track.songId}');
+  }
 }

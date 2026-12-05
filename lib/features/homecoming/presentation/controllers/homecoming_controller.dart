@@ -7,12 +7,14 @@ import 'package:flutter/foundation.dart';
 
 import '../../../charts/domain/entities/chart_snapshot.dart';
 import '../../application/models/continue_listening.dart';
+import '../../application/models/continue_listening_dismissals.dart';
 import '../../application/models/heavy_rotation.dart';
 import '../../application/models/home_headline.dart';
 import '../../application/models/home_layout.dart';
 import '../../application/models/home_section_state.dart';
 import '../../application/models/hot100_bulletin.dart';
 import '../../application/models/magazine_cover.dart';
+import '../../application/services/continue_listening_dismissal_store.dart';
 import '../../application/services/continue_listening_service.dart';
 import '../../application/services/heavy_rotation_service.dart';
 import '../../application/services/home_headlines_adapter.dart';
@@ -36,6 +38,7 @@ typedef ContinueListeningLoader =
     Future<ContinueListeningSnapshot> Function({
       required DateTime referenceLocal,
       String? excludeSongId,
+      ContinueListeningDismissals? dismissals,
     });
 
 typedef HeavyRotationLoader =
@@ -47,8 +50,9 @@ typedef HeavyRotationLoader =
 ///
 /// Every source is read-only and loads on its own: a failure leaves only
 /// its own section in an error state. Loaded values are kept in memory
-/// while a refresh runs, so Home never flashes placeholders (no database,
-/// no new storage).
+/// while a refresh runs, so Home never flashes placeholders (no database).
+/// The only things Home stores are device preferences: the section layout
+/// and what was taken out of Continue Listening.
 class HomecomingController extends ChangeNotifier {
   HomecomingController({
     required MagazineIssueLoader covers,
@@ -57,6 +61,7 @@ class HomecomingController extends ChangeNotifier {
     required FinalizedChartWeeksReader chartWeeks,
     PublishedMomentsReader? moments,
     HomeLayoutPreferencesStore? layoutStore,
+    ContinueListeningDismissalStore? dismissalStore,
     HomecomingNow? now,
     String? Function()? currentSongId,
     this.headlineCount = defaultHeadlineCount,
@@ -66,6 +71,8 @@ class HomecomingController extends ChangeNotifier {
        _chartWeeks = chartWeeks,
        _moments = moments,
        _layoutStore = layoutStore,
+       _dismissalStore = dismissalStore,
+       _dismissalsRead = dismissalStore == null,
        _now = now ?? DateTime.now,
        _currentSongId = currentSongId {
     _moments?.addListener(_onMomentsChanged);
@@ -79,21 +86,24 @@ class HomecomingController extends ChangeNotifier {
     required FinalizedChartWeeksReader chartWeeks,
     PublishedMomentsReader? moments,
     HomeLayoutPreferencesStore? layoutStore,
+    ContinueListeningDismissalStore? dismissalStore,
     HomecomingNow? now,
     String? Function()? currentSongId,
   }) => HomecomingController(
     covers: ({required referenceLocal, required charts}) =>
         covers.load(referenceLocal: referenceLocal, charts: charts),
-    continueListening: ({required referenceLocal, excludeSongId}) =>
+    continueListening: ({required referenceLocal, excludeSongId, dismissals}) =>
         continueListening.load(
           referenceLocal: referenceLocal,
           excludeSongId: excludeSongId,
+          dismissals: dismissals,
         ),
     heavyRotation: ({required referenceLocal}) =>
         heavyRotation.load(referenceLocal: referenceLocal),
     chartWeeks: chartWeeks,
     moments: moments,
     layoutStore: layoutStore,
+    dismissalStore: dismissalStore,
     now: now,
     currentSongId: currentSongId,
   );
@@ -107,6 +117,7 @@ class HomecomingController extends ChangeNotifier {
   final FinalizedChartWeeksReader _chartWeeks;
   final PublishedMomentsReader? _moments;
   final HomeLayoutPreferencesStore? _layoutStore;
+  final ContinueListeningDismissalStore? _dismissalStore;
   final HomecomingNow _now;
   final String? Function()? _currentSongId;
   final int headlineCount;
@@ -395,14 +406,20 @@ class HomecomingController extends ChangeNotifier {
     final generation = ++_continueGeneration;
     if (!_continue.isLoading) _continue = _continue.asRefreshing();
     try {
-      final snapshot = await _continueListening(
+      if (!_dismissalsRead) await _ensureDismissalsRead();
+      if (_disposed || generation != _continueGeneration) return;
+      final loaded = await _continueListening(
         referenceLocal: _now(),
         excludeSongId: _currentSongId?.call(),
+        dismissals: _dismissals,
       );
       if (_disposed || generation != _continueGeneration) return;
+      // Anything taken out while the read ran stays out.
+      final snapshot = _withoutDismissed(loaded);
       _continue = snapshot.isEmpty
           ? HomeSectionState.empty(snapshot)
           : HomeSectionState.ready(snapshot);
+      _tidyDismissals(snapshot.items);
     } catch (error, stackTrace) {
       _log('Continue Listening', error, stackTrace);
       if (_disposed || generation != _continueGeneration) return;
@@ -412,6 +429,141 @@ class HomecomingController extends ChangeNotifier {
           : HomeSectionState.ready(kept);
     }
     _notify();
+  }
+
+  // ------------------------------------------- Continue Listening removals
+
+  ContinueListeningDismissals _dismissals = ContinueListeningDismissals.none;
+
+  /// What is believed to be stored (to write only when it changed).
+  ContinueListeningDismissals? _persistedDismissals;
+  bool _dismissalsRead;
+  Future<void>? _dismissalsReading;
+  Future<void> _dismissalSave = Future<void>.value();
+
+  /// What is taken out of Continue Listening on this device (tests).
+  @visibleForTesting
+  ContinueListeningDismissals get continueListeningDismissals => _dismissals;
+
+  /// "Remove from Continue Listening": hides [item] from the section at
+  /// once and remembers it on this device. Nothing else changes: the song,
+  /// its listening history, qualified plays, charts and resume positions
+  /// are untouched, and playing the song again brings it back.
+  Future<void> removeFromContinueListening(ContinueListeningItem item) async {
+    if (_disposed) return;
+    final next = _dismissals.removing(item.track.songId, item.lastPlayedAt);
+    if (identical(next, _dismissals) && !_isShown(item.track.songId)) return;
+    _dismissals = next;
+    _hideDismissed();
+    await _rememberDismissals();
+    // Older songs may now have room in the section.
+    if (!_disposed && _started) await _loadContinueListening();
+  }
+
+  /// "Clear Continue Listening": empties the section at once and remembers
+  /// it on this device. Each song comes back when it is played again. The
+  /// song in the player (never on show) is not cleared. Nothing else
+  /// changes, as with [removeFromContinueListening].
+  Future<void> clearContinueListening() async {
+    if (_disposed) return;
+    final now = _now();
+    _dismissals = _dismissals
+        .clearing(now, except: _currentSongId?.call())
+        .pruned(now: now);
+    _hideDismissed();
+    await _rememberDismissals();
+  }
+
+  bool _isShown(String songId) =>
+      _continue.value?.items.any((item) => item.track.songId == songId) ??
+      false;
+
+  ContinueListeningSnapshot _withoutDismissed(
+    ContinueListeningSnapshot snapshot,
+  ) {
+    if (_dismissals.isEmpty || !snapshot.items.any(_dismissals.hidesItem)) {
+      return snapshot;
+    }
+    return ContinueListeningSnapshot(
+      items: List.unmodifiable(
+        snapshot.items.where((item) => !_dismissals.hidesItem(item)),
+      ),
+      windowStartUtc: snapshot.windowStartUtc,
+    );
+  }
+
+  /// Takes hidden songs off the section now, without a reload.
+  void _hideDismissed() {
+    final shown = _continue.value;
+    if (shown == null) return;
+    final kept = _withoutDismissed(shown);
+    if (identical(kept, shown)) return;
+    _continue = kept.isEmpty
+        ? HomeSectionState.empty(kept)
+        : HomeSectionState.ready(kept);
+    _notify();
+  }
+
+  Future<void> _ensureDismissalsRead() {
+    if (_dismissalsRead || _disposed) return Future<void>.value();
+    return _dismissalsReading ??= _readDismissals().whenComplete(
+      () => _dismissalsReading = null,
+    );
+  }
+
+  Future<void> _readDismissals() async {
+    final store = _dismissalStore;
+    if (store == null) {
+      _dismissalsRead = true;
+      return;
+    }
+    try {
+      final stored = await store.load();
+      if (_disposed) return;
+      _dismissalsRead = true;
+      _persistedDismissals = stored.issues.isEmpty ? stored.dismissals : null;
+      // Removals made before the read finished are kept.
+      _dismissals = stored.dismissals.merge(_dismissals).pruned(now: _now());
+    } catch (error, stackTrace) {
+      // Hidden songs then show until a later read succeeds; nothing is
+      // written meanwhile, so the stored removals are never lost.
+      _log('Continue Listening removals', error, stackTrace);
+    }
+  }
+
+  /// After a load: removals used up by a newer play, or past the window,
+  /// are forgotten, so the stored list never grows. Stored content this
+  /// version could not read is rewritten only by a new removal or clear.
+  void _tidyDismissals(List<ContinueListeningItem> shown) {
+    _dismissals = _dismissals.supersededBy(shown).pruned(now: _now());
+    final stored = _persistedDismissals;
+    if (stored != null && stored != _dismissals) {
+      unawaited(_rememberDismissals());
+    }
+  }
+
+  /// Saves the removals (after the stored ones were read, so they are
+  /// merged, never overwritten). Saves run one after another. A failed
+  /// save is logged; the removal stays for this session.
+  Future<void> _rememberDismissals() async {
+    if (!_dismissalsRead) await _ensureDismissalsRead();
+    final store = _dismissalStore;
+    if (_disposed || store == null || !_dismissalsRead) return;
+    _hideDismissed();
+    final previous = _dismissalSave;
+    final save = () async {
+      await previous;
+      final value = _dismissals;
+      if (value == _persistedDismissals) return;
+      try {
+        await store.save(value);
+        _persistedDismissals = value;
+      } catch (error, stackTrace) {
+        _log('saving Continue Listening removals', error, stackTrace);
+      }
+    }();
+    _dismissalSave = save;
+    await save;
   }
 
   Future<void> _loadHeavyRotation(int generation) async {

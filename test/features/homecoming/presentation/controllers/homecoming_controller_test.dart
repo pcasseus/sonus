@@ -56,12 +56,13 @@ class _Sources {
           if (coverError case final error?) throw error;
           return issue;
         },
-        continueListening: ({required referenceLocal, excludeSongId}) async {
-          continueLoads++;
-          excluded.add(excludeSongId);
-          if (continueError case final error?) throw error;
-          return continueListening;
-        },
+        continueListening:
+            ({required referenceLocal, excludeSongId, dismissals}) async {
+              continueLoads++;
+              excluded.add(excludeSongId);
+              if (continueError case final error?) throw error;
+              return continueListening;
+            },
         heavyRotation: ({required referenceLocal}) async {
           heavyLoads++;
           if (heavyError case final error?) throw error;

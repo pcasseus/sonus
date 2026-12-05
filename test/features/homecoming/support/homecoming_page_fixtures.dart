@@ -62,11 +62,12 @@ class HomePageSources {
       if (coverError case final error?) throw error;
       return issue;
     },
-    continueListening: ({required referenceLocal, excludeSongId}) async {
-      continueLoads++;
-      await hold?.future;
-      return continueListening;
-    },
+    continueListening:
+        ({required referenceLocal, excludeSongId, dismissals}) async {
+          continueLoads++;
+          await hold?.future;
+          return continueListening;
+        },
     heavyRotation: ({required referenceLocal}) async {
       heavyLoads++;
       await hold?.future;
