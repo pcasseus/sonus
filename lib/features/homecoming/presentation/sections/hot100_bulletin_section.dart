@@ -68,23 +68,29 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
     final colors = SonusTheme.of(context).colors;
     final motion = SonusTheme.of(context).motion;
     final rows = _expanded ? bulletin.topTen : bulletin.topFive;
+    final list = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0) Divider(height: 1, color: colors.divider),
+          _BulletinRow(row: row, actions: widget.actions),
+        ],
+      ],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AnimatedSize(
-          duration: motion.medium,
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (i, row) in rows.indexed) ...[
-                if (i > 0) Divider(height: 1, color: colors.divider),
-                _BulletinRow(row: row, actions: widget.actions),
-              ],
-            ],
+        // With reduced motion the list changes at once. (An AnimatedSize
+        // with a zero duration re-dirties its own layout and asserts.)
+        if (motion.reduced)
+          list
+        else
+          AnimatedSize(
+            duration: motion.medium,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: list,
           ),
-        ),
         if (bulletin.canExpand) ...[
           Divider(height: 1, color: colors.divider),
           Align(

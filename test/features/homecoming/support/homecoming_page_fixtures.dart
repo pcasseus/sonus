@@ -74,6 +74,7 @@ Future<void> pumpHomecomingPage(
   Size size = const Size(393, 852),
   double ratio = 2,
   double textScale = 1,
+  bool accessibleNavigation = false,
   ThemeData? theme,
   CoverArtworkInsights? insights,
   Key? pageKey,
@@ -103,9 +104,10 @@ Future<void> pumpHomecomingPage(
       theme: theme ?? homecomingTheme(),
       home: Builder(
         builder: (context) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(textScale),
+            accessibleNavigation: accessibleNavigation,
+          ),
           child: RepaintBoundary(
             key: captureKey,
             child: Scaffold(body: page),
