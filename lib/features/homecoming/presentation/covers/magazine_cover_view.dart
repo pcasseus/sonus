@@ -209,6 +209,43 @@ class MagazineCoverView extends StatefulWidget {
     );
   }
 
+  /// The small copy of the artwork at [path] that the blurred backdrop and
+  /// the halo are drawn from (one decode, shared by both).
+  static ImageProvider backdropProvider(String path) =>
+      ResizeImage(FileImage(File(path)), width: 64);
+
+  /// The share of the artwork's width a cover of [kind] and [coverSize]
+  /// shows, as its measurements are keyed.
+  static double visibleWidthFor(MagazineCoverKind kind, Size coverSize) {
+    final visible = switch (kind) {
+      MagazineCoverKind.album || MagazineCoverKind.library => 1.0,
+      _ => math.min(1.0, coverSize.width / coverSize.height),
+    };
+    return (visible * 20).round() / 20;
+  }
+
+  /// Starts, or joins, everything a cover of [kind] showing [path] at
+  /// [coverSize] needs before it can draw: the artwork, its small copy and
+  /// its measurements. Completes when they are ready (or have failed: the
+  /// cover then shows its fallbacks as before). Nothing is drawn or changed.
+  static Future<void> prepare(
+    BuildContext context, {
+    required String path,
+    required MagazineCoverKind kind,
+    required Size coverSize,
+    CoverArtworkInsights? insights,
+  }) {
+    void ignore(Object error, StackTrace? stackTrace) {}
+    return Future.wait<Object?>([
+      precacheImage(artworkProvider(path, context), context, onError: ignore),
+      precacheImage(backdropProvider(path), context, onError: ignore),
+      (insights ?? CoverArtworkInsights.shared).analyse(
+        path,
+        visibleWidth: visibleWidthFor(kind, coverSize),
+      ),
+    ]);
+  }
+
   @override
   State<MagazineCoverView> createState() => _MagazineCoverViewState();
 }
@@ -321,6 +358,18 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
   }
 
   Color get _accent => MagazineCoverColors.accentFor(widget.copy.kind);
+
+  /// The blended masthead's paint, one per accent: a text style compares
+  /// its paint by identity, so a fresh paint on every build would re-lay
+  /// out and repaint the masthead whenever the cover rebuilds.
+  static final Map<Color, Paint> _screenPaints = {};
+
+  static Paint _screenPaint(Color accent) => _screenPaints.putIfAbsent(
+    accent,
+    () => Paint()
+      ..color = accent
+      ..blendMode = BlendMode.screen,
+  );
 
   // ----------------------------------------------------------- full bleed
 
@@ -668,11 +717,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
       textScaler: TextScaler.noScaling,
       style: style.copyWith(
         color: blended ? null : _accent,
-        foreground: blended
-            ? (Paint()
-                ..color = _accent
-                ..blendMode = BlendMode.screen)
-            : null,
+        foreground: blended ? _screenPaint(_accent) : null,
         shadows: overArt ? _MastheadUnderlay.shadows : null,
       ),
     );
@@ -2028,7 +2073,7 @@ class _FramedArtwork extends StatelessWidget {
               ),
               child: Image(
                 key: haloKey,
-                image: ResizeImage(FileImage(File(path)), width: 64),
+                image: MagazineCoverView.backdropProvider(path),
                 fit: BoxFit.fill,
                 filterQuality: FilterQuality.low,
                 gaplessPlayback: true,
@@ -2078,7 +2123,7 @@ class _Backdrop extends StatelessWidget {
               ),
               child: Image(
                 key: MagazineCoverView.backdropKey,
-                image: ResizeImage(FileImage(File(path)), width: 64),
+                image: MagazineCoverView.backdropProvider(path),
                 fit: BoxFit.cover,
                 filterQuality: FilterQuality.low,
                 width: double.infinity,
@@ -2281,18 +2326,20 @@ class _MastheadUnderlay extends StatelessWidget {
     Shadow(color: Color(0x80000000), blurRadius: 48),
   ];
 
+  /// One paint for every build (a text style compares its paint by
+  /// identity: a fresh one would re-lay out the keyline on each rebuild).
+  static final Paint _keyline = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = MagazineCoverView.mastheadKeyline
+    ..strokeJoin = StrokeJoin.round
+    ..color = const Color(0xD9000000)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
+
   @override
   Widget build(BuildContext context) => Text(
     'SONUS',
     textScaler: TextScaler.noScaling,
-    style: style.copyWith(
-      foreground: Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = MagazineCoverView.mastheadKeyline
-        ..strokeJoin = StrokeJoin.round
-        ..color = const Color(0xD9000000)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
-    ),
+    style: style.copyWith(foreground: _keyline),
   );
 }
 
