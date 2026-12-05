@@ -1,0 +1,392 @@
+// ignore_for_file: prefer_initializing_formals
+
+import 'dart:async';
+import 'dart:developer' as developer;
+
+import 'package:flutter/foundation.dart';
+
+import '../../../charts/domain/entities/chart_snapshot.dart';
+import '../../application/models/continue_listening.dart';
+import '../../application/models/heavy_rotation.dart';
+import '../../application/models/home_headline.dart';
+import '../../application/models/home_layout.dart';
+import '../../application/models/home_section_state.dart';
+import '../../application/models/hot100_bulletin.dart';
+import '../../application/models/magazine_cover.dart';
+import '../../application/services/continue_listening_service.dart';
+import '../../application/services/heavy_rotation_service.dart';
+import '../../application/services/home_headlines_adapter.dart';
+import '../../application/services/home_layout_preferences_store.dart';
+import '../../application/services/hot100_bulletin_adapter.dart';
+import '../../application/services/magazine_cover_service.dart';
+import '../../application/sources/finalized_chart_weeks.dart';
+import '../../application/sources/published_moments.dart';
+import '../editorial/magazine_headline_catalog.dart';
+
+typedef HomecomingNow = DateTime Function();
+
+/// Loads the cover issue the same way for any caller (tests use a fake).
+typedef MagazineIssueLoader =
+    Future<MagazineIssueSnapshot> Function({
+      required DateTime referenceLocal,
+      required MagazineChartHistory charts,
+    });
+
+typedef ContinueListeningLoader =
+    Future<ContinueListeningSnapshot> Function({
+      required DateTime referenceLocal,
+      String? excludeSongId,
+    });
+
+typedef HeavyRotationLoader =
+    Future<HeavyRotationSnapshot> Function({required DateTime referenceLocal});
+
+/// Composes the five Home sections (Phase 3): the magazine cover issue,
+/// Continue Listening, the Hot 100 Bulletin, Heavy Rotation and Music
+/// Headlines, plus the stored section layout.
+///
+/// Every source is read-only and loads on its own: a failure leaves only
+/// its own section in an error state. Loaded values are kept in memory
+/// while a refresh runs, so Home never flashes placeholders (no database,
+/// no new storage).
+class HomecomingController extends ChangeNotifier {
+  HomecomingController({
+    required MagazineIssueLoader covers,
+    required ContinueListeningLoader continueListening,
+    required HeavyRotationLoader heavyRotation,
+    required FinalizedChartWeeksReader chartWeeks,
+    PublishedMomentsReader? moments,
+    HomeLayoutPreferencesStore? layoutStore,
+    HomecomingNow? now,
+    String? Function()? currentSongId,
+    this.headlineCount = defaultHeadlineCount,
+  }) : _covers = covers,
+       _continueListening = continueListening,
+       _heavyRotation = heavyRotation,
+       _chartWeeks = chartWeeks,
+       _moments = moments,
+       _layoutStore = layoutStore,
+       _now = now ?? DateTime.now,
+       _currentSongId = currentSongId {
+    _moments?.addListener(_onMomentsChanged);
+  }
+
+  /// Convenience constructor over the Phase 1 services.
+  factory HomecomingController.fromServices({
+    required MagazineCoverService covers,
+    required ContinueListeningService continueListening,
+    required HeavyRotationService heavyRotation,
+    required FinalizedChartWeeksReader chartWeeks,
+    PublishedMomentsReader? moments,
+    HomeLayoutPreferencesStore? layoutStore,
+    HomecomingNow? now,
+    String? Function()? currentSongId,
+  }) => HomecomingController(
+    covers: ({required referenceLocal, required charts}) =>
+        covers.load(referenceLocal: referenceLocal, charts: charts),
+    continueListening: ({required referenceLocal, excludeSongId}) =>
+        continueListening.load(
+          referenceLocal: referenceLocal,
+          excludeSongId: excludeSongId,
+        ),
+    heavyRotation: ({required referenceLocal}) =>
+        heavyRotation.load(referenceLocal: referenceLocal),
+    chartWeeks: chartWeeks,
+    moments: moments,
+    layoutStore: layoutStore,
+    now: now,
+    currentSongId: currentSongId,
+  );
+
+  /// A lead story and three more.
+  static const int defaultHeadlineCount = 4;
+
+  final MagazineIssueLoader _covers;
+  final ContinueListeningLoader _continueListening;
+  final HeavyRotationLoader _heavyRotation;
+  final FinalizedChartWeeksReader _chartWeeks;
+  final PublishedMomentsReader? _moments;
+  final HomeLayoutPreferencesStore? _layoutStore;
+  final HomecomingNow _now;
+  final String? Function()? _currentSongId;
+  final int headlineCount;
+
+  bool _disposed = false;
+  int _generation = 0;
+  int _continueGeneration = 0;
+  int _chartGeneration = 0;
+  Future<void>? _loading;
+
+  HomeLayout _layout = HomeLayout.defaults;
+  HomeSectionState<MagazineIssueSnapshot> _cover =
+      const HomeSectionState.loading();
+  HomeSectionState<ContinueListeningSnapshot> _continue =
+      const HomeSectionState.loading();
+  HomeSectionState<Hot100Bulletin> _bulletin = const HomeSectionState.loading();
+  HomeSectionState<HeavyRotationSnapshot> _heavy =
+      const HomeSectionState.loading();
+  FinalizedChartWeeks? _weeks;
+
+  /// The story list last mapped, compared by identity only.
+  Object? _headlineSource;
+  List<HomeHeadline> _headlines = const [];
+  Set<MagazineInsideSection> _inside = const {};
+
+  /// The secondary sections' order and visibility (D11; edited in Phase 5).
+  HomeLayout get layout => _layout;
+
+  HomeSectionState<MagazineIssueSnapshot> get cover => _cover;
+  HomeSectionState<ContinueListeningSnapshot> get continueListening =>
+      _continue;
+  HomeSectionState<Hot100Bulletin> get bulletin => _bulletin;
+  HomeSectionState<HeavyRotationSnapshot> get heavyRotation => _heavy;
+
+  /// The first [headlineCount] published stories, as the shared Moments
+  /// source composed them (D8). Read on demand, so Home always shows the
+  /// shared list's current state.
+  HomeSectionState<List<HomeHeadline>> get headlines {
+    final reader = _moments;
+    if (reader == null) return const HomeSectionState.unavailable();
+    final published = reader.read();
+    switch (published.status) {
+      case PublishedMomentsStatus.unavailable:
+        return const HomeSectionState.unavailable();
+      case PublishedMomentsStatus.loading:
+        return const HomeSectionState.loading();
+      case PublishedMomentsStatus.failed:
+        return const HomeSectionState.failed();
+      case PublishedMomentsStatus.ready:
+        final stories = published.stories;
+        if (!identical(stories, _headlineSource)) {
+          _headlineSource = stories;
+          _headlines = stories.isEmpty
+              ? const []
+              : HomeHeadlinesAdapter.headlines(stories, limit: headlineCount);
+        }
+        return _headlines.isEmpty
+            ? const HomeSectionState.empty()
+            : HomeSectionState.ready(_headlines);
+    }
+  }
+
+  /// The secondary sections, in layout order, that are shown and have
+  /// something in them: the cover's "Inside" lines may name only these.
+  /// The same instance is returned while it is unchanged.
+  Set<MagazineInsideSection> get inside {
+    final next = <MagazineInsideSection>{
+      for (final section in _layout.visible)
+        if (_isFilled(section)) _insideOf(section),
+    };
+    if (!setEquals(next, _inside)) _inside = Set.unmodifiable(next);
+    return _inside;
+  }
+
+  bool _isFilled(HomeSectionId section) => switch (section) {
+    HomeSectionId.continueListening => _continue.isReady,
+    HomeSectionId.hot100Bulletin => _bulletin.isReady,
+    HomeSectionId.heavyRotation => _heavy.isReady,
+    HomeSectionId.headlines => headlines.isReady,
+  };
+
+  static MagazineInsideSection _insideOf(HomeSectionId section) =>
+      switch (section) {
+        HomeSectionId.continueListening =>
+          MagazineInsideSection.continueListening,
+        HomeSectionId.hot100Bulletin => MagazineInsideSection.hot100Bulletin,
+        HomeSectionId.heavyRotation => MagazineInsideSection.heavyRotation,
+        HomeSectionId.headlines => MagazineInsideSection.musicHeadlines,
+      };
+
+  /// The first load. Later calls share a load in flight.
+  Future<void> load() => _loading ??= _loadAll(refreshing: false);
+
+  /// Reloads every section, keeping what is shown until each finishes.
+  Future<void> refresh() async {
+    final inFlight = _loading;
+    if (inFlight != null) await inFlight;
+    if (_disposed) return;
+    _loading = _loadAll(refreshing: true);
+    await _loading;
+  }
+
+  Future<void> _loadAll({required bool refreshing}) async {
+    final generation = ++_generation;
+    if (refreshing) {
+      _cover = _cover.isLoading ? _cover : _cover.asRefreshing();
+      _continue = _continue.isLoading ? _continue : _continue.asRefreshing();
+      _bulletin = _bulletin.isLoading ? _bulletin : _bulletin.asRefreshing();
+      _heavy = _heavy.isLoading ? _heavy : _heavy.asRefreshing();
+      _notify();
+    }
+    try {
+      await Future.wait([
+        _loadLayout(generation),
+        _loadChartsAndCover(generation),
+        _loadContinueListening(),
+        _loadHeavyRotation(generation),
+      ]);
+    } finally {
+      if (generation == _generation) _loading = null;
+    }
+  }
+
+  Future<void> _loadLayout(int generation) async {
+    final store = _layoutStore;
+    if (store == null) return;
+    try {
+      final stored = await store.load();
+      if (_stale(generation)) return;
+      _layout = stored.layout;
+      _notify();
+    } catch (error, stackTrace) {
+      _log('the Home layout', error, stackTrace);
+    }
+  }
+
+  Future<void> _loadChartsAndCover(int generation) async {
+    final chartGeneration = ++_chartGeneration;
+    FinalizedChartWeeks weeks;
+    try {
+      weeks = await _chartWeeks.read();
+      if (_stale(generation) || chartGeneration != _chartGeneration) return;
+      _weeks = weeks;
+      _bulletin = _bulletinOf(weeks);
+    } catch (error, stackTrace) {
+      _log('the finalized charts', error, stackTrace);
+      if (_stale(generation) || chartGeneration != _chartGeneration) return;
+      // Keep a Bulletin already shown; covers then cite no chart.
+      weeks = _weeks ?? FinalizedChartWeeks.none;
+      _bulletin = _weeks == null
+          ? const HomeSectionState.failed()
+          : _bulletinOf(_weeks!);
+    }
+    _notify();
+    await _loadCover(generation, weeks);
+  }
+
+  Future<void> _loadCover(int generation, FinalizedChartWeeks weeks) async {
+    try {
+      final issue = await _covers(
+        referenceLocal: _now(),
+        charts: weeks.forCovers,
+      );
+      if (_stale(generation)) return;
+      _cover = HomeSectionState.ready(issue);
+    } catch (error, stackTrace) {
+      _log('the magazine cover', error, stackTrace);
+      if (_stale(generation)) return;
+      _cover = _cover.value == null
+          ? const HomeSectionState.failed()
+          : HomeSectionState.ready(_cover.value as MagazineIssueSnapshot);
+    }
+    _notify();
+  }
+
+  static HomeSectionState<Hot100Bulletin> _bulletinOf(
+    FinalizedChartWeeks weeks,
+  ) {
+    final bulletin = Hot100BulletinAdapter.latest(weeks.hot100);
+    if (bulletin == null || bulletin.rows.isEmpty) {
+      return const HomeSectionState.empty();
+    }
+    return HomeSectionState.ready(bulletin);
+  }
+
+  /// Re-reads finalized weeks after the shared Charts source finished a
+  /// load; the cover is reloaded only if a new week was finalized.
+  Future<void> chartsMayHaveChanged() async {
+    if (_disposed) return;
+    final generation = _generation;
+    final chartGeneration = ++_chartGeneration;
+    try {
+      final weeks = await _chartWeeks.read();
+      if (_stale(generation) || chartGeneration != _chartGeneration) return;
+      final changed = !_sameWeeks(weeks, _weeks);
+      _weeks = weeks;
+      _bulletin = _bulletinOf(weeks);
+      _notify();
+      if (changed) await _loadCover(generation, weeks);
+    } catch (error, stackTrace) {
+      _log('the finalized charts', error, stackTrace);
+    }
+  }
+
+  static bool _sameWeeks(FinalizedChartWeeks a, FinalizedChartWeeks? b) {
+    if (b == null) return false;
+    List<String> ids(List<ChartSnapshot> weeks) => [
+      for (final week in weeks) '${week.id}@${week.finalizedAt}',
+    ];
+    return listEquals(ids(a.hot100), ids(b.hot100)) &&
+        listEquals(ids(a.albums), ids(b.albums));
+  }
+
+  /// Reloads Continue Listening only (for example when the song in the
+  /// player changes, so the playing song is never offered).
+  Future<void> refreshContinueListening() => _loadContinueListening();
+
+  Future<void> _loadContinueListening() async {
+    final generation = ++_continueGeneration;
+    if (!_continue.isLoading) _continue = _continue.asRefreshing();
+    try {
+      final snapshot = await _continueListening(
+        referenceLocal: _now(),
+        excludeSongId: _currentSongId?.call(),
+      );
+      if (_disposed || generation != _continueGeneration) return;
+      _continue = snapshot.isEmpty
+          ? HomeSectionState.empty(snapshot)
+          : HomeSectionState.ready(snapshot);
+    } catch (error, stackTrace) {
+      _log('Continue Listening', error, stackTrace);
+      if (_disposed || generation != _continueGeneration) return;
+      final kept = _continue.value;
+      _continue = kept == null || kept.isEmpty
+          ? const HomeSectionState.failed()
+          : HomeSectionState.ready(kept);
+    }
+    _notify();
+  }
+
+  Future<void> _loadHeavyRotation(int generation) async {
+    try {
+      final snapshot = await _heavyRotation(referenceLocal: _now());
+      if (_stale(generation)) return;
+      _heavy = snapshot.isEmpty
+          ? HomeSectionState.empty(snapshot)
+          : HomeSectionState.ready(snapshot);
+    } catch (error, stackTrace) {
+      _log('Heavy Rotation', error, stackTrace);
+      if (_stale(generation)) return;
+      final kept = _heavy.value;
+      _heavy = kept == null || kept.isEmpty
+          ? const HomeSectionState.failed()
+          : HomeSectionState.ready(kept);
+    }
+    _notify();
+  }
+
+  void _onMomentsChanged() => _notify();
+
+  bool _stale(int generation) => _disposed || generation != _generation;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  static void _log(String what, Object error, StackTrace stackTrace) {
+    developer.log(
+      '$what could not be read for Home (${error.runtimeType})',
+      name: 'sonus.homecoming',
+      level: 900,
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _moments?.removeListener(_onMomentsChanged);
+    super.dispose();
+  }
+}

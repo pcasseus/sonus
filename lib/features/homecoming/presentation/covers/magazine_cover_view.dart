@@ -84,6 +84,8 @@ class MagazineCoverView extends StatefulWidget {
     this.semanticActions = const {},
     this.insights,
     this.onLayout,
+    this.onOpen,
+    this.openHint,
   });
 
   final MagazineCoverCopy copy;
@@ -106,6 +108,13 @@ class MagazineCoverView extends StatefulWidget {
 
   /// Reports the chosen layout (tests and review renders).
   final ValueChanged<MagazineCoverLayout>? onLayout;
+
+  /// Opens the cover's subject (Phase 3: the artist, the song's stats or
+  /// the release). Without it a tap does nothing.
+  final VoidCallback? onOpen;
+
+  /// What opening does, for screen readers ("Opens Mira Solenne").
+  final String? openHint;
 
   /// Name steps per composition (L1: a 30 pt step and three lines on narrow
   /// screens before a name would ever be shortened).
@@ -233,12 +242,20 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           customSemanticsActions: widget.semanticActions.isEmpty
               ? null
               : widget.semanticActions,
-          child: ClipRect(
-            child: ColoredBox(
-              color: MagazineCoverColors.ink,
-              child: plan.layout.stacked
-                  ? _stacked(plan, art)
-                  : _fullBleed(plan, art),
+          onTap: widget.onOpen,
+          onTapHint: widget.onOpen == null ? null : widget.openHint,
+          child: GestureDetector(
+            key: const ValueKey<String>('magazine-cover-open'),
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: widget.onOpen,
+            child: ClipRect(
+              child: ColoredBox(
+                color: MagazineCoverColors.ink,
+                child: plan.layout.stacked
+                    ? _stacked(plan, art)
+                    : _fullBleed(plan, art),
+              ),
             ),
           ),
         );

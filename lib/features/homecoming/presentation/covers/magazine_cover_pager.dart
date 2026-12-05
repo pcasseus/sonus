@@ -49,6 +49,8 @@ class MagazineCoverPager extends StatefulWidget {
     this.insights,
     this.onLayout,
     this.initialPage = 0,
+    this.onOpenCover,
+    this.openHintFor,
   });
 
   /// The cover shown first (for example one restored by Phase 3).
@@ -85,6 +87,13 @@ class MagazineCoverPager extends StatefulWidget {
   final VoidCallback? onShuffleLibrary;
 
   final CoverArtworkInsights? insights;
+
+  /// Opens a cover's subject (Phase 3 cover navigation).
+  final ValueChanged<MagazineCover>? onOpenCover;
+
+  /// What opening [MagazineCover] does, for screen readers; null when the
+  /// cover opens nothing (Welcome, an artist no longer in the library).
+  final String? Function(MagazineCover cover)? openHintFor;
 
   /// Reports each cover's chosen layout, by index (tests, review renders).
   final void Function(int index, MagazineCoverLayout layout)? onLayout;
@@ -350,6 +359,12 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
           onLayout: widget.onLayout == null
               ? null
               : (layout) => widget.onLayout!(index, layout),
+          openHint: widget.openHintFor?.call(cover),
+          onOpen:
+              widget.onOpenCover == null ||
+                  widget.openHintFor?.call(cover) == null
+              ? null
+              : () => widget.onOpenCover!(cover),
         );
       },
     );
