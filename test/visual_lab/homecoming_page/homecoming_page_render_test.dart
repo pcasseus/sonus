@@ -362,4 +362,70 @@ void main() {
       [cells.sublist(0, 3), cells.sublist(3)],
     );
   });
+
+  // Device review 1, item 8 (r12): the cover's last sliver as Home scrolls
+  // it away under the tabs. Lab only.
+  testWidgets('the cover edge as it scrolls away', (tester) async {
+    const size = Size(384, 572);
+    const ratio = 2.8125;
+    const stage = String.fromEnvironment('SONUS_LAB_STAGE', defaultValue: '');
+    art = await _paint(tester);
+    await tester.runAsync(() async {
+      for (final path in art.values) {
+        for (final visible in const [0.45, 1.0]) {
+          await insights.analyse(path, visibleWidth: visible);
+        }
+        await _decode(MagazineCoverView.artworkProviderFor(path, size, ratio));
+      }
+    });
+    final controller = _sources(art).controller();
+    addTearDown(controller.dispose);
+    await controller.load();
+    final cells = <BoardCell>[];
+    for (final theme in [
+      SonusThemeId.neonMixtape,
+      SonusThemeId.defaultTheme,
+      SonusThemeId.daylight,
+    ]) {
+      for (final left in [56.0, 15.0]) {
+        await pumpHomecomingPage(
+          tester,
+          controller: controller,
+          size: size,
+          ratio: ratio,
+          theme: homecomingTheme(themeId: theme),
+          insights: insights,
+          captureKey: _captureKey,
+          shell: AppShellController()..attachNavigator((_) {}),
+        );
+        await _settleImages(tester);
+        final cover = tester.getSize(find.byType(MagazineCoverPager)).height;
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .jumpTo(cover - left);
+        await tester.pump();
+        await _settleImages(tester);
+        expect(tester.takeException(), isNull);
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(_captureKey),
+        );
+        cells.add(
+          BoardCell(
+            '${theme.name} · ${left.round()} dp of the cover left',
+            (await tester.runAsync(() => boundary.toImage(pixelRatio: ratio)))!,
+          ),
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
+    if (_out.isEmpty) return;
+    await writeBoard(
+      tester,
+      '$_out/R02_cover_edge_scrolling$stage.png',
+      "The cover's bottom edge under the tabs (device review r12) $stage",
+      [cells.sublist(0, 2), cells.sublist(2, 4), cells.sublist(4)],
+      cellHeight: 1100,
+    );
+  });
 }

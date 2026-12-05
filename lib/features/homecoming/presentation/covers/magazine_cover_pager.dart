@@ -437,9 +437,20 @@ class _Controls extends StatelessWidget {
     final count = copies.length;
     final automatic = mode == MagazineRotationMode.automatic;
     final seconds = MagazineCoverPager.rotationInterval.inSeconds;
+    // The bar fades from the cover's ink, behind the dots, into the page's
+    // own background at its bottom edge, so the cover's last sliver never
+    // reads as a dark band under the tabs while Home scrolls (device review
+    // 2026-12-05, r12).
+    final ink = MagazineCoverColors.ink.withValues(alpha: 0.96);
+    final background = Theme.of(context).scaffoldBackgroundColor;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MagazineCoverColors.ink.withValues(alpha: 0.96),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [ink, ink, background],
+          stops: const [0, 0.55, 1],
+        ),
         border: Border(top: BorderSide(color: accent.withValues(alpha: 0.6))),
       ),
       child: Padding(
