@@ -225,14 +225,16 @@ void main() {
       // The lead story was published at 09:00; it is 21:00.
       expect(find.textContaining('12H', skipOffstage: false), findsWidgets);
       final rebuilds = _Rebuilds();
-      // Seconds later, the same ages: nothing to rebuild.
+      // Seconds later, the same ages: a refresh of Home rebuilds nothing
+      // here. (An unchanged Moments notification no longer reaches Home
+      // at all, so a refresh is what rebuilds it.)
       clock = clock.add(const Duration(seconds: 20));
-      sources.moments.value = sources.moments.read();
+      await controller.refresh();
       await tester.pump();
       expect(rebuilds.of('MusicHeadlinesSection'), 0);
       // An hour later, the next rebuild of Home shows the new age.
       clock = clock.add(const Duration(hours: 1));
-      sources.moments.value = sources.moments.read();
+      await controller.refresh();
       await tester.pump();
       expect(rebuilds.of('MusicHeadlinesSection'), 1);
       expect(find.textContaining('13H', skipOffstage: false), findsWidgets);
