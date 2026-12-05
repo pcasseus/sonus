@@ -176,6 +176,8 @@ void main() {
         await _decode(
           MagazineCoverView.artworkProviderFor(art, device.size, device.ratio),
         );
+        // The blurred backdrop reads a 64 px copy of the same file.
+        await _decode(ResizeImage(FileImage(File(art)), width: 64));
       });
     }
     MagazineCoverLayout? layout;
