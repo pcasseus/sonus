@@ -934,11 +934,12 @@ void main() {
           // Face clearance (the Song's eye line): the masthead's box covers
           // at most about the picture's top quarter (its letters' ink about
           // the top sixth), where a subject's hair or sky sits, not the eyes.
-          // Only a crowded short cover lifts its picture under more of it.
+          // Only a crowded short cover lifts its picture under more of it,
+          // and a shorter cover's smaller picture allows a little more.
           if (size.height >= 572 || art.top >= setDown - 0.5) {
             expect(
               m.bottom - art.top,
-              lessThan(art.height * 0.28),
+              lessThan(art.height * (size.height >= 572 ? 0.28 : 0.3)),
               reason: where,
             );
           }
@@ -971,18 +972,16 @@ void main() {
               tester.getRect(find.text(copy.stats.first.value)).top <
               art.bottom;
           expect(beside || size.height < 572, isTrue, reason: where);
-          // The headline heads the column as its cover line, when it fits.
+          // The headline always stands under the byline, in the lower
+          // block (as on the Artist and Album); the column holds figures.
           final headline = tester.getRect(
             find.text(copy.editorial!.displayText),
           );
-          if (headline.right < art.left) {
-            expect(headline.top, greaterThan(m.bottom), reason: where);
-            expect(
-              headline.bottom,
-              lessThan(tester.getRect(find.text(copy.stats.first.value)).top),
-              reason: where,
-            );
-          }
+          expect(
+            headline.top,
+            greaterThan(tester.getRect(find.text(copy.byline!)).bottom),
+            reason: where,
+          );
           for (final stat in copy.stats.where((_) => beside)) {
             final rect = tester.getRect(find.text(stat.value));
             expect(rect.right, lessThan(art.left), reason: '$where $stat');
@@ -1040,8 +1039,8 @@ void main() {
       }
     });
 
-    testWidgets('on the S26 a song with two figures carries its headline '
-        'and figures beside a square of about 270 dp', (tester) async {
+    testWidgets('on the S26 the lower block is kicker, title, byline and '
+        'headline, under a framed square of about 250 dp', (tester) async {
       const size = Size(384, 572);
       for (final title in titles) {
         final copy = _copy(
@@ -1060,9 +1059,7 @@ void main() {
         );
         expect(layout.nameEllipsized, isFalse, reason: title);
         final art = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
-        expect(art.width, greaterThanOrEqualTo(255), reason: title);
-        final headline = tester.getRect(find.text(copy.editorial!.displayText));
-        expect(headline.right, lessThan(art.left), reason: title);
+        expect(art.width, greaterThanOrEqualTo(235), reason: title);
         for (final stat in copy.stats) {
           expect(
             tester.getRect(find.text(stat.value)).right,
@@ -1070,11 +1067,24 @@ void main() {
             reason: '$title $stat',
           );
         }
-        // The lower block: kicker, title and byline, under the picture.
-        expect(
-          tester.getRect(find.text(copy.byline!)).bottom,
-          lessThanOrEqualTo(size.height - 56),
+        final kicker = tester.getRect(find.text(copy.kicker.toUpperCase()));
+        final name = tester.getRect(find.text(title));
+        final byline = tester.getRect(find.text(copy.byline!));
+        final headline = tester.getRect(find.text(copy.editorial!.displayText));
+        expect(kicker.top, greaterThan(art.bottom), reason: title);
+        expect(name.top, greaterThan(kicker.bottom), reason: title);
+        expect(byline.top, greaterThanOrEqualTo(name.bottom), reason: title);
+        expect(headline.top, greaterThan(byline.bottom), reason: title);
+        expect(headline.bottom, lessThanOrEqualTo(size.height - 56));
+        // The picture sits in a halo of itself (the shared framed artwork):
+        // a blurred copy at the same place, behind the untouched square, so
+        // there is no hard edge and no ledge under it.
+        final halo = find.byKey(
+          const ValueKey<String>('magazine-cover-album-halo'),
         );
+        expect(halo, findsOneWidget, reason: title);
+        expect(tester.getRect(halo), art, reason: title);
+        expect(tester.widget<Image>(halo).excludeFromSemantics, isTrue);
       }
     });
 
