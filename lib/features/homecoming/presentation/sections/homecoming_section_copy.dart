@@ -26,13 +26,21 @@ abstract final class HomecomingSectionCopy {
   static String playAgainSpoken(String title) =>
       'Play $title from the beginning';
 
-  // Removing and clearing (2026-12-05 working copy, awaiting approval).
+  // Removing and clearing (approved 2026-12-05).
   /// The clear control's tooltip and spoken label.
   static const String clearContinue = 'Clear Continue Listening';
   static const String clearContinueQuestion = 'Clear Continue Listening?';
   static const String clearContinueBody =
-      'Songs come back here when you play them again, and your listening '
-      'history is kept.';
+      'This removes the currently shown songs from Continue Listening. '
+      "Your music, listening history, and saved playback positions won't "
+      'be deleted. Songs can reappear after new playback.';
+
+  /// The section's empty state after a clear, until something new is left
+  /// unfinished.
+  static const String continueClearedTitle = 'Continue Listening is cleared';
+  static const String continueClearedBody =
+      'Songs will appear here again after you start listening and leave '
+      'something unfinished.';
   static const String clearContinueCancel = 'Cancel';
   static const String clearContinueConfirm = 'Clear';
 

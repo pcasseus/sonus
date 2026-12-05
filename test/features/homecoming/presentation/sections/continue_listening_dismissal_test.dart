@@ -52,6 +52,7 @@ void main() {
       HomecomingActions? actions,
       bool removable = true,
       bool clearable = true,
+      bool cleared = false,
       Size size = const Size(393, 852),
       double textScale = 1,
       PlaybackCoordinator? playback,
@@ -62,6 +63,7 @@ void main() {
         actions: actions ?? RecordingActions(),
         onRemove: removable ? removed.add : null,
         onClear: clearable ? () => clears++ : null,
+        cleared: cleared,
       );
       if (playback != null) {
         section = Provider<PlaybackCoordinator?>.value(
@@ -218,10 +220,12 @@ void main() {
       await _settle(tester);
 
       expect(find.text('Clear Continue Listening?'), findsOneWidget);
+      // The approved confirmation (2026-12-05).
       expect(
         find.text(
-          'Songs come back here when you play them again, and your '
-          'listening history is kept.',
+          'This removes the currently shown songs from Continue Listening. '
+          "Your music, listening history, and saved playback positions won't "
+          'be deleted. Songs can reappear after new playback.',
         ),
         findsOneWidget,
       );
@@ -240,6 +244,48 @@ void main() {
       await _settle(tester);
       expect(find.text('Clear Continue Listening?'), findsNothing);
       expect(clears, 0);
+    });
+
+    testWidgets('cleared: the empty section says so, distinctly from the '
+        'usual empty line', (tester) async {
+      const title = 'Continue Listening is cleared';
+      const body =
+          'Songs will appear here again after you start listening and leave '
+          'something unfinished.';
+      final empty = HomeSectionState.empty(continueSnapshot(const []));
+      await pump(tester, state: empty, cleared: true);
+      expect(find.text(title), findsOneWidget);
+      expect(find.text(body), findsOneWidget);
+      expect(find.text(HomecomingSectionCopy.continueEmpty), findsNothing);
+
+      // Never cleared: the usual line.
+      await pump(tester, state: empty);
+      expect(find.text(HomecomingSectionCopy.continueEmpty), findsOneWidget);
+      expect(find.text(title), findsNothing);
+
+      // Cleared, but something new is unfinished: the songs, not the notice.
+      await pump(tester, cleared: true);
+      expect(find.text(title), findsNothing);
+      expect(find.text('Glass Hour'), findsWidgets);
+
+      // Loading and failed keep their own notices.
+      await pump(tester, state: const HomeSectionState.failed(), cleared: true);
+      expect(find.text(HomecomingSectionCopy.continueFailed), findsOneWidget);
+      expect(find.text(title), findsNothing);
+    });
+
+    testWidgets('cleared notice: 320 dp at 2x lays out cleanly', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        state: HomeSectionState.empty(continueSnapshot(const [])),
+        cleared: true,
+        size: const Size(320, 693),
+        textScale: 2,
+      );
+      expect(find.text('Continue Listening is cleared'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('Clear, confirmed: clears once and announces it', (
@@ -384,13 +430,65 @@ void main() {
 
       expect(inSection(find.text('Glass Hour')), findsNothing);
       expect(inSection(find.text('Paper Satellites')), findsNothing);
+      // The distinct cleared state (approved 2026-12-05), not the usual
+      // empty line.
+      expect(
+        inSection(find.text(HomecomingSectionCopy.continueClearedTitle)),
+        findsOneWidget,
+      );
       expect(
         inSection(find.text(HomecomingSectionCopy.continueEmpty)),
-        findsOneWidget,
+        findsNothing,
       );
       expect(_key('homecoming-continue-clear'), findsNothing);
       expect(c.continueListening.isEmpty, isTrue);
+      expect(c.continueListeningCleared, isTrue);
       expect(prefs[ContinueListeningDismissalStore.key], contains('clearedAt'));
+    });
+
+    testWidgets('after a restart the cleared state holds, and the listening '
+        'records behind it are untouched', (tester) async {
+      final sources = HomePageSources();
+      final shown = sources.continueListening.items.length;
+      final first = controller(sources);
+      await first.load();
+      await first.clearContinueListening();
+      final stored = prefs[ContinueListeningDismissalStore.key];
+      expect(stored, contains('clearedAt'));
+
+      // A new controller over the same device preferences: a restart.
+      final second = controller(sources);
+      await second.load();
+      await pumpHomecomingPage(tester, controller: second);
+      await scrollToContinue(tester);
+      expect(second.continueListeningCleared, isTrue);
+      expect(
+        inSection(find.text(HomecomingSectionCopy.continueClearedTitle)),
+        findsOneWidget,
+      );
+      expect(inSection(find.text('Glass Hour')), findsNothing);
+      // Loading wrote nothing new, and the records the section reads still
+      // hold every song (nothing underlying was removed).
+      expect(prefs[ContinueListeningDismissalStore.key], stored);
+      expect(sources.continueListening.items, hasLength(shown));
+    });
+
+    testWidgets('a newer play after a clear brings songs back; the cleared '
+        'notice goes', (tester) async {
+      // Cleared ten days ago (inside the window, so still stored); every
+      // fixture song was played since.
+      final clearedAt = homeNow.subtract(const Duration(days: 10)).toUtc();
+      prefs[ContinueListeningDismissalStore.key] =
+          '{"version":1,"songs":{},"clearedAt":"${clearedAt.toIso8601String()}"}';
+      final c = controller(HomePageSources());
+      await c.load();
+      await pumpHomecomingPage(tester, controller: c);
+      await scrollToContinue(tester);
+      expect(inSection(find.text('Glass Hour')), findsWidgets);
+      expect(
+        inSection(find.text(HomecomingSectionCopy.continueClearedTitle)),
+        findsNothing,
+      );
     });
 
     testWidgets('320 dp at 2x: the page with Clear lays out cleanly', (

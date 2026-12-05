@@ -28,6 +28,7 @@ class ContinueListeningSection extends StatelessWidget {
     required this.actions,
     this.onRemove,
     this.onClear,
+    this.cleared = false,
   });
 
   final int number;
@@ -43,6 +44,10 @@ class ContinueListeningSection extends StatelessWidget {
   /// "Clear Continue Listening", once confirmed.
   final VoidCallback? onClear;
 
+  /// The section was cleared on this device: an empty section says so
+  /// instead of the usual line.
+  final bool cleared;
+
   @override
   Widget build(BuildContext context) {
     final snapshot = state.value;
@@ -57,7 +62,9 @@ class ContinueListeningSection extends StatelessWidget {
       trailing: ready && onClear != null
           ? _ClearButton(onConfirmed: onClear)
           : null,
-      child: !state.isReady || snapshot == null
+      child: cleared && state.phase == HomeSectionPhase.empty
+          ? const _ClearedNotice()
+          : !state.isReady || snapshot == null
           ? HomecomingSectionNotice(
               phase: state.phase,
               title: HomecomingSectionCopy.continueTitle,
@@ -65,6 +72,49 @@ class ContinueListeningSection extends StatelessWidget {
               failed: HomecomingSectionCopy.continueFailed,
             )
           : _Body(snapshot: snapshot, actions: actions, onRemove: onRemove),
+    );
+  }
+}
+
+/// The empty section after a clear: a short heading and one line, in the
+/// quiet style of the section notices.
+class _ClearedNotice extends StatelessWidget {
+  const _ClearedNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    final text = Theme.of(context).textTheme;
+    return Row(
+      key: const ValueKey<String>('homecoming-continue-cleared'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(
+            Icons.auto_stories_outlined,
+            size: 18,
+            color: colors.textSecondary,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                HomecomingSectionCopy.continueClearedTitle,
+                style: text.titleSmall?.copyWith(color: colors.textPrimary),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                HomecomingSectionCopy.continueClearedBody,
+                style: text.bodyMedium?.copyWith(color: colors.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

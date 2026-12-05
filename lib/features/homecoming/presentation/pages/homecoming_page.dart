@@ -298,6 +298,7 @@ class HomecomingPageState extends State<HomecomingPage> {
               onRemove: (item) =>
                   unawaited(c.removeFromContinueListening(item)),
               onClear: () => unawaited(c.clearContinueListening()),
+              cleared: c.continueListeningCleared,
             ),
             HomeSectionId.hot100Bulletin => Hot100BulletinSection(
               number: i + 1,

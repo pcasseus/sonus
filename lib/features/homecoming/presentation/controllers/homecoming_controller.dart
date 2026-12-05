@@ -445,6 +445,12 @@ class HomecomingController extends ChangeNotifier {
   @visibleForTesting
   ContinueListeningDismissals get continueListeningDismissals => _dismissals;
 
+  /// Whether Continue Listening was cleared on this device and the clear
+  /// still stands (it is stored, so it holds across restarts, until it ages
+  /// out with the section's window). The section then says it is cleared
+  /// when it is empty.
+  bool get continueListeningCleared => _dismissals.clearedAt != null;
+
   /// "Remove from Continue Listening": hides [item] from the section at
   /// once and remembers it on this device. Nothing else changes: the song,
   /// its listening history, qualified plays, charts and resume positions
