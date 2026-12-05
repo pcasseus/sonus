@@ -479,9 +479,9 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: RadialGradient(
-                      center: Alignment(-0.2, 0.45),
-                      radius: 0.95,
-                      colors: [Color(0x80000000), Color(0x00000000)],
+                      center: Alignment(-0.2, 0.3),
+                      radius: 1.15,
+                      colors: [Color(0xBF000000), Color(0x00000000)],
                     ),
                   ),
                 ),
