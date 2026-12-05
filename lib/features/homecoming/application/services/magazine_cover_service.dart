@@ -2,6 +2,7 @@
 
 import 'dart:math' as math;
 
+import '../../../analytics/application/models/analytics_entity_rankings.dart';
 import '../../../analytics/application/models/analytics_period.dart';
 import '../../../analytics/application/models/analytics_ranked_entity.dart';
 import '../../../analytics/application/services/analytics_artist_listening_duration_service.dart';
@@ -147,6 +148,23 @@ class MagazineCoverService {
   Future<MagazineIssueSnapshot> load({
     required DateTime referenceLocal,
     MagazineChartHistory charts = const MagazineChartHistory(),
+  }) => loadWhileChartsLoad(
+    referenceLocal: referenceLocal,
+    charts: Future<MagazineChartHistory>.value(charts),
+  );
+
+  /// [load], begun before the finalized chart history is known (startup
+  /// performance, App Update 1.4): everything the rules read is read at
+  /// once, alongside [charts], which is awaited only where a cover cites a
+  /// chart. The issue is the one [load] returns for the same history.
+  ///
+  /// Reads that do not depend on each other run together: on a busy
+  /// database (the app's other startup work queues there too) each read
+  /// waits its turn, so the fewer reads that wait for another, the sooner
+  /// the cover is ready.
+  Future<MagazineIssueSnapshot> loadWhileChartsLoad({
+    required DateTime referenceLocal,
+    required Future<MagazineChartHistory> charts,
   }) async {
     _historicalArtistNames = null;
     _tracks.clear();
@@ -156,16 +174,22 @@ class MagazineCoverService {
     final current = MagazineMonth.containing(referenceLocal);
     final previous = current.previous;
 
-    _releaseFormats = await _loadReleaseFormats?.call();
-    final currentRankings = await _rankings.load(
-      period: AnalyticsPeriod.month,
-      referenceLocal: referenceLocal,
-    );
-    final previousRankings = await _rankings.load(
-      period: AnalyticsPeriod.month,
-      referenceLocal: previous.startLocal,
-    );
-    final excludedReleases = await excludedReleaseIds(_releaseEligibility);
+    final reads = await Future.wait<Object?>([
+      _loadReleaseFormats?.call() ?? Future<Object?>.value(),
+      _rankings.load(
+        period: AnalyticsPeriod.month,
+        referenceLocal: referenceLocal,
+      ),
+      _rankings.load(
+        period: AnalyticsPeriod.month,
+        referenceLocal: previous.startLocal,
+      ),
+      excludedReleaseIds(_releaseEligibility),
+    ]);
+    _releaseFormats = reads[0] as Map<String, ReleaseFormat?>?;
+    final currentRankings = reads[1]! as AnalyticsEntityRankings;
+    final previousRankings = reads[2]! as AnalyticsEntityRankings;
+    final excludedReleases = reads[3]! as Set<String>;
 
     final context = _LoadContext(
       current: current,
@@ -173,20 +197,22 @@ class MagazineCoverService {
       charts: charts,
     );
 
-    final outcomes = [
-      await _choose(
+    // The templates are chosen independently (D1), so together; the
+    // issue keeps their order.
+    final outcomes = await Future.wait([
+      _choose(
         context,
         MagazineCoverTemplate.artist,
         current: _ArtistCandidates(this, currentRankings.artists),
         previous: _ArtistCandidates(this, previousRankings.artists),
       ),
-      await _choose(
+      _choose(
         context,
         MagazineCoverTemplate.song,
         current: _SongCandidates(this, currentRankings.songs),
         previous: _SongCandidates(this, previousRankings.songs),
       ),
-      await _choose(
+      _choose(
         context,
         MagazineCoverTemplate.album,
         current: _AlbumCandidates(
@@ -200,7 +226,7 @@ class MagazineCoverService {
           excludedReleases,
         ),
       ),
-    ];
+    ]);
 
     final ranked = [for (final outcome in outcomes) ?outcome.cover];
 
@@ -220,11 +246,9 @@ class MagazineCoverService {
     required _Candidates previous,
   }) async {
     // The rule never needs more than [readyEntries] eligible entries.
-    final previousEntries = await previous.eligible(
-      MagazineCoverRules.readyEntries,
-    );
-    final currentEntries = await current.eligible(
-      MagazineCoverRules.readyEntries,
+    final (previousEntries, currentEntries) = await _both(
+      previous.eligible(MagazineCoverRules.readyEntries),
+      current.eligible(MagazineCoverRules.readyEntries),
     );
     final needed = MagazineCoverRules.requiredCurrentEntries(
       previousEntries.length,
@@ -267,7 +291,10 @@ class MagazineCoverService {
         entityId: leader.ranking.entityId,
         month: month,
         status: status,
-        charts: context.charts,
+        // Artist covers cite no chart, so never wait for one.
+        charts: template == MagazineCoverTemplate.artist
+            ? const MagazineChartHistory()
+            : await context.charts,
       );
       cover = RankedMagazineCover(
         template: template,
@@ -316,9 +343,16 @@ class MagazineCoverService {
   ) async {
     final facts = <MagazineCoverFact>[];
 
-    final durations = await _durations.load(
-      period: AnalyticsPeriod.month,
-      referenceLocal: month.startLocal,
+    final window = month.window;
+    final (durations, plays) = await _both(
+      _durations.load(
+        period: AnalyticsPeriod.month,
+        referenceLocal: month.startLocal,
+      ),
+      _qualifiedPlays.getAll(
+        qualifiedAtOrAfter: window.startUtc,
+        qualifiedBefore: window.endUtc,
+      ),
     );
     final listened = durations[artistId] ?? Duration.zero;
     if (listened > Duration.zero) {
@@ -334,11 +368,6 @@ class MagazineCoverService {
     }
 
     final attributor = await ArtistAttributor.of(_artistAttribution);
-    final window = month.window;
-    final plays = await _qualifiedPlays.getAll(
-      qualifiedAtOrAfter: window.startUtc,
-      qualifiedBefore: window.endUtc,
-    );
     final songs = <String, _SongTally>{};
     for (final play in plays) {
       final owner = attributor.artistFor(
@@ -557,13 +586,13 @@ class MagazineCoverService {
     );
   }
 
-  Map<String, String>? _historicalArtistNames;
+  Future<Map<String, String>>? _historicalArtistNames;
 
   /// The most recent stored artist name per artist id in listening
   /// history, read only when a ranked artist is missing (as on the
-  /// original Home).
+  /// original Home), and at most once per [load].
   Future<String?> _historicalArtistName(String artistId) async {
-    final names = _historicalArtistNames ??= await _readHistoricalNames();
+    final names = await (_historicalArtistNames ??= _readHistoricalNames());
     return names[artistId];
   }
 
@@ -590,7 +619,16 @@ class _LoadContext {
 
   final MagazineMonth current;
   final MagazineMonth previous;
-  final MagazineChartHistory charts;
+
+  /// The finalized chart history, possibly still being read.
+  final Future<MagazineChartHistory> charts;
+}
+
+/// [a] and [b], run together. Like [Future.wait], it waits for both and
+/// then throws the first error, so neither error goes unhandled.
+Future<(A, B)> _both<A, B>(Future<A> a, Future<B> b) async {
+  final results = await Future.wait<Object?>([a, b]);
+  return (results[0] as A, results[1] as B);
 }
 
 class _SongTally {
@@ -614,9 +652,17 @@ abstract class _Candidates {
   final List<AnalyticsRankedEntity> rankings;
 
   /// Up to [limit] eligible entries, in ranking order.
+  ///
+  /// The first [limit] entries are always examined, so they are read
+  /// together; any after them only while entries are still missing, one at
+  /// a time, as before.
   Future<List<_Candidate>> eligible(int limit) async {
-    final result = <_Candidate>[];
-    for (final ranking in rankings) {
+    final first = rankings.take(limit).toList();
+    final result = [
+      for (final candidate in await Future.wait(first.map(admit)))
+        ?candidate,
+    ];
+    for (final ranking in rankings.skip(first.length)) {
       if (result.length >= limit) break;
       final candidate = await admit(ranking);
       if (candidate != null) result.add(candidate);

@@ -34,6 +34,15 @@ typedef MagazineIssueLoader =
       required MagazineChartHistory charts,
     });
 
+/// Loads the cover issue while the finalized charts are still being read:
+/// [charts] completes with the history a [MagazineIssueLoader] would be
+/// given, and is awaited only where a cover cites a chart.
+typedef MagazineIssueEarlyLoader =
+    Future<MagazineIssueSnapshot> Function({
+      required DateTime referenceLocal,
+      required Future<MagazineChartHistory> charts,
+    });
+
 typedef ContinueListeningLoader =
     Future<ContinueListeningSnapshot> Function({
       required DateTime referenceLocal,
@@ -56,6 +65,7 @@ typedef HeavyRotationLoader =
 class HomecomingController extends ChangeNotifier {
   HomecomingController({
     required MagazineIssueLoader covers,
+    MagazineIssueEarlyLoader? coversWhileChartsLoad,
     required ContinueListeningLoader continueListening,
     required HeavyRotationLoader heavyRotation,
     required FinalizedChartWeeksReader chartWeeks,
@@ -66,6 +76,7 @@ class HomecomingController extends ChangeNotifier {
     String? Function()? currentSongId,
     this.headlineCount = defaultHeadlineCount,
   }) : _covers = covers,
+       _coversWhileChartsLoad = coversWhileChartsLoad,
        _continueListening = continueListening,
        _heavyRotation = heavyRotation,
        _chartWeeks = chartWeeks,
@@ -92,6 +103,11 @@ class HomecomingController extends ChangeNotifier {
   }) => HomecomingController(
     covers: ({required referenceLocal, required charts}) =>
         covers.load(referenceLocal: referenceLocal, charts: charts),
+    coversWhileChartsLoad: ({required referenceLocal, required charts}) =>
+        covers.loadWhileChartsLoad(
+          referenceLocal: referenceLocal,
+          charts: charts,
+        ),
     continueListening: ({required referenceLocal, excludeSongId, dismissals}) =>
         continueListening.load(
           referenceLocal: referenceLocal,
@@ -112,6 +128,10 @@ class HomecomingController extends ChangeNotifier {
   static const int defaultHeadlineCount = 4;
 
   final MagazineIssueLoader _covers;
+
+  /// Startup performance (App Update 1.4): with it, a load starts the
+  /// cover at once instead of after the finalized charts are read.
+  final MagazineIssueEarlyLoader? _coversWhileChartsLoad;
   final ContinueListeningLoader _continueListening;
   final HeavyRotationLoader _heavyRotation;
   final FinalizedChartWeeksReader _chartWeeks;
@@ -340,15 +360,59 @@ class HomecomingController extends ChangeNotifier {
 
   Future<void> _loadChartsAndCover(int generation) async {
     final chartGeneration = ++_chartGeneration;
+    final early = _coversWhileChartsLoad;
+    if (early == null) {
+      final weeks = await _readWeeks(generation, chartGeneration);
+      if (weeks == null) return;
+      await _loadCover(generation, weeks);
+      return;
+    }
+    // The cover is the first thing Home shows: it starts now, and waits
+    // for the charts only where it cites one. The charts read alongside
+    // fills the Bulletin as before.
+    final weeks = Completer<FinalizedChartWeeks>();
+    final cover = _loadCoverWith(
+      generation,
+      () => early(
+        referenceLocal: _now(),
+        charts: weeks.future.then((value) => value.forCovers),
+      ),
+    );
+    FinalizedChartWeeks? read;
+    try {
+      read = await _readWeeks(generation, chartGeneration);
+    } finally {
+      // A superseded read still answers the cover in flight (with what it
+      // read); the newer read loads the cover again if the weeks changed.
+      weeks.complete(read ?? _weeksRead ?? FinalizedChartWeeks.none);
+    }
+    await cover;
+  }
+
+  /// The weeks the last read returned, superseded or not.
+  FinalizedChartWeeks? _weeksRead;
+
+  /// Reads the finalized weeks and fills the Bulletin. Returns the weeks
+  /// the cover may cite (the ones kept on failure), or null when this read
+  /// was superseded and must change nothing.
+  Future<FinalizedChartWeeks?> _readWeeks(
+    int generation,
+    int chartGeneration,
+  ) async {
     FinalizedChartWeeks weeks;
     try {
       weeks = await _chartWeeks.read();
-      if (_stale(generation) || chartGeneration != _chartGeneration) return;
+      _weeksRead = weeks;
+      if (_stale(generation) || chartGeneration != _chartGeneration) {
+        return null;
+      }
       _weeks = weeks;
       _bulletin = _bulletinOf(weeks);
     } catch (error, stackTrace) {
       _log('the finalized charts', error, stackTrace);
-      if (_stale(generation) || chartGeneration != _chartGeneration) return;
+      if (_stale(generation) || chartGeneration != _chartGeneration) {
+        return null;
+      }
       // Keep a Bulletin already shown; covers then cite no chart.
       weeks = _weeks ?? FinalizedChartWeeks.none;
       _bulletin = _weeks == null
@@ -356,20 +420,32 @@ class HomecomingController extends ChangeNotifier {
           : _bulletinOf(_weeks!);
     }
     _notify();
-    await _loadCover(generation, weeks);
+    return weeks;
   }
 
-  Future<void> _loadCover(int generation, FinalizedChartWeeks weeks) async {
-    try {
-      final issue = await _covers(
-        referenceLocal: _now(),
-        charts: weeks.forCovers,
+  Future<void> _loadCover(int generation, FinalizedChartWeeks weeks) =>
+      _loadCoverWith(
+        generation,
+        () => _covers(referenceLocal: _now(), charts: weeks.forCovers),
       );
-      if (_stale(generation)) return;
+
+  /// Bumped by every cover load: only the newest one asked for is shown,
+  /// whichever finishes last.
+  int _coverRequests = 0;
+
+  Future<void> _loadCoverWith(
+    int generation,
+    Future<MagazineIssueSnapshot> Function() load,
+  ) async {
+    final request = ++_coverRequests;
+    bool superseded() => _stale(generation) || request != _coverRequests;
+    try {
+      final issue = await load();
+      if (superseded()) return;
       _cover = HomeSectionState.ready(issue);
     } catch (error, stackTrace) {
       _log('the magazine cover', error, stackTrace);
-      if (_stale(generation)) return;
+      if (superseded()) return;
       _cover = _cover.value == null
           ? const HomeSectionState.failed()
           : HomeSectionState.ready(_cover.value as MagazineIssueSnapshot);

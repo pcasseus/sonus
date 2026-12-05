@@ -80,13 +80,20 @@ class RepositoryFinalizedChartWeeksReader implements FinalizedChartWeeksReader {
 
   @override
   Future<FinalizedChartWeeks> read() async {
-    final hot100 = _finalized(
-      await _charts.getHistory(ChartType.songs, limit: weeks),
-      ChartType.songs,
-    );
-    // The artwork lookups run alongside the albums read.
+    // Both charts are read together (startup performance, App Update 1.4:
+    // each week's entries are read one after another, so reading the
+    // charts in turn doubled the wait on a busy database). The Bulletin's
+    // artwork lookups start as soon as the Hot 100 is known, alongside the
+    // albums read.
+    final hot100Read = _charts.getHistory(ChartType.songs, limit: weeks);
+    final albumsRead = _charts.getHistory(ChartType.albums, limit: weeks);
+    // Handled here, so an albums error that comes while the Hot 100 is still
+    // read (or after it failed) is never reported as uncaught; it is still
+    // thrown below when the Hot 100 succeeded, as before.
+    unawaited(albumsRead.then<void>((_) {}, onError: (Object _) {}));
+    final hot100 = _finalized(await hot100Read, ChartType.songs);
     final artwork = _bulletinArtwork(hot100);
-    final albums = await _charts.getHistory(ChartType.albums, limit: weeks);
+    final albums = await albumsRead;
     return FinalizedChartWeeks(
       hot100: hot100,
       albums: _finalized(albums, ChartType.albums),
