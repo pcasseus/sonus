@@ -154,8 +154,7 @@ class _RoundEligibility extends FakeReleaseEligibility {
   final _Rounds rounds;
 
   @override
-  Future<Set<String>> excludedAlbumIds() =>
-      rounds.read(super.excludedAlbumIds);
+  Future<Set<String>> excludedAlbumIds() => rounds.read(super.excludedAlbumIds);
 }
 
 class _RoundAttribution extends FakeAttribution {
@@ -193,7 +192,9 @@ MagazineCoverService _service(_Rounds rounds) {
         for (final id in ['single-a', 'single-b'])
           track(id, albumId: 'album-single'),
       ],
-      albums: [for (final id in [...ids, 'single']) album('album-$id')],
+      albums: [
+        for (final id in [...ids, 'single']) album('album-$id'),
+      ],
       artists: [
         for (final id in [...ids, 'single-a', 'single-b']) artist('artist-$id'),
       ],
@@ -265,19 +266,17 @@ void main() {
         'waits for the charts only to cite them', () async {
       final rounds = _Rounds();
       final reference = await () async {
-        final load = _service(rounds).load(
-          referenceLocal: _now,
-          charts: _charts,
-        );
+        final load = _service(
+          rounds,
+        ).load(referenceLocal: _now, charts: _charts);
         await rounds.drive(load);
         return _describe(await load);
       }();
 
       final charts = Completer<MagazineChartHistory>();
-      final early = _service(rounds).loadWhileChartsLoad(
-        referenceLocal: _now,
-        charts: charts.future,
-      );
+      final early = _service(
+        rounds,
+      ).loadWhileChartsLoad(referenceLocal: _now, charts: charts.future);
       var finished = false;
       unawaited(early.then((_) => finished = true));
       // Every read is done, but the Song and Album covers wait for the
@@ -333,21 +332,21 @@ void main() {
       final controller = HomecomingController(
         covers: ({required referenceLocal, required charts}) =>
             throw StateError('the early loader is used'),
-        coversWhileChartsLoad: ({required referenceLocal, required charts}) async {
-          events.add('cover started');
-          cited = await charts;
-          events.add('cover has charts');
-          return MagazineIssueSnapshot(
-            issue: MagazineIssue(month: MagazineMonth(2026, 12)),
-            covers: const [WelcomeMagazineCover()],
-            outcomes: const [],
-          );
-        },
+        coversWhileChartsLoad:
+            ({required referenceLocal, required charts}) async {
+              events.add('cover started');
+              cited = await charts;
+              events.add('cover has charts');
+              return MagazineIssueSnapshot(
+                issue: MagazineIssue(month: MagazineMonth(2026, 12)),
+                covers: const [WelcomeMagazineCover()],
+                outcomes: const [],
+              );
+            },
         continueListening:
             ({required referenceLocal, excludeSongId, dismissals}) async =>
                 continueSnapshot(),
-        heavyRotation: ({required referenceLocal}) async =>
-            rotationSnapshot(),
+        heavyRotation: ({required referenceLocal}) async => rotationSnapshot(),
         chartWeeks: _CompleterWeeks(weeksRead, events),
         now: () => _now,
       );
@@ -369,35 +368,38 @@ void main() {
       expect(controller.bulletin.isReady, isTrue);
     });
 
-    test('a failed charts read: the cover still loads, citing no chart',
-        () async {
-      MagazineChartHistory? cited;
-      final controller = HomecomingController(
-        covers: ({required referenceLocal, required charts}) =>
-            throw StateError('the early loader is used'),
-        coversWhileChartsLoad: ({required referenceLocal, required charts}) async {
-          cited = await charts;
-          return MagazineIssueSnapshot(
-            issue: MagazineIssue(month: MagazineMonth(2026, 12)),
-            covers: const [WelcomeMagazineCover()],
-            outcomes: const [],
-          );
-        },
-        continueListening:
-            ({required referenceLocal, excludeSongId, dismissals}) async =>
-                continueSnapshot(),
-        heavyRotation: ({required referenceLocal}) async =>
-            rotationSnapshot(),
-        chartWeeks: _FailingWeeks(),
-        now: () => _now,
-      );
-      addTearDown(controller.dispose);
-      await controller.load();
-      expect(controller.cover.isReady, isTrue);
-      expect(controller.bulletin.isReady, isFalse);
-      expect(cited!.hot100, isEmpty);
-      expect(cited!.albums, isEmpty);
-    });
+    test(
+      'a failed charts read: the cover still loads, citing no chart',
+      () async {
+        MagazineChartHistory? cited;
+        final controller = HomecomingController(
+          covers: ({required referenceLocal, required charts}) =>
+              throw StateError('the early loader is used'),
+          coversWhileChartsLoad:
+              ({required referenceLocal, required charts}) async {
+                cited = await charts;
+                return MagazineIssueSnapshot(
+                  issue: MagazineIssue(month: MagazineMonth(2026, 12)),
+                  covers: const [WelcomeMagazineCover()],
+                  outcomes: const [],
+                );
+              },
+          continueListening:
+              ({required referenceLocal, excludeSongId, dismissals}) async =>
+                  continueSnapshot(),
+          heavyRotation: ({required referenceLocal}) async =>
+              rotationSnapshot(),
+          chartWeeks: _FailingWeeks(),
+          now: () => _now,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        expect(controller.cover.isReady, isTrue);
+        expect(controller.bulletin.isReady, isFalse);
+        expect(cited!.hot100, isEmpty);
+        expect(cited!.albums, isEmpty);
+      },
+    );
 
     test('of two cover loads, the one asked for last is shown, whichever '
         'finishes first', () async {
@@ -423,8 +425,7 @@ void main() {
         continueListening:
             ({required referenceLocal, excludeSongId, dismissals}) async =>
                 continueSnapshot(),
-        heavyRotation: ({required referenceLocal}) async =>
-            rotationSnapshot(),
+        heavyRotation: ({required referenceLocal}) async => rotationSnapshot(),
         chartWeeks: weeks,
         now: () => _now,
       );

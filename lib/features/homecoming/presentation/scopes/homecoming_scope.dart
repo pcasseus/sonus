@@ -9,6 +9,7 @@ import '../../../analytics/domain/repositories/playback_listening_segment_reposi
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
 import '../../../analytics/presentation/scopes/listening_artist_attribution_lookup.dart';
+import '../../../charts/application/services/all_time_chart_service.dart';
 import '../../../charts/application/services/library_release_chart_eligibility.dart';
 import '../../../charts/data/repositories/sqlite_chart_repository.dart';
 import '../../../charts/presentation/controllers/charts_controller.dart';
@@ -22,6 +23,7 @@ import '../../application/services/home_layout_preferences_store.dart';
 import '../../application/services/magazine_cover_service.dart';
 import '../../application/sources/charts_load_signal.dart';
 import '../../application/sources/finalized_chart_weeks.dart';
+import '../../application/sources/live_chart_standings.dart';
 import '../../application/sources/published_moments.dart';
 import '../controllers/homecoming_controller.dart';
 
@@ -182,6 +184,17 @@ class _HomecomingScopeState extends State<HomecomingScope> {
         artistAttribution: attribution,
         // The approved read-only Album / EP projection.
         releaseFormats: organization.releaseFormatsForDisplay,
+        // App Update 1.4 final release: positions from the current charts
+        // (the career standings the Charts page opens on), ranked by the
+        // same service with the same inputs as ChartsScope.
+        standings: CareerChartStandingsReader(
+          AllTimeChartService(
+            qualifiedPlays: qualifiedPlays,
+            library: library,
+            playbackSessions: playbackSessions,
+            releaseEligibility: LibraryReleaseChartEligibility(organization),
+          ),
+        ),
       ),
       continueListening: ContinueListeningService(
         playbackSessions: playbackSessions,

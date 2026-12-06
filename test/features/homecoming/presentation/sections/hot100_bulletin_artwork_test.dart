@@ -35,7 +35,8 @@ class _Actions extends HomecomingActions {
   bool canOpenFullHot100(BuildContext context) => true;
 
   @override
-  void openFullHot100(BuildContext context) => log.add('full hot 100');
+  void openFullHot100(BuildContext context, {DateTime? weekStartUtc}) =>
+      log.add('full hot 100');
 }
 
 const _longTitle = 'Bad Enough [Live from Henson Recording Studios]';

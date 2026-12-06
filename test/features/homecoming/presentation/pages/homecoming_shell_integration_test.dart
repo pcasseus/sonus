@@ -101,6 +101,9 @@ class _RecordingCharts implements ChartsController {
         : ' ${invocation.positionalArguments.single}';
     // The provider's own listener bookkeeping is not a chart call.
     if (!member.endsWith('Listener')) calls.add('$member$argument');
+    // The Bulletin's finalized week is a navigable chart week here.
+    if (member == 'selectHistoricalWeek') return true;
+    if (member == 'isLoading') return false;
     return Future<void>.value();
   }
 }
@@ -429,11 +432,14 @@ void main() {
       expect(find.text('hot100'), findsOneWidget);
       final tabBar = tester.widget<TabBar>(find.byType(TabBar));
       expect(tabBar.controller!.index, AppDestination.hot100.index);
+      // App Update 1.4 final release: the Bulletin's own finalized week,
+      // not Career standings.
+      final week = controller.bulletin.value!.weekStartUtc;
       expect(charts.calls, [
         'selectPresentationMode ${ChartsPresentationMode.charts}',
-        'showAllTime',
-        'selectBoard ${ChartBoard.top100}',
         'selectChartType ${ChartType.songs}',
+        'selectHistoricalWeek $week',
+        'selectBoard ${ChartBoard.top100}',
       ]);
       // Home's header is released on the way out.
       expect(_collapse(tester).applied, 0);

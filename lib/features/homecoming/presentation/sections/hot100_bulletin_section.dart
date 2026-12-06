@@ -137,7 +137,10 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
                     foregroundColor: colors.accentPrimary,
                     minimumSize: const Size(48, 48),
                   ),
-                  onPressed: () => widget.actions.openFullHot100(context),
+                  onPressed: () => widget.actions.openFullHot100(
+                    context,
+                    weekStartUtc: bulletin.weekStartUtc,
+                  ),
                   // The arrow follows the words (and the reading direction).
                   iconAlignment: IconAlignment.end,
                   icon: const Icon(Icons.arrow_forward_rounded),

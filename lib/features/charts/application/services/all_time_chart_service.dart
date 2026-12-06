@@ -58,6 +58,9 @@ class AllTimeChartService {
     required ChartType chartType,
     required DateTime referenceLocal,
     ChartViewSize viewSize = ChartViewSize.top100,
+    // App Update 1.4: callers that need only the ranks (the Home magazine)
+    // skip the per-entry statistics; ranks and entries are identical.
+    bool includeStats = true,
   }) async {
     final comparisonStartUtc = _weekResolver.resolve(referenceLocal).startUtc;
     final excluded = chartType == ChartType.albums
@@ -104,12 +107,14 @@ class AllTimeChartService {
         for (final result in shown)
           _entryFor(result, entities[result.entityId]!),
       ]),
-      stats: _statsFor(
-        shown.map((result) => result.entityId).toSet(),
-        events: events,
-        referenceLocal: referenceLocal,
-        weekStartUtc: comparisonStartUtc,
-      ),
+      stats: includeStats
+          ? _statsFor(
+              shown.map((result) => result.entityId).toSet(),
+              events: events,
+              referenceLocal: referenceLocal,
+              weekStartUtc: comparisonStartUtc,
+            )
+          : const {},
     );
   }
 

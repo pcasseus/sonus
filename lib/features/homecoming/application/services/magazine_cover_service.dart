@@ -22,6 +22,7 @@ import '../../../library/domain/entities/library_organization.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
 import '../models/magazine_cover.dart';
 import '../models/magazine_month.dart';
+import '../sources/live_chart_standings.dart';
 
 /// Finalized chart history the cover may cite. Supplied by the caller from
 /// the existing chart source; the service never finalizes or writes charts.
@@ -96,7 +97,9 @@ class MagazineCoverService {
     required ReleaseChartEligibility releaseEligibility,
     ListeningArtistAttribution? artistAttribution,
     Future<Map<String, ReleaseFormat?>> Function()? releaseFormats,
+    LiveChartStandingsReader? standings,
   }) : _library = library,
+       _standings = standings,
        _loadReleaseFormats = releaseFormats,
        _qualifiedPlays = qualifiedPlays,
        _playbackSessions = playbackSessions,
@@ -116,6 +119,10 @@ class MagazineCoverService {
   }
 
   final LibraryQueryRepository _library;
+
+  /// The current chart standings covers cite (App Update 1.4 final
+  /// release); without it covers cite no position.
+  final LiveChartStandingsReader? _standings;
   final QualifiedPlayRepository _qualifiedPlays;
   final PlaybackSessionRepository _playbackSessions;
   final ReleaseChartEligibility _releaseEligibility;
@@ -173,6 +180,9 @@ class MagazineCoverService {
     _artistAttribution?.reset();
     final current = MagazineMonth.containing(referenceLocal);
     final previous = current.previous;
+    // Read alongside everything else; awaited only where a cover cites a
+    // position. A failed read cites none.
+    final standings = _readStandings(referenceLocal);
 
     final reads = await Future.wait<Object?>([
       _loadReleaseFormats?.call() ?? Future<Object?>.value(),
@@ -195,6 +205,7 @@ class MagazineCoverService {
       current: current,
       previous: previous,
       charts: charts,
+      standings: standings,
     );
 
     // The templates are chosen independently (D1), so together; the
@@ -315,6 +326,13 @@ class MagazineCoverService {
           if (template == MagazineCoverTemplate.artist)
             ...await _artistFacts(leader.ranking.entityId, month, status),
           ...chart.facts,
+          ..._standingFacts(
+            template: template,
+            entityId: leader.ranking.entityId,
+            month: month,
+            status: status,
+            standings: await context.standings,
+          ),
         ]),
         chartFactsWithheld: chart.withheld,
       );
@@ -410,6 +428,74 @@ class MagazineCoverService {
     }
 
     return facts;
+  }
+
+  Future<LiveChartStandings?> _readStandings(DateTime referenceLocal) async {
+    final reader = _standings;
+    if (reader == null) return null;
+    try {
+      return await reader.read(referenceLocal: referenceLocal);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Positions on the current charts (career standings) now: the Song on
+  /// the Hot 100, the release on Albums & EPs, and for the Artist their
+  /// highest-placed song on the Hot 100. Nothing when off the chart or
+  /// unavailable.
+  List<MagazineCoverFact> _standingFacts({
+    required MagazineCoverTemplate template,
+    required String entityId,
+    required MagazineMonth month,
+    required MagazinePeriodStatus status,
+    required LiveChartStandings? standings,
+  }) {
+    if (standings == null) return const [];
+    switch (template) {
+      case MagazineCoverTemplate.song:
+        final rank = standings.hot100Rank(entityId);
+        if (rank == null) return const [];
+        return [
+          MagazineCoverFact(
+            kind: MagazineFactKind.hot100Standing,
+            source: MagazineFactSource.currentHot100,
+            month: month,
+            status: status,
+            count: rank,
+          ),
+        ];
+      case MagazineCoverTemplate.album:
+        final rank = standings.albumsRank(entityId);
+        if (rank == null) return const [];
+        return [
+          MagazineCoverFact(
+            kind: MagazineFactKind.albumsStanding,
+            source: MagazineFactSource.currentAlbumsChart,
+            month: month,
+            status: status,
+            count: rank,
+          ),
+        ];
+      case MagazineCoverTemplate.artist:
+        final entry = standings.bestHot100SongBy(entityId);
+        if (entry == null) return const [];
+        return [
+          MagazineCoverFact(
+            kind: MagazineFactKind.artistHot100Standing,
+            source: MagazineFactSource.currentHot100,
+            month: month,
+            status: status,
+            count: entry.rank,
+            subject: MagazineCoverSubject(
+              entityId: entry.entity.entityId,
+              title: entry.entity.title,
+              artistId: entry.entity.artistId,
+              artistName: entry.entity.artistName,
+            ),
+          ),
+        ];
+    }
   }
 
   /// Chart facts from finalized weeks that ended in [month]. A claim is
@@ -615,6 +701,7 @@ class _LoadContext {
     required this.current,
     required this.previous,
     required this.charts,
+    required this.standings,
   });
 
   final MagazineMonth current;
@@ -622,6 +709,10 @@ class _LoadContext {
 
   /// The finalized chart history, possibly still being read.
   final Future<MagazineChartHistory> charts;
+
+  /// The current chart standings, possibly still being read; null when
+  /// unavailable.
+  final Future<LiveChartStandings?> standings;
 }
 
 /// [a] and [b], run together. Like [Future.wait], it waits for both and
@@ -659,8 +750,7 @@ abstract class _Candidates {
   Future<List<_Candidate>> eligible(int limit) async {
     final first = rankings.take(limit).toList();
     final result = [
-      for (final candidate in await Future.wait(first.map(admit)))
-        ?candidate,
+      for (final candidate in await Future.wait(first.map(admit))) ?candidate,
     ];
     for (final ranking in rankings.skip(first.length)) {
       if (result.length >= limit) break;

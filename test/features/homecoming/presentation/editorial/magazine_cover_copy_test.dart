@@ -97,20 +97,21 @@ void main() {
       );
     });
 
-    test('Song: stat row and weeks at #1', () {
-      final copy = copyOf(songCover(peak: 3, weeksAtOne: 0));
+    test('Song: stat row with its live Hot 100 position (App Update 1.4 '
+        'final release: never a finalized peak or weeks at #1)', () {
+      final copy = copyOf(songCover(peak: 7, weeksAtOne: 2, now: 3));
       expect(copy.stats.map((s) => '${s.value} ${s.label}'), [
-        '#3 HOT 100',
+        '#3 HOT 100 NOW',
         '312 STREAMS',
         '3:12 LENGTH',
       ]);
-      expect(copy.stats.first.spoken, 'Peaked at #3 on the Sonus Hot 100');
+      expect(copy.stats.first.spoken, 'Number 3 on the Sonus Hot 100 now');
       expect(copy.stats.last.spoken, 'Length 3 minutes 12 seconds');
       expect(copy.facts, isEmpty);
-      expect(copyOf(songCover(peak: 1, weeksAtOne: 2)).facts, [
-        '2 weeks at #1',
-      ]);
-      expect(copyOf(songCover(peak: 1, weeksAtOne: 1)).facts, ['1 week at #1']);
+      // Off the chart now: no position, whatever its finalized peak.
+      final off = copyOf(songCover(peak: 1, weeksAtOne: 2, now: null));
+      expect(off.stats.map((s) => s.label), ['STREAMS', 'LENGTH']);
+      expect(off.facts, isEmpty);
     });
 
     test('Song without chart facts or length makes no such claim', () {
@@ -118,19 +119,40 @@ void main() {
       expect(copy.stats.map((s) => s.label), ['STREAMS']);
     });
 
-    test('Album: info row only from stored details; chart facts', () {
-      final copy = copyOf(albumCover(peak: 4, weeksAtOne: 0));
+    test('Album: info row only from stored details; its live Albums & EPs '
+        'position', () {
+      final copy = copyOf(albumCover(peak: 9, weeksAtOne: 1, now: 4));
       expect(copy.stats.map((s) => '${s.value} ${s.label}'), [
         '12 TRACKS',
         '45:22 LENGTH',
         'Electronic GENRE',
       ]);
-      expect(copy.facts, ['486 streams', 'Peaked at #4 on Albums & EPs']);
+      expect(copy.facts, ['486 streams', '#4 on Albums & EPs now']);
+      expect(
+        copy.spokenFacts,
+        contains('Number 4 on the Sonus Albums & EPs chart now'),
+      );
       final bare = copyOf(
         albumCover(peak: null, trackCount: null, length: null, genre: null),
       );
       expect(bare.stats, isEmpty);
       expect(bare.facts, ['486 streams']);
+    });
+
+    test('Artist: the highest-placed song on the Hot 100 now, labelled as '
+        "a song's position (no artist chart)", () {
+      final copy = copyOf(
+        artistCover(chartedSong: 'Call Security', chartedRank: 4),
+      );
+      expect(copy.facts.last, 'Call Security · #4 on the Hot 100 now');
+      expect(
+        copy.spokenFacts!.last,
+        'Call Security is number 4 on the Sonus Hot 100 now',
+      );
+      expect(
+        copyOf(artistCover()).facts.where((f) => f.contains('Hot 100')),
+        isEmpty,
+      );
     });
 
     test('C13: a removed artist with a stored name', () {
@@ -261,11 +283,12 @@ void main() {
   group('A1: spoken summary', () {
     test('category, position, kicker, name, line and facts', () {
       final copy = copyOf(songCover(peak: 1, weeksAtOne: 2));
+      final line = copy.editorial!.text;
       expect(
         copy.spokenSummary(position: 2, count: 3),
         'Song cover, 2 of 3. Top song · December so far. Glass Hour, by Mira '
-        'Solenne. Number one, your way. Peaked at #1 on the Sonus Hot 100. '
-        '312 streams. Length 3 minutes 12 seconds. 2 weeks at #1.',
+        'Solenne. $line. Number 1 on the Sonus Hot 100 now. '
+        '312 streams. Length 3 minutes 12 seconds.',
       );
     });
 

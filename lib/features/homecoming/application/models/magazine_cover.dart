@@ -33,6 +33,13 @@ enum MagazineFactSource {
 
   /// Finalized Albums & EPs chart weeks, all of `original` provenance.
   finalizedAlbumsChart,
+
+  /// The Sonus Hot 100 career standings now: the current chart the Charts
+  /// page opens on (App Update 1.4 final release).
+  currentHot100,
+
+  /// The Albums & EPs career standings now.
+  currentAlbumsChart,
 }
 
 enum MagazineFactKind {
@@ -62,6 +69,17 @@ enum MagazineFactKind {
   /// Albums & EPs chart weeks at #1 in weeks that ended in the period.
   /// Value: count (at least 1).
   albumsChartWeeksAtNumberOne,
+
+  /// The song's position on the Hot 100 now. Value: rank (1-100).
+  hot100Standing,
+
+  /// The release's position on Albums & EPs now. Value: rank (1-100).
+  albumsStanding,
+
+  /// The artist's highest-placed song on the Hot 100 now (Sonus has no
+  /// artist chart). Value: rank; [MagazineCoverFact.subject] names the
+  /// song.
+  artistHot100Standing,
 }
 
 /// One verified fact about a cover subject. Facts carry no wording: text is

@@ -3567,6 +3567,7 @@ class _FakeAllTimeChartService implements AllTimeChartService {
     required ChartType chartType,
     required DateTime referenceLocal,
     ChartViewSize viewSize = ChartViewSize.top100,
+    bool includeStats = true,
   }) async {
     final source = chartType == ChartType.songs ? songs : albums;
 

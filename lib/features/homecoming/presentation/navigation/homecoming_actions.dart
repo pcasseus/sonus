@@ -273,22 +273,59 @@ class HomecomingActions {
   bool canOpenFullHot100(BuildContext context) =>
       _shellOf(context)?.canNavigate ?? false;
 
-  /// View Full Hot 100: the existing Hot 100 tab on its default Songs
-  /// chart, through the shell's own tab navigation. The chart view is reset
-  /// with the Hot 100 page's own controls (Charts, not Moments; the default
-  /// week view; the Top 100 board; Songs); no chart data changes.
-  void openFullHot100(BuildContext context) {
+  /// View Full Hot 100: the existing Hot 100 tab, through the shell's own
+  /// tab navigation, on the Songs chart (Charts, not Moments; the Top 100
+  /// board). With [weekStartUtc] (the Bulletin's finalized week, App Update
+  /// 1.4 final release) it opens that very week, as the Hot 100 page's own
+  /// week arrows would, labelled with its dates and Final; only when that
+  /// week is not a navigable chart view does it open the current Career
+  /// standings instead. No chart data changes.
+  void openFullHot100(BuildContext context, {DateTime? weekStartUtc}) {
     final shell = _shellOf(context);
     if (shell == null) return;
     final charts = _chartsOf(context);
     if (charts != null) {
-      charts
-        ..selectPresentationMode(ChartsPresentationMode.charts)
-        ..showAllTime();
-      unawaited(charts.selectBoard(ChartBoard.top100));
-      unawaited(charts.selectChartType(ChartType.songs));
+      charts.selectPresentationMode(ChartsPresentationMode.charts);
+      unawaited(showHot100Week(charts, weekStartUtc));
     }
     shell.requestDestination(AppDestination.hot100);
+  }
+
+  /// Puts [charts] on the Songs chart's finalized week starting
+  /// [weekStartUtc] (or Career standings without one, or when that week
+  /// cannot be shown). Waits for a load in progress before giving up on the
+  /// week. Returns whether the week is shown.
+  @visibleForTesting
+  static Future<bool> showHot100Week(
+    ChartsController charts,
+    DateTime? weekStartUtc, {
+    Duration patience = const Duration(seconds: 8),
+  }) async {
+    await charts.selectChartType(ChartType.songs);
+    var shown =
+        weekStartUtc != null && charts.selectHistoricalWeek(weekStartUtc);
+    if (!shown && weekStartUtc != null && charts.isLoading) {
+      await _settled(charts, patience);
+      shown = charts.selectHistoricalWeek(weekStartUtc);
+    }
+    if (!shown) charts.showAllTime();
+    // On a finalized week the board only notifies; on Career standings it
+    // reloads the Top 100, as before.
+    await charts.selectBoard(ChartBoard.top100);
+    return shown;
+  }
+
+  static Future<void> _settled(ChartsController charts, Duration patience) {
+    if (!charts.isLoading) return Future<void>.value();
+    final done = Completer<void>();
+    void check() {
+      if (!charts.isLoading && !done.isCompleted) done.complete();
+    }
+
+    charts.addListener(check);
+    return done.future
+        .timeout(patience, onTimeout: () {})
+        .whenComplete(() => charts.removeListener(check));
   }
 
   static ChartsController? _chartsOf(BuildContext context) {

@@ -182,7 +182,9 @@ Future<void> _coldStart(
         artworkDone &&
         stages.containsKey('Continue Listening ready') &&
         stages.containsKey('Heavy Rotation ready') &&
-        stages.containsKey('[other] ChartsController idle (finalize + Moments)');
+        stages.containsKey(
+          '[other] ChartsController idle (finalize + Moments)',
+        );
     if (done) break;
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 2)),
@@ -201,7 +203,9 @@ Future<void> _coldStart(
     _out('  ${_ms(value).padLeft(6)} ms  $key');
   }
   final calls = perf.counter.calls;
-  _out('  statements ${calls.length}, SQL time ${_ms(perf.counter.sqlTime)} ms');
+  _out(
+    '  statements ${calls.length}, SQL time ${_ms(perf.counter.sqlTime)} ms',
+  );
 
   // What the database was doing, by 250 ms window, until the cover was
   // ready: the top statement shapes per window.
@@ -272,7 +276,9 @@ Future<void> _coldStart(
     }
   }
   if (traceHomecoming && coverAt != null) {
-    _out('  -- Homecoming statements until the cover is ready (issued -> done)');
+    _out(
+      '  -- Homecoming statements until the cover is ready (issued -> done)',
+    );
     for (final call in calls) {
       final at = call.startedAt;
       if (call.tag != 'homecoming' || at == null || at > coverAt) continue;

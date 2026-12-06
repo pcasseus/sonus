@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sonus_next/features/charts/domain/entities/chart_entry.dart';
 import 'package:sonus_next/features/analytics/domain/entities/qualified_play.dart';
 import 'package:sonus_next/features/charts/application/services/all_time_chart_service.dart';
 import 'package:sonus_next/features/charts/application/services/chart_snapshot_builder_service.dart';
@@ -94,6 +95,29 @@ void main() {
     expect(byId['angel']!.movement, ChartMovement.down);
     expect(byId['fresh']!.movement, ChartMovement.newEntry);
     expect(chart.comparisonStartUtc, DateTime(2026, 10, 11).toUtc());
+  });
+
+  test('without statistics (App Update 1.4 Home magazine) the ranks and '
+      'entries are identical', () async {
+    final plays = [
+      ...history,
+      ...qualifiedPlays('bitter', 'album-bitter', 8, thisWeek),
+      ...qualifiedPlays('fresh', 'album-fresh', 1, thisWeek),
+    ];
+    for (final type in ChartType.values) {
+      final full = await service(
+        plays: FakeQualifiedPlayRepository(plays),
+      ).load(chartType: type, referenceLocal: reference);
+      final lean = await service(
+        plays: FakeQualifiedPlayRepository(plays),
+      ).load(chartType: type, referenceLocal: reference, includeStats: false);
+      String row(ChartEntry e) =>
+          '${e.rank} ${e.entity.entityId} ${e.qualifiedStreamCount} '
+          '${e.movement} ${e.peakRank}';
+      expect(lean.entries.map(row), full.entries.map(row), reason: '$type');
+      expect(lean.stats, isEmpty);
+      expect(full.stats, isNotEmpty);
+    }
   });
 
   test('weeks on chart is not claimed by the all-time chart', () async {

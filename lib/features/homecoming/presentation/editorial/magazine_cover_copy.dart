@@ -203,11 +203,13 @@ abstract final class MagazineCoverCopyBuilder {
         fact(MagazineFactKind.periodStreams)?.count ?? cover.qualifiedStreams;
     final listening = fact(MagazineFactKind.periodListeningTime)?.duration;
     final topSong = fact(MagazineFactKind.artistTopSong)?.subject;
-    final hotPeak = fact(MagazineFactKind.hot100Peak)?.count;
-    final hotWeeks = fact(MagazineFactKind.hot100WeeksAtNumberOne)?.count ?? 0;
-    final albumPeak = fact(MagazineFactKind.albumsChartPeak)?.count;
-    final albumWeeks =
-        fact(MagazineFactKind.albumsChartWeeksAtNumberOne)?.count ?? 0;
+    // App Update 1.4 final release: positions on the current charts (the
+    // career standings the Charts page opens on), never a finalized weekly
+    // chart's peak; labelled "now" so they never read as the month's
+    // result.
+    final hotNow = fact(MagazineFactKind.hot100Standing)?.count;
+    final albumsNow = fact(MagazineFactKind.albumsStanding)?.count;
+    final artistNow = fact(MagazineFactKind.artistHot100Standing);
 
     final editorial = MagazineHeadlineCatalog.select(
       HeadlineContext(
@@ -218,9 +220,9 @@ abstract final class MagazineCoverCopyBuilder {
         subjectName: subject.title,
         releaseNoun: releaseNoun,
         listeningTime: listening,
-        hot100Peak: hotPeak,
-        hot100WeeksAtNumberOne: hotWeeks,
-        albumsWeeksAtNumberOne: albumWeeks,
+        // Live positions only (interim until the headline engine).
+        hot100Peak: hotNow,
+        albumsWeeksAtNumberOne: albumsNow == 1 ? 1 : 0,
         isOutrightLeader: cover.isOutrightLeader,
       ),
     );
@@ -242,10 +244,26 @@ abstract final class MagazineCoverCopyBuilder {
         }
         if (topSong != null) facts.add('Most played: ${topSong.title}');
         spoken.addAll(facts);
+        final charted = artistNow?.subject;
+        final chartedRank = artistNow?.count;
+        if (charted != null && chartedRank != null) {
+          facts.add(
+            MagazineChartCopy.artistSongNow(charted.title, chartedRank),
+          );
+          spoken.add(
+            MagazineChartCopy.artistSongNowSpoken(charted.title, chartedRank),
+          );
+        }
       case MagazineCoverTemplate.song:
         byline = _nonEmpty(subject.artistName);
-        if (hotPeak != null) {
-          stats.add(CoverStat('#$hotPeak', 'HOT 100', _hot100Peak(hotPeak)));
+        if (hotNow != null) {
+          stats.add(
+            CoverStat(
+              '#$hotNow',
+              MagazineChartCopy.hot100NowLabel,
+              MagazineChartCopy.hot100NowSpoken(hotNow),
+            ),
+          );
         }
         stats.add(CoverStat(_grouped(streams), 'STREAMS', streamsLine));
         final length = subject.duration;
@@ -258,7 +276,6 @@ abstract final class MagazineCoverCopyBuilder {
             ),
           );
         }
-        if (hotWeeks > 0) facts.add(_weeksAtOne(hotWeeks));
         spoken.addAll(facts);
       case MagazineCoverTemplate.album:
         byline = _nonEmpty(subject.artistName);
@@ -282,11 +299,11 @@ abstract final class MagazineCoverCopyBuilder {
         if (genre != null) stats.add(CoverStat(genre, 'GENRE', 'Genre $genre'));
         facts.add(streamsLine);
         albumStreams = CoverStat(_grouped(streams), 'STREAMS', streamsLine);
-        if (albumPeak != null) {
-          facts.add('Peaked at #$albumPeak on Albums & EPs');
-        }
-        if (albumWeeks > 0) facts.add(_weeksAtOne(albumWeeks));
         spoken.addAll(facts);
+        if (albumsNow != null) {
+          facts.add(MagazineChartCopy.albumsNow(albumsNow));
+          spoken.add(MagazineChartCopy.albumsNowSpoken(albumsNow));
+        }
     }
 
     // Side cover lines (SL), never repeating layer 2.
@@ -369,12 +386,6 @@ abstract final class MagazineCoverCopyBuilder {
     );
   }
 
-  static String _hot100Peak(int rank) =>
-      'Peaked at #$rank on the Sonus Hot 100';
-
-  static String _weeksAtOne(int weeks) =>
-      '${magazineCount(weeks, 'week')} at #1';
-
   static String? _nonEmpty(String? value) =>
       value == null || value.trim().isEmpty ? null : value;
 }
@@ -411,4 +422,29 @@ String magazineSpokenLength(Duration d) {
     if (m > 0) magazineCount(m, 'minute'),
     if (s > 0 || (h == 0 && m == 0)) magazineCount(s, 'second'),
   ].join(' ');
+}
+
+/// Wording for current chart positions on the covers (App Update 1.4 final
+/// release; awaiting wording review). "Now" marks a live standing, never
+/// the month's result.
+abstract final class MagazineChartCopy {
+  /// The Song's figure label: "#3" over "HOT 100 NOW".
+  static const String hot100NowLabel = 'HOT 100 NOW';
+
+  static String hot100NowSpoken(int rank) =>
+      'Number $rank on the Sonus Hot 100 now';
+
+  /// Album fact: "#2 on Albums & EPs now".
+  static String albumsNow(int rank) => '#$rank on Albums & EPs now';
+
+  static String albumsNowSpoken(int rank) =>
+      'Number $rank on the Sonus Albums & EPs chart now';
+
+  /// Artist fact: "Call Security · #4 on the Hot 100 now" (a song's
+  /// position: Sonus has no artist chart).
+  static String artistSongNow(String song, int rank) =>
+      '$song · #$rank on the Hot 100 now';
+
+  static String artistSongNowSpoken(String song, int rank) =>
+      '$song is number $rank on the Sonus Hot 100 now';
 }

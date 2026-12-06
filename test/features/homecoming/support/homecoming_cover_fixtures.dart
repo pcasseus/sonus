@@ -62,6 +62,11 @@ RankedMagazineCover rankedCover(
   );
 }
 
+/// "The same as the peak": the fixtures' live position defaults to their
+/// finalized peak, so covers keep the figures they always had (App Update
+/// 1.4 final release: covers show the live position, not the peak).
+const int samePeak = -1;
+
 RankedMagazineCover artistCover({
   String id = 'artist-mira',
   String name = 'Mira Solenne',
@@ -70,6 +75,8 @@ RankedMagazineCover artistCover({
   MagazineMonth? month,
   bool historical = false,
   String? artworkPath,
+  String? chartedSong,
+  int? chartedRank,
 }) {
   final m = month ?? december;
   return rankedCover(
@@ -97,6 +104,13 @@ RankedMagazineCover artistCover({
           title: 'Glass Hour',
         ),
       ),
+      if (chartedSong != null && chartedRank != null)
+        coverFact(
+          MagazineFactKind.artistHot100Standing,
+          m,
+          count: chartedRank,
+          subject: MagazineCoverSubject(entityId: 'song-x', title: chartedSong),
+        ),
     ],
   );
 }
@@ -108,11 +122,13 @@ RankedMagazineCover songCover({
   int streams = 312,
   int? peak = 1,
   int weeksAtOne = 2,
+  int? now = samePeak,
   Duration? length = const Duration(minutes: 3, seconds: 12),
   MagazineMonth? month,
   String? artworkPath,
 }) {
   final m = month ?? december;
+  final live = now == samePeak ? peak : now;
   return rankedCover(
     MagazineCoverTemplate.song,
     MagazineCoverSubject(
@@ -133,6 +149,8 @@ RankedMagazineCover songCover({
           m,
           count: weeksAtOne,
         ),
+      if (live != null)
+        coverFact(MagazineFactKind.hot100Standing, m, count: live),
     ],
   );
 }
@@ -166,6 +184,7 @@ RankedMagazineCover albumCover({
   int streams = 486,
   int? peak = 4,
   int weeksAtOne = 0,
+  int? now = samePeak,
   int? trackCount = 12,
   Duration? length = const Duration(minutes: 45, seconds: 22),
   String? genre = 'Electronic',
@@ -174,6 +193,7 @@ RankedMagazineCover albumCover({
   String? artworkPath,
 }) {
   final m = month ?? december;
+  final live = now == samePeak ? peak : now;
   return rankedCover(
     MagazineCoverTemplate.album,
     releaseSubject(
@@ -198,6 +218,8 @@ RankedMagazineCover albumCover({
           m,
           count: weeksAtOne,
         ),
+      if (live != null)
+        coverFact(MagazineFactKind.albumsStanding, m, count: live),
     ],
   );
 }
