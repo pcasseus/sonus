@@ -3,7 +3,8 @@
 // screen readers in rank order, and full touch targets at 320 dp and 2.0x.
 // App Update 1.4: both figures name their period ("2 streams this month",
 // "12 streams in the last 7 days"; "2 streams in November" for last
-// month's list), on screen and for screen readers.
+// month's list), on screen and for screen readers; beside the compact
+// artwork (final release) the short momentum form keeps one line.
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -348,9 +349,11 @@ void main() {
           reason: '$rank',
         );
       }
-      // The index rows have room for the long momentum form at 393 dp.
-      expect(_fact('8 streams in the last 7 days'), findsOneWidget);
-      expect(_fact('1 stream in the last 7 days'), findsOneWidget);
+      // App Update 1.4: beside the compact artwork the index rows keep
+      // both facts on one line with the short momentum form, which still
+      // names its period (screen readers hear the long form).
+      expect(_fact('8 in the last 7 days'), findsOneWidget);
+      expect(_fact('1 in the last 7 days'), findsOneWidget);
       expect(find.textContaining('November'), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -383,7 +386,8 @@ void main() {
       expect(
         find.descendant(
           of: _row(2),
-          matching: _fact('1 stream in the last 7 days'),
+          // Short beside the artwork; the long form is spoken.
+          matching: _fact('1 in the last 7 days'),
         ),
         findsOneWidget,
       );

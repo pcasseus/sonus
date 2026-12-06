@@ -146,13 +146,17 @@ void main() {
 
   group('the momentum line', () {
     testWidgets('says "streams" where it fits on one line (the one-column '
-        'index at 320 dp and 393 dp)', (tester) async {
-      for (final size in const [Size(320, 693), Size(393, 852)]) {
-        await pumpHeavy(tester, size: size);
-        expect(_fact('8 streams in the last 7 days'), findsOneWidget);
-        expect(_fact('2 streams in the last 7 days'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      }
+        'index at 320 dp, without artwork); beside the compact artwork '
+        '(393 dp, App Update 1.4) the short form keeps the facts on one '
+        'line', (tester) async {
+      await pumpHeavy(tester, size: const Size(320, 693));
+      expect(_fact('8 streams in the last 7 days'), findsOneWidget);
+      expect(_fact('2 streams in the last 7 days'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await pumpHeavy(tester, size: const Size(393, 852));
+      expect(_fact('8 in the last 7 days'), findsOneWidget);
+      expect(_fact('2 in the last 7 days'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('keeps the short form where it would not fit, and screen '

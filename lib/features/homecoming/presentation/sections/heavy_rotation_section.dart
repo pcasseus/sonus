@@ -29,6 +29,9 @@ class HeavyRotationSection extends StatelessWidget {
     required this.actions,
   });
 
+  /// The compact artwork beside ranks 02-10 (App Update 1.4).
+  static const double compactArtSize = _IndexEntry.artSize;
+
   final int number;
 
   /// The issue for the running head ("December 2026 issue").
@@ -407,9 +410,11 @@ class _LeadBreak extends StatelessWidget {
 }
 
 /// A song in the index, one per row across the section: an upright index
-/// numeral ("02"), the title (two lines before it is shortened, more as
-/// text grows), the artist and the facts, and (as decoration, up to 1.3x
-/// text) a small play glyph showing that a tap plays it.
+/// numeral ("02"), the song's compact artwork (App Update 1.4; the shared
+/// artwork resolver and placeholder, left out only where the text would get
+/// too narrow), the title (two lines before it is shortened, more as text
+/// grows), the artist and the facts, and (as decoration, up to 1.3x text) a
+/// small play glyph showing that a tap plays it.
 class _IndexEntry extends StatelessWidget {
   const _IndexEntry({
     required this.entry,
@@ -431,6 +436,28 @@ class _IndexEntry extends StatelessWidget {
 
   /// A row is never shorter than a comfortable touch target.
   static const double minRowHeight = 56;
+
+  /// The compact artwork beside the numeral (App Update 1.4).
+  static const double artSize = 40;
+
+  /// Between the artwork and the text.
+  static const double artGap = 10;
+
+  /// The artwork is left out when the text beside it would be narrower
+  /// than this at 1.0x text (more as text grows, at half the text's rate):
+  /// on narrow screens and at large text the words come first, so a long
+  /// title keeps its two lines.
+  static const double minTextWidthWithArt = 200;
+
+  /// Whether a row in [width] (numeral already scaled to [numeral]) shows
+  /// its artwork, at the text size of [scaler].
+  static bool showsArt({
+    required double width,
+    required double numeral,
+    required TextScaler scaler,
+  }) =>
+      width - numeral - numeralGap - artSize - artGap >=
+      minTextWidthWithArt * (1 + (scaler.scale(1) - 1) / 2);
 
   /// The title's lines before it is shortened: two at 1.0x, three up to
   /// 1.3x, six above, so long titles stay readable as text grows (the row
@@ -461,7 +488,9 @@ class _IndexEntry extends StatelessWidget {
     // The glyph sits on the title's line, so the facts keep the column.
     final scaler = MediaQuery.textScalerOf(context);
     final numeral = scaler.scale(numeralWidth);
-    final textWidth = width - numeral - numeralGap;
+    final withArt = showsArt(width: width, numeral: numeral, scaler: scaler);
+    final textWidth =
+        width - numeral - numeralGap - (withArt ? artSize + artGap : 0);
     final large = scaler.scale(1) > 1.3;
     return Semantics(
       button: entry.isPlayable,
@@ -504,6 +533,19 @@ class _IndexEntry extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: numeralGap),
+                  if (withArt) ...[
+                    // Decoration: the row's label already names the song.
+                    ExcludeSemantics(
+                      child: SonusArtworkImage(
+                        key: ValueKey<String>(
+                          'homecoming-heavy-art-${entry.rank}',
+                        ),
+                        path: track.artworkPath,
+                        size: artSize,
+                      ),
+                    ),
+                    const SizedBox(width: artGap),
+                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -555,6 +597,7 @@ class _IndexEntry extends StatelessWidget {
                           snapshot: snapshot,
                           momentum: momentum,
                           width: textWidth,
+                          oneLine: withArt,
                         ),
                       ],
                     ),
@@ -593,13 +636,19 @@ class _Facts extends StatelessWidget {
     required this.momentum,
     required this.width,
     this.large = false,
+    this.oneLine = false,
   });
+
+  static const double _factSpacing = 10;
 
   final HeavyRotationEntry entry;
   final HeavyRotationSnapshot snapshot;
   final bool momentum;
   final double width;
   final bool large;
+
+  /// Prefer the short momentum form when it keeps both facts on one line.
+  final bool oneLine;
 
   @override
   Widget build(BuildContext context) {
@@ -611,40 +660,50 @@ class _Facts extends StatelessWidget {
     final recent = momentum && entry.recentStreams > 0;
     final iconSize = scaler.scale(large ? 16 : 13);
     final recentStyle = base?.copyWith(color: colors.textSecondary);
+    final monthText = HomecomingSectionCopy.heavyMonthStreams(
+      entry.monthStreams,
+      snapshot,
+    );
+    final monthStyle = base?.copyWith(
+      color: colors.textPrimary,
+      fontWeight: FontWeight.w700,
+    );
     String recentText() {
       final full = HomecomingSectionCopy.lastSevenDaysStreams(
         entry.recentStreams,
       );
-      final painter = TextPainter(
-        text: TextSpan(text: full, style: recentStyle),
-        textDirection: Directionality.of(context),
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      final fits = painter.width <= width - iconSize - 3;
-      painter.dispose();
-      return _keepPeriodTogether(
-        fits ? full : HomecomingSectionCopy.lastSevenDays(entry.recentStreams),
-      );
+      final short = HomecomingSectionCopy.lastSevenDays(entry.recentStreams);
+      double widthOf(String text, TextStyle? style) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        final measured = painter.width;
+        painter.dispose();
+        return measured;
+      }
+
+      final fullWidth = widthOf(full, recentStyle) + iconSize + 3;
+      if (oneLine) {
+        // App Update 1.4 (index rows beside artwork): the short form when
+        // it keeps both facts on one line and the long one would not.
+        final room = width - widthOf(monthText, monthStyle) - _factSpacing;
+        if (fullWidth > room &&
+            widthOf(short, recentStyle) + iconSize + 3 <= room) {
+          return _keepPeriodTogether(short);
+        }
+      }
+      return _keepPeriodTogether(fullWidth <= width ? full : short);
     }
 
     return Wrap(
-      spacing: 10,
+      spacing: _factSpacing,
       runSpacing: 2,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Text(
-          _keepPeriodTogether(
-            HomecomingSectionCopy.heavyMonthStreams(
-              entry.monthStreams,
-              snapshot,
-            ),
-          ),
-          style: base?.copyWith(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        Text(_keepPeriodTogether(monthText), style: monthStyle),
         if (recent)
           Row(
             mainAxisSize: MainAxisSize.min,
