@@ -60,6 +60,7 @@ class MagazineCoverCopy {
     this.periodLabel,
     this.byline,
     this.editorial,
+    this.compactEditorial,
     this.stats = const [],
     this.facts = const [],
     this.spokenFacts,
@@ -93,8 +94,38 @@ class MagazineCoverCopy {
   /// removed artist.
   final String? byline;
 
-  /// Layer 2: from the approved catalog.
+  /// Layer 2: from the cover headline engine.
   final CoverLine? editorial;
+
+  /// Layer 2 at large text: a short line from the same verified pool
+  /// (null: [editorial] is used).
+  final CoverLine? compactEditorial;
+
+  /// This copy as large text shows it: the compact line in place of the
+  /// editorial line, everything else unchanged.
+  MagazineCoverCopy forLargeText() {
+    final compact = compactEditorial;
+    if (compact == null || editorial == null) return this;
+    return MagazineCoverCopy(
+      kind: kind,
+      issueLine: issueLine,
+      kicker: kicker,
+      name: name,
+      subjectId: subjectId,
+      periodLabel: periodLabel,
+      byline: byline,
+      editorial: compact,
+      stats: stats,
+      facts: facts,
+      spokenFacts: spokenFacts,
+      streamsStat: streamsStat,
+      leftSideLine: leftSideLine,
+      rightSideLine: rightSideLine,
+      action: action,
+      isHistorical: isHistorical,
+      isAvailable: isAvailable,
+    );
+  }
 
   /// Song stat row or Album info row.
   final List<CoverStat> stats;
@@ -157,11 +188,17 @@ abstract final class MagazineCoverCopyBuilder {
     Set<MagazineInsideSection> inside = const {},
     bool canShuffleLibrary = false,
     bool canImportMusic = false,
+    DateTime? referenceLocal,
   }) {
     final issueLine =
         '${magazineMonthName(issue.month.month)} ${issue.month.year} Issue';
     return switch (cover) {
-      RankedMagazineCover() => _ranked(cover, issueLine, inside),
+      RankedMagazineCover() => _ranked(
+        cover,
+        issueLine,
+        inside,
+        referenceLocal,
+      ),
       LibraryMagazineCover() => _library(cover, issueLine, canShuffleLibrary),
       WelcomeMagazineCover() => MagazineCoverCopy(
         kind: MagazineCoverKind.welcome,
@@ -178,6 +215,7 @@ abstract final class MagazineCoverCopyBuilder {
     RankedMagazineCover cover,
     String issueLine,
     Set<MagazineInsideSection> inside,
+    DateTime? referenceLocal,
   ) {
     final subject = cover.subject;
     final month = magazineMonthName(cover.featuredMonth.month);
@@ -211,21 +249,25 @@ abstract final class MagazineCoverCopyBuilder {
     final albumsNow = fact(MagazineFactKind.albumsStanding)?.count;
     final artistNow = fact(MagazineFactKind.artistHot100Standing);
 
-    final editorial = MagazineHeadlineCatalog.select(
-      HeadlineContext(
-        template: cover.template,
-        month: cover.featuredMonth,
-        status: cover.status,
-        subjectId: subject.entityId,
-        subjectName: subject.title,
-        releaseNoun: releaseNoun,
-        listeningTime: listening,
-        // Live positions only (interim until the headline engine).
-        hot100Peak: hotNow,
-        albumsWeeksAtNumberOne: albumsNow == 1 ? 1 : 0,
-        isOutrightLeader: cover.isOutrightLeader,
-      ),
+    final headline = HeadlineContext(
+      template: cover.template,
+      month: cover.featuredMonth,
+      status: cover.status,
+      subjectId: subject.entityId,
+      subjectName: subject.title,
+      releaseNoun: releaseNoun,
+      streams: streams,
+      listeningTime: listening,
+      chartRankNow: switch (cover.template) {
+        MagazineCoverTemplate.song => hotNow,
+        MagazineCoverTemplate.album => albumsNow,
+        MagazineCoverTemplate.artist => artistNow?.count,
+      },
+      isOutrightLeader: cover.isOutrightLeader,
+      referenceLocal: referenceLocal,
     );
+    final editorial = MagazineHeadlineCatalog.select(headline);
+    final compact = MagazineHeadlineCatalog.selectCompact(headline);
 
     final streamsLine = magazineCount(streams, 'stream');
     final stats = <CoverStat>[];
@@ -345,6 +387,7 @@ abstract final class MagazineCoverCopyBuilder {
       name: subject.title,
       byline: byline,
       editorial: editorial,
+      compactEditorial: compact?.id == editorial.id ? null : compact,
       stats: List.unmodifiable(stats),
       facts: List.unmodifiable(facts),
       spokenFacts: List.unmodifiable(spoken),

@@ -168,6 +168,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
         inside: widget.inside,
         canImportMusic: widget.onImportMusic != null,
         canShuffleLibrary: widget.onShuffleLibrary != null,
+        referenceLocal: widget.issue.referenceLocal,
       ),
   ];
 

@@ -247,6 +247,7 @@ class MagazineCoverService {
         ranked.isNotEmpty ? ranked : [await _fallbackCover()],
       ),
       outcomes: List.unmodifiable(outcomes),
+      referenceLocal: referenceLocal,
     );
   }
 

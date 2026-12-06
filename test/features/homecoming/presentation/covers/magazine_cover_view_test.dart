@@ -165,7 +165,7 @@ void main() {
           }
           expect(find.text(copy.kicker.toUpperCase()), findsOneWidget);
           if (copy.editorial != null) {
-            expect(find.text(copy.editorial!.displayText), findsOneWidget);
+            expect(_headline(copy), findsOneWidget);
           }
           for (final stat in copy.stats) {
             expect(find.text(stat.value), findsOneWidget, reason: where);
@@ -1115,9 +1115,36 @@ void main() {
         textScale: 2,
       );
       expect(
-        tester.getRect(find.text(copy.editorial!.displayText)).bottom,
+        tester.getRect(_headline(copy)).bottom,
         lessThanOrEqualTo(572 - 56 + 0.5),
       );
+    });
+
+    testWidgets('large text shows the compact headline from the same '
+        'verified pool, and speaks what it shows', (tester) async {
+      final semantics = tester.ensureSemantics();
+      for (final cover in [
+        albumCover(id: 'album-compact', artworkPath: 'Z:/b.png'),
+        songCover(id: 'song-compact'),
+        artistCover(id: 'artist-compact'),
+      ]) {
+        final copy = _copy(cover);
+        final compact = copy.forLargeText();
+        expect(
+          compact.editorial!.text.length,
+          lessThanOrEqualTo(MagazineHeadlineCatalog.compactLength),
+        );
+        await _pump(tester, copy, textScale: 2, artworkPath: 'Z:/b.png');
+        expect(find.text(compact.editorial!.displayText), findsOneWidget);
+        expect(find.semantics.byLabel(compact.spokenSummary()), findsOne);
+        if (copy.compactEditorial != null) {
+          expect(find.text(copy.editorial!.displayText), findsNothing);
+        }
+        await _pump(tester, copy, textScale: 1.3, artworkPath: 'Z:/b.png');
+        expect(find.text(copy.editorial!.displayText), findsOneWidget);
+        expect(find.semantics.byLabel(copy.spokenSummary()), findsOne);
+      }
+      semantics.dispose();
     });
 
     testWidgets('Album: one spoken summary, unchanged; artwork and '
@@ -1329,9 +1356,7 @@ void main() {
             final kicker = tester.getRect(find.text(copy.kicker.toUpperCase()));
             final name = tester.getRect(find.text(title));
             final byline = tester.getRect(find.text(copy.byline!));
-            final headline = tester.getRect(
-              find.text(copy.editorial!.displayText),
-            );
+            final headline = tester.getRect(_headline(copy));
             expect(name.top, greaterThan(kicker.bottom), reason: where);
             expect(byline.top, greaterThanOrEqualTo(name.bottom));
             expect(headline.top, greaterThan(byline.bottom), reason: where);
@@ -1632,3 +1657,12 @@ void main() {
     });
   });
 }
+
+/// The cover's headline as drawn: the editorial line, or above 1.3x text
+/// its compact line (App Update 1.4 final release).
+Finder _headline(MagazineCoverCopy copy) => find.byWidgetPredicate(
+  (w) =>
+      w is Text &&
+      (w.data == copy.editorial!.displayText ||
+          w.data == copy.compactEditorial?.displayText),
+);

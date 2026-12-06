@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_cover.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_month.dart';
 import 'package:sonus_next/features/homecoming/presentation/editorial/magazine_cover_copy.dart';
+import 'package:sonus_next/features/homecoming/presentation/editorial/cover_headline_library.dart';
 import 'package:sonus_next/features/homecoming/presentation/editorial/magazine_headline_catalog.dart';
 import 'package:sonus_next/features/library/domain/entities/library_organization.dart';
 
@@ -180,21 +181,48 @@ void main() {
     });
   });
 
-  group('layer 2', () {
-    test('every ranked cover gets a catalog line', () {
+  group('layer 2 (the cover headline engine)', () {
+    test('every ranked cover gets a line from its own pool', () {
       for (final cover in [artistCover(), songCover(), albumCover()]) {
         final line = copyOf(cover).editorial!;
         expect(
-          MagazineHeadlineCatalog.entries.map((e) => e.id),
+          CoverHeadlineLibrary.of(cover.template).map((e) => e.id),
           contains(line.id),
         );
       }
     });
 
-    test('AL-01 only for an outright leader', () {
+    test('"most played" lines only for an outright leader', () {
       for (var i = 0; i < 30; i++) {
         final copy = copyOf(albumCover(id: 'album-$i', outright: false));
-        expect(copy.editorial!.id, isNot('AL-01'));
+        final entry = CoverHeadlineLibrary.album.firstWhere(
+          (e) => e.id == copy.editorial!.id,
+        );
+        expect(entry.condition, isNot(HeadlineCondition.outright));
+      }
+    });
+
+    test('a #1 on the current chart takes a #1 line; a finalized peak '
+        'alone does not', () {
+      for (var i = 0; i < 20; i++) {
+        final now = copyOf(songCover(id: 'song-$i', now: 1)).editorial!.id;
+        expect(
+          CoverHeadlineLibrary.song.firstWhere((e) => e.id == now).condition,
+          HeadlineCondition.numberOneNow,
+        );
+        final past = copyOf(
+          songCover(id: 'song-$i', peak: 1, weeksAtOne: 3, now: null),
+        ).editorial!.id;
+        expect(
+          CoverHeadlineLibrary.song.firstWhere((e) => e.id == past).condition,
+          isNot(
+            anyOf(
+              HeadlineCondition.numberOneNow,
+              HeadlineCondition.topTenNow,
+              HeadlineCondition.onChartNow,
+            ),
+          ),
+        );
       }
     });
   });

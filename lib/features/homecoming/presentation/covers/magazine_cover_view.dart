@@ -416,17 +416,17 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
         final plan = _CoverPlan.compute(
           context: context,
           size: size,
-          copy: widget.copy,
+          copy: _shown,
           composition: composition,
           analysis: _analysis,
           bottomReserve: widget.bottomReserve,
-          hasAction: widget.onAction != null && widget.copy.action != null,
+          hasAction: widget.onAction != null && _shown.action != null,
         );
         widget.onLayout?.call(plan.layout);
 
         return Semantics(
           container: true,
-          label: widget.copy.spokenSummary(
+          label: _shown.spokenSummary(
             position: widget.semanticPosition,
             count: widget.semanticCount,
           ),
@@ -722,8 +722,16 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
     );
   }
 
+  /// The copy as shown: above [MagazineCoverView.largeTextScale] the
+  /// compact headline, so it reads at rest (App Update 1.4 final release).
+  MagazineCoverCopy get _shown =>
+      MediaQuery.textScalerOf(context).scale(10) / 10 >
+          MagazineCoverView.largeTextScale
+      ? widget.copy.forLargeText()
+      : widget.copy;
+
   Widget _lowerBlock(_CoverPlan plan) {
-    final copy = widget.copy;
+    final copy = _shown;
     final u = plan.unit;
     final scaler = plan.scaler;
     return Column(

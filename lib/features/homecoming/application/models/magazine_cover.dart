@@ -288,9 +288,15 @@ class MagazineIssueSnapshot {
     required this.issue,
     required this.covers,
     required this.outcomes,
+    this.referenceLocal,
   });
 
   final MagazineIssue issue;
+
+  /// When the issue was read (local). The cover headlines rotate by its
+  /// week (App Update 1.4 final release); null keeps them stable for the
+  /// month.
+  final DateTime? referenceLocal;
 
   /// Ranked covers in template order (Artist, Song, Album), or exactly one
   /// fallback cover when no template qualifies.
