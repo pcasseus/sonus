@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
 import '../../../settings/presentation/widgets/settings/settings_section.dart';
+import '../archive/cover_archive_page.dart';
 import '../controllers/homecoming_controller.dart';
 import '../home_experience/home_experience.dart';
 import '../sections/homecoming_section_copy.dart';
@@ -97,6 +98,18 @@ class HomeSettingsPage extends StatelessWidget {
                     : null,
               ),
               ...extraTiles,
+            ],
+          ),
+          SettingsSection(
+            title: CoverArchiveCopy.title,
+            children: [
+              SettingsNavTile(
+                key: const ValueKey<String>('home-settings-cover-archive'),
+                icon: Icons.collections_bookmark_outlined,
+                title: CoverArchiveCopy.title,
+                subtitle: CoverArchiveCopy.settingsDetail,
+                onTap: () => unawaited(CoverArchivePage.open(context)),
+              ),
             ],
           ),
         ],

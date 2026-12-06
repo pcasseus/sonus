@@ -242,6 +242,25 @@ class PermanentDeletionService {
       );
     }
 
+    // App Update 1.4: Sonus Cover Archive issues of a deleted artist, or
+    // citing a deleted song, go in this same step. The week is not decided
+    // again (the archive's state keeps its place); nothing else ever
+    // removes an issue.
+    for (final artistId in impact.artistIds) {
+      await txn.delete(
+        DatabaseTables.magazineCoverIssues,
+        where: 'artist_id = ?',
+        whereArgs: [artistId],
+      );
+    }
+    for (final songId in impact.songIds) {
+      await txn.delete(
+        DatabaseTables.magazineCoverIssues,
+        where: 'top_song_id = ? OR chart_song_id = ?',
+        whereArgs: [songId, songId],
+      );
+    }
+
     // 2. Stored weekly charts from the earliest affected week on, both
     // charts (D3). Entries cascade. Charts rebuilds them from the remaining
     // plays; the journal stops those weeks publishing new Moments.

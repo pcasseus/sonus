@@ -392,6 +392,62 @@ void main() {
     });
   });
 
+  group('the Cover Archive (a finalized week)', () {
+    test('never a line about a month, the current charts or "now"; counts '
+        'and "most played" only when verified for the week', () {
+      final notForWeeks = RegExp(
+        r'(month|months|now|so far)',
+        caseSensitive: false,
+      );
+      for (var i = 0; i < 80; i++) {
+        for (final (streams, outright) in [(3, false), (120, true)]) {
+          final c = HeadlineContext.weekly(
+            template: MagazineCoverTemplate.artist,
+            weekMondayLocal: DateTime(2026, 9, 7 + (i % 12) * 7),
+            subjectId: 'artist-$i',
+            subjectName: i.isEven ? 'Okoye' : 'The Velvet Cartographers',
+            streams: streams,
+            listeningTime: Duration(hours: i % 12),
+            isOutrightLeader: outright,
+          );
+          final line = MagazineHeadlineCatalog.select(c);
+          final entry = CoverHeadlineLibrary.artist.firstWhere(
+            (l) => l.id == line.id,
+          );
+          expect(line.text, isNot(matches(notForWeeks)), reason: line.id);
+          expect(c.satisfies(entry.condition), isTrue, reason: line.id);
+          expect(
+            {
+              _C.currentMonth,
+              _C.completedMonth,
+              _C.earlyMonth,
+              _C.lateMonth,
+              _C.lookback,
+              ..._chartConditions,
+            },
+            isNot(contains(entry.condition)),
+            reason: line.id,
+          );
+          expect(line.text, isNot(contains('{')));
+        }
+      }
+    });
+
+    test('the same week and artist always get the same line', () {
+      HeadlineContext c() => HeadlineContext.weekly(
+        template: MagazineCoverTemplate.artist,
+        weekMondayLocal: DateTime(2026, 11, 30),
+        subjectId: 'artist-1',
+        subjectName: 'Okoye',
+        streams: 9,
+      );
+      expect(
+        MagazineHeadlineCatalog.select(c()).id,
+        MagazineHeadlineCatalog.select(c()).id,
+      );
+    });
+  });
+
   group('display (R5)', () {
     test('catalog text in capitals; names exactly as stored', () {
       final entry = CoverHeadlineLibrary.artist.firstWhere(

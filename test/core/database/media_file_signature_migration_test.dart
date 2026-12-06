@@ -44,7 +44,7 @@ void main() {
     final statements = [
       for (final row in await freshDb.rawQuery(
         "SELECT name, type, sql FROM sqlite_master WHERE sql IS NOT NULL "
-        "AND name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
+        "AND name NOT LIKE 'sqlite_%' ORDER BY type = 'trigger', type DESC, name",
       ))
         (row['name']! as String, row['sql']! as String),
     ];

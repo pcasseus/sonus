@@ -17,6 +17,7 @@ import '../../../library/application/repositories/library_query_repository.dart'
 import '../../../library/application/services/library_organization_service.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
 import '../../application/services/continue_listening_dismissal_store.dart';
+import '../../application/services/cover_archive_service.dart';
 import '../../application/services/continue_listening_service.dart';
 import '../../application/services/heavy_rotation_service.dart';
 import '../../application/services/home_layout_preferences_store.dart';
@@ -25,6 +26,7 @@ import '../../application/sources/charts_load_signal.dart';
 import '../../application/sources/finalized_chart_weeks.dart';
 import '../../application/sources/live_chart_standings.dart';
 import '../../application/sources/published_moments.dart';
+import '../../data/sqlite_cover_archive_repository.dart';
 import '../controllers/homecoming_controller.dart';
 
 /// Provides the new Home's [HomecomingController].
@@ -81,6 +83,7 @@ class _HomecomingScopeState extends State<HomecomingScope> {
   PlaybackCoordinator? _playback;
 
   HomecomingController? _controller;
+  CoverArchiveService? _archive;
   ChartsControllerMomentsReader? _moments;
   ChartsLoadCompletedSignal? _chartsLoaded;
   LibraryChangeRefresher? _refresher;
@@ -149,6 +152,7 @@ class _HomecomingScopeState extends State<HomecomingScope> {
     _chartsLoaded = null;
     _controller?.dispose();
     _controller = null;
+    _archive = null;
     _moments?.dispose();
     _moments = null;
   }
@@ -217,10 +221,30 @@ class _HomecomingScopeState extends State<HomecomingScope> {
       currentSongId: () => playback?.currentState.queue.currentTrack?.songId,
     );
 
+    // App Update 1.4: the Sonus Cover Archive decides the weeks that have
+    // ended once the charts have loaded (their finalized weeks give its
+    // chart context), and when its page opens.
+    final archive = CoverArchiveService(
+      store: SqliteCoverArchiveRepository(database),
+      library: library,
+      qualifiedPlays: qualifiedPlays,
+      playbackSessions: playbackSessions,
+      listeningSegments: listeningSegments,
+      chartWeeks: RepositoryFinalizedChartWeeksReader(
+        SqliteChartRepository(database),
+      ),
+      artistAttribution: attribution,
+      now: widget.now,
+    );
+
     _moments = moments;
     _controller = controller;
+    _archive = archive;
     _chartsLoaded = ChartsLoadCompletedSignal(_charts)
-      ..addListener(() => unawaited(controller.chartsMayHaveChanged()));
+      ..addListener(() {
+        unawaited(controller.chartsMayHaveChanged());
+        unawaited(archive.finalizeDue());
+      });
     _refresher = LibraryChangeRefresher(
       signal: widget.changes ?? LibraryChangeSignal.shared,
       kinds: {
@@ -248,7 +272,10 @@ class _HomecomingScopeState extends State<HomecomingScope> {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<HomecomingController?>.value(
       value: _controller,
-      child: widget.child,
+      child: Provider<CoverArchiveService?>.value(
+        value: _archive,
+        child: widget.child,
+      ),
     );
   }
 

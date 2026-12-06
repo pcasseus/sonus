@@ -88,6 +88,8 @@ class SqliteRestoreExecutor {
     DatabaseTables.songSinglePresentations,
     // Published new-release debut stories (database version 48).
     DatabaseTables.newReleaseDebutPublications,
+    // The Sonus Cover Archive's issues (database version 49).
+    DatabaseTables.magazineCoverIssues,
   ];
 
   Future<void> apply({

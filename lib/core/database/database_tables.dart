@@ -30,6 +30,11 @@ abstract final class DatabaseTables {
   static const String newReleaseDebutPublications =
       'new_release_debut_publications';
 
+  // The Sonus Cover Archive (App Update 1.4, database version 49).
+  static const String magazineCoverIssues = 'magazine_cover_issues';
+  static const String magazineCoverArchiveState =
+      'magazine_cover_archive_state';
+
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';
 

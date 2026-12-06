@@ -46,6 +46,8 @@ abstract final class BackupCompatibility {
     46,
     47,
     48,
+    // App Update 1.4: adds the Sonus Cover Archive (an optional table).
+    49,
   };
 
   static bool canRestore(BackupManifest manifest) =>

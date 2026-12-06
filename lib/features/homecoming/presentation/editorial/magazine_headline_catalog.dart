@@ -56,12 +56,32 @@ class HeadlineContext {
     this.chartRankNow,
     this.isOutrightLeader = false,
     this.referenceLocal,
+    this.weekly = false,
   });
+
+  /// A finalized week of the Sonus Cover Archive (App Update 1.4): [month]
+  /// and [status] are the week's, the counts are the week's, and only lines
+  /// true of a past week are eligible (none about a month, the current
+  /// charts or "now").
+  const HeadlineContext.weekly({
+    required this.template,
+    required DateTime weekMondayLocal,
+    required this.subjectId,
+    required this.subjectName,
+    this.streams = 0,
+    this.listeningTime,
+    this.isOutrightLeader = false,
+  }) : month = null,
+       status = MagazinePeriodStatus.completedMonth,
+       releaseNoun = 'album',
+       chartRankNow = null,
+       referenceLocal = weekMondayLocal,
+       weekly = true;
 
   final MagazineCoverTemplate template;
 
-  /// The featured month.
-  final MagazineMonth month;
+  /// The featured month (null for a [weekly] context).
+  final MagazineMonth? month;
   final MagazinePeriodStatus status;
   final String subjectId;
 
@@ -88,16 +108,48 @@ class HeadlineContext {
   /// so the line is stable for the month.
   final DateTime? referenceLocal;
 
-  bool get isCurrentMonth => status == MagazinePeriodStatus.monthToDate;
-  bool get isCompletedMonth => status == MagazinePeriodStatus.completedMonth;
-  String get monthName => magazineMonthName(month.month);
+  /// A Sonus Cover Archive week (see [HeadlineContext.weekly]).
+  final bool weekly;
 
-  DateTime get day => referenceLocal ?? month.startLocal;
+  bool get isCurrentMonth => status == MagazinePeriodStatus.monthToDate;
+  bool get isCompletedMonth =>
+      !weekly && status == MagazinePeriodStatus.completedMonth;
+
+  static const Set<HeadlineCondition> _countConditions = {
+    HeadlineCondition.streams25,
+    HeadlineCondition.streams50,
+    HeadlineCondition.streams100,
+    HeadlineCondition.hours2,
+    HeadlineCondition.hours5,
+    HeadlineCondition.hours10,
+  };
+
+  /// Whether [line] may be used here: its condition holds, and a finalized
+  /// week's line says nothing about a month or "now".
+  bool admits(CoverHeadline line) =>
+      satisfies(line.condition) &&
+      !(weekly && _notForWeeks.hasMatch(line.text));
+  String get monthName => magazineMonthName(month?.month ?? day.month);
+
+  DateTime get day => referenceLocal ?? month!.startLocal;
+
+  /// Words a finalized week's line never uses.
+  static final RegExp _notForWeeks = RegExp(
+    r'(month|months|now|so far)',
+    caseSensitive: false,
+  );
 
   static int _daysIn(int year, int month) => DateTime(year, month + 1, 0).day;
 
   /// Whether [condition] holds: verified, never assumed.
   bool satisfies(HeadlineCondition condition) {
+    if (weekly &&
+        condition != HeadlineCondition.any &&
+        condition != HeadlineCondition.outright &&
+        condition != HeadlineCondition.shortName &&
+        !_countConditions.contains(condition)) {
+      return false;
+    }
     final rank = chartRankNow;
     final name = subjectName.runes.length;
     return switch (condition) {
@@ -172,7 +224,7 @@ abstract final class MagazineHeadlineCatalog {
     final special = <CoverHeadline>[];
     final general = <CoverHeadline>[];
     for (final line in CoverHeadlineLibrary.of(c.template)) {
-      if (!c.satisfies(line.condition)) continue;
+      if (!c.admits(line)) continue;
       if (line.condition == HeadlineCondition.numberOneNow) {
         numberOne.add(line);
       } else if (line.condition.isGeneral) {

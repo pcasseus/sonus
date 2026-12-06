@@ -89,8 +89,9 @@ void main() {
       46,
       47,
       48,
+      49,
     });
-    expect(AppDatabase.databaseVersion, 48);
+    expect(AppDatabase.databaseVersion, 49);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -153,7 +154,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 48);
+      expect(await userVersion(await v48.database), 49);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -237,12 +238,15 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 48);
+      expect(await userVersion(db), 49);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);
       // Migration 48 adds the new-release publications table, empty.
       expect(rowsAfter[DatabaseTables.newReleaseDebutPublications], isEmpty);
+      // Migration 49 adds the Sonus Cover Archive, empty and not begun.
+      expect(rowsAfter[DatabaseTables.magazineCoverIssues], isEmpty);
+      expect(rowsAfter[DatabaseTables.magazineCoverArchiveState], isEmpty);
       // Migration 48 keeps every lyrics text and records no provenance.
       for (final row in rowsAfter[DatabaseTables.trackLyrics]!) {
         for (final column in LyricsProvenanceSchema.columnNames) {
@@ -300,6 +304,8 @@ void main() {
         ..remove(DatabaseTables.albumEditionDiscLabels)
         ..remove(DatabaseTables.songSinglePresentations)
         ..remove(DatabaseTables.newReleaseDebutPublications)
+        ..remove(DatabaseTables.magazineCoverIssues)
+        ..remove(DatabaseTables.magazineCoverArchiveState)
         ..remove(DatabaseTables.chartHistoryOrigin)
         ..remove(DatabaseTables.libraryDeletionLedger)
         ..remove(DatabaseTables.libraryDeletionJournal)
