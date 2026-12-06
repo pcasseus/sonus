@@ -198,6 +198,11 @@ abstract final class HomecomingSectionCopy {
   static const String allSectionsHidden =
       'Every section below the cover is hidden.';
 
+  /// App Update 1.4: Edit Home moved to Settings, so the notice says where.
+  static const String allSectionsHiddenWhere =
+      'Every section below the cover is hidden. Show them again in '
+      'Settings › Home › Edit Home.';
+
   static String moveSectionUp(String title) => 'Move $title up';
   static String moveSectionDown(String title) => 'Move $title down';
   static String showSection(String title) => 'Show $title';

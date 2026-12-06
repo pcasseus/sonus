@@ -225,7 +225,7 @@
     }
   },
   "hashes": {
-    "lib/app/sonus_app.dart": "86d27354f8d6ae4856a477333bb4f8c5b0b06d9dd8b70ff19fec4544d32b2389",
+    "lib/app/sonus_app.dart": "a69cc0e9db6e7b39f775ec8c5711bbf634b64f549053e1a65a7c48e703bd381d",
     "lib/core/design/artwork/sonus_artwork_tint.dart": "4337fded6fe7b67fc361e961dc194965aba4cfe2b5f8d7a610e7635d83937756",
     "lib/core/design/sonus_artwork_palette.dart": "69a301095818852c7d648e49728644c2a983cd44f8fac8d3188222c389495074",
     "lib/core/design/sonus_atmosphere_colors.dart": "f5d6386a6564800bf5c3d22f4dab18ef70c743a41de7a291429d01e05daaa510",
@@ -576,6 +576,26 @@
         "home: shared now includes lib/features/shell/application/controllers/shell_home_coordination.dart",
         "navigation: shared now includes lib/features/shell/application/controllers/shell_home_coordination.dart"
       ]
+    },
+    {
+      "date": "2026-12-06",
+      "approval": "HOME-PROD-1.4: App Update 1.4 Homecoming Final Release directive (user, 2026-12-06), Phase 1 production Home migration + Phase 6 lazy Original Home: sonus_app.dart mounts HomeExperienceScope and LegacyHomeScope (Legacy Home's HomeScope reads nothing until Legacy Home is chosen) instead of HomeScope at the root; lib/features/home and the protected shell unchanged; all protected goldens, geometry and listed tests pass unchanged",
+      "protectedChanges": {},
+      "sharedChanges": {
+        "roster": [
+          "lib/app/sonus_app.dart"
+        ],
+        "home": [
+          "lib/app/sonus_app.dart"
+        ],
+        "navigation": [
+          "lib/app/sonus_app.dart"
+        ],
+        "now_playing": [
+          "lib/app/sonus_app.dart"
+        ]
+      },
+      "dependencyListChanges": []
     }
   ]
 }

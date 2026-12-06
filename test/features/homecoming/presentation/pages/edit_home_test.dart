@@ -2,8 +2,8 @@
 // (drag, or Move up / Move down) and shown or hidden, or the default
 // restored; saved on this device through the Phase 1 store; Home following
 // at once; hidden, empty and unavailable sections handled consistently;
-// reachable from the end of Home and from Settings › Appearance (only
-// while the Living Magazine is the Home shown).
+// reachable from Settings › Home (App Update 1.4: the button at the end of
+// Home moved there).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -15,8 +15,8 @@ import 'package:sonus_next/features/homecoming/application/services/home_layout_
 import 'package:sonus_next/features/homecoming/application/sources/published_moments.dart';
 import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
 import 'package:sonus_next/features/homecoming/presentation/pages/edit_home_page.dart';
-import 'package:sonus_next/features/homecoming/presentation/pages/edit_home_settings_entry.dart';
-import 'package:sonus_next/features/homecoming/presentation/preview/home_preview.dart';
+import 'package:sonus_next/features/homecoming/presentation/pages/home_settings_page.dart';
+import 'package:sonus_next/features/homecoming/presentation/home_experience/home_experience.dart';
 import 'package:sonus_next/features/homecoming/presentation/sections/homecoming_section_copy.dart';
 
 import '../../support/homecoming_page_fixtures.dart';
@@ -363,7 +363,9 @@ void main() {
 
   group('Home follows the layout', () {
     testWidgets('hidden sections are not shown and the numbers close up; '
-        'Edit Home at the end opens the editor', (tester) async {
+        'no Edit Home button at the end of Home (it is in Settings)', (
+      tester,
+    ) async {
       final sources = HomePageSources();
       final controller = sources.controller();
       addTearDown(controller.dispose);
@@ -381,18 +383,8 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(_key('homecoming-section-bulletin'), findsNothing);
-      expect(_key('homecoming-edit-home'), findsOneWidget);
-      expect(find.text(HomecomingSectionCopy.editHome), findsOneWidget);
-
-      await tester.tap(_key('homecoming-edit-home'));
-      await tester.pumpAndSettle();
-      expect(find.byType(EditHomePage), findsOneWidget);
-      // Change it in the editor; back on Home it already shows.
-      await tester.tap(_key('edit-home-show-${_id(_bulletin)}'));
-      await tester.pump();
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      expect(controller.layout.hidden, isEmpty);
+      expect(_key('homecoming-edit-home'), findsNothing);
+      expect(find.text(HomecomingSectionCopy.editHome), findsNothing);
     });
 
     testWidgets('the numbers follow the shown order', (tester) async {
@@ -435,8 +427,8 @@ void main() {
       }
     });
 
-    testWidgets('every section hidden: the cover, a plain notice and Edit '
-        'Home', (tester) async {
+    testWidgets('every section hidden: the cover and a notice saying where '
+        'to show them again', (tester) async {
       final sources = HomePageSources();
       final controller = sources.controller();
       addTearDown(controller.dispose);
@@ -454,7 +446,11 @@ void main() {
       position.jumpTo(position.maxScrollExtent);
       await tester.pump();
       expect(_key('homecoming-all-hidden'), findsOneWidget);
-      expect(_key('homecoming-edit-home'), findsOneWidget);
+      expect(
+        find.text(HomecomingSectionCopy.allSectionsHiddenWhere),
+        findsOneWidget,
+      );
+      expect(_key('homecoming-edit-home'), findsNothing);
       for (final key in [
         'homecoming-section-continue',
         'homecoming-section-bulletin',
@@ -467,73 +463,74 @@ void main() {
     });
   });
 
-  group('Settings › Appearance entry', () {
-    Future<void> pumpEntry(
+  group('Settings › Home', () {
+    Future<_MemoryExperienceStore> pumpSettings(
       WidgetTester tester, {
-      required bool available,
-      required HomeVariant variant,
+      required HomeExperience experience,
       HomecomingController? controller,
     }) async {
-      final store = _MemoryVariantStore(variant.storageId);
+      final store = _MemoryExperienceStore(experience.storageId);
       await tester.pumpWidget(
         MaterialApp(
           theme: homecomingTheme(),
-          home: HomeVariantScope(
-            available: available,
-            store: () => store,
+          home: HomeExperienceScope(
+            store: store,
             child: ChangeNotifierProvider<HomecomingController?>.value(
               value: controller,
-              child: const Scaffold(body: EditHomeSettingsEntry()),
+              child: const HomeSettingsPage(),
             ),
           ),
         ),
       );
       await tester.pump();
       await tester.pump();
+      return store;
     }
 
-    testWidgets('offered while the Living Magazine is the Home shown; opens '
-        'Edit Home', (tester) async {
+    testWidgets('Edit Home opens the editor while the Living Magazine is '
+        'the Home', (tester) async {
       final controller = HomePageSources().controller();
       addTearDown(controller.dispose);
-      await pumpEntry(
+      await pumpSettings(
         tester,
-        available: true,
-        variant: HomeVariant.livingMagazine,
+        experience: HomeExperience.livingMagazine,
         controller: controller,
       );
-      expect(_key('appearance-edit-home'), findsOneWidget);
-      expect(find.text(EditHomeSettingsEntry.heading), findsOneWidget);
-      await tester.tap(_key('appearance-edit-home'));
+      expect(_key('home-settings-edit-home'), findsOneWidget);
+      expect(find.text(HomeExperienceCopy.editHomeLegacyNote), findsNothing);
+      await tester.tap(_key('home-settings-edit-home'));
       await tester.pumpAndSettle();
       expect(find.byType(EditHomePage), findsOneWidget);
     });
 
-    testWidgets('not offered with the original Home, or in release builds', (
-      tester,
-    ) async {
+    testWidgets('with Legacy Home, Edit Home is shown disabled and says it '
+        'applies to the Living Magazine; choosing the Living Magazine '
+        'enables it', (tester) async {
       final controller = HomePageSources().controller();
       addTearDown(controller.dispose);
-      await pumpEntry(
+      final store = await pumpSettings(
         tester,
-        available: true,
-        variant: HomeVariant.original,
+        experience: HomeExperience.legacy,
         controller: controller,
       );
-      expect(_key('appearance-home'), findsNothing);
-      await pumpEntry(
-        tester,
-        available: false,
-        variant: HomeVariant.livingMagazine,
-        controller: controller,
-      );
-      expect(_key('appearance-home'), findsNothing);
+      expect(find.text(HomeExperienceCopy.editHomeLegacyNote), findsOneWidget);
+      await tester.tap(_key('home-settings-edit-home'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditHomePage), findsNothing);
+
+      await tester.tap(_key('home-experience-living_magazine'));
+      await tester.pumpAndSettle();
+      expect(store.value, HomeExperience.livingMagazine.storageId);
+      expect(find.text(HomeExperienceCopy.editHomeLegacyNote), findsNothing);
+      await tester.tap(_key('home-settings-edit-home'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditHomePage), findsOneWidget);
     });
   });
 }
 
-class _MemoryVariantStore implements HomeVariantStore {
-  _MemoryVariantStore(this.value);
+class _MemoryExperienceStore implements HomeExperienceStore {
+  _MemoryExperienceStore(this.value);
   String? value;
 
   @override

@@ -10,9 +10,8 @@ import '../features/analytics/presentation/scopes/monthly_listening_insights_sco
 import '../features/analytics/presentation/scopes/pulse_insights_scope.dart';
 import '../features/analytics/presentation/scopes/year_in_sonus_scope.dart';
 import '../features/charts/presentation/scopes/charts_scope.dart';
-import '../features/homecoming/presentation/preview/home_preview.dart';
+import '../features/homecoming/presentation/home_experience/home_experience.dart';
 import '../features/homecoming/presentation/scopes/homecoming_scope.dart';
-import '../features/home/presentation/scopes/home_scope.dart';
 import '../features/import/presentation/scopes/import_scope.dart';
 import '../features/library/presentation/scopes/library_query_scope.dart';
 import '../features/player/application/services/media_session/sonus_audio_handler.dart';
@@ -116,12 +115,13 @@ class _SonusAppState extends State<SonusApp> {
                         child: MonthlyListeningInsightsScope(
                           child: PulseInsightsScope(
                             child: YearInSonusScope(
-                              child: HomeScope(
-                                child: ChartsScope(
-                                  // App Update 1.4 Phase 4: the Home preview
-                                  // choice, and the Living Magazine's data,
-                                  // read only once it is shown.
-                                  child: HomeVariantScope(
+                              // App Update 1.4: the Home experience, then
+                              // Legacy Home's data (read only once Legacy
+                              // Home is chosen) and the Living Magazine's
+                              // (read only once it is shown).
+                              child: HomeExperienceScope(
+                                child: LegacyHomeScope(
+                                  child: ChartsScope(
                                     child: HomecomingScope(
                                       autoLoad: false,
                                       child: ImportScope(
