@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_cover.dart';
 import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_pager.dart';
+import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_view.dart';
 
 import '../../support/homecoming_cover_fixtures.dart';
 
@@ -107,6 +108,48 @@ void main() {
       await _nextTurn(tester);
       expect(_page(tester), 0);
       expect(_state(tester).mode, MagazineRotationMode.automatic);
+    });
+
+    testWidgets('App Update 1.4 final release: the next cover is built '
+        'before a turn, every cover is kept once built, and screen readers '
+        'see only the current one', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _pumpPager(tester);
+      final views = find.byType(MagazineCoverView, skipOffstage: false);
+      // The first frame builds only the first cover (startup).
+      expect(views, findsOneWidget);
+      // Once it is shown and prepared, the next one is built too.
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('magazine-cover-1'), skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(
+        find.semantics.byLabel(RegExp(r'^\w+ cover, \d of 3\.')),
+        findsOne,
+      );
+      await _nextTurn(tester);
+      await _nextTurn(tester);
+      final kept = {
+        for (final e in views.evaluate())
+          (e.widget.key, (e as StatefulElement).state),
+      };
+      expect(kept, hasLength(3));
+      // A full round later every cover is the same, kept, instance.
+      for (var i = 0; i < 3; i++) {
+        await _nextTurn(tester);
+        expect(
+          find.semantics.byLabel(RegExp(r'^\w+ cover, \d of 3\.')),
+          findsOne,
+        );
+      }
+      expect(_page(tester), 2);
+      expect({
+        for (final e in views.evaluate())
+          (e.widget.key, (e as StatefulElement).state),
+      }, kept);
+      semantics.dispose();
     });
 
     testWidgets('no rotation with the system reduced-motion setting', (

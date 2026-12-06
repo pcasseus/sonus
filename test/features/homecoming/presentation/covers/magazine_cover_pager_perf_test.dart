@@ -70,6 +70,9 @@ void main() {
       'in is built', (tester) async {
     _phone(tester);
     await tester.pumpWidget(_app(threeCoverIssue()));
+    // At rest the next cover is already built (App Update 1.4 final
+    // release), so the turn builds only the cover entering the cache.
+    await tester.pumpAndSettle();
     final state = tester.state<MagazineCoverPagerState>(
       find.byType(MagazineCoverPager),
     );
@@ -79,7 +82,17 @@ void main() {
     });
     // Before: each turn rebuilt (and re-measured) every built cover when
     // the page changed, mid-turn.
-    expect(builds, 1, reason: 'only the incoming cover is built');
+    expect(builds, 1, reason: 'only the cover entering the cache is built');
+    // A full round later every cover is kept: no turn builds one.
+    state.showCover(2);
+    await tester.pumpAndSettle();
+    final later = await _coverBuilds(() async {
+      state.showCover(0);
+      await tester.pumpAndSettle();
+      state.showCover(1);
+      await tester.pumpAndSettle();
+    });
+    expect(later, 0, reason: 'kept covers are not rebuilt');
   });
 
   testWidgets('the parent rebuilding the pager (fresh callbacks, active '
@@ -98,6 +111,7 @@ void main() {
     await tester.pumpWidget(
       _app(issue, onShuffleLibrary: () => calls.add('first')),
     );
+    await tester.pumpAndSettle();
     final builds = await _coverBuilds(() async {
       await tester.pumpWidget(
         _app(issue, active: false, onShuffleLibrary: () => calls.add('old')),

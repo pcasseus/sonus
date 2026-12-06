@@ -125,6 +125,17 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
   /// The page whose neighbours were last prepared.
   int? _prepared;
 
+  /// Whether the covers either side are kept built: from once the first
+  /// cover has been shown and prepared, so they never add to the first
+  /// frame at startup.
+  bool _cacheNeighbours = false;
+
+  /// The covers kept built for the visit: each joins once a frame has laid
+  /// it out (the settled cover and the cached ones either side). Only those:
+  /// the list can create a cover outside layout, and one kept before its
+  /// first layout would never be laid out.
+  final Set<int> _kept = {};
+
   /// Current mode (tests).
   MagazineRotationMode get mode => _mode;
 
@@ -185,7 +196,10 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
   @override
   void didUpdateWidget(MagazineCoverPager oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.issue != widget.issue) _prepared = null;
+    if (oldWidget.issue != widget.issue) {
+      _prepared = null;
+      _kept.clear();
+    }
     if (oldWidget.issue != widget.issue ||
         oldWidget.inside != widget.inside ||
         (oldWidget.onImportMusic == null) != (widget.onImportMusic == null) ||
@@ -335,14 +349,46 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
         ? MagazineCoverPager.browseHint
         : null;
 
-    final pages = PageView.builder(
+    final pages = PageView.custom(
       controller: _controller,
-      itemCount: _count,
       onPageChanged: _onPageChanged,
-      // Covers carry their own Next/Previous actions.
-      allowImplicitScrolling: false,
-      itemBuilder: (context, index) =>
-          _coverAt(index, reserve: reserve, hint: hint, multiple: multiple),
+      // App Update 1.4 final release, the slow first frame of automatic
+      // turns: once the first cover is shown and prepared, the covers
+      // either side stay built and laid out (one page of cache each way),
+      // and every cover, once laid out, is kept while the pager is
+      // (KeepAlive on this list's own children; nothing above the pager is
+      // kept). So
+      // a turn slides in a finished cover, and the cover beyond it, which
+      // the first pixel of a turn brings into the cache, comes back as it
+      // was instead of being built in that frame. Screen readers still see
+      // only the current cover: the others are excluded from semantics,
+      // and covers carry their own Next/Previous actions.
+      allowImplicitScrolling: _cacheNeighbours,
+      // The delegate's own wrappers, built here inside KeepAlive, which
+      // must be each child's outermost widget.
+      childrenDelegate: SliverChildBuilderDelegate(
+        (context, index) => KeepAlive(
+          keepAlive: _kept.contains(index),
+          child: IndexedSemantics(
+            index: index,
+            child: RepaintBoundary(
+              child: ExcludeSemantics(
+                excluding: index != _page,
+                child: _coverAt(
+                  index,
+                  reserve: reserve,
+                  hint: hint,
+                  multiple: multiple,
+                ),
+              ),
+            ),
+          ),
+        ),
+        childCount: _count,
+        addAutomaticKeepAlives: false,
+        addRepaintBoundaries: false,
+        addSemanticIndexes: false,
+      ),
     );
     _schedulePrepare();
 
@@ -476,8 +522,29 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
         return;
       }
       if (size.isEmpty) return;
-      unawaited(_prepareAround(page, size));
+      unawaited(
+        _prepareAround(page, size).whenComplete(() {
+          if (!mounted || _page != page) return;
+          if (_cacheNeighbours) return _keepAround(page);
+          setState(() => _cacheNeighbours = true);
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _keepAround(page),
+          );
+        }),
+      );
     });
+  }
+
+  /// With [page] settled and its neighbours cached (so laid out), keeps
+  /// all three.
+  void _keepAround(int page) {
+    if (!mounted || _page != page || !_cacheNeighbours) return;
+    final around = {
+      for (final index in [page - 1, page, page + 1])
+        if (index >= 0 && index < _count) index,
+    };
+    if (_kept.containsAll(around)) return;
+    setState(() => _kept.addAll(around));
   }
 
   Future<void> _prepareAround(int page, Size size) async {
