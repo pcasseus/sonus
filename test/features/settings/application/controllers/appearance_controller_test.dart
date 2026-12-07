@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_reactivity.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
+import 'package:sonus_next/core/design/sonus_type_roles.dart';
 import 'package:sonus_next/features/settings/application/controllers/appearance_controller.dart';
 import 'package:sonus_next/features/settings/application/services/appearance_schedule_resolver.dart';
 import 'package:sonus_next/features/settings/data/appearance_preferences_store.dart';
@@ -280,6 +281,40 @@ void main() {
       expect(
         stored(AppearancePreferencesStore.preferencesKey)['boldText'],
         isTrue,
+      );
+    });
+
+    test('decorative motion is opt-in and saved', () async {
+      final controller = buildController();
+      await controller.load();
+      expect(controller.spec.decorativeMotion, isFalse);
+
+      await controller.setDecorativeMotion(true);
+
+      expect(controller.preferences.decorativeMotion, isTrue);
+      expect(controller.spec.decorativeMotion, isTrue);
+      expect(
+        stored(AppearancePreferencesStore.preferencesKey)['decorativeMotion'],
+        isTrue,
+      );
+    });
+
+    test('a global role font is saved and can be cleared', () async {
+      final controller = buildController();
+      await controller.load();
+
+      await controller.setRoleFont(SonusTypeRole.display, 'Fraunces');
+      expect(controller.spec.roleFonts,
+          const SonusTypeRoles(display: 'Fraunces'));
+      expect(stored(AppearancePreferencesStore.preferencesKey)['roleFonts'],
+          {'display': 'Fraunces'});
+
+      await controller.setRoleFont(SonusTypeRole.display, null);
+      expect(controller.spec.roleFonts.isEmpty, isTrue);
+      expect(
+        stored(AppearancePreferencesStore.preferencesKey)
+            .containsKey('roleFonts'),
+        isFalse,
       );
     });
 

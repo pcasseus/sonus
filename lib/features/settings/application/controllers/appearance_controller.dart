@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/design/sonus_theme_factory.dart';
 import '../../../../core/design/sonus_theme_id.dart';
 import '../../../../core/design/sonus_tokens.dart';
+import '../../../../core/design/sonus_type_roles.dart';
 import '../../../../core/design/sonus_typography.dart';
 import '../../data/appearance_preferences_store.dart';
 import '../../domain/models/appearance_preferences.dart';
@@ -83,6 +84,8 @@ class AppearanceController extends ChangeNotifier {
     lowEffects: _device.lowEffects,
     reactivity: _preferences.reactivity,
     boldText: _preferences.boldText || _systemBoldText,
+    decorativeMotion: _preferences.decorativeMotion,
+    roleFonts: _preferences.roleFonts,
   );
 
   ThemeData get theme => SonusThemeFactory.build(spec);
@@ -220,6 +223,22 @@ class AppearanceController extends ChangeNotifier {
   /// Heavier text; typography only, so colours and effects are unchanged.
   Future<void> setBoldText(bool value) {
     _preferences = _preferences.copyWith(boldText: value);
+    return _apply(preferences: true);
+  }
+
+  /// Opt-in decorative motion (TH-08). The theme factory still keeps it
+  /// off under Reduce motion (in-app or device) and low effects.
+  Future<void> setDecorativeMotion(bool value) {
+    _preferences = _preferences.copyWith(decorativeMotion: value);
+    return _apply(preferences: true);
+  }
+
+  /// The global font for [role] (TY-02); null returns the role to the
+  /// theme's default.
+  Future<void> setRoleFont(SonusTypeRole role, String? family) {
+    _preferences = _preferences.copyWith(
+      roleFonts: _preferences.roleFonts.withRole(role, family),
+    );
     return _apply(preferences: true);
   }
 

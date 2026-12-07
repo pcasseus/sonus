@@ -5,12 +5,18 @@ import 'features/account/application/config/account_bootstrapper.dart';
 import 'features/account/application/config/account_environment_config.dart';
 import 'features/homecoming/presentation/typography/homecoming_font_licenses.dart';
 import 'features/player/application/services/media_session/media_session_bootstrap.dart';
+import 'features/settings/data/appearance_install_marker.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // The bundled Fraunces font's licence (SIL OFL 1.1) on the licences page.
   registerHomecomingFontLicenses();
+
+  // App Update 1.5 (B2-D3): decide once whether this is a new installation
+  // (Sonus Signal) before anything below can create Sonus settings or the
+  // library database. Never blocks startup; see AppearanceInstallClassifier.
+  await AppearanceInstallClassifier.platform().ensure();
 
   final config = AccountEnvironmentConfig.fromEnvironment();
 

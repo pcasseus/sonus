@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../../core/design/sonus_theme_id.dart';
 import '../../../../core/design/sonus_tokens.dart';
+import '../../../../core/design/sonus_type_roles.dart';
 import '../../../../core/design/sonus_typography.dart';
 
 /// A wall-clock time of day in the device's local time zone.
@@ -111,8 +112,12 @@ class AppearancePreferences {
     this.reduceMotion = false,
     this.reactivity,
     this.boldText = false,
+    this.decorativeMotion = false,
+    this.roleFonts = SonusTypeRoles.none,
   });
 
+  /// Still 1: App Update 1.5 adds only optional fields, so 1.4 keeps
+  /// reading these documents (it ignores keys it does not know).
   static const int version = 1;
 
   /// The manually selected theme, used while scheduling is off.
@@ -136,6 +141,15 @@ class AppearancePreferences {
   /// version 1: documents saved before it existed read as off.
   final bool boldText;
 
+  /// Opt-in decorative motion (App Update 1.5 Expression, TH-08). Optional
+  /// within version 1: absent reads as off. Reduce motion and low effects
+  /// still keep it off.
+  final bool decorativeMotion;
+
+  /// The user's global font per typography role (TY-02). Optional within
+  /// version 1: absent means every role follows the theme.
+  final SonusTypeRoles roleFonts;
+
   /// [followThemeReactivity] clears [reactivity] back to the theme default.
   AppearancePreferences copyWith({
     SonusThemeId? theme,
@@ -147,6 +161,8 @@ class AppearancePreferences {
     SonusReactivityMode? reactivity,
     bool followThemeReactivity = false,
     bool? boldText,
+    bool? decorativeMotion,
+    SonusTypeRoles? roleFonts,
   }) {
     return AppearancePreferences(
       theme: theme ?? this.theme,
@@ -157,6 +173,8 @@ class AppearancePreferences {
       reduceMotion: reduceMotion ?? this.reduceMotion,
       reactivity: followThemeReactivity ? null : reactivity ?? this.reactivity,
       boldText: boldText ?? this.boldText,
+      decorativeMotion: decorativeMotion ?? this.decorativeMotion,
+      roleFonts: roleFonts ?? this.roleFonts,
     );
   }
 
@@ -170,15 +188,23 @@ class AppearancePreferences {
     'reduceMotion': reduceMotion,
     if (reactivity != null) 'reactivity': reactivity!.storageKey,
     'boldText': boldText,
+    // Written only when set, so a document with no 1.5 choices is exactly
+    // what 1.4 wrote.
+    if (decorativeMotion) 'decorativeMotion': true,
+    if (!roleFonts.isEmpty) 'roleFonts': roleFonts.toJson(),
   };
 
   /// Reads [json] field by field. A missing or invalid field falls back to
   /// its default and is reported in [issues]; the rest are kept.
+  ///
+  /// [defaults] supplies the fallbacks; the store passes the installation's
+  /// defaults (B2-D3), so an unreadable theme on a new installation falls
+  /// back to its own default theme.
   static AppearancePreferences fromJson(
     Map<String, Object?> json,
-    List<String> issues,
-  ) {
-    const defaults = AppearancePreferences();
+    List<String> issues, {
+    AppearancePreferences defaults = const AppearancePreferences(),
+  }) {
 
     T field<T>(String name, T? parsed, T fallback) {
       if (parsed == null) {
@@ -223,7 +249,46 @@ class AppearancePreferences {
       ),
       reactivity: _reactivity(json, issues),
       boldText: _boldText(json, issues),
+      decorativeMotion: _decorativeMotion(json, issues),
+      roleFonts: _roleFonts(json, issues),
     );
+  }
+
+  /// The optional decorative-motion field: absent means off (not an
+  /// issue); present but not a boolean is reported and read as off.
+  static bool _decorativeMotion(
+    Map<String, Object?> json,
+    List<String> issues,
+  ) {
+    if (!json.containsKey('decorativeMotion')) return false;
+    final value = _bool(json['decorativeMotion']);
+    if (value == null) issues.add('preferences.decorativeMotion');
+    return value ?? false;
+  }
+
+  /// The optional role fonts: absent means none (not an issue). Unknown
+  /// roles and non-text families are reported and dropped; the valid
+  /// entries are kept.
+  static SonusTypeRoles _roleFonts(
+    Map<String, Object?> json,
+    List<String> issues,
+  ) {
+    if (!json.containsKey('roleFonts')) return SonusTypeRoles.none;
+    final raw = json['roleFonts'];
+    if (raw is! Map<String, Object?>) {
+      issues.add('preferences.roleFonts');
+      return SonusTypeRoles.none;
+    }
+    var roles = SonusTypeRoles.none;
+    for (final MapEntry(:key, :value) in raw.entries) {
+      final role = SonusTypeRole.fromStorageKey(key);
+      if (role == null || value is! String || value.trim().isEmpty) {
+        issues.add('preferences.roleFonts.$key');
+        continue;
+      }
+      roles = roles.withRole(role, value.trim());
+    }
+    return roles;
   }
 
   /// The optional bold-text field: absent means off (not an issue);
@@ -296,7 +361,9 @@ class AppearancePreferences {
       other.highContrast == highContrast &&
       other.reduceMotion == reduceMotion &&
       other.reactivity == reactivity &&
-      other.boldText == boldText;
+      other.boldText == boldText &&
+      other.decorativeMotion == decorativeMotion &&
+      other.roleFonts == roleFonts;
 
   @override
   int get hashCode => Object.hash(
@@ -308,6 +375,8 @@ class AppearancePreferences {
     reduceMotion,
     reactivity,
     boldText,
+    decorativeMotion,
+    roleFonts,
   );
 }
 

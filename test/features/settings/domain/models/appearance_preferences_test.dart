@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_reactivity.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
+import 'package:sonus_next/core/design/sonus_type_roles.dart';
 import 'package:sonus_next/core/design/sonus_typography.dart';
 import 'package:sonus_next/features/settings/domain/models/appearance_preferences.dart';
 
@@ -116,6 +117,55 @@ void main() {
 
       expect(decoded.boldText, isFalse);
       expect(issues, contains('preferences.boldText'));
+    });
+
+    test('1.5 optional fields default off and round-trip', () {
+      const defaults = AppearancePreferences();
+      expect(defaults.decorativeMotion, isFalse);
+      expect(defaults.roleFonts.isEmpty, isTrue);
+
+      const preferences = AppearancePreferences(
+        decorativeMotion: true,
+        roleFonts: SonusTypeRoles(display: 'Fraunces', accent: 'Fraunces'),
+      );
+      final issues = <String>[];
+      expect(
+        AppearancePreferences.fromJson(preferences.toJson(), issues),
+        preferences,
+      );
+      expect(issues, isEmpty);
+    });
+
+    test('documents saved before 1.5 read the new fields as unset', () {
+      final issues = <String>[];
+      final decoded = AppearancePreferences.fromJson(
+        const AppearancePreferences(theme: SonusThemeId.kickflip).toJson(),
+        issues,
+      );
+      expect(decoded.decorativeMotion, isFalse);
+      expect(decoded.roleFonts.isEmpty, isTrue);
+      expect(issues, isEmpty);
+    });
+
+    test('unreadable 1.5 fields are reported; valid role entries are kept',
+        () {
+      final issues = <String>[];
+      final decoded = AppearancePreferences.fromJson({
+        ...const AppearancePreferences().toJson(),
+        'decorativeMotion': 'on',
+        'roleFonts': {'display': 'Fraunces', 'body': 'X', 'accent': 3},
+      }, issues);
+      expect(decoded.decorativeMotion, isFalse);
+      expect(decoded.roleFonts, const SonusTypeRoles(display: 'Fraunces'));
+      expect(issues, containsAll(<String>[
+        'preferences.decorativeMotion',
+        'preferences.roleFonts.body',
+        'preferences.roleFonts.accent',
+      ]));
+
+      final notAMap = <String>[];
+      AppearancePreferences.fromJson({'roleFonts': 'Fraunces'}, notAMap);
+      expect(notAMap, contains('preferences.roleFonts'));
     });
 
     test('a schedule with identical or invalid times is turned off', () {
