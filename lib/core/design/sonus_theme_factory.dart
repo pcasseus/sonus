@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'sonus_contrast.dart';
+import 'sonus_font_catalog.dart';
 import 'sonus_reactivity.dart';
 import 'sonus_theme_catalog.dart';
 import 'sonus_theme_definition.dart';
@@ -152,6 +153,28 @@ abstract final class SonusThemeFactory {
         ),
       );
     }
+    if (!typeRoles.isEmpty) {
+      // Catalog families never fake a weight they do not have.
+      TextStyle clamp(TextStyle style) {
+        final family = style.fontFamily;
+        final weights = family == null
+            ? null
+            : SonusFontCatalog.of(family)?.weights;
+        return weights == null
+            ? style
+            : style.copyWith(
+                fontWeight: weights.clamp(style.fontWeight ?? FontWeight.w400),
+              );
+      }
+
+      sonusText = sonusText.copyWith(
+        pageTitle: clamp(sonusText.pageTitle),
+        sectionHeading: clamp(sonusText.sectionHeading),
+        featuredStat: clamp(sonusText.featuredStat),
+        chartRank: clamp(sonusText.chartRank),
+        numeric: clamp(sonusText.numeric),
+      );
+    }
 
     final metrics = SonusMetrics(
       cardRadius: definition.cardRadius,
@@ -249,7 +272,7 @@ abstract final class SonusThemeFactory {
         metrics,
         decorationFor(definition, spec),
         SonusMotion(reduced: spec.reduceMotion, curve: definition.motionCurve),
-        treatmentFor(definition, spec, typeRoles),
+        treatmentFor(definition, spec, typeRoles, textTheme: textTheme),
       ],
     );
   }
@@ -261,8 +284,17 @@ abstract final class SonusThemeFactory {
   /// so the historical themes (no roles) are unchanged.
   static TextTheme _applyTypeRoles(TextTheme theme, SonusTypeRoles roles) {
     if (roles.isEmpty) return theme;
-    TextStyle? family(TextStyle? style, String? name) =>
-        name == null ? style : style?.copyWith(fontFamily: name);
+    // The family, with the style's weight moved to one the family really
+    // has, so no weight is synthesized (a single-weight display face stays
+    // at its own weight).
+    TextStyle? family(TextStyle? style, String? name) {
+      if (name == null || style == null) return style;
+      final weights = SonusFontCatalog.of(name)?.weights;
+      return style.copyWith(
+        fontFamily: name,
+        fontWeight: weights?.clamp(style.fontWeight ?? FontWeight.w400),
+      );
+    }
     final display = roles.display;
     final editorial = roles.editorial;
     final interface = roles.interface;
@@ -289,8 +321,9 @@ abstract final class SonusThemeFactory {
   static SonusThemeTreatment treatmentFor(
     SonusThemeDefinition definition,
     SonusAppearanceSpec spec,
-    SonusTypeRoles typeRoles,
-  ) {
+    SonusTypeRoles typeRoles, {
+    TextTheme? textTheme,
+  }) {
     final decoration = decorationFor(definition, spec);
     final texture = definition.effectiveTexture;
     final limited = spec.lowEffects;
@@ -309,6 +342,28 @@ abstract final class SonusThemeFactory {
       decorativeMotion: spec.decorativeMotion && !spec.reduceMotion && !limited
           ? definition.decorativeMotion
           : SonusDecorativeMotion.none,
+      accentStyle: accentStyleFor(textTheme, typeRoles, boldText: spec.boldText),
+      displayUppercase: definition.displayUppercase,
+    );
+  }
+
+  /// The Accent style: label-sized, Accent's family (Interface's when it
+  /// has none), its weight clamped to what the family has, condensed faces
+  /// scaled up to read at the same size (B3 S1 finding).
+  static TextStyle accentStyleFor(
+    TextTheme? textTheme,
+    SonusTypeRoles roles, {
+    bool boldText = false,
+  }) {
+    final base = textTheme?.labelMedium ?? const TextStyle(fontSize: 12);
+    final family = roles.accent ?? roles.interface;
+    final entry = family == null ? null : SonusFontCatalog.of(family);
+    final weight = boldText ? FontWeight.w800 : FontWeight.w700;
+    return base.copyWith(
+      fontFamily: family ?? base.fontFamily,
+      fontWeight: entry?.weights.clamp(weight) ?? weight,
+      fontSize: (base.fontSize ?? 12) * (entry?.labelSizeAdjust ?? 1),
+      letterSpacing: entry != null && entry.labelSizeAdjust > 1 ? 0.8 : 1.0,
     );
   }
 

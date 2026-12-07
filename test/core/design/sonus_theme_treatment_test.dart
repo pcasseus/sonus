@@ -39,9 +39,11 @@ void main() {
     });
 
     test('a family this build cannot draw is skipped, not applied', () {
+      // Gloock is catalog data only (not bundled in B3); Big Shoulders,
+      // used here before B3 S2, is now bundled.
       final r = SonusTypeRoleResolver.resolve(
         theme: const SonusTypeRoles(display: 'Fraunces'),
-        user: const SonusTypeRoles(display: 'Big Shoulders', accent: 'Nope'),
+        user: const SonusTypeRoles(display: 'Gloock', accent: 'Nope'),
       );
       expect(r.display, 'Fraunces');
       expect(r.accent, isNull);
@@ -108,13 +110,15 @@ void main() {
     });
 
     test("the user's global role font applies to that role", () {
+      // Interface takes text-safe families only since B3 S2 (TY-08), so
+      // the bundled Inter stands in for the Fraunces this test used in B2.
       final theme = SonusThemeFactory.build(const SonusAppearanceSpec(
         themeId: SonusThemeId.concreteSpray,
-        roleFonts: SonusTypeRoles(interface: 'Fraunces'),
+        roleFonts: SonusTypeRoles(interface: 'Inter'),
       ));
-      expect(theme.textTheme.bodyMedium!.fontFamily, 'Fraunces');
+      expect(theme.textTheme.bodyMedium!.fontFamily, 'Inter');
       expect(theme.extension<SonusThemeTreatment>()!.typeRoles.interface,
-          'Fraunces');
+          'Inter');
     });
 
     test('decorative motion runs only when opted in, and never under Reduce '

@@ -13,7 +13,7 @@ Expression is the visual redesign of Sonus: a permanent brand identity, a token-
 
 **Rules for this folder:**
 - Only approved material is tracked here. Each file says what is still pending.
-- Proposals, renders, measurements, reference artwork and font binaries stay in the ignored `_internal/expression/` folder.
+- Proposals, renders, measurements, reference artwork and font specimens stay in the ignored `_internal/expression/` folder. The approved bundled fonts live in `assets/fonts/` (B3 S2).
 - No real artwork or personal data goes here; the repository is public.
 - A design contract changes in the same commit as the decision that changes it.
 

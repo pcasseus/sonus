@@ -91,9 +91,143 @@ flutter:
         - asset: assets/fonts/fraunces/Fraunces-VF.ttf
         - asset: assets/fonts/fraunces/Fraunces-Italic-VF.ttf
           style: italic
+    # App Update 1.5 Expression (B3 S2, EXPR-B3-CONSOLIDATED): the 31 launch
+    # families, unmodified upstream files (30 SIL OFL 1.1, Permanent Marker
+    # Apache 2.0). Provenance and checksums in assets/fonts/SOURCES.md; the
+    # catalog is lib/core/design/sonus_font_catalog.dart.
+    - family: Playfair Display
+      fonts:
+        - asset: assets/fonts/playfairdisplay/PlayfairDisplay-VF.ttf
+    - family: Newsreader
+      fonts:
+        - asset: assets/fonts/newsreader/Newsreader-VF.ttf
+    - family: Bebas Neue
+      fonts:
+        - asset: assets/fonts/bebasneue/BebasNeue-Regular.ttf
+    - family: Anton
+      fonts:
+        - asset: assets/fonts/anton/Anton-Regular.ttf
+    - family: DM Serif Display
+      fonts:
+        - asset: assets/fonts/dmserifdisplay/DMSerifDisplay-Regular.ttf
+    - family: Plus Jakarta Sans
+      fonts:
+        - asset: assets/fonts/plusjakartasans/PlusJakartaSans-VF.ttf
+    - family: Big Shoulders
+      fonts:
+        - asset: assets/fonts/bigshoulders/BigShoulders-VF.ttf
+    - family: Cinzel
+      fonts:
+        - asset: assets/fonts/cinzel/Cinzel-VF.ttf
+    - family: Instrument Serif
+      fonts:
+        - asset: assets/fonts/instrumentserif/InstrumentSerif-Regular.ttf
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/figtree/Figtree-VF.ttf
+    - family: Oswald
+      fonts:
+        - asset: assets/fonts/oswald/Oswald-VF.ttf
+    - family: Shrikhand
+      fonts:
+        - asset: assets/fonts/shrikhand/Shrikhand-Regular.ttf
+    - family: Young Serif
+      fonts:
+        - asset: assets/fonts/youngserif/YoungSerif-Regular.ttf
+    - family: Space Grotesk
+      fonts:
+        - asset: assets/fonts/spacegrotesk/SpaceGrotesk-VF.ttf
+    - family: Space Mono
+      fonts:
+        - asset: assets/fonts/spacemono/SpaceMono-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/spacemono/SpaceMono-Regular.ttf
+    - family: Permanent Marker
+      fonts:
+        - asset: assets/fonts/permanentmarker/PermanentMarker-Regular.ttf
+    - family: Archivo
+      fonts:
+        - asset: assets/fonts/archivo/Archivo-VF.ttf
+    - family: Bungee
+      fonts:
+        - asset: assets/fonts/bungee/Bungee-Regular.ttf
+    - family: Rubik Mono One
+      fonts:
+        - asset: assets/fonts/rubikmonoone/RubikMonoOne-Regular.ttf
+    - family: Sora
+      fonts:
+        - asset: assets/fonts/sora/Sora-VF.ttf
+    - family: Oxanium
+      fonts:
+        - asset: assets/fonts/oxanium/Oxanium-VF.ttf
+    - family: Tilt Warp
+      fonts:
+        - asset: assets/fonts/tiltwarp/TiltWarp-VF.ttf
+    - family: Silkscreen
+      fonts:
+        - asset: assets/fonts/silkscreen/Silkscreen-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/silkscreen/Silkscreen-Regular.ttf
+    - family: Syne
+      fonts:
+        - asset: assets/fonts/syne/Syne-VF.ttf
+    - family: DM Sans
+      fonts:
+        - asset: assets/fonts/dmsans/DMSans-VF.ttf
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/manrope/Manrope-VF.ttf
+    - family: Montserrat
+      fonts:
+        - asset: assets/fonts/montserrat/Montserrat-VF.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/inter/Inter-VF.ttf
+    - family: Cormorant
+      fonts:
+        - asset: assets/fonts/cormorant/Cormorant-VF.ttf
+    - family: Literata
+      fonts:
+        - asset: assets/fonts/literata/Literata-VF.ttf
+    - family: Caveat
+      fonts:
+        - asset: assets/fonts/caveat/Caveat-VF.ttf
 
   assets:
     - assets/fonts/fraunces/OFL.txt
+    # Licence texts of the bundled Expression families (shown on the
+    # licences page).
+    - assets/fonts/playfairdisplay/OFL.txt
+    - assets/fonts/newsreader/OFL.txt
+    - assets/fonts/bebasneue/OFL.txt
+    - assets/fonts/anton/OFL.txt
+    - assets/fonts/dmserifdisplay/OFL.txt
+    - assets/fonts/plusjakartasans/OFL.txt
+    - assets/fonts/bigshoulders/OFL.txt
+    - assets/fonts/cinzel/OFL.txt
+    - assets/fonts/instrumentserif/OFL.txt
+    - assets/fonts/figtree/OFL.txt
+    - assets/fonts/oswald/OFL.txt
+    - assets/fonts/shrikhand/OFL.txt
+    - assets/fonts/youngserif/OFL.txt
+    - assets/fonts/spacegrotesk/OFL.txt
+    - assets/fonts/spacemono/OFL.txt
+    - assets/fonts/permanentmarker/LICENSE.txt
+    - assets/fonts/archivo/OFL.txt
+    - assets/fonts/bungee/OFL.txt
+    - assets/fonts/rubikmonoone/OFL.txt
+    - assets/fonts/sora/OFL.txt
+    - assets/fonts/oxanium/OFL.txt
+    - assets/fonts/tiltwarp/OFL.txt
+    - assets/fonts/silkscreen/OFL.txt
+    - assets/fonts/syne/OFL.txt
+    - assets/fonts/dmsans/OFL.txt
+    - assets/fonts/manrope/OFL.txt
+    - assets/fonts/montserrat/OFL.txt
+    - assets/fonts/inter/OFL.txt
+    - assets/fonts/cormorant/OFL.txt
+    - assets/fonts/literata/OFL.txt
+    - assets/fonts/caveat/OFL.txt
 
   # To add assets to your application, add an assets section, like this:
   # assets:

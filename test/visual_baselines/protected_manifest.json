@@ -32,6 +32,8 @@
         "lib/core/design/sonus_cinematic_colors.dart",
         "lib/core/design/sonus_contrast.dart",
         "lib/core/design/sonus_count_label.dart",
+        "lib/core/design/sonus_font_catalog.dart",
+        "lib/core/design/sonus_font_catalog_data.dart",
         "lib/core/design/sonus_reactivity.dart",
         "lib/core/design/sonus_theme.dart",
         "lib/core/design/sonus_theme_catalog.dart",
@@ -97,6 +99,8 @@
         "lib/core/design/sonus_brand.dart",
         "lib/core/design/sonus_contrast.dart",
         "lib/core/design/sonus_count_label.dart",
+        "lib/core/design/sonus_font_catalog.dart",
+        "lib/core/design/sonus_font_catalog_data.dart",
         "lib/core/design/sonus_reactivity.dart",
         "lib/core/design/sonus_theme.dart",
         "lib/core/design/sonus_theme_catalog.dart",
@@ -156,6 +160,8 @@
         "lib/core/design/sonus_atmosphere_colors.dart",
         "lib/core/design/sonus_brand.dart",
         "lib/core/design/sonus_contrast.dart",
+        "lib/core/design/sonus_font_catalog.dart",
+        "lib/core/design/sonus_font_catalog_data.dart",
         "lib/core/design/sonus_reactivity.dart",
         "lib/core/design/sonus_theme.dart",
         "lib/core/design/sonus_theme_catalog.dart",
@@ -206,6 +212,8 @@
         "lib/core/design/sonus_artwork_palette.dart",
         "lib/core/design/sonus_atmosphere_colors.dart",
         "lib/core/design/sonus_contrast.dart",
+        "lib/core/design/sonus_font_catalog.dart",
+        "lib/core/design/sonus_font_catalog_data.dart",
         "lib/core/design/sonus_reactivity.dart",
         "lib/core/design/sonus_theme.dart",
         "lib/core/design/sonus_theme_catalog.dart",
@@ -240,14 +248,16 @@
     "lib/core/design/sonus_cinematic_colors.dart": "7c69a6e7eb77a5db07411d7652d4e723bed46c5c758b481d830ef2d00f2fb12b",
     "lib/core/design/sonus_contrast.dart": "29e11639a30073c9e2c5abd080f98fc9422296b8d3acd4fecd611efb61bc4079",
     "lib/core/design/sonus_count_label.dart": "742f8b57c0d5c5a85a557fa2074dcc7ce4ad9a0036017f79d24d36ad20e83595",
+    "lib/core/design/sonus_font_catalog.dart": "f8a78e4ea9473e3a437c0a66c838ce8575b1e2c9f86a7e25060d207e3701eb8a",
+    "lib/core/design/sonus_font_catalog_data.dart": "fdb1ebc06877f02e67dc0a0e5a4820d747450195065881302a19c680bc5fe605",
     "lib/core/design/sonus_reactivity.dart": "1cbfac1a33f8d057c854c682008bd42bd58ab8bfdd139650b37ec9800aa3a629",
     "lib/core/design/sonus_theme.dart": "eee8cad69797a4e7f0c9bee3522837d5bb143d69f250b599e25eb0186afa5c24",
     "lib/core/design/sonus_theme_catalog.dart": "695f5b42e6f9f85bd234c1c4528e3baf2ee59ac7125546e706c2194b78744043",
-    "lib/core/design/sonus_theme_definition.dart": "cbe59269cf6daabad850e3f4834715cde898e7068a728bbc3e848094a488bfea",
-    "lib/core/design/sonus_theme_factory.dart": "ba1c6b24906f38411fcf76e77b1d9c73da77dd4873b05797639f4674b941702e",
+    "lib/core/design/sonus_theme_definition.dart": "c3434526f1c8659ab77d7aa166468c30eac48ff1b83fc96acf85b3f01e7598cf",
+    "lib/core/design/sonus_theme_factory.dart": "15a8b555be4e6f311b39a42678e324e5a4f67b65f0d25df760100f6baa696771",
     "lib/core/design/sonus_theme_id.dart": "bcf1faa6f8c64f591aead4f22a9e4db7d11b77508e905bfa577704c14beab9d8",
     "lib/core/design/sonus_tokens.dart": "7ea664bb8f3e5c20fad2f63370da76a641ce478bf48715feffa09dd8b46e40c3",
-    "lib/core/design/sonus_type_roles.dart": "6b099f2986fb2ed4762f3912105bd461102b58c1378641c1a8f40c5d0b9b3ac1",
+    "lib/core/design/sonus_type_roles.dart": "c8724c9dc60bea9cce92199d6bc458b2e997a17e6319cb67c238aa1433c71aad",
     "lib/core/design/sonus_typography.dart": "888369f2812f5d37345db96e41f79b2e639b6f2c86a9e380d841c4aaa5338315",
     "lib/core/design/widgets/playback/sonus_mini_player.dart": "6bc6e9818c1f47e714a85500202ac3095d0bf34c47667a34ed211885297cbd06",
     "lib/core/design/widgets/playback/sonus_now_playing_view.dart": "0afc10de4ceb5afe997532043d229bccdc99e9b5eecb7ecdd17888da519d8ad5",
@@ -679,6 +689,51 @@
         ]
       },
       "dependencyListChanges": []
+    },
+    {
+      "date": "2026-12-07",
+      "approval": "EXPR-B3-CONSOLIDATED / B3 S2 typography (EXPR-B3-TYPE): font catalog, role availability, weight clamp, accent style; historical themes have no roles, protected pixels unchanged",
+      "protectedChanges": {},
+      "sharedChanges": {
+        "roster": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_font_catalog_data.dart",
+          "lib/core/design/sonus_theme_definition.dart",
+          "lib/core/design/sonus_theme_factory.dart",
+          "lib/core/design/sonus_type_roles.dart"
+        ],
+        "home": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_font_catalog_data.dart",
+          "lib/core/design/sonus_theme_definition.dart",
+          "lib/core/design/sonus_theme_factory.dart",
+          "lib/core/design/sonus_type_roles.dart"
+        ],
+        "navigation": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_font_catalog_data.dart",
+          "lib/core/design/sonus_theme_definition.dart",
+          "lib/core/design/sonus_theme_factory.dart",
+          "lib/core/design/sonus_type_roles.dart"
+        ],
+        "now_playing": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_font_catalog_data.dart",
+          "lib/core/design/sonus_theme_definition.dart",
+          "lib/core/design/sonus_theme_factory.dart",
+          "lib/core/design/sonus_type_roles.dart"
+        ]
+      },
+      "dependencyListChanges": [
+        "roster: shared now includes lib/core/design/sonus_font_catalog.dart",
+        "roster: shared now includes lib/core/design/sonus_font_catalog_data.dart",
+        "home: shared now includes lib/core/design/sonus_font_catalog.dart",
+        "home: shared now includes lib/core/design/sonus_font_catalog_data.dart",
+        "navigation: shared now includes lib/core/design/sonus_font_catalog.dart",
+        "navigation: shared now includes lib/core/design/sonus_font_catalog_data.dart",
+        "now_playing: shared now includes lib/core/design/sonus_font_catalog.dart",
+        "now_playing: shared now includes lib/core/design/sonus_font_catalog_data.dart"
+      ]
     }
   ]
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'sonus_font_catalog.dart';
+
 /// The four typography roles (App Update 1.5 Expression, TY-01).
 enum SonusTypeRole {
   /// Hero titles, chart headings, big numbers.
@@ -84,27 +86,36 @@ class SonusTypeRoles {
   String toString() => 'SonusTypeRoles(${toJson()})';
 }
 
-/// The font families this build can draw. B2 bundles no new fonts: only
-/// Fraunces (bundled since App Update 1.4) is available as a choice; the
-/// platform default (Roboto on Android) is always the fallback and is
-/// represented by null. Later checkpoints add bundled and downloaded
-/// families here.
+/// The font families this build can draw: the bundled families of the
+/// Expression font catalog (B3 S2). The platform default (Roboto on
+/// Android) is always the fallback and is represented by null. Nothing is
+/// downloaded: a family the catalog keeps as data only is never drawn.
 abstract final class SonusFontAvailability {
-  static const Set<String> bundled = {'Fraunces'};
+  static Set<String> get bundled => SonusFontCatalog.bundledFamilies;
 
   static bool isAvailable(String family) => bundled.contains(family);
+
+  /// Whether [family] is bundled and suits [role] (Interface accepts
+  /// text-safe families only, TY-08).
+  static bool isAvailableFor(SonusTypeRole role, String family) {
+    final entry = SonusFontCatalog.of(family);
+    return entry != null && entry.isBundled && entry.suits(role);
+  }
 }
 
 /// Resolves the effective family per role.
 ///
-/// Order: the user's global choice, then the theme's default, then the
-/// platform default (null). A family this build cannot draw is skipped, so
-/// a choice made for a future font waits safely. Under Bold text or High
-/// contrast the Interface role always uses the platform's readable default.
+/// Order: an entity override (a future per-artist or per-album choice,
+/// TY-02; nothing stores one yet), the user's global choice, the theme's
+/// default, then the platform default (null). A family this build cannot
+/// draw, or one unsuited to the role, is skipped, so a choice made for a
+/// future font waits safely. Under Bold text or High contrast the
+/// Interface role always uses the platform's readable default.
 abstract final class SonusTypeRoleResolver {
   static SonusTypeRoles resolve({
     required SonusTypeRoles theme,
     required SonusTypeRoles user,
+    SonusTypeRoles entity = SonusTypeRoles.none,
     bool boldText = false,
     bool highContrast = false,
   }) {
@@ -112,8 +123,9 @@ abstract final class SonusTypeRoleResolver {
       if (role == SonusTypeRole.interface && (boldText || highContrast)) {
         return null;
       }
-      for (final candidate in [user.of(role), theme.of(role)]) {
-        if (candidate != null && SonusFontAvailability.isAvailable(candidate)) {
+      for (final candidate in [entity.of(role), user.of(role), theme.of(role)]) {
+        if (candidate != null &&
+            SonusFontAvailability.isAvailableFor(role, candidate)) {
           return candidate;
         }
       }

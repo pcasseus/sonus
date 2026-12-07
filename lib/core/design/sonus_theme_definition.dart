@@ -185,6 +185,7 @@ class SonusThemeDefinition {
     this.lighting = SonusLighting.none,
     this.atmosphere,
     this.typeRoles = SonusTypeRoles.none,
+    this.displayUppercase = false,
     this.decorativeMotion = SonusDecorativeMotion.none,
   });
 
@@ -235,6 +236,10 @@ class SonusThemeDefinition {
   /// The theme's default font per role; [SonusTypeRoles.none] keeps the
   /// typography preset exactly as before.
   final SonusTypeRoles typeRoles;
+
+  /// Display text in capitals (B3-D6); the original case stays the
+  /// accessible label.
+  final bool displayUppercase;
 
   /// The decorative motion the theme offers when the user opts in.
   final SonusDecorativeMotion decorativeMotion;

@@ -21,6 +21,8 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
     required this.atmosphere,
     required this.typeRoles,
     required this.decorativeMotion,
+    this.accentStyle = const TextStyle(),
+    this.displayUppercase = false,
   });
 
   final SonusThemeFamily? family;
@@ -44,6 +46,16 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
   /// in and neither Reduce motion nor low effects is on (TH-08).
   final SonusDecorativeMotion decorativeMotion;
 
+  /// The Accent role's style: kickers, labels and badges (B3 S2). Accent's
+  /// family (or Interface's when Accent has none), a label size scaled for
+  /// condensed faces, and open tracking. Text drawn in it is written in
+  /// capitals by the caller, never by the font alone.
+  final TextStyle accentStyle;
+
+  /// Display text (page titles, hero numbers) is set in capitals (B3-D6);
+  /// screen readers still hear the original case ([SonusDisplayText]).
+  final bool displayUppercase;
+
   static SonusThemeTreatment of(BuildContext context) =>
       Theme.of(context).extension<SonusThemeTreatment>()!;
 
@@ -57,6 +69,8 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
     SonusAtmosphere? atmosphere,
     SonusTypeRoles? typeRoles,
     SonusDecorativeMotion? decorativeMotion,
+    TextStyle? accentStyle,
+    bool? displayUppercase,
   }) {
     return SonusThemeTreatment(
       family: family ?? this.family,
@@ -67,6 +81,8 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
       atmosphere: atmosphere ?? this.atmosphere,
       typeRoles: typeRoles ?? this.typeRoles,
       decorativeMotion: decorativeMotion ?? this.decorativeMotion,
+      accentStyle: accentStyle ?? this.accentStyle,
+      displayUppercase: displayUppercase ?? this.displayUppercase,
     );
   }
 
@@ -91,7 +107,9 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
       other.lighting == lighting &&
       other.atmosphere == atmosphere &&
       other.typeRoles == typeRoles &&
-      other.decorativeMotion == decorativeMotion;
+      other.decorativeMotion == decorativeMotion &&
+      other.accentStyle == accentStyle &&
+      other.displayUppercase == displayUppercase;
 
   @override
   int get hashCode => Object.hash(
@@ -103,5 +121,7 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
     atmosphere,
     typeRoles,
     decorativeMotion,
+    accentStyle,
+    displayUppercase,
   );
 }
