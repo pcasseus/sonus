@@ -152,6 +152,48 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('a rebuilt pager starts in step with the cover it shows '
+        '(Home rebuilt after a tab switch or a Home experience change)', (
+      tester,
+    ) async {
+      // As on Home: the pager sits under the Home list's PageStorageKey,
+      // which the list itself uses to keep its scroll position.
+      Widget home() => KeyedSubtree(
+        key: const PageStorageKey<String>('homecoming-page'),
+        child: MagazineCoverPager(issue: threeCoverIssue(), active: true),
+      );
+      tester.view.physicalSize = const Size(393, 852) * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(home()));
+      await _nextTurn(tester);
+      expect(_page(tester), 1);
+      // Home leaves the tree (another tab, Legacy Home) and comes back.
+      await tester.pumpWidget(_app(const SizedBox()));
+      await tester.pumpWidget(_app(home()));
+      await tester.pumpAndSettle();
+      final shown = _page(tester);
+      // D7: a new visit starts on the first cover, and nothing of the
+      // pager's is written where the Home list keeps its scroll position.
+      expect(shown, 0);
+      // The indicator, the rotation and screen readers follow the page shown.
+      final semantics = tester.ensureSemantics();
+      expect(
+        find.semantics.byLabel(
+          RegExp(
+            r'^\w+ cover, '
+            '${shown + 1}'
+            r' of 3\.',
+          ),
+        ),
+        findsOne,
+      );
+      semantics.dispose();
+      final before = shown;
+      await _nextTurn(tester);
+      expect(_page(tester), (before + 1) % 3, reason: 'rotation moves on');
+    });
+
     testWidgets('no rotation with the system reduced-motion setting', (
       tester,
     ) async {

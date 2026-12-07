@@ -168,7 +168,13 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
     _resumed = state == null || state == AppLifecycleState.resumed;
     _copies = _buildCopies();
     _page = _count == 0 ? 0 : widget.initialPage.clamp(0, _count - 1);
-    _controller = PageController(initialPage: _page);
+    // keepPage false: a new visit starts on [initialPage] (D7), in step with
+    // _page. Kept pages would be restored from the PageStorage slot the
+    // pager shares with the Home list (PageStorageKey 'homecoming-page'),
+    // so a rebuilt Home showed one cover while the indicator, the rotation
+    // and screen readers followed another, and the pager's page number
+    // overwrote the list's stored scroll offset (App Update 1.4 device QA).
+    _controller = PageController(initialPage: _page, keepPage: false);
   }
 
   List<MagazineCoverCopy> _buildCopies() => [
