@@ -47,13 +47,13 @@ Newest entries are last within each section. Working proposals, renders and meas
 | TH-02 | Candidate theme names and the exact treatments of each theme | PENDING (reviewed per theme in the visual checkpoints) |
 | TH-03 | 14-theme launch target | APPROVED |
 | TH-04 | **The nine historical themes are modernized, not kept unchanged.** Their identifiers (storage keys) and users' preferences are preserved, but their visual designs are replaced. *Supersedes the B1R proposal to "continue" them unchanged.* | APPROVED |
-| TH-05 | Launch composition: the nine modernized historical themes plus five new ones (Sonus Signal, Newsprint Night, Voltage, Dusk, Tape Deck) | DIRECTION (the 14 target is approved; confirm the five new names) |
+| TH-05 | Launch composition: the nine modernized historical themes plus five new ones (Sonus Signal, Newsprint Night, Voltage, Dusk, Tape Deck) | DIRECTION (the five names are provisional: B2-N1) |
 | TH-06 | The remaining candidates ship in planned expansion waves | APPROVED |
 | TH-07 | Sonus Signal is the default for **new installations**; existing installations keep their theme | APPROVED |
 | TH-08 | Decorative motion is opt-in and respects accessibility settings (Reduce motion, device animation settings) | APPROVED |
 | TH-09 | Themes never override artwork atmospheres or the fixed magazine category colours; the locked Library design is preserved | APPROVED |
 | TH-10 | Light themes | PENDING (recommended: none in 1.5) |
-| TH-11 | Appearance preferences in backup | RECOMMENDED (not yet decided) |
+| TH-11 | Appearance preferences in backup and sync | PENDING (deferred until the contracts are reviewed: B2-N3) |
 
 ### Typography
 
@@ -105,8 +105,22 @@ Newest entries are last within each section. Working proposals, renders and meas
 |---|---|---|
 | NX-01 | Checkpoint B2 is narrow: brand tokens, the shared theme-engine foundation, appearance preference compatibility, and tests | APPROVED |
 | NX-02 | B2 does not rebuild the Artist Profile, Album Profile, Studios, Now Playing, Moments or navigation | APPROVED |
-| NX-03 | Before production code changes, present the exact files, the preference migration, the test plan and the affected protected baselines | APPROVED (plan presented for approval) |
+| NX-03 | Before production code changes, present the exact files, the preference migration, the test plan and the affected protected baselines | APPROVED (done; plan approved as B2-D0) |
 | NX-04 | No protected screenshot baseline is approved for re-recording | APPROVED (standing until a named approval) |
+
+## Checkpoint B2: decisions (2026-12-07)
+
+| ID | Decision | Status |
+|---|---|---|
+| B2-D0 | B2 approved to begin: theme-engine foundation, brand tokens, optional preferences, Sonus Signal and tests, limited to the files and architecture in the B2 plan. **The nine existing themes stay visually identical in B2.** | APPROVED |
+| B2-D1 | `EXPR-B2-ENGINE`: refresh the protected-screen source fingerprints of the six shared engine files only. Conditions: every protected screenshot stays pixel-identical, layout assertions pass, no reference image is re-recorded, no visual test is weakened or disabled, and B2 stops and reports on any visual difference. | APPROVED (conditional) |
+| B2-D2 | Homecoming cover colours are **not** changed in B2. The approved inks (BR-02) stay locked and are implemented in a later named visual checkpoint. B2 makes no intentional visible change for existing installations on their existing themes. | APPROVED |
+| B2-D3 | Reliable first-install versus existing-install detection with an **explicit persisted marker**, with existing preferences and database presence considered. Existing users keep their theme. Concrete & Spray users stay on it until they choose otherwise or modernization is approved. New installs get Sonus Signal. Restored installs and users with existing preferences must not be misclassified. Stable across restarts and upgrades. | APPROVED (revised) |
+| B2-D4 | Sonus Signal is selectable through the existing Appearance interface, with the minimum UI and no redesign | APPROVED |
+| B2-N1 | The five new launch theme names stay provisional; the expanded catalog is not finalized in B2 | APPROVED |
+| B2-N2 | Existing light/dark and accessibility behaviour is preserved; new light-theme designs come later | APPROVED |
+| B2-N3 | Broader backup and cloud sync of the new appearance preferences is deferred until the contracts are reviewed | APPROVED |
+| B2-N4 | The 1.3× dock text cap stays unresolved and does not affect B2 | PENDING |
 
 ## Standing rules
 
