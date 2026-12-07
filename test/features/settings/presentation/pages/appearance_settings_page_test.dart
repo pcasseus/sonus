@@ -199,7 +199,14 @@ void main() {
     await tapVisible(tester, find.byKey(_key('appearance-schedule-enabled')));
 
     expect(controller.preferences.schedule.enabled, isTrue);
-    expect(controller.spec.themeId, SonusThemeId.daylight);
+    // App Update 1.5: turned on for the first time, both day and night
+    // start from the active theme, so nothing changes until the user picks.
+    expect(controller.preferences.schedule.dayTheme, SonusThemeId.concreteSpray);
+    expect(
+      controller.preferences.schedule.nightTheme,
+      SonusThemeId.concreteSpray,
+    );
+    expect(controller.spec.themeId, SonusThemeId.concreteSpray);
     expect(
       tester.widget<Text>(find.byKey(_key('appearance-schedule-status'))).data,
       'Day theme active. Concrete & Spray starts at 7:00 PM.',
@@ -223,7 +230,15 @@ void main() {
   testWidgets('a theme chosen while scheduling overrides until the next '
       'transition and can be undone', (tester) async {
     final controller = await pumpPage(tester);
-    await controller.updateSchedule(const AppearanceSchedule(enabled: true));
+    // A schedule the user defined (a first-time switch-on with untouched
+    // defaults would start both themes from the active theme instead).
+    await controller.updateSchedule(
+      const AppearanceSchedule(
+        enabled: true,
+        dayTheme: SonusThemeId.daylight,
+        nightTheme: SonusThemeId.afterHours,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(_key('appearance-schedule-hint')), findsOneWidget);
 

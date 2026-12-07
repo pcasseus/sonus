@@ -46,6 +46,7 @@ class AppearanceSchedule {
     this.nightTheme = SonusThemeId.concreteSpray,
     this.dayStartsAt = const AppearanceClockTime(7, 0),
     this.nightStartsAt = const AppearanceClockTime(19, 0),
+    this.configured = false,
   });
 
   final bool enabled;
@@ -57,12 +58,28 @@ class AppearanceSchedule {
   /// same morning.
   final AppearanceClockTime nightStartsAt;
 
+  /// The user has turned scheduling on or edited it at least once (App
+  /// Update 1.5). Until then the themes and times above are only defaults,
+  /// and the first time scheduling is turned on both themes start from the
+  /// active theme. Optional within version 1: absent reads as false.
+  final bool configured;
+
+  /// Whether the themes and times are still the untouched defaults.
+  bool get hasDefaultValues {
+    const defaults = AppearanceSchedule();
+    return dayTheme == defaults.dayTheme &&
+        nightTheme == defaults.nightTheme &&
+        dayStartsAt == defaults.dayStartsAt &&
+        nightStartsAt == defaults.nightStartsAt;
+  }
+
   AppearanceSchedule copyWith({
     bool? enabled,
     SonusThemeId? dayTheme,
     SonusThemeId? nightTheme,
     AppearanceClockTime? dayStartsAt,
     AppearanceClockTime? nightStartsAt,
+    bool? configured,
   }) {
     return AppearanceSchedule(
       enabled: enabled ?? this.enabled,
@@ -70,6 +87,7 @@ class AppearanceSchedule {
       nightTheme: nightTheme ?? this.nightTheme,
       dayStartsAt: dayStartsAt ?? this.dayStartsAt,
       nightStartsAt: nightStartsAt ?? this.nightStartsAt,
+      configured: configured ?? this.configured,
     );
   }
 
@@ -79,6 +97,7 @@ class AppearanceSchedule {
     'nightTheme': nightTheme.storageKey,
     'dayStartsAt': dayStartsAt.minutesOfDay,
     'nightStartsAt': nightStartsAt.minutesOfDay,
+    if (configured) 'configured': true,
   };
 
   @override
@@ -88,11 +107,18 @@ class AppearanceSchedule {
       other.dayTheme == dayTheme &&
       other.nightTheme == nightTheme &&
       other.dayStartsAt == dayStartsAt &&
-      other.nightStartsAt == nightStartsAt;
+      other.nightStartsAt == nightStartsAt &&
+      other.configured == configured;
 
   @override
-  int get hashCode =>
-      Object.hash(enabled, dayTheme, nightTheme, dayStartsAt, nightStartsAt);
+  int get hashCode => Object.hash(
+    enabled,
+    dayTheme,
+    nightTheme,
+    dayStartsAt,
+    nightStartsAt,
+    configured,
+  );
 }
 
 /// The user's appearance choices.
@@ -342,12 +368,20 @@ class AppearancePreferences {
     if (dayTheme == null) issues.add('preferences.schedule.dayTheme');
     if (nightTheme == null) issues.add('preferences.schedule.nightTheme');
 
+    var configured = false;
+    if (json.containsKey('configured')) {
+      final value = _bool(json['configured']);
+      if (value == null) issues.add('preferences.schedule.configured');
+      configured = value ?? false;
+    }
+
     return AppearanceSchedule(
       enabled: timesValid && (enabled ?? defaults.enabled),
       dayTheme: dayTheme ?? defaults.dayTheme,
       nightTheme: nightTheme ?? defaults.nightTheme,
       dayStartsAt: timesValid ? dayStartsAt : defaults.dayStartsAt,
       nightStartsAt: timesValid ? nightStartsAt : defaults.nightStartsAt,
+      configured: configured,
     );
   }
 

@@ -267,6 +267,11 @@ class AppearanceController extends ChangeNotifier {
   }
 
   /// Any schedule change ends a running override.
+  ///
+  /// The first time scheduling is turned on, while the themes and times are
+  /// still the untouched defaults, both day and night start from the
+  /// active theme, so turning it on changes nothing until the user picks.
+  /// A schedule the user has set up is never rewritten.
   Future<void> updateSchedule(AppearanceSchedule schedule) {
     if (schedule.dayStartsAt == schedule.nightStartsAt) {
       throw ArgumentError.value(
@@ -276,7 +281,20 @@ class AppearanceController extends ChangeNotifier {
       );
     }
 
-    _preferences = _preferences.copyWith(schedule: schedule);
+    final previous = _preferences.schedule;
+    var next = schedule;
+    final firstEnable =
+        !previous.configured &&
+        !previous.enabled &&
+        previous.hasDefaultValues &&
+        next.enabled &&
+        next.copyWith(enabled: false) == previous;
+    if (firstEnable) {
+      next = next.copyWith(dayTheme: _resolved.theme, nightTheme: _resolved.theme);
+    }
+    next = next.copyWith(configured: true);
+
+    _preferences = _preferences.copyWith(schedule: next);
     _device = _device.copyWith(scheduleOverride: () => null);
     return _apply(preferences: true, device: true);
   }

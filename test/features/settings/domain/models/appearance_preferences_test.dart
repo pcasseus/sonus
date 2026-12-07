@@ -168,6 +168,32 @@ void main() {
       expect(notAMap, contains('preferences.roleFonts'));
     });
 
+    test('the schedule configured flag is optional, written only when set, '
+        'and round-trips', () {
+      expect(const AppearanceSchedule().toJson().containsKey('configured'),
+          isFalse);
+      const preferences = AppearancePreferences(
+        schedule: AppearanceSchedule(configured: true),
+      );
+      final issues = <String>[];
+      expect(
+        AppearancePreferences.fromJson(preferences.toJson(), issues),
+        preferences,
+      );
+      expect(issues, isEmpty);
+
+      final bad = <String>[];
+      final decoded = AppearancePreferences.fromJson({
+        ...const AppearancePreferences().toJson(),
+        'schedule': {
+          ...const AppearanceSchedule().toJson(),
+          'configured': 'yes',
+        },
+      }, bad);
+      expect(decoded.schedule.configured, isFalse);
+      expect(bad, ['preferences.schedule.configured']);
+    });
+
     test('a schedule with identical or invalid times is turned off', () {
       for (final times in [
         {'dayStartsAt': 480, 'nightStartsAt': 480},
