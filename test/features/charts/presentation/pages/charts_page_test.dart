@@ -51,6 +51,7 @@ import 'package:sonus_next/features/player/domain/services/playback_engine.dart'
 import '../../support/moment_page_fakes.dart';
 import 'package:sonus_next/features/song_stats/application/song_stats_models.dart';
 import 'package:sonus_next/features/song_stats/application/song_stats_service.dart';
+import '../../../../support/display_text_finder.dart';
 
 /// Since the SN-50 device polish every position, #1–10 included, is a
 /// compact row; its full card is one tap away.
@@ -1579,7 +1580,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey<String>('charts-title')),
-            matching: find.text('Hot 100'),
+            matching: findDisplayTitle('Hot 100'),
             matchRoot: true,
           ),
           findsOneWidget,

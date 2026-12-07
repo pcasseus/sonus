@@ -168,15 +168,20 @@ class SonusFontFamily {
   bool get isBundled => delivery == SonusFontDelivery.bundled;
 
   /// Whether the family may fill [role]. Interface accepts text-safe
-  /// families only (TY-08); the other roles accept the families curated
-  /// for them, and Display also accepts any text-safe family.
+  /// families only (TY-08). Display also accepts any text-safe family.
+  /// Editorial is drawn only at heading sizes (section headings and chart
+  /// ranks, from about 22 sp), so it also accepts text-safe faces and
+  /// display faces (readable from 18 sp), never showpiece faces. Accent
+  /// takes the families curated for it.
   bool suits(SonusTypeRole role) => switch (role) {
     SonusTypeRole.interface =>
       readability == SonusFontReadability.text &&
           roles.contains(SonusTypeRole.interface),
     SonusTypeRole.display =>
       roles.contains(role) || readability == SonusFontReadability.text,
-    _ => roles.contains(role),
+    SonusTypeRole.editorial =>
+      roles.contains(role) || readability != SonusFontReadability.showpiece,
+    SonusTypeRole.accent => roles.contains(role),
   };
 
   @override

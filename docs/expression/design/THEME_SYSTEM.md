@@ -80,6 +80,24 @@ Decisions TH-01 to TH-11 and BR-01 to BR-04 in `../DECISION_REGISTER.md`.
 - **Opaque page colour:** code that must hide what is behind it uses `SonusTheme.pageBackgroundOf`, not `scaffoldBackgroundColor` (mini-player slot, system inset, cover pager fade). For the historical themes it is the same colour.
 - **Review boards:** `test/visual_lab/expression_b3/rendering_lab_test.dart` (R01 Signal on the real pages under every safeguard, R02 every texture and lighting).
 
+## New launch themes (B3 S4, EXPR-B3-CONSOLIDATED)
+
+Four themes join Sonus Signal, appended after it with permanent keys (B3-D3). Values come from the reviewed B1 lab library (plan 2.1).
+
+| Theme | Key | Family | Surface · texture · lighting | Decoration | Motion (opt-in) | Display / Editorial / Interface / Accent |
+|---|---|---|---|---|---|---|
+| Newsprint Night | `newsprint_night` | Editorial & Luxury | paper · paper fibre · none | rules | none | Playfair Display / Newsreader / platform / Bebas Neue |
+| Voltage | `voltage` | Electric & Pop | glass · none · neon bloom | neon | beat pulse | Anton (capitals) / DM Serif Display / Plus Jakarta Sans / Big Shoulders |
+| Dusk | `dusk` | Atmospheric & Cinematic | glass · grain · sunset | haze | atmosphere drift | Cinzel (capitals) / Instrument Serif / Figtree / Oswald |
+| Tape Deck | `tape_deck` | Retro & Experimental | paper · tape stripes · sunset | stickers | none | Shrikhand / Young Serif / Space Grotesk / Space Mono |
+
+- **Contracts:** every theme passes the WCAG token checks in standard and High contrast. Every theme has a distinct look. Treatments differ within each family. Every typed theme has its own four faces. Every declared face is bundled and suits its role, so the resolver never skips a theme default.
+- **Decorations may repeat across families** (rules, neon, stickers). The historical ten keep distinct motifs.
+- **Capitals for display (B3-D6):** fixed page titles (Sonus 100, Moments, Sonus Pulse, Monthly Insights, Year in Sonus, About, and every `SonusPageHeader`) render through `SonusDisplayText`. Names of songs, artists and albums keep their own case.
+- **Tape stripes** sit inside the top system inset, under the status bar, so they never cross a title.
+- **Preferences:** a 1.4 or B2 build reading one of these keys falls back to its install default (unknown key); nothing else changes.
+- **Review boards:** `test/visual_lab/expression_b3/launch_themes_lab_test.dart` (L01 five real destinations in real faces; L02 2.0× text, High contrast, low effects, Bold text). The same file checks all five destinations at 360 dp with 2.0× text in every new theme.
+
 ## Pending
 
 - Theme names and per-theme treatments (TH-02).

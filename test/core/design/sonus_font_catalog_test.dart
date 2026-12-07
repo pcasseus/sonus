@@ -72,6 +72,32 @@ void main() {
       }
     });
 
+    test('Editorial takes heading-size faces, never showpiece faces '
+        '(B3 S4)', () {
+      final editorial = SonusFontCatalog.choicesFor(SonusTypeRole.editorial);
+      for (final family in editorial) {
+        expect(
+          family.roles.contains(SonusTypeRole.editorial) ||
+              family.readability != SonusFontReadability.showpiece,
+          isTrue,
+          reason: family.family,
+        );
+      }
+      for (final name in ['DM Serif Display', 'Archivo', 'Sora',
+          'Space Grotesk', 'Newsreader']) {
+        expect(SonusFontCatalog.of(name)!.suits(SonusTypeRole.editorial),
+            isTrue, reason: name);
+      }
+      for (final family in SonusFontCatalog.bundled.where(
+        (f) =>
+            f.readability == SonusFontReadability.showpiece &&
+            !f.roles.contains(SonusTypeRole.editorial),
+      )) {
+        expect(family.suits(SonusTypeRole.editorial), isFalse,
+            reason: family.family);
+      }
+    });
+
     test('Interface offers only text-safe families (TY-08)', () {
       final interface = SonusFontCatalog.choicesFor(SonusTypeRole.interface);
       expect(interface, isNotEmpty);

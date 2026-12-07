@@ -8,6 +8,7 @@ import '../../../../core/design/sonus_text_scale.dart';
 import '../../../../core/design/widgets/sonus_scroll_to_top.dart';
 import '../../../../core/design/widgets/sonus_segmented_selector.dart';
 import '../../../../core/design/widgets/sonus_decorations.dart';
+import '../../../../core/design/widgets/sonus_display_text.dart';
 import '../../../song_stats/presentation/song_stats_navigation.dart';
 import '../../../library/application/models/library_album.dart';
 import '../../../library/application/models/library_track.dart';
@@ -277,7 +278,7 @@ class _ChartsHeader extends StatelessWidget {
             const SizedBox(height: 3),
             Semantics(
               header: true,
-              child: Text(
+              child: SonusDisplayText(
                 'Hot 100',
                 key: const ValueKey<String>('charts-title'),
                 style: tokens.text.pageTitle.copyWith(
@@ -329,7 +330,7 @@ class _MomentsMasthead extends StatelessWidget {
             const SizedBox(height: 3),
             Semantics(
               header: true,
-              child: Text(
+              child: SonusDisplayText(
                 'Moments',
                 key: const ValueKey<String>('charts-title'),
                 // The theme's page title (tokens.text.pageTitle is built

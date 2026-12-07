@@ -4,6 +4,7 @@ import '../../../../core/build/sonus_build_info.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_brand_mark.dart';
+import '../../../../core/design/widgets/sonus_display_text.dart';
 import '../../data/app_info_service.dart';
 import '../widgets/settings/settings_section.dart';
 import 'account_cloud_settings_page.dart';
@@ -73,7 +74,7 @@ class _AboutSonusPageState extends State<AboutSonusPage> {
                   ),
                 ),
                 SizedBox(height: tokens.metrics.spaceMd),
-                Text(
+                SonusDisplayText(
                   'Sonus',
                   style: tokens.text.pageTitle.copyWith(
                     color: tokens.colors.textPrimary,

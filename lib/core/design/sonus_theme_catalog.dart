@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'sonus_brand.dart';
+import 'sonus_reactivity.dart';
 import 'sonus_theme_definition.dart';
 import 'sonus_theme_id.dart';
 import 'sonus_type_roles.dart';
@@ -317,6 +318,178 @@ abstract final class SonusThemeCatalog {
         secondary: Color(0xFF111318),
       ),
       typeRoles: SonusTypeRoles(display: 'Fraunces', editorial: 'Fraunces'),
+    ),
+
+    // B3 S4: the four new Expression launch themes (TH-05, B3-D3), from the
+    // reviewed B1 lab library. Interface stays on the platform face where
+    // the lab used Roboto.
+
+    // A night edition: ink, hairline rules and a red folio.
+    SonusThemeId.newsprintNight: SonusThemeDefinition(
+      id: SonusThemeId.newsprintNight,
+      identity: 'A night edition: ink, hairline rules and a red folio.',
+      palette: SonusPalette(
+        brightness: Brightness.dark,
+        background: Color(0xFF0E0E10),
+        surface: Color(0xFF17171A),
+        raisedSurface: Color(0xFF202024),
+        neutral: Color(0xFF3A3834),
+        primary: Color(0xFF8FA6FF),
+        secondary: Color(0xFFE8333C),
+        tertiary: Color(0xFFE9B949),
+        text: Color(0xFFF3EEE3),
+        secondaryText: Color(0xFFB5AEA2),
+        divider: Color(0xFF2E2C2A),
+        error: Color(0xFFFF6B6B),
+        chartUp: _up,
+        chartDown: _down,
+      ),
+      motif: SonusMotif.editorial,
+      progressStyle: SonusProgressStyle.minimalLinear,
+      cardRadius: 6,
+      artworkRadius: 4,
+      hasTexture: true,
+      motionCurve: Curves.easeOutCubic,
+      controlRadius: 6,
+      surfaceStyle: SonusSurfaceStyle.flat,
+      family: SonusThemeFamily.editorial,
+      surfaceTreatment: SonusSurfaceTreatment.paper,
+      texture: SonusTextureKind.paperFibre,
+      typeRoles: SonusTypeRoles(
+        display: 'Playfair Display',
+        editorial: 'Newsreader',
+        accent: 'Bebas Neue',
+      ),
+    ),
+
+    // Stage light: brand blue at full current, neon edges, bloom.
+    SonusThemeId.voltage: SonusThemeDefinition(
+      id: SonusThemeId.voltage,
+      identity: 'Stage light: brand blue at full current, neon edges, bloom.',
+      palette: SonusPalette(
+        brightness: Brightness.dark,
+        background: Color(0xFF070A14),
+        surface: Color(0xFF0F1424),
+        raisedSurface: Color(0xFF18203A),
+        neutral: Color(0xFF2A3352),
+        primary: Color(0xFF3D7BFF),
+        secondary: Color(0xFFFF3D8B),
+        tertiary: Color(0xFF9B7BFF),
+        text: Color(0xFFEEF2FF),
+        secondaryText: Color(0xFFA7B0CC),
+        divider: Color(0xFF222B45),
+        error: Color(0xFFFF6B6B),
+        chartUp: Color(0xFF3BE38A),
+        chartDown: Color(0xFFFF5C7A),
+      ),
+      motif: SonusMotif.neon,
+      progressStyle: SonusProgressStyle.frequencyBars,
+      cardRadius: 20,
+      artworkRadius: 14,
+      hasTexture: false,
+      motionCurve: Curves.easeOutExpo,
+      controlRadius: 16,
+      family: SonusThemeFamily.electric,
+      surfaceTreatment: SonusSurfaceTreatment.glass,
+      texture: SonusTextureKind.none,
+      lighting: SonusLighting.neonBloom,
+      atmosphere: SonusAtmosphere(
+        primary: Color(0xFF1B2A6B),
+        secondary: Color(0xFF3A0F3D),
+      ),
+      typeRoles: SonusTypeRoles(
+        display: 'Anton',
+        editorial: 'DM Serif Display',
+        interface: 'Plus Jakarta Sans',
+        accent: 'Big Shoulders',
+      ),
+      displayUppercase: true,
+      decorativeMotion: SonusDecorativeMotion.beatPulse,
+    ),
+
+    // A violet-to-apricot horizon behind frosted glass, with a slow drift.
+    SonusThemeId.dusk: SonusThemeDefinition(
+      id: SonusThemeId.dusk,
+      identity: 'A violet-to-apricot horizon behind frosted glass.',
+      palette: SonusPalette(
+        brightness: Brightness.dark,
+        background: Color(0xFF120D1C),
+        surface: Color(0xFF1C1528),
+        raisedSurface: Color(0xFF271D36),
+        neutral: Color(0xFF3E3152),
+        primary: Color(0xFFB79CFF),
+        secondary: Color(0xFFFF9A7A),
+        tertiary: Color(0xFFFFD59A),
+        text: Color(0xFFF6EEFF),
+        secondaryText: Color(0xFFBBAED0),
+        divider: Color(0xFF342848),
+        error: Color(0xFFFF6B6B),
+        chartUp: _up,
+        chartDown: _down,
+      ),
+      motif: SonusMotif.haze,
+      progressStyle: SonusProgressStyle.softWave,
+      cardRadius: 22,
+      artworkRadius: 16,
+      hasTexture: true,
+      motionCurve: Curves.easeInOutCubic,
+      controlRadius: 16,
+      family: SonusThemeFamily.atmospheric,
+      surfaceTreatment: SonusSurfaceTreatment.glass,
+      texture: SonusTextureKind.grain,
+      lighting: SonusLighting.sunset,
+      atmosphere: SonusAtmosphere(
+        primary: Color(0xFF3B2266),
+        secondary: Color(0xFF7A3B4A),
+      ),
+      typeRoles: SonusTypeRoles(
+        display: 'Cinzel',
+        editorial: 'Instrument Serif',
+        interface: 'Figtree',
+        accent: 'Oswald',
+      ),
+      displayUppercase: true,
+      decorativeMotion: SonusDecorativeMotion.atmosphereDrift,
+    ),
+
+    // A 1970s cassette: tape stripes, label stickers, warm amber.
+    SonusThemeId.tapeDeck: SonusThemeDefinition(
+      id: SonusThemeId.tapeDeck,
+      identity: 'A 1970s cassette: tape stripes, label stickers, warm amber.',
+      palette: SonusPalette(
+        brightness: Brightness.dark,
+        background: Color(0xFF15110C),
+        surface: Color(0xFF211A12),
+        raisedSurface: Color(0xFF2D2419),
+        neutral: Color(0xFF4A3D2C),
+        primary: Color(0xFFF2A13A),
+        secondary: Color(0xFFE3553F),
+        tertiary: Color(0xFF7FB3A6),
+        text: Color(0xFFF6ECDD),
+        secondaryText: Color(0xFFC6B49A),
+        divider: Color(0xFF3B3022),
+        error: Color(0xFFFF6B6B),
+        chartUp: _up,
+        chartDown: _down,
+      ),
+      motif: SonusMotif.sticker,
+      progressStyle: SonusProgressStyle.tapeStrip,
+      cardRadius: 8,
+      artworkRadius: 6,
+      hasTexture: true,
+      motionCurve: Curves.easeOutBack,
+      controlRadius: 8,
+      surfaceStyle: SonusSurfaceStyle.flat,
+      family: SonusThemeFamily.retro,
+      surfaceTreatment: SonusSurfaceTreatment.paper,
+      texture: SonusTextureKind.tapeStripes,
+      lighting: SonusLighting.sunset,
+      typeRoles: SonusTypeRoles(
+        display: 'Shrikhand',
+        editorial: 'Young Serif',
+        interface: 'Space Grotesk',
+        accent: 'Space Mono',
+      ),
     ),
   };
 }

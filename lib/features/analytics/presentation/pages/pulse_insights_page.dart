@@ -7,6 +7,7 @@ import '../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_segmented_selector.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
+import '../../../../core/design/widgets/sonus_display_text.dart';
 import '../../../library/presentation/pages/album_profile_page.dart';
 import '../../../library/presentation/pages/artist_profile_page.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
@@ -456,7 +457,7 @@ class _Header extends StatelessWidget {
       children: [
         Semantics(
           header: true,
-          child: Text('Sonus Pulse', style: theme.text.pageTitle),
+          child: SonusDisplayText('Sonus Pulse', style: theme.text.pageTitle),
         ),
         const SizedBox(height: 10),
         SonusSegmentedSelector<PulsePeriodKind>(

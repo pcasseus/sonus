@@ -140,6 +140,7 @@ class _BackdropLayersState extends State<_BackdropLayers>
       painter: SonusBackdropPainter(
         treatment: widget.treatment,
         colors: widget.colors,
+        topInset: MediaQuery.maybePaddingOf(context)?.top ?? 0,
         phase: _phase,
       ),
       size: Size.infinite,
@@ -154,12 +155,16 @@ class SonusBackdropPainter extends CustomPainter {
   SonusBackdropPainter({
     required this.treatment,
     required this.colors,
+    this.topInset = 0,
     ValueNotifier<double>? phase,
   }) : _phase = phase,
        super(repaint: phase);
 
   final SonusThemeTreatment treatment;
   final SonusColors colors;
+
+  /// The top system inset (status bar), where edge decorations sit.
+  final double topInset;
   final ValueNotifier<double>? _phase;
 
   double get phase => _phase?.value ?? 0;
@@ -391,9 +396,13 @@ class SonusBackdropPainter extends CustomPainter {
           );
         }
       case SonusTextureKind.tapeStripes:
-        // Two cassette-label stripes across the top, in the accents.
-        final band = size.shortestSide * 0.035;
-        final top = size.height * 0.06;
+        // Two cassette-label stripes inside the top system inset (under
+        // the status bar), so they never cross a page title.
+        final band = math.min(
+          size.shortestSide * 0.035,
+          math.max(3.0, topInset / 2.5),
+        );
+        final top = math.max(0.0, topInset - band * 2.5);
         final alpha = (strength * 4).clamp(0.0, 0.35);
         canvas
           ..drawRect(
@@ -426,7 +435,9 @@ class SonusBackdropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SonusBackdropPainter oldDelegate) =>
-      oldDelegate.treatment != treatment || oldDelegate.colors != colors;
+      oldDelegate.treatment != treatment ||
+      oldDelegate.colors != colors ||
+      oldDelegate.topInset != topInset;
 }
 
 /// Gives every page route an Expression backdrop, then runs [inner]'s

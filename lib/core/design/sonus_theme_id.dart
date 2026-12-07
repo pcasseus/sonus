@@ -20,7 +20,13 @@ enum SonusThemeId {
   evergreen('evergreen', 'Evergreen'),
 
   /// The Sonus core identity (App Update 1.5 Expression, BR-01).
-  sonusSignal('sonus_signal', 'Sonus Signal');
+  sonusSignal('sonus_signal', 'Sonus Signal'),
+
+  // The new Expression launch themes (B3 S4, B3-D3).
+  newsprintNight('newsprint_night', 'Newsprint Night'),
+  voltage('voltage', 'Voltage'),
+  dusk('dusk', 'Dusk'),
+  tapeDeck('tape_deck', 'Tape Deck');
 
   const SonusThemeId(this.storageKey, this.label);
 

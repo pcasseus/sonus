@@ -252,14 +252,14 @@
     "lib/core/design/sonus_cinematic_colors.dart": "7c69a6e7eb77a5db07411d7652d4e723bed46c5c758b481d830ef2d00f2fb12b",
     "lib/core/design/sonus_contrast.dart": "29e11639a30073c9e2c5abd080f98fc9422296b8d3acd4fecd611efb61bc4079",
     "lib/core/design/sonus_count_label.dart": "742f8b57c0d5c5a85a557fa2074dcc7ce4ad9a0036017f79d24d36ad20e83595",
-    "lib/core/design/sonus_font_catalog.dart": "2e9e7c63a9b7bda0e34e0a1a992b568302e7176d54cd7bc65788fbe427d3657d",
+    "lib/core/design/sonus_font_catalog.dart": "8ebfa381f1a4258ab72a5e1b790377cda381e74c1a32daae975805f96128b80e",
     "lib/core/design/sonus_font_catalog_data.dart": "2df3d87ffe62239b992938f48cfae915c668681b2e1d1a2767659d345230104a",
     "lib/core/design/sonus_reactivity.dart": "1cbfac1a33f8d057c854c682008bd42bd58ab8bfdd139650b37ec9800aa3a629",
     "lib/core/design/sonus_theme.dart": "8f6ffe59d1d801585072df381bca7872121b4ac6ccf36f4af8f01a7cbd45c9cd",
-    "lib/core/design/sonus_theme_catalog.dart": "695f5b42e6f9f85bd234c1c4528e3baf2ee59ac7125546e706c2194b78744043",
+    "lib/core/design/sonus_theme_catalog.dart": "58d8c6558e35034e45f5ef96ead67f2bb5f72097400179f6752361fdd33d4814",
     "lib/core/design/sonus_theme_definition.dart": "ea8beb9f5ddcc6743e1e237b455334f237986a1cf10c6bcacfd23c0590cb8915",
     "lib/core/design/sonus_theme_factory.dart": "522710b6fed2667eba50998ce6dcfcc9529db864cc02f008da725fa1cf6e6b28",
-    "lib/core/design/sonus_theme_id.dart": "bcf1faa6f8c64f591aead4f22a9e4db7d11b77508e905bfa577704c14beab9d8",
+    "lib/core/design/sonus_theme_id.dart": "f46ede09b312ac345513bc42b3eef7a88fb14c9f592d0157be3d25149077d550",
     "lib/core/design/sonus_theme_treatment.dart": "e2627c2a65439d5723d60a95c37d4d936bfdf8b6eb3df9d6a30406f7902d41a4",
     "lib/core/design/sonus_tokens.dart": "7ea664bb8f3e5c20fad2f63370da76a641ce478bf48715feffa09dd8b46e40c3",
     "lib/core/design/sonus_type_roles.dart": "3753d57d0a82cc8b44df2daede89a886b29018cadb0ebba47ac33a87c1fe36fd",
@@ -806,6 +806,34 @@
         "navigation: shared now includes lib/core/design/sonus_theme_treatment.dart",
         "now_playing: shared now includes lib/core/design/sonus_theme_treatment.dart"
       ]
+    },
+    {
+      "date": "2026-12-07",
+      "approval": "EXPR-B3-CONSOLIDATED / B3 S4 launch themes (EXPR-B3-THEMES): Newsprint Night, Voltage, Dusk, Tape Deck appended to the catalog; Editorial availability rule; tape stripes in the top inset; protected pixels and equivalence unchanged",
+      "protectedChanges": {},
+      "sharedChanges": {
+        "roster": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_theme_catalog.dart",
+          "lib/core/design/sonus_theme_id.dart"
+        ],
+        "home": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_theme_catalog.dart",
+          "lib/core/design/sonus_theme_id.dart"
+        ],
+        "navigation": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_theme_catalog.dart",
+          "lib/core/design/sonus_theme_id.dart"
+        ],
+        "now_playing": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_theme_catalog.dart",
+          "lib/core/design/sonus_theme_id.dart"
+        ]
+      },
+      "dependencyListChanges": []
     }
   ]
 }

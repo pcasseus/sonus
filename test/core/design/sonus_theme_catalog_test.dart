@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_contrast.dart';
+import 'package:sonus_next/core/design/sonus_font_catalog.dart';
 import 'package:sonus_next/core/design/sonus_theme_catalog.dart';
 import 'package:sonus_next/core/design/sonus_theme_definition.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
+import 'package:sonus_next/core/design/sonus_type_roles.dart';
 
 void main() {
   group('catalog', () {
@@ -29,6 +31,11 @@ void main() {
         // App Update 1.5 Expression: new themes are appended; the nine
         // historical keys above are permanent.
         'sonus_signal',
+        // B3 S4 (B3-D3): the four new Expression launch themes.
+        'newsprint_night',
+        'voltage',
+        'dusk',
+        'tape_deck',
       ]);
 
       for (final id in SonusThemeId.values) {
@@ -161,10 +168,134 @@ void main() {
       expect(pairs, hasLength(SonusThemeId.values.length));
     });
 
-    test('every theme has a distinct motif', () {
-      final motifs = SonusThemeCatalog.all.map((d) => d.motif).toSet();
+    test('the ten pre-S4 themes keep distinct motifs', () {
+      // Expression launch themes may share a decoration vocabulary with a
+      // historical theme (B3 plan 2.1: rules, neon, stickers); each theme
+      // still differs as a whole (next test).
+      final motifs = SonusThemeId.values
+          .take(10)
+          .map((id) => SonusThemeCatalog.of(id).motif)
+          .toSet();
 
-      expect(motifs, hasLength(SonusThemeId.values.length));
+      expect(motifs, hasLength(10));
+    });
+
+    test('every theme has a distinct look; treatments differ within each '
+        'family; every typed theme has its own four faces (B3 S4)', () {
+      String signature(SonusThemeDefinition d) => [
+        d.motif,
+        d.effectiveSurface,
+        d.effectiveTexture,
+        d.lighting,
+        d.palette.brightness,
+        d.palette.background,
+        d.palette.primary,
+      ].join('|');
+
+      final all = SonusThemeCatalog.all;
+      expect(all.map(signature).toSet(), hasLength(all.length));
+
+      final byFamily = <SonusThemeFamily, List<SonusThemeDefinition>>{};
+      for (final d in all.where((d) => d.family != null)) {
+        byFamily.putIfAbsent(d.family!, () => []).add(d);
+      }
+      for (final MapEntry(key: family, value: themes) in byFamily.entries) {
+        final treatments = themes
+            .map(
+              (d) => [
+                d.motif,
+                d.effectiveSurface,
+                d.effectiveTexture,
+                d.lighting,
+              ].join('|'),
+            )
+            .toSet();
+        expect(treatments, hasLength(themes.length), reason: family.label);
+      }
+
+      final typed = all.where((d) => !d.typeRoles.isEmpty).toList();
+      final faces = typed
+          .map(
+            (d) => [
+              d.typeRoles.display,
+              d.typeRoles.editorial,
+              d.typeRoles.interface,
+              d.typeRoles.accent,
+            ].join('|'),
+          )
+          .toSet();
+      expect(faces, hasLength(typed.length));
+    });
+
+    test('every face a theme declares is bundled and suits its role, so '
+        'the resolver never skips a theme default (B3 S4)', () {
+      for (final d in SonusThemeCatalog.all) {
+        for (final (role, family) in [
+          (SonusTypeRole.display, d.typeRoles.display),
+          (SonusTypeRole.editorial, d.typeRoles.editorial),
+          (SonusTypeRole.interface, d.typeRoles.interface),
+          (SonusTypeRole.accent, d.typeRoles.accent),
+        ]) {
+          if (family == null) continue;
+          expect(
+            SonusFontAvailability.isAvailableFor(role, family),
+            isTrue,
+            reason: '${d.id.label}: $family for ${role.name}',
+          );
+        }
+      }
+    });
+
+    test('the four new launch themes: families, faces and treatments '
+        '(B3 S4, plan 2.1)', () {
+      SonusThemeDefinition d(SonusThemeId id) => SonusThemeCatalog.of(id);
+
+      final newsprint = d(SonusThemeId.newsprintNight);
+      expect(newsprint.family, SonusThemeFamily.editorial);
+      expect(newsprint.effectiveSurface, SonusSurfaceTreatment.paper);
+      expect(newsprint.effectiveTexture, SonusTextureKind.paperFibre);
+      expect(newsprint.typeRoles.display, 'Playfair Display');
+      expect(newsprint.typeRoles.editorial, 'Newsreader');
+      expect(newsprint.typeRoles.interface, isNull);
+      expect(newsprint.typeRoles.accent, 'Bebas Neue');
+
+      final voltage = d(SonusThemeId.voltage);
+      expect(voltage.family, SonusThemeFamily.electric);
+      expect(voltage.effectiveSurface, SonusSurfaceTreatment.glass);
+      expect(voltage.lighting, SonusLighting.neonBloom);
+      expect(voltage.decorativeMotion, SonusDecorativeMotion.beatPulse);
+      expect(voltage.displayUppercase, isTrue);
+      expect(voltage.typeRoles.display, 'Anton');
+
+      final dusk = d(SonusThemeId.dusk);
+      expect(dusk.family, SonusThemeFamily.atmospheric);
+      expect(dusk.effectiveTexture, SonusTextureKind.grain);
+      expect(dusk.lighting, SonusLighting.sunset);
+      expect(dusk.decorativeMotion, SonusDecorativeMotion.atmosphereDrift);
+      expect(dusk.displayUppercase, isTrue);
+      expect(dusk.typeRoles.display, 'Cinzel');
+
+      final tape = d(SonusThemeId.tapeDeck);
+      expect(tape.family, SonusThemeFamily.retro);
+      expect(tape.effectiveSurface, SonusSurfaceTreatment.paper);
+      expect(tape.effectiveTexture, SonusTextureKind.tapeStripes);
+      expect(tape.typeRoles.display, 'Shrikhand');
+
+      for (final theme in [newsprint, voltage, dusk, tape]) {
+        expect(theme.isExpressive, isTrue, reason: theme.id.label);
+        for (final family in [
+          theme.typeRoles.display,
+          theme.typeRoles.editorial,
+          theme.typeRoles.interface,
+          theme.typeRoles.accent,
+        ].nonNulls) {
+          expect(
+            SonusFontCatalog.bundledFamilies,
+            contains(family),
+            reason: '${theme.id.label}: $family must be bundled',
+          );
+        }
+      }
     });
   });
 

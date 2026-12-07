@@ -11,6 +11,7 @@ import 'package:sonus_next/features/analytics/presentation/controllers/monthly_l
 import 'package:sonus_next/features/analytics/presentation/pages/monthly_listening_insights_page.dart';
 
 import '../support/monthly_insights_fixtures.dart';
+import '../../../../support/display_text_finder.dart';
 
 // SN-48K1 K1-4: the redesigned Monthly Insights dashboard.
 void main() {
@@ -221,7 +222,7 @@ void main() {
         );
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Monthly Insights'), findsOneWidget);
+        expect(findDisplayTitle('Monthly Insights'), findsOneWidget);
       });
     }
 

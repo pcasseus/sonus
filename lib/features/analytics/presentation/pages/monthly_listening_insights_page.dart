@@ -13,6 +13,7 @@ import '../../../../core/design/widgets/sonus_decorations.dart';
 import '../../../../core/design/widgets/sonus_heat_grid.dart';
 import '../../../../core/design/widgets/sonus_metric_tile.dart';
 import '../../../../core/design/widgets/sonus_numeric_table.dart';
+import '../../../../core/design/widgets/sonus_display_text.dart';
 import '../../application/models/monthly_insights/monthly_album_insight_row.dart';
 import '../../application/models/monthly_insights/monthly_artist_insight_row.dart';
 import '../../application/models/monthly_insights/monthly_daily_listening.dart';
@@ -138,7 +139,7 @@ class _InsightsHeader extends StatelessWidget {
             const SizedBox(height: 3),
             Semantics(
               header: true,
-              child: Text(
+              child: SonusDisplayText(
                 'Monthly Insights',
                 key: const ValueKey<String>('monthly-insights-title'),
                 style: tokens.text.pageTitle.copyWith(

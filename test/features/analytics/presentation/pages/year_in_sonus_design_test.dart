@@ -9,6 +9,7 @@ import 'package:sonus_next/features/analytics/presentation/controllers/year_in_s
 import 'package:sonus_next/features/analytics/presentation/pages/year_in_sonus_page.dart';
 
 import '../support/year_in_sonus_fixtures.dart';
+import '../../../../support/display_text_finder.dart';
 
 // SN-48K1 K1-5: the redesigned Year in Sonus recap.
 void main() {
@@ -156,7 +157,7 @@ void main() {
         );
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Your 2026 in Sonus'), findsOneWidget);
+        expect(findDisplayTitle('Your 2026 in Sonus'), findsOneWidget);
       });
     }
 
