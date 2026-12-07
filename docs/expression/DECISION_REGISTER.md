@@ -132,6 +132,16 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B2-C4 | Restored-installation reclassification happening on the next launch is a **known limitation**; the backup and restore engine is not modified in B2 | APPROVED |
 | B2-C5 | Sonus Signal keeps its provisional radius, heading font and treatment; no further cosmetic change without a dedicated visual review | APPROVED |
 
+| B2-C6 | **B2 accepted and closed at `29b8be0`**: 8,900 passed, 32 skipped, 0 failed; analysis and git checks clean; 1,755 equivalence cases unchanged; protected screenshots passed without re-recording. The restore-classification edge case stays deferred; backup and restore are not expanded to resolve it. | APPROVED |
+
+## Checkpoint B3: planning (2026-12-07)
+
+| ID | Decision | Status |
+|---|---|---|
+| B3-P1 | B3 covers: the final Sonus Signal review; the expanded theme system and initial launch themes; the 60-family typography architecture with a realistic bundled and optional font strategy; a redesigned Appearance gallery; the Homecoming editorial colours as a separately validated slice | APPROVED (assignment) |
+| B3-P2 | Planning only: no production source changes, no protected baseline changes, no push or merge. The plan and decision list are delivered before implementation. | APPROVED |
+| B3-D0…D13 | The plan's decisions (slices, font delivery, theme keys, Signal reconciliation, gallery, deferrals, approvals) | PENDING |
+
 ## Standing rules
 
 - No push, merge, pull request, deployment, phone installation or cloud change without the owner's authorization. Silence is not authorization.
