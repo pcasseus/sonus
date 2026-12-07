@@ -5,7 +5,9 @@ import 'features/account/application/config/account_bootstrapper.dart';
 import 'features/account/application/config/account_environment_config.dart';
 import 'features/homecoming/presentation/typography/homecoming_font_licenses.dart';
 import 'features/player/application/services/media_session/media_session_bootstrap.dart';
+import 'features/settings/application/controllers/appearance_controller.dart';
 import 'features/settings/data/appearance_install_marker.dart';
+import 'features/settings/data/appearance_preferences_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,6 +20,13 @@ Future<void> main() async {
   // library database. Never blocks startup; see AppearanceInstallClassifier.
   await AppearanceInstallClassifier.platform().ensure();
 
+  // Appearance is loaded before the first frame, so the app opens directly
+  // in the user's theme instead of showing the default briefly. Settings
+  // only; nothing here opens the database.
+  final appearance = await AppearanceController.preload(
+    store: AppearancePreferencesStore(),
+  );
+
   final config = AccountEnvironmentConfig.fromEnvironment();
 
   final accountBootstrap = await AccountBootstrapper.initialize(config);
@@ -29,6 +38,7 @@ Future<void> main() async {
     SonusApp(
       accountRepository: accountBootstrap.repository,
       mediaSession: mediaSession,
+      appearanceController: appearance,
     ),
   );
 }

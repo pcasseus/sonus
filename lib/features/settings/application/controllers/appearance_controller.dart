@@ -90,6 +90,20 @@ class AppearanceController extends ChangeNotifier {
 
   ThemeData get theme => SonusThemeFactory.build(spec);
 
+  /// A controller whose preferences are already loaded, for startup: the
+  /// first themed frame is then the user's theme (or a new installation's)
+  /// instead of the default for a frame or two. Waits at most [timeout];
+  /// on a slow device it returns unloaded and finishes loading in the
+  /// background, switching theme when it does, as before.
+  static Future<AppearanceController> preload({
+    required AppearancePreferencesStore store,
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final controller = AppearanceController(store: store);
+    await controller.load().timeout(timeout, onTimeout: () {});
+    return controller;
+  }
+
   /// The wall-clock time of [instant] in the zone the schedule uses, so
   /// displayed transition times always match the schedule.
   DateTime toLocalTime(DateTime instant) => _resolver.timeZone.toLocal(instant);
