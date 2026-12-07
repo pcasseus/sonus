@@ -1,0 +1,115 @@
+# Expression decision register
+
+App Update 1.5 Expression. This is the authoritative record of decisions. Where a decision differs from `EXPRESSION_SPEC.md`, the decision wins.
+
+**Status values:**
+
+| Status | Meaning |
+|---|---|
+| **APPROVED** | The owner decided it, in the owner's words or a faithful summary, with the date. |
+| **DIRECTION** | The direction is approved; the named details are still open. |
+| **RECOMMENDED** | Proposed by the implementer and **not** approved. Never treat it as a decision. |
+| **PENDING** | Awaiting the owner's decision or a separate review. |
+| **REJECTED** / **SUPERSEDED** | Not to be implemented, with the reason and what replaces it. |
+
+Newest entries are last within each section. Working proposals, renders and measurements stay in the ignored `_internal/expression/` folder and are referenced here by name only.
+
+## Checkpoint A: audit
+
+| ID | Date | Decision | Status |
+|---|---|---|---|
+| A-01 | 2026-12-07 | Checkpoint A audit accepted. | APPROVED |
+
+## Checkpoint B1: process directives (2026-12-07)
+
+| ID | Decision | Status |
+|---|---|---|
+| B1-P1 | B1 is proposal and review work only: no production code, schema, persistence, navigation or playback changes | APPROVED (observed) |
+| B1-P2 | Archived Homecoming covers and recorded headlines keep their historical wording; new generated material says "Sonus 100" | APPROVED |
+| B1-P3 | Screenshot baselines change only after a named review and approval per checkpoint; functional assertions are preserved | APPROVED |
+
+## B1 refinement review: decisions (2026-12-07)
+
+### Brand and editorial colours
+
+| ID | Decision | Status |
+|---|---|---|
+| BR-01 | Sonus Signal (palette Direction A) is the default core identity. Ink & Rose influences the Editorial family; Afterglow influences Atmospheric. | APPROVED |
+| BR-02 | Editorial category inks: Artist `#E8333C`, Song `#3D7BFF`, Album `#E9B949` | APPROVED |
+| BR-03 | Preserve the Waveform S logo | APPROVED |
+| BR-04 | Foreground colours are chosen for contrast. Dark labels on blue-filled controls are acceptable where contrast requires them. | APPROVED |
+
+### Themes
+
+| ID | Decision | Status |
+|---|---|---|
+| TH-01 | Six-family, 33-candidate theme architecture: token-driven, with palette, type, surface, texture, decoration, lighting, atmosphere and motion per theme | APPROVED |
+| TH-02 | Candidate theme names and the exact treatments of each theme | PENDING (reviewed per theme in the visual checkpoints) |
+| TH-03 | 14-theme launch target | APPROVED |
+| TH-04 | **The nine historical themes are modernized, not kept unchanged.** Their identifiers (storage keys) and users' preferences are preserved, but their visual designs are replaced. *Supersedes the B1R proposal to "continue" them unchanged.* | APPROVED |
+| TH-05 | Launch composition: the nine modernized historical themes plus five new ones (Sonus Signal, Newsprint Night, Voltage, Dusk, Tape Deck) | DIRECTION (the 14 target is approved; confirm the five new names) |
+| TH-06 | The remaining candidates ship in planned expansion waves | APPROVED |
+| TH-07 | Sonus Signal is the default for **new installations**; existing installations keep their theme | APPROVED |
+| TH-08 | Decorative motion is opt-in and respects accessibility settings (Reduce motion, device animation settings) | APPROVED |
+| TH-09 | Themes never override artwork atmospheres or the fixed magazine category colours; the locked Library design is preserved | APPROVED |
+| TH-10 | Light themes | PENDING (recommended: none in 1.5) |
+| TH-11 | Appearance preferences in backup | RECOMMENDED (not yet decided) |
+
+### Typography
+
+| ID | Decision | Status |
+|---|---|---|
+| TY-01 | The 60-family catalog and four roles: Display, Editorial, Interface, Accent | APPROVED |
+| TY-02 | Global font selection, plus per-artist and per-album Display and Editorial overrides | APPROVED |
+| TY-03 | Readability fallbacks and licence compliance are preserved (per-family licence review, Reserved Font Name rules) | APPROVED |
+| TY-04 | Prefer **bundling all required launch-theme fonts** if the measured APK cost stays reasonable (lab measurement: about 1.07 MB at one weight, Latin; to be re-measured on a real release build). Additional catalog entries come as optional downloadable packs. | DIRECTION (confirm after the real-build measurement) |
+| TY-05 | Before implementing runtime downloads, verify Flutter font-loading compatibility, Unicode coverage and real-device performance | APPROVED (a gate) |
+| TY-06 | Local persistence and backup first; cloud sync of typography overrides needs separate approval later | APPROVED |
+| TY-07 | Reserved Font Name families ship unmodified rather than renamed subsets | RECOMMENDED |
+| TY-08 | Interface role limited to text-safe faces | RECOMMENDED |
+
+### Navigation
+
+| ID | Decision | Status |
+|---|---|---|
+| NV-01 | A unified, scroll-aware floating dock is the implementation direction | APPROVED |
+| NV-02 | Model B: swipes move among the four primary destinations; Tracks, Playlists and Settings open from More as pushed pages | APPROVED |
+| NV-03 | The mini-player never disappears because of navigation auto-hide | APPROVED |
+| NV-04 | Accessibility and reduced-motion safeguards are kept (no auto-hide with a screen reader; no animation with Reduce motion) | APPROVED |
+| NV-05 | **Do not hardcode the Library roster to 570 dp across devices.** Preserve its current composition with responsive sizing and visual regression checks. *Rejects the B1R "pin at 570 dp" proposal.* | APPROVED |
+| NV-06 | **The only authorized Library content change is removing the outer featured-stat container** | APPROVED |
+| NV-07 | Dock text capped at 1.3× with labels giving way to icons | PENDING |
+| NV-08 | Navigation is not part of B2 | APPROVED |
+
+### Chart history
+
+| ID | Decision | Status |
+|---|---|---|
+| CH-01 | Packed daily cumulative snapshots with finalized weekly reference data is the preferred architecture | APPROVED |
+| CH-02 | Include the artists chart | APPROVED |
+| CH-03 | Existing weekly records stay intact | APPROVED |
+| CH-04 | Deletion, late-play and recorded-versus-reconstructed semantics are finalized in a **separate technical review** before any schema work | APPROVED (process); semantics PENDING |
+| CH-05 | No chart-history changes in the first visual checkpoint | APPROVED |
+
+### Documentation
+
+| ID | Decision | Status |
+|---|---|---|
+| DC-01 | Approved specifications, decisions and relevant design contracts are tracked in `docs/expression/` | APPROVED |
+| DC-02 | Temporary renders, reference artwork and font binaries stay out of tracked documentation | APPROVED |
+| DC-03 | The register distinguishes approved choices from recommendations and pending details (this file) | APPROVED |
+
+### Next checkpoint
+
+| ID | Decision | Status |
+|---|---|---|
+| NX-01 | Checkpoint B2 is narrow: brand tokens, the shared theme-engine foundation, appearance preference compatibility, and tests | APPROVED |
+| NX-02 | B2 does not rebuild the Artist Profile, Album Profile, Studios, Now Playing, Moments or navigation | APPROVED |
+| NX-03 | Before production code changes, present the exact files, the preference migration, the test plan and the affected protected baselines | APPROVED (plan presented for approval) |
+| NX-04 | No protected screenshot baseline is approved for re-recording | APPROVED (standing until a named approval) |
+
+## Standing rules
+
+- No push, merge, pull request, deployment, phone installation or cloud change without the owner's authorization. Silence is not authorization.
+- Protected visual baselines are never re-recorded without a named approval. The legacy Moments goldens are never regenerated.
+- Finalized charts, published Moments, listening history and recording identities are protected.
