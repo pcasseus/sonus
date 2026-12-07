@@ -47,6 +47,21 @@ Decisions TH-01 to TH-11 and BR-01 to BR-04 in `../DECISION_REGISTER.md`.
 - **Artwork atmospheres:** artwork-derived backgrounds (Now Playing, Artist and Album heroes) belong to the artwork. Themes may supply type and control colours, never the atmosphere.
 - **Library:** the locked roster design is preserved (see `NAVIGATION.md`).
 
+## Implemented in Checkpoint B2
+
+- **Engine:** `SonusThemeDefinition` carries the Expression token groups as optional fields (family, surface treatment, texture kind, lighting, atmosphere, per-role fonts, decorative motion). Their defaults reproduce the historical themes exactly. The factory exposes them as the `SonusThemeTreatment` theme extension; no screen reads it yet.
+- **Equivalence guard:** `test/core/design/sonus_theme_equivalence_test.dart` checks the nine historical themes across the full appearance matrix (1,755 specs) against a snapshot taken before B2. It is regenerated only with a named approval, for example when a historical theme is modernized.
+- **Sonus Signal** (`sonus_signal`) is in the catalog, appended after the nine historical keys. `SonusThemeId.defaultTheme` stays Concrete & Spray; `SonusThemeId.newInstallTheme` is Sonus Signal.
+- **Brand:** `SonusBrand` (logo colours, Signal palette) and `SonusEditorialInks`. The inks are defined but **not applied yet**: the Homecoming covers move to them in a later named visual checkpoint (B2-D2).
+- **New-install default (B2-D3):** `AppearanceInstallClassifier` runs at startup before anything creates Sonus data. It persists `appearance.install` once, as `fresh` or `existing`, from explicit evidence:
+  1. appearance preferences;
+  2. any other Sonus setting, in either SharedPreferences API;
+  3. the library database;
+  4. an in-app restore.
+
+  Only a fresh installation defaults to Sonus Signal. A fresh installation that is later restored from a backup becomes existing. A missing or unreadable marker always reads as existing. The appearance store moves only the default: a stored choice always wins, and nothing is written until the user changes a setting.
+- **Preferences** stay at version 1, with two optional keys, `decorativeMotion` and `roleFonts`. A document with no Expression choices is byte-for-byte what 1.4 writes.
+
 ## Pending
 
 - Theme names and per-theme treatments (TH-02).
