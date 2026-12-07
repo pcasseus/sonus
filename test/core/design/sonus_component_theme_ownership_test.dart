@@ -9,6 +9,7 @@ import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
 import 'package:sonus_next/core/design/sonus_profile_colors.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
+import 'package:sonus_next/core/design/sonus_theme_treatment.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
 
 const _specs = <String, SonusAppearanceSpec Function(SonusThemeId)>{
@@ -59,7 +60,15 @@ void main() {
         expect(bar.surfaceTintColor, Colors.transparent, reason: reason);
         expect(bar.elevation, 0, reason: reason);
         expect(bar.scrolledUnderElevation, 0, reason: reason);
-        expect(bar.backgroundColor, colors.background, reason: reason);
+        // Expression themes (B3 S3) draw the page backdrop behind a clear
+        // bar; the others keep the opaque background.
+        final expressive =
+            theme.extension<SonusThemeTreatment>()!.expressive;
+        expect(
+          bar.backgroundColor,
+          expressive ? Colors.transparent : colors.background,
+          reason: reason,
+        );
         expect(bar.foregroundColor, colors.textPrimary, reason: reason);
       }
     }

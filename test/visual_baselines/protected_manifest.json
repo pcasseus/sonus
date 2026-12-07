@@ -40,6 +40,7 @@
         "lib/core/design/sonus_theme_definition.dart",
         "lib/core/design/sonus_theme_factory.dart",
         "lib/core/design/sonus_theme_id.dart",
+        "lib/core/design/sonus_theme_treatment.dart",
         "lib/core/design/sonus_tokens.dart",
         "lib/core/design/sonus_type_roles.dart",
         "lib/core/design/sonus_typography.dart",
@@ -107,6 +108,7 @@
         "lib/core/design/sonus_theme_definition.dart",
         "lib/core/design/sonus_theme_factory.dart",
         "lib/core/design/sonus_theme_id.dart",
+        "lib/core/design/sonus_theme_treatment.dart",
         "lib/core/design/sonus_tokens.dart",
         "lib/core/design/sonus_type_roles.dart",
         "lib/core/design/sonus_typography.dart",
@@ -168,6 +170,7 @@
         "lib/core/design/sonus_theme_definition.dart",
         "lib/core/design/sonus_theme_factory.dart",
         "lib/core/design/sonus_theme_id.dart",
+        "lib/core/design/sonus_theme_treatment.dart",
         "lib/core/design/sonus_tokens.dart",
         "lib/core/design/sonus_type_roles.dart",
         "lib/core/design/sonus_typography.dart",
@@ -220,6 +223,7 @@
         "lib/core/design/sonus_theme_definition.dart",
         "lib/core/design/sonus_theme_factory.dart",
         "lib/core/design/sonus_theme_id.dart",
+        "lib/core/design/sonus_theme_treatment.dart",
         "lib/core/design/sonus_tokens.dart",
         "lib/core/design/sonus_type_roles.dart",
         "lib/core/design/sonus_typography.dart",
@@ -248,16 +252,17 @@
     "lib/core/design/sonus_cinematic_colors.dart": "7c69a6e7eb77a5db07411d7652d4e723bed46c5c758b481d830ef2d00f2fb12b",
     "lib/core/design/sonus_contrast.dart": "29e11639a30073c9e2c5abd080f98fc9422296b8d3acd4fecd611efb61bc4079",
     "lib/core/design/sonus_count_label.dart": "742f8b57c0d5c5a85a557fa2074dcc7ce4ad9a0036017f79d24d36ad20e83595",
-    "lib/core/design/sonus_font_catalog.dart": "f8a78e4ea9473e3a437c0a66c838ce8575b1e2c9f86a7e25060d207e3701eb8a",
-    "lib/core/design/sonus_font_catalog_data.dart": "fdb1ebc06877f02e67dc0a0e5a4820d747450195065881302a19c680bc5fe605",
+    "lib/core/design/sonus_font_catalog.dart": "2e9e7c63a9b7bda0e34e0a1a992b568302e7176d54cd7bc65788fbe427d3657d",
+    "lib/core/design/sonus_font_catalog_data.dart": "2df3d87ffe62239b992938f48cfae915c668681b2e1d1a2767659d345230104a",
     "lib/core/design/sonus_reactivity.dart": "1cbfac1a33f8d057c854c682008bd42bd58ab8bfdd139650b37ec9800aa3a629",
-    "lib/core/design/sonus_theme.dart": "eee8cad69797a4e7f0c9bee3522837d5bb143d69f250b599e25eb0186afa5c24",
+    "lib/core/design/sonus_theme.dart": "8f6ffe59d1d801585072df381bca7872121b4ac6ccf36f4af8f01a7cbd45c9cd",
     "lib/core/design/sonus_theme_catalog.dart": "695f5b42e6f9f85bd234c1c4528e3baf2ee59ac7125546e706c2194b78744043",
-    "lib/core/design/sonus_theme_definition.dart": "c3434526f1c8659ab77d7aa166468c30eac48ff1b83fc96acf85b3f01e7598cf",
-    "lib/core/design/sonus_theme_factory.dart": "15a8b555be4e6f311b39a42678e324e5a4f67b65f0d25df760100f6baa696771",
+    "lib/core/design/sonus_theme_definition.dart": "ea8beb9f5ddcc6743e1e237b455334f237986a1cf10c6bcacfd23c0590cb8915",
+    "lib/core/design/sonus_theme_factory.dart": "522710b6fed2667eba50998ce6dcfcc9529db864cc02f008da725fa1cf6e6b28",
     "lib/core/design/sonus_theme_id.dart": "bcf1faa6f8c64f591aead4f22a9e4db7d11b77508e905bfa577704c14beab9d8",
+    "lib/core/design/sonus_theme_treatment.dart": "e2627c2a65439d5723d60a95c37d4d936bfdf8b6eb3df9d6a30406f7902d41a4",
     "lib/core/design/sonus_tokens.dart": "7ea664bb8f3e5c20fad2f63370da76a641ce478bf48715feffa09dd8b46e40c3",
-    "lib/core/design/sonus_type_roles.dart": "c8724c9dc60bea9cce92199d6bc458b2e997a17e6319cb67c238aa1433c71aad",
+    "lib/core/design/sonus_type_roles.dart": "3753d57d0a82cc8b44df2daede89a886b29018cadb0ebba47ac33a87c1fe36fd",
     "lib/core/design/sonus_typography.dart": "888369f2812f5d37345db96e41f79b2e639b6f2c86a9e380d841c4aaa5338315",
     "lib/core/design/widgets/playback/sonus_mini_player.dart": "6bc6e9818c1f47e714a85500202ac3095d0bf34c47667a34ed211885297cbd06",
     "lib/core/design/widgets/playback/sonus_now_playing_view.dart": "0afc10de4ceb5afe997532043d229bccdc99e9b5eecb7ecdd17888da519d8ad5",
@@ -270,7 +275,7 @@
     "lib/core/design/widgets/sonus_artwork_image.dart": "aae964e0178dcb501936db59ade888ab0529db43a7763d679d1affa0e3670e60",
     "lib/core/design/widgets/sonus_brand_mark.dart": "b29d9d56ddf0aca354ee6ba371048fcdc1ac5e7f6492070b3bf8aa07d6258ebc",
     "lib/core/design/widgets/sonus_cinematic_atmosphere_builder.dart": "6498c6b5db412a9c5a23dd1ba7129a7781413b54e1fd790c855fa4fa6f432644",
-    "lib/core/design/widgets/sonus_decorations.dart": "b0d6a08232f999a25469fee49cf0bb22acc9147ecb25848d5889b72fe302a96e",
+    "lib/core/design/widgets/sonus_decorations.dart": "5fb85e02993f9f27b9d4062123bfa087e50c1f4dd5285a9c36402daef83a0762",
     "lib/core/design/widgets/sonus_framed_artwork.dart": "736794a04b7872860fa790e8cda63079b0d77b65ce1f0cb3ef346ef457677038",
     "lib/core/design/widgets/sonus_glass_panel.dart": "a7a8ea60ba0ee9c730f516789924931a6abec60e73c1a60edf05f8c0f2138ae8",
     "lib/core/design/widgets/sonus_horizontal_rail.dart": "e63f6a7950356d84d8e32a9468d0b1c7377ce912c1d8fbc516970cbb7208325f",
@@ -286,15 +291,15 @@
     "lib/features/home/presentation/scopes/home_scope.dart": "2a132edb4959462dc6b172c31b2efdcec11211d4772ba2ad2981f11e0f8efa53",
     "lib/features/library/presentation/pages/library_page.dart": "e2046cc758fe1e72382548cc949dbae8f4aed19210d68686f8befdbc48cdcf35",
     "lib/features/library/presentation/widgets/roster/artist_roster.dart": "b6805622975d89c52a258c5b521873ed074cb7e16a820f87c20bcd2a36a9a796",
-    "lib/features/player/presentation/pages/now_playing_page.dart": "4d7805a22dea9d129df996ce14a88979fd5bd06058d86e0c28b784616c3ef6b3",
+    "lib/features/player/presentation/pages/now_playing_page.dart": "9dcb6f190d3360f100f2ec2ade2aedfc4612ac42381299e823ce4f0d36775145",
     "lib/features/settings/presentation/scopes/appearance_scope.dart": "f39d676979c07c14c3c918a4aab4b7be417b8c0d0e28532d735e5cda66bdbf04",
     "lib/features/shell/application/controllers/app_shell_controller.dart": "de59aef79c3275661e8b2775942b9d81db26a5f0105bedad0264bcbb85746dbd",
     "lib/features/shell/application/controllers/shell_home_coordination.dart": "050e8391274bc3e81ec2c2d873c56c57820254d6ecced2f7aa83169f5ac20f91",
     "lib/features/shell/domain/models/app_destination.dart": "7577c6f325de8bcc9f42d2bcf6c501b4b3c6d2be46079be7886fb61213d8a5ba",
     "lib/features/shell/presentation/pages/app_shell_page.dart": "981c18ff4f8c0a2f38282cbe7928797e800a25ba9f76be132623a423bfedc8fe",
     "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart": "8cfab0be0d1e02a5b23f07a56e76224eba76f6d6942ee43241b65ddcb10c2477",
-    "lib/features/shell/presentation/widgets/playback_host.dart": "58767d4e69fa73c2f248bf6660fa67812bbcd77e85282920396cbb7a77a805ac",
-    "lib/features/shell/presentation/widgets/shell_playback_slot.dart": "32a1edeff6d2eabea7f33fd5e2a4f5b3c6de5b18082f57f64dd781fcbde1a517",
+    "lib/features/shell/presentation/widgets/playback_host.dart": "e5eacfb9eba8832a4ff65b969943cca651481593b4fa8623da09ea605f4108c5",
+    "lib/features/shell/presentation/widgets/shell_playback_slot.dart": "dcc68ffa16def71a0e4be246dbcdb67818b3adbf55394722d4fc05d61a244392",
     "lib/features/shell/presentation/widgets/sonus_system_bars.dart": "416e6dc40e1404cd60cdee5825f6c5c42b78bc3dc7535d4cf515543b29d0dd6e"
   },
   "approvals": [
@@ -733,6 +738,73 @@
         "navigation: shared now includes lib/core/design/sonus_font_catalog_data.dart",
         "now_playing: shared now includes lib/core/design/sonus_font_catalog.dart",
         "now_playing: shared now includes lib/core/design/sonus_font_catalog_data.dart"
+      ]
+    },
+    {
+      "date": "2026-12-07",
+      "approval": "EXPR-B3-CONSOLIDATED / B3 S3 rendering engine (EXPR-B3-RENDER): backdrop, surfaces, motion safeguards drawn only for Expression themes; opaque page colour helper (same colour for historical themes); S2 files reformatted; protected pixels unchanged under the strict check",
+      "protectedChanges": {
+        "navigation": [
+          "lib/features/shell/presentation/widgets/playback_host.dart",
+          "lib/features/shell/presentation/widgets/shell_playback_slot.dart"
+        ],
+        "now_playing": [
+          "lib/features/player/presentation/pages/now_playing_page.dart"
+        ]
+      },
+      "sharedChanges": {
+        "roster": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_font_catalog_data.dart",
+          "lib/core/design/sonus_theme.dart",
+          "lib/core/design/sonus_theme_definition.dart",
+          "lib/core/design/sonus_theme_factory.dart",
+          "lib/core/design/sonus_theme_treatment.dart",
+          "lib/core/design/sonus_type_roles.dart",
+          "lib/core/design/widgets/sonus_decorations.dart",
+          "lib/features/shell/presentation/widgets/playback_host.dart",
+          "lib/features/shell/presentation/widgets/shell_playback_slot.dart"
+        ],
+        "home": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_font_catalog_data.dart",
+          "lib/core/design/sonus_theme.dart",
+          "lib/core/design/sonus_theme_definition.dart",
+          "lib/core/design/sonus_theme_factory.dart",
+          "lib/core/design/sonus_theme_treatment.dart",
+          "lib/core/design/sonus_type_roles.dart",
+          "lib/core/design/widgets/sonus_decorations.dart",
+          "lib/features/shell/presentation/widgets/playback_host.dart",
+          "lib/features/shell/presentation/widgets/shell_playback_slot.dart"
+        ],
+        "navigation": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_font_catalog_data.dart",
+          "lib/core/design/sonus_theme.dart",
+          "lib/core/design/sonus_theme_definition.dart",
+          "lib/core/design/sonus_theme_factory.dart",
+          "lib/core/design/sonus_theme_treatment.dart",
+          "lib/core/design/sonus_type_roles.dart",
+          "lib/core/design/widgets/sonus_decorations.dart"
+        ],
+        "now_playing": [
+          "lib/core/design/sonus_font_catalog.dart",
+          "lib/core/design/sonus_font_catalog_data.dart",
+          "lib/core/design/sonus_theme.dart",
+          "lib/core/design/sonus_theme_definition.dart",
+          "lib/core/design/sonus_theme_factory.dart",
+          "lib/core/design/sonus_theme_treatment.dart",
+          "lib/core/design/sonus_type_roles.dart",
+          "lib/core/design/widgets/sonus_decorations.dart",
+          "lib/features/shell/presentation/widgets/playback_host.dart",
+          "lib/features/shell/presentation/widgets/shell_playback_slot.dart"
+        ]
+      },
+      "dependencyListChanges": [
+        "roster: shared now includes lib/core/design/sonus_theme_treatment.dart",
+        "home: shared now includes lib/core/design/sonus_theme_treatment.dart",
+        "navigation: shared now includes lib/core/design/sonus_theme_treatment.dart",
+        "now_playing: shared now includes lib/core/design/sonus_theme_treatment.dart"
       ]
     }
   ]

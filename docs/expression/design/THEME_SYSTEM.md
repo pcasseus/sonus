@@ -69,6 +69,17 @@ Decisions TH-01 to TH-11 and BR-01 to BR-04 in `../DECISION_REGISTER.md`.
 - **A restored fresh installation changes on its next launch, not at restore time.** A new installation that restores a Sonus backup is reclassified as existing on its next cold start. From then on it uses Concrete & Spray as its default, unless the user chose a theme. The restore runs inside the already-open app and the backup and restore engine is not modified in B2 (B2-C4), so the switch waits for the next launch. Appearance preferences are not part of backups (TH-11, deferred).
 - **The schedule's "untouched" check** reads a 1.4 schedule that exactly equals the defaults (Daylight 7:00, Concrete & Spray 19:00) as never set up. 1.4 did not record whether a schedule had been set up.
 
+## Rendering engine (B3 S3, EXPR-B3-CONSOLIDATED)
+
+- **Who is drawn by it:** a theme that declares a surface treatment (`SonusThemeDefinition.isExpressive`, `SonusThemeTreatment.expressive`). The historical themes declare none until S6, so everything they draw is unchanged: protected screenshots and the 1,755 equivalence cases stay identical.
+- **Backdrop:** `SonusThemeBackdrop` paints the background, atmosphere, texture and lighting behind every page route. The theme's page transitions wrap each route in one (`SonusBackdropPageTransitionsBuilder`). Pages and app bars are transparent under these themes. One `RepaintBoundary`, deterministic painters, no images, no blur.
+- **Textures:** grain, halftone, scanlines, paper fibre, grid, starfield, brushed metal, tape stripes, all procedural at the theme's strength. Lighting: top glow, spotlight, vignette, neon bloom, sunset, rim light.
+- **Surfaces:** `SonusSurfaces` makes cards flat, glass (translucent, no blur), paper (soft shadow), matte, satin or metal. Used by `SonusSurfaceCard`, `SonusMetricTile` and `SonusFormSection`. Metric kickers use the Accent style.
+- **Safeguards:** High contrast, low effects and Decoration off remove the atmosphere and lighting; High contrast also makes surfaces flat and solid. Decorative motion (highlight shimmer, beat pulse, atmosphere drift) is opt-in, off under Reduce motion and low effects, at most 30 frames a second, and paused while the app is in the background.
+- **Artwork owns its pages:** Artist and Album profiles and Now Playing paint their own artwork colours over the backdrop; Now Playing (its own route) is opaque. Homecoming covers paint opaque and are unchanged.
+- **Opaque page colour:** code that must hide what is behind it uses `SonusTheme.pageBackgroundOf`, not `scaffoldBackgroundColor` (mini-player slot, system inset, cover pager fade). For the historical themes it is the same colour.
+- **Review boards:** `test/visual_lab/expression_b3/rendering_lab_test.dart` (R01 Signal on the real pages under every safeguard, R02 every texture and lighting).
+
 ## Pending
 
 - Theme names and per-theme treatments (TH-02).

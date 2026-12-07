@@ -10,6 +10,7 @@ import 'sonus_theme_treatment.dart';
 import 'sonus_tokens.dart';
 import 'sonus_type_roles.dart';
 import 'sonus_typography.dart';
+import 'widgets/sonus_theme_backdrop.dart';
 
 /// The fully resolved inputs of one rendered theme.
 ///
@@ -188,27 +189,26 @@ abstract final class SonusThemeFactory {
 
     return base.copyWith(
       textTheme: textTheme,
-      scaffoldBackgroundColor: colors.background,
+      // Expression themes draw their backdrop behind transparent pages,
+      // one per route (SonusBackdropPageTransitionsBuilder).
+      scaffoldBackgroundColor: definition.isExpressive
+          ? Colors.transparent
+          : colors.background,
       canvasColor: colors.background,
       dividerColor: colors.divider,
       focusColor: colors.focus.withValues(alpha: 0.24),
       splashFactory: spec.reduceMotion || spec.lowEffects
           ? InkRipple.splashFactory
           : base.splashFactory,
-      pageTransitionsTheme: spec.reduceMotion
-          ? const PageTransitionsTheme(
-              builders: {
-                TargetPlatform.android: _InstantPageTransitionsBuilder(),
-                TargetPlatform.iOS: _InstantPageTransitionsBuilder(),
-                TargetPlatform.windows: _InstantPageTransitionsBuilder(),
-                TargetPlatform.macOS: _InstantPageTransitionsBuilder(),
-                TargetPlatform.linux: _InstantPageTransitionsBuilder(),
-                TargetPlatform.fuchsia: _InstantPageTransitionsBuilder(),
-              },
-            )
-          : base.pageTransitionsTheme,
+      pageTransitionsTheme: _pageTransitions(
+        base.pageTransitionsTheme,
+        reduceMotion: spec.reduceMotion,
+        backdrop: definition.isExpressive,
+      ),
       appBarTheme: AppBarTheme(
-        backgroundColor: colors.background,
+        backgroundColor: definition.isExpressive
+            ? Colors.transparent
+            : colors.background,
         foregroundColor: colors.textPrimary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -295,6 +295,7 @@ abstract final class SonusThemeFactory {
         fontWeight: weights?.clamp(style.fontWeight ?? FontWeight.w400),
       );
     }
+
     final display = roles.display;
     final editorial = roles.editorial;
     final interface = roles.interface;
@@ -327,23 +328,38 @@ abstract final class SonusThemeFactory {
     final decoration = decorationFor(definition, spec);
     final texture = definition.effectiveTexture;
     final limited = spec.lowEffects;
+    final expressive = definition.isExpressive;
+    // No atmosphere under High contrast, low effects or Decoration off;
+    // High contrast also makes surfaces solid.
+    final calm =
+        spec.highContrast ||
+        limited ||
+        decoration.intensity == SonusDecorationIntensity.off;
     return SonusThemeTreatment(
       family: definition.family,
-      surface: definition.effectiveSurface,
+      surface: expressive && spec.highContrast
+          ? SonusSurfaceTreatment.flat
+          : definition.effectiveSurface,
       texture: texture,
-      textureStrength: texture == SonusTextureKind.none || !decoration.showTexture
+      textureStrength:
+          texture == SonusTextureKind.none || !decoration.showTexture
           ? 0
           : decoration.textureOpacity,
       lighting: limited || !decoration.allowGlow
           ? SonusLighting.none
           : definition.lighting,
-      atmosphere: definition.atmosphere,
+      atmosphere: calm ? null : definition.atmosphere,
       typeRoles: typeRoles,
       decorativeMotion: spec.decorativeMotion && !spec.reduceMotion && !limited
           ? definition.decorativeMotion
           : SonusDecorativeMotion.none,
-      accentStyle: accentStyleFor(textTheme, typeRoles, boldText: spec.boldText),
+      accentStyle: accentStyleFor(
+        textTheme,
+        typeRoles,
+        boldText: spec.boldText,
+      ),
       displayUppercase: definition.displayUppercase,
+      expressive: expressive,
     );
   }
 
@@ -557,6 +573,41 @@ abstract final class SonusThemeFactory {
 }
 
 /// Shows the next route immediately, for reduced motion.
+/// Page transitions: instant under Reduce motion, and for Expression themes
+/// each page wrapped in its backdrop. The historical themes keep exactly
+/// the transitions they had.
+PageTransitionsTheme _pageTransitions(
+  PageTransitionsTheme base, {
+  required bool reduceMotion,
+  required bool backdrop,
+}) {
+  const platforms = TargetPlatform.values;
+  if (!backdrop) {
+    return reduceMotion
+        ? const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.android: _InstantPageTransitionsBuilder(),
+              TargetPlatform.iOS: _InstantPageTransitionsBuilder(),
+              TargetPlatform.windows: _InstantPageTransitionsBuilder(),
+              TargetPlatform.macOS: _InstantPageTransitionsBuilder(),
+              TargetPlatform.linux: _InstantPageTransitionsBuilder(),
+              TargetPlatform.fuchsia: _InstantPageTransitionsBuilder(),
+            },
+          )
+        : base;
+  }
+  return PageTransitionsTheme(
+    builders: {
+      for (final platform in platforms)
+        platform: SonusBackdropPageTransitionsBuilder(
+          reduceMotion
+              ? const _InstantPageTransitionsBuilder()
+              : base.builders[platform] ?? const ZoomPageTransitionsBuilder(),
+        ),
+    },
+  );
+}
+
 class _InstantPageTransitionsBuilder extends PageTransitionsBuilder {
   const _InstantPageTransitionsBuilder();
 

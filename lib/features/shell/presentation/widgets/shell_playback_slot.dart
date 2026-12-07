@@ -42,7 +42,7 @@ class ShellPlaybackSlot extends StatelessWidget {
     // page background rather than the bare window.
     return Material(
       key: const ValueKey<String>('shell-playback-slot'),
-      color: Theme.of(context).scaffoldBackgroundColor,
+      color: SonusTheme.pageBackgroundOf(context),
       child: track == null
           ? const SafeArea(
               top: false,

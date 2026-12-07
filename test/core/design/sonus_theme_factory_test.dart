@@ -39,7 +39,12 @@ void main() {
       expect(theme.brightness, palette.brightness);
       expect(theme.colorScheme.primary, palette.primary);
       expect(theme.colorScheme.secondary, palette.secondary);
-      expect(theme.scaffoldBackgroundColor, palette.background);
+      // Expression themes paint the background in their page backdrop
+      // (B3 S3), behind transparent pages.
+      expect(
+        theme.scaffoldBackgroundColor,
+        definition.isExpressive ? Colors.transparent : palette.background,
+      );
       expect(theme.colorScheme.onSurface, palette.text);
       expect(
         theme.extension<SonusMetrics>()!.artworkRadius,

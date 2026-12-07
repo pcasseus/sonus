@@ -30,6 +30,9 @@ class NowPlayingPage extends StatelessWidget {
 
     return Scaffold(
       key: const ValueKey<String>('now-playing-page'),
+      // Opaque: this route draws no theme backdrop (B3 S3), and the
+      // artwork atmosphere covers it whenever a song is loaded.
+      backgroundColor: SonusTheme.pageBackgroundOf(context),
       // The artwork atmosphere runs behind a transparent app bar.
       extendBodyBehindAppBar: track != null,
       appBar: AppBar(

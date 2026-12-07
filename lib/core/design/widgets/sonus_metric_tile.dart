@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../sonus_theme.dart';
+import '../sonus_surfaces.dart';
+import '../sonus_theme_treatment.dart';
 import 'sonus_comparison_indicator.dart';
 
 /// A single statistic: a label, a large tabular value, and optionally an
@@ -43,6 +45,8 @@ class SonusMetricTile extends StatelessWidget {
           fontFeatures: const [FontFeature.tabularFigures()],
         );
 
+    final treatment = theme.extension<SonusThemeTreatment>();
+
     return Semantics(
       container: true,
       label: [
@@ -53,11 +57,13 @@ class SonusMetricTile extends StatelessWidget {
       ].join(', '),
       excludeSemantics: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: featured ? colors.raisedSurface : colors.surface,
-          border: Border.all(color: colors.divider),
-          borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
-        ),
+        decoration:
+            SonusSurfaces.decorationOf(context, raised: featured) ??
+            BoxDecoration(
+              color: featured ? colors.raisedSurface : colors.surface,
+              border: Border.all(color: colors.divider),
+              borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
+            ),
         child: Padding(
           padding: EdgeInsets.all(tokens.metrics.spaceLg),
           child: Column(
@@ -66,11 +72,16 @@ class SonusMetricTile extends StatelessWidget {
             children: [
               Text(
                 label.toUpperCase(),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.textSecondary,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.2,
-                ),
+                // Expression themes set kickers in their Accent style.
+                style: treatment != null && treatment.expressive
+                    ? treatment.accentStyle.copyWith(
+                        color: colors.textSecondary,
+                      )
+                    : theme.textTheme.labelSmall?.copyWith(
+                        color: colors.textSecondary,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.2,
+                      ),
               ),
               SizedBox(height: tokens.metrics.spaceXs),
               // Wraps at spaces ("82h 30m") rather than shrinking, so the

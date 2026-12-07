@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../sonus_theme.dart';
 import '../sonus_theme_definition.dart';
+import '../sonus_theme_treatment.dart';
 
 /// A small decorative mark in the active theme's motif, drawn under major
 /// headings and featured sections.
@@ -222,7 +223,10 @@ class SonusSurfaceTexture extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = SonusTheme.of(context);
 
-    if (!tokens.decoration.showTexture) {
+    // Expression themes draw texture in their page backdrop (B3 S3).
+    final expressive =
+        Theme.of(context).extension<SonusThemeTreatment>()?.expressive ?? false;
+    if (!tokens.decoration.showTexture || expressive) {
       return const SizedBox.shrink();
     }
 

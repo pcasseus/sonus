@@ -84,9 +84,7 @@ class SonusFontWeights {
   const SonusFontWeights.variable(this.min, this.max) : fixed = const [];
 
   /// Static files, one per weight.
-  const SonusFontWeights.fixed(this.fixed)
-    : min = 0,
-      max = 0;
+  const SonusFontWeights.fixed(this.fixed) : min = 0, max = 0;
 
   final int min;
   final int max;

@@ -48,7 +48,10 @@ class SonusTypeRoles {
   static const SonusTypeRoles none = SonusTypeRoles();
 
   bool get isEmpty =>
-      display == null && editorial == null && interface == null && accent == null;
+      display == null &&
+      editorial == null &&
+      interface == null &&
+      accent == null;
 
   String? of(SonusTypeRole role) => switch (role) {
     SonusTypeRole.display => display,
@@ -123,7 +126,11 @@ abstract final class SonusTypeRoleResolver {
       if (role == SonusTypeRole.interface && (boldText || highContrast)) {
         return null;
       }
-      for (final candidate in [entity.of(role), user.of(role), theme.of(role)]) {
+      for (final candidate in [
+        entity.of(role),
+        user.of(role),
+        theme.of(role),
+      ]) {
         if (candidate != null &&
             SonusFontAvailability.isAvailableFor(role, candidate)) {
           return candidate;

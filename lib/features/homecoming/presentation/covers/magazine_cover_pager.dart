@@ -613,7 +613,7 @@ class _Controls extends StatelessWidget {
     // reads as a dark band under the tabs while Home scrolls (device review
     // 2026-12-05, r12).
     final ink = MagazineCoverColors.ink.withValues(alpha: 0.96);
-    final background = Theme.of(context).scaffoldBackgroundColor;
+    final background = SonusTheme.pageBackgroundOf(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(

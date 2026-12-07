@@ -23,6 +23,7 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
     required this.decorativeMotion,
     this.accentStyle = const TextStyle(),
     this.displayUppercase = false,
+    this.expressive = false,
   });
 
   final SonusThemeFamily? family;
@@ -56,6 +57,11 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
   /// screen readers still hear the original case ([SonusDisplayText]).
   final bool displayUppercase;
 
+  /// Whether the theme declares an Expression treatment, so the backdrop,
+  /// surfaces and texture are drawn by the Expression painters (B3 S3).
+  /// False for themes still drawing their historical look.
+  final bool expressive;
+
   static SonusThemeTreatment of(BuildContext context) =>
       Theme.of(context).extension<SonusThemeTreatment>()!;
 
@@ -71,6 +77,7 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
     SonusDecorativeMotion? decorativeMotion,
     TextStyle? accentStyle,
     bool? displayUppercase,
+    bool? expressive,
   }) {
     return SonusThemeTreatment(
       family: family ?? this.family,
@@ -83,6 +90,7 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
       decorativeMotion: decorativeMotion ?? this.decorativeMotion,
       accentStyle: accentStyle ?? this.accentStyle,
       displayUppercase: displayUppercase ?? this.displayUppercase,
+      expressive: expressive ?? this.expressive,
     );
   }
 
@@ -109,7 +117,8 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
       other.typeRoles == typeRoles &&
       other.decorativeMotion == decorativeMotion &&
       other.accentStyle == accentStyle &&
-      other.displayUppercase == displayUppercase;
+      other.displayUppercase == displayUppercase &&
+      other.expressive == expressive;
 
   @override
   int get hashCode => Object.hash(
@@ -123,5 +132,6 @@ class SonusThemeTreatment extends ThemeExtension<SonusThemeTreatment> {
     decorativeMotion,
     accentStyle,
     displayUppercase,
+    expressive,
   );
 }

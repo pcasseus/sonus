@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../sonus_theme.dart';
+import '../sonus_surfaces.dart';
 
 /// A plain Sonus surface: the theme's surface colour, card radius and a
 /// hairline divider border. A semantics container, like a Material card.
@@ -22,6 +23,12 @@ class SonusSurfaceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = SonusTheme.of(context);
     final colors = tokens.colors;
+    final treated = SonusSurfaces.wrap(
+      context,
+      raised: raised,
+      child: Padding(padding: padding, child: child),
+    );
+    if (treated != null) return Semantics(container: true, child: treated);
 
     return Semantics(
       container: true,

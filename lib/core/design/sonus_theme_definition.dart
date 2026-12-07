@@ -130,7 +130,12 @@ enum SonusLighting {
 
 /// Optional decorative motion. Opt-in, and always off under Reduce motion
 /// and low-effects mode (TH-08).
-enum SonusDecorativeMotion { none, highlightShimmer, beatPulse, atmosphereDrift }
+enum SonusDecorativeMotion {
+  none,
+  highlightShimmer,
+  beatPulse,
+  atmosphereDrift,
+}
 
 /// Two colours a theme's background atmosphere is built from. Never used
 /// on artwork-owned surfaces (TH-09).
@@ -249,6 +254,11 @@ class SonusThemeDefinition {
       (surfaceStyle == SonusSurfaceStyle.glass
           ? SonusSurfaceTreatment.glass
           : SonusSurfaceTreatment.flat);
+
+  /// Whether this theme declares an Expression treatment (an explicit
+  /// surface treatment). Such themes are drawn by the Expression painters;
+  /// the others keep their historical look (B3 S3).
+  bool get isExpressive => surfaceTreatment != null;
 
   SonusTextureKind get effectiveTexture =>
       texture ?? (hasTexture ? SonusTextureKind.grain : SonusTextureKind.none);

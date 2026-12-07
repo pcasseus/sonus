@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/design/sonus_theme.dart';
 import '../../../player/presentation/controllers/playback_state_controller.dart';
 import '../../../player/presentation/pages/now_playing_page.dart';
 import 'shell_playback_slot.dart';
@@ -115,7 +116,7 @@ class _HostLayout extends StatelessWidget {
               )
             : ColoredBox(
                 key: const ValueKey<String>('playback-host-system-inset'),
-                color: Theme.of(context).scaffoldBackgroundColor,
+                color: SonusTheme.pageBackgroundOf(context),
                 child: SizedBox(height: systemBottom, width: double.infinity),
               );
 
