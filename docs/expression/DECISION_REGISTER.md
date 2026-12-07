@@ -122,6 +122,16 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B2-N3 | Broader backup and cloud sync of the new appearance preferences is deferred until the contracts are reviewed | APPROVED |
 | B2-N4 | The 1.3× dock text cap stays unresolved and does not affect B2 | PENDING |
 
+## Checkpoint B2: closure review (2026-12-07)
+
+| ID | Decision | Status |
+|---|---|---|
+| B2-C1 | B2 provisionally accepted. The `EXPR-B2-ENGINE` approval is extended to the two new engine files added to the fingerprints (`sonus_brand.dart`, `sonus_type_roles.dart`). It does not authorize changes to protected reference images. | APPROVED |
+| B2-C2 | Fix the initial theme flash: resolve preferences before the first themed frame, with the smallest practical change, preserving startup recovery, database initialization, account state and theme selection | APPROVED (done: preload in `main()`; no protected file changed) |
+| B2-C3 | First-time scheduling initializes both day and night from the active theme; existing user-defined schedules are not modified | APPROVED (done) |
+| B2-C4 | Restored-installation reclassification happening on the next launch is a **known limitation**; the backup and restore engine is not modified in B2 | APPROVED |
+| B2-C5 | Sonus Signal keeps its provisional radius, heading font and treatment; no further cosmetic change without a dedicated visual review | APPROVED |
+
 ## Standing rules
 
 - No push, merge, pull request, deployment, phone installation or cloud change without the owner's authorization. Silence is not authorization.

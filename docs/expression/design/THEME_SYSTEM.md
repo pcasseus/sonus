@@ -61,6 +61,13 @@ Decisions TH-01 to TH-11 and BR-01 to BR-04 in `../DECISION_REGISTER.md`.
 
   Only a fresh installation defaults to Sonus Signal. A fresh installation that is later restored from a backup becomes existing. A missing or unreadable marker always reads as existing. The appearance store moves only the default: a stored choice always wins, and nothing is written until the user changes a setting.
 - **Preferences** stay at version 1, with two optional keys, `decorativeMotion` and `roleFonts`. A document with no Expression choices is byte-for-byte what 1.4 writes.
+- **First frame:** `main()` preloads the appearance controller before `runApp`, waiting at most 2 seconds, so the app opens in the right theme with no default-theme flash.
+- **Scheduling:** the first time scheduled themes are turned on, while the schedule still has its untouched defaults, both day and night start from the active theme. A schedule the user has set up is never rewritten. The optional key `schedule.configured` marks this.
+
+### Known limitations (B2)
+
+- **A restored fresh installation changes on its next launch, not at restore time.** A new installation that restores a Sonus backup is reclassified as existing on its next cold start. From then on it uses Concrete & Spray as its default, unless the user chose a theme. The restore runs inside the already-open app and the backup and restore engine is not modified in B2 (B2-C4), so the switch waits for the next launch. Appearance preferences are not part of backups (TH-11, deferred).
+- **The schedule's "untouched" check** reads a 1.4 schedule that exactly equals the defaults (Daylight 7:00, Concrete & Spray 19:00) as never set up. 1.4 did not record whether a schedule had been set up.
 
 ## Pending
 
