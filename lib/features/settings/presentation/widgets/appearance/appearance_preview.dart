@@ -3,10 +3,24 @@ import 'package:flutter/material.dart';
 import '../../../../../core/design/sonus_theme.dart';
 import '../../../../../core/design/widgets/sonus_artwork_frame.dart';
 import '../../../../../core/design/widgets/sonus_decorations.dart';
+import '../../../../../core/design/widgets/sonus_display_text.dart';
+import '../../../../../core/design/widgets/sonus_metric_tile.dart';
+import '../../../../../core/design/widgets/sonus_surface_card.dart';
+import '../../../../../core/design/widgets/sonus_theme_backdrop.dart';
 
-enum AppearancePreviewKind { home, nowPlaying }
+enum AppearancePreviewKind {
+  home('Home'),
+  nowPlaying('Now Playing'),
+  chart('Sonus 100'),
+  insights('Insights');
 
-/// A live sample of Home or Now Playing in the active appearance.
+  const AppearancePreviewKind(this.label);
+  final String label;
+}
+
+/// A live sample of Home, Now Playing, Sonus 100 or Insights in the
+/// surrounding theme (the gallery's preview wraps it in the theme being
+/// previewed). Expression themes draw their backdrop behind it.
 ///
 /// It uses placeholder labels rather than library data, never touches
 /// playback, and its controls only move the sample itself.
@@ -27,24 +41,24 @@ class _AppearancePreviewState extends State<AppearancePreview> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SegmentedButton<AppearancePreviewKind>(
-          key: const ValueKey<String>('appearance-preview-toggle'),
-          segments: const [
-            ButtonSegment(
-              value: AppearancePreviewKind.home,
-              label: Text('Home'),
-              icon: Icon(Icons.home_outlined),
-            ),
-            ButtonSegment(
-              value: AppearancePreviewKind.nowPlaying,
-              label: Text('Now Playing'),
-              icon: Icon(Icons.play_circle_outline_rounded),
-            ),
-          ],
-          selected: {_kind},
-          onSelectionChanged: (selection) {
-            setState(() => _kind = selection.single);
-          },
+        // Chips wrap, so four samples fit at 320 dp with 2.0× text.
+        Semantics(
+          container: true,
+          label: 'Preview',
+          child: Wrap(
+            key: const ValueKey<String>('appearance-preview-toggle'),
+            spacing: tokens.metrics.spaceSm,
+            runSpacing: tokens.metrics.spaceSm,
+            children: [
+              for (final kind in AppearancePreviewKind.values)
+                ChoiceChip(
+                  key: ValueKey<String>('appearance-preview-kind-${kind.name}'),
+                  label: Text(kind.label),
+                  selected: _kind == kind,
+                  onSelected: (_) => setState(() => _kind = kind),
+                ),
+            ],
+          ),
         ),
         SizedBox(height: tokens.metrics.spaceMd),
         DecoratedBox(
@@ -54,12 +68,20 @@ class _AppearancePreviewState extends State<AppearancePreview> {
             borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
             border: Border.all(color: tokens.colors.divider),
           ),
-          child: Padding(
-            padding: EdgeInsets.all(tokens.metrics.spaceLg),
-            child: switch (_kind) {
-              AppearancePreviewKind.home => const _HomePreview(),
-              AppearancePreviewKind.nowPlaying => const _NowPlayingPreview(),
-            },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
+            child: SonusThemeBackdrop(
+              child: Padding(
+                padding: EdgeInsets.all(tokens.metrics.spaceLg),
+                child: switch (_kind) {
+                  AppearancePreviewKind.home => const _HomePreview(),
+                  AppearancePreviewKind.nowPlaying =>
+                    const _NowPlayingPreview(),
+                  AppearancePreviewKind.chart => const _ChartPreview(),
+                  AppearancePreviewKind.insights => const _InsightsPreview(),
+                },
+              ),
+            ),
           ),
         ),
       ],
@@ -93,6 +115,127 @@ class _HomePreview extends StatelessWidget {
             Expanded(child: _PreviewCard(rank: 2, title: 'Another song')),
           ],
         ),
+      ],
+    );
+  }
+}
+
+class _ChartPreview extends StatelessWidget {
+  const _ChartPreview();
+
+  static const _rows = [
+    (1, 'Sample song', 'Sample artist', 1),
+    (2, 'Another song', 'Sample artist', -1),
+    (3, 'Third song', 'Another artist', 0),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final colors = tokens.colors;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Column(
+      key: const ValueKey<String>('appearance-preview-chart'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SonusDisplayText(
+          'Hot 100',
+          style: tokens.text.pageTitle.copyWith(color: colors.textPrimary),
+        ),
+        SizedBox(height: tokens.metrics.spaceMd),
+        for (final (rank, title, artist, move) in _rows) ...[
+          SonusSurfaceCard(
+            padding: EdgeInsets.all(tokens.metrics.spaceSm),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 36,
+                  child: Text(
+                    '$rank',
+                    style: tokens.text.chartRank.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SonusArtworkFrame(
+                  size: 40,
+                  child: SonusArtworkPlaceholder(iconSize: 18),
+                ),
+                SizedBox(width: tokens.metrics.spaceSm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleSmall?.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  switch (move) {
+                    > 0 => Icons.arrow_upward_rounded,
+                    < 0 => Icons.arrow_downward_rounded,
+                    _ => Icons.remove_rounded,
+                  },
+                  size: 18,
+                  semanticLabel: switch (move) {
+                    > 0 => 'Up',
+                    < 0 => 'Down',
+                    _ => 'No change',
+                  },
+                  color: switch (move) {
+                    > 0 => colors.chartUp,
+                    < 0 => colors.chartDown,
+                    _ => colors.textSecondary,
+                  },
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: tokens.metrics.spaceSm),
+        ],
+      ],
+    );
+  }
+}
+
+class _InsightsPreview extends StatelessWidget {
+  const _InsightsPreview();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final spacing = tokens.metrics.spaceSm;
+
+    return Column(
+      key: const ValueKey<String>('appearance-preview-insights'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SonusSectionHeading(title: 'This month'),
+        SizedBox(height: tokens.metrics.spaceMd),
+        const SonusMetricTile(
+          label: 'Streams',
+          value: '1,204',
+          previousLabel: 'Last month: 1,096',
+          featured: true,
+        ),
+        SizedBox(height: spacing),
+        const SonusMetricTile(label: 'Hours listened', value: '61'),
       ],
     );
   }

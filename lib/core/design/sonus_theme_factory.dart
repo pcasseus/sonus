@@ -53,18 +53,24 @@ class SonusAppearanceSpec {
   /// The user's global font per role (TY-02); empty keeps theme defaults.
   final SonusTypeRoles roleFonts;
 
-  SonusAppearanceSpec copyWith({SonusThemeId? themeId}) {
+  /// The gallery's preview stages a theme with its customisation (B3 S5).
+  SonusAppearanceSpec copyWith({
+    SonusThemeId? themeId,
+    SonusDecorationIntensity? decoration,
+    bool? decorativeMotion,
+    SonusTypeRoles? roleFonts,
+  }) {
     return SonusAppearanceSpec(
       themeId: themeId ?? this.themeId,
       typography: typography,
-      decoration: decoration,
+      decoration: decoration ?? this.decoration,
       highContrast: highContrast,
       reduceMotion: reduceMotion,
       lowEffects: lowEffects,
       reactivity: reactivity,
       boldText: boldText,
-      decorativeMotion: decorativeMotion,
-      roleFonts: roleFonts,
+      decorativeMotion: decorativeMotion ?? this.decorativeMotion,
+      roleFonts: roleFonts ?? this.roleFonts,
     );
   }
 

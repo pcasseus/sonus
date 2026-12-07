@@ -258,7 +258,7 @@
     "lib/core/design/sonus_theme.dart": "8f6ffe59d1d801585072df381bca7872121b4ac6ccf36f4af8f01a7cbd45c9cd",
     "lib/core/design/sonus_theme_catalog.dart": "58d8c6558e35034e45f5ef96ead67f2bb5f72097400179f6752361fdd33d4814",
     "lib/core/design/sonus_theme_definition.dart": "ea8beb9f5ddcc6743e1e237b455334f237986a1cf10c6bcacfd23c0590cb8915",
-    "lib/core/design/sonus_theme_factory.dart": "522710b6fed2667eba50998ce6dcfcc9529db864cc02f008da725fa1cf6e6b28",
+    "lib/core/design/sonus_theme_factory.dart": "9a11884dfeec7af4008ff179e817bab3f05ae8ca6c642c3959385911ef8cd518",
     "lib/core/design/sonus_theme_id.dart": "f46ede09b312ac345513bc42b3eef7a88fb14c9f592d0157be3d25149077d550",
     "lib/core/design/sonus_theme_treatment.dart": "e2627c2a65439d5723d60a95c37d4d936bfdf8b6eb3df9d6a30406f7902d41a4",
     "lib/core/design/sonus_tokens.dart": "7ea664bb8f3e5c20fad2f63370da76a641ce478bf48715feffa09dd8b46e40c3",
@@ -831,6 +831,26 @@
           "lib/core/design/sonus_font_catalog.dart",
           "lib/core/design/sonus_theme_catalog.dart",
           "lib/core/design/sonus_theme_id.dart"
+        ]
+      },
+      "dependencyListChanges": []
+    },
+    {
+      "date": "2026-12-07",
+      "approval": "EXPR-B3-CONSOLIDATED S5: additive SonusAppearanceSpec.copyWith parameters only; protected suites 447 pass, strict pixel check unchanged, no golden re-recorded",
+      "protectedChanges": {},
+      "sharedChanges": {
+        "roster": [
+          "lib/core/design/sonus_theme_factory.dart"
+        ],
+        "home": [
+          "lib/core/design/sonus_theme_factory.dart"
+        ],
+        "navigation": [
+          "lib/core/design/sonus_theme_factory.dart"
+        ],
+        "now_playing": [
+          "lib/core/design/sonus_theme_factory.dart"
         ]
       },
       "dependencyListChanges": []

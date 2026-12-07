@@ -140,7 +140,12 @@ class AppearancePreferences {
     this.boldText = false,
     this.decorativeMotion = false,
     this.roleFonts = SonusTypeRoles.none,
+    this.favouriteThemes = const [],
+    this.recentThemes = const [],
   });
+
+  /// How many recently used themes are remembered.
+  static const int recentLimit = 12;
 
   /// Still 1: App Update 1.5 adds only optional fields, so 1.4 keeps
   /// reading these documents (it ignores keys it does not know).
@@ -176,6 +181,47 @@ class AppearancePreferences {
   /// version 1: absent means every role follows the theme.
   final SonusTypeRoles roleFonts;
 
+  /// Favourite themes, as storage keys in the order they were added (B3
+  /// S5). Optional within version 1: absent means none. Keys this version
+  /// does not know (a theme from a newer Sonus) are kept, never dropped,
+  /// and simply not shown.
+  final List<String> favouriteThemes;
+
+  /// Recently applied themes, newest first, as storage keys (B3 S5), at
+  /// most [recentLimit]. Unknown keys are kept like [favouriteThemes].
+  final List<String> recentThemes;
+
+  /// The favourites this version can show, in order.
+  List<SonusThemeId> get favourites => _known(favouriteThemes);
+
+  /// The recently used themes this version can show, newest first.
+  List<SonusThemeId> get recents => _known(recentThemes);
+
+  bool isFavourite(SonusThemeId id) => favouriteThemes.contains(id.storageKey);
+
+  /// [id] added to the favourites, or removed if it is one.
+  AppearancePreferences toggledFavourite(SonusThemeId id) => copyWith(
+    favouriteThemes: isFavourite(id)
+        ? [
+            for (final key in favouriteThemes)
+              if (key != id.storageKey) key,
+          ]
+        : [...favouriteThemes, id.storageKey],
+  );
+
+  /// [id] moved to the front of the recently used themes.
+  AppearancePreferences withRecent(SonusThemeId id) => copyWith(
+    recentThemes: [
+      id.storageKey,
+      for (final key in recentThemes)
+        if (key != id.storageKey) key,
+    ].take(recentLimit).toList(),
+  );
+
+  static List<SonusThemeId> _known(List<String> keys) => [
+    for (final key in keys) ?SonusThemeId.fromStorageKey(key),
+  ];
+
   /// [followThemeReactivity] clears [reactivity] back to the theme default.
   AppearancePreferences copyWith({
     SonusThemeId? theme,
@@ -189,6 +235,8 @@ class AppearancePreferences {
     bool? boldText,
     bool? decorativeMotion,
     SonusTypeRoles? roleFonts,
+    List<String>? favouriteThemes,
+    List<String>? recentThemes,
   }) {
     return AppearancePreferences(
       theme: theme ?? this.theme,
@@ -201,6 +249,8 @@ class AppearancePreferences {
       boldText: boldText ?? this.boldText,
       decorativeMotion: decorativeMotion ?? this.decorativeMotion,
       roleFonts: roleFonts ?? this.roleFonts,
+      favouriteThemes: favouriteThemes ?? this.favouriteThemes,
+      recentThemes: recentThemes ?? this.recentThemes,
     );
   }
 
@@ -218,6 +268,8 @@ class AppearancePreferences {
     // what 1.4 wrote.
     if (decorativeMotion) 'decorativeMotion': true,
     if (!roleFonts.isEmpty) 'roleFonts': roleFonts.toJson(),
+    if (favouriteThemes.isNotEmpty) 'favouriteThemes': favouriteThemes,
+    if (recentThemes.isNotEmpty) 'recentThemes': recentThemes,
   };
 
   /// Reads [json] field by field. A missing or invalid field falls back to
@@ -231,7 +283,6 @@ class AppearancePreferences {
     List<String> issues, {
     AppearancePreferences defaults = const AppearancePreferences(),
   }) {
-
     T field<T>(String name, T? parsed, T fallback) {
       if (parsed == null) {
         issues.add('preferences.$name');
@@ -277,7 +328,38 @@ class AppearancePreferences {
       boldText: _boldText(json, issues),
       decorativeMotion: _decorativeMotion(json, issues),
       roleFonts: _roleFonts(json, issues),
+      favouriteThemes: _themeKeys(json, 'favouriteThemes', issues),
+      recentThemes: _themeKeys(
+        json,
+        'recentThemes',
+        issues,
+      ).take(recentLimit).toList(),
     );
+  }
+
+  /// An optional list of theme storage keys: absent means none (not an
+  /// issue). Items that are not non-empty strings are reported and
+  /// dropped; every string is kept, known or not, without duplicates.
+  static List<String> _themeKeys(
+    Map<String, Object?> json,
+    String name,
+    List<String> issues,
+  ) {
+    if (!json.containsKey(name)) return const [];
+    final raw = json[name];
+    if (raw is! List<Object?>) {
+      issues.add('preferences.$name');
+      return const [];
+    }
+    final keys = <String>[];
+    for (final item in raw) {
+      if (item is! String || item.trim().isEmpty) {
+        issues.add('preferences.$name.item');
+        continue;
+      }
+      if (!keys.contains(item)) keys.add(item);
+    }
+    return List.unmodifiable(keys);
   }
 
   /// The optional decorative-motion field: absent means off (not an
@@ -397,7 +479,9 @@ class AppearancePreferences {
       other.reactivity == reactivity &&
       other.boldText == boldText &&
       other.decorativeMotion == decorativeMotion &&
-      other.roleFonts == roleFonts;
+      other.roleFonts == roleFonts &&
+      listEquals(other.favouriteThemes, favouriteThemes) &&
+      listEquals(other.recentThemes, recentThemes);
 
   @override
   int get hashCode => Object.hash(
@@ -411,6 +495,8 @@ class AppearancePreferences {
     boldText,
     decorativeMotion,
     roleFonts,
+    Object.hashAll(favouriteThemes),
+    Object.hashAll(recentThemes),
   );
 }
 

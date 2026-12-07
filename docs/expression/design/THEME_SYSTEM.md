@@ -98,6 +98,29 @@ Four themes join Sonus Signal, appended after it with permanent keys (B3-D3). Va
 - **Preferences:** a 1.4 or B2 build reading one of these keys falls back to its install default (unknown key); nothing else changes.
 - **Review boards:** `test/visual_lab/expression_b3/launch_themes_lab_test.dart` (L01 five real destinations in real faces; L02 2.0× text, High contrast, low effects, Bold text). The same file checks all five destinations at 360 dp with 2.0× text in every new theme.
 
+## Appearance gallery (B3 S5, EXPR-B3-CONSOLIDATED)
+
+- **Gallery:** the theme grid in Appearance becomes a gallery.
+  - Search by name, family, mood (identity words), look (surface, texture, lighting, decoration, motion) or font. Each tile says why it matched ("Family: Electric & Pop", "Font: Anton"); a name match needs no note.
+  - Family filters scroll on one line, so long names never clip at 2.0× text.
+  - Favourites and Recently used appear as shortcut rows while not searching.
+  - Tiles show the theme's palette, still backdrop (expressive themes; motion never runs in a tile), display face, motif mark and name. Selection is marked by a check as well as the border.
+- **Preview before applying:** a tile opens the theme's preview page. The preview is drawn under a local `Theme`, so the app keeps its appearance until **Apply**.
+  - Four samples: Home, Now Playing, Sonus 100, Insights.
+  - Customise: a font per role, decoration, decorative motion, and **Reset to theme**. Everything is staged until Apply.
+  - **Apply** commits the theme and its customisation in one save, adds the theme to Recently used, and keeps the existing schedule-override behaviour.
+  - **Cancel** changes nothing. Back with staged changes asks before discarding, so a choice is never silently dropped.
+  - A failed save is reported by a snack bar on return, as well as the page's banner.
+- **Font picker:** bundled families only, nothing is downloaded. Interface offers text-safe faces only (TY-08). Each family's name is drawn in its own face at a size it reads at (text 18, display 22, showpiece 28 sp). Search and category filters. Under Bold text or High contrast it explains that interface text stays on the system font.
+- **Accessibility:** decorative motion is disabled, with the reason, under Reduce motion and Low effects. Tiles follow High contrast. Every control has a label, and the gallery and preview are keyboard reachable through to Apply. The gallery, preview and picker lay out at 320 dp with 1.0× and 2.0× text.
+- **Preferences:** `favouriteThemes` and `recentThemes` are optional version-1 keys (at most 12 recents), written only when non-empty.
+  - Absent, the document is byte-for-byte what 1.4 and B2 write.
+  - Unknown theme keys from a newer Sonus are kept and written back.
+  - Malformed items are reported and dropped one by one; the rest of the document still reads.
+  - Older builds ignore both keys. No storage migration.
+- **Schedule:** the day and night pickers still list every theme.
+- **Review board:** `test/visual_lab/expression_b3/gallery_lab_test.dart` (G01: gallery, search, preview, samples, customise, font picker at 1.0× and 2.0×).
+
 ## Pending
 
 - Theme names and per-theme treatments (TH-02).

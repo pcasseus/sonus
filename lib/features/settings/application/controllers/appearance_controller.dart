@@ -73,6 +73,9 @@ class AppearanceController extends ChangeNotifier {
   /// The most recent save failure, until a later save succeeds.
   Object? get saveError => _saveError;
 
+  /// Completes when every save started so far has finished (or failed).
+  Future<void> get pendingSave => _pendingSave;
+
   bool get overrideActive => _resolved.phase == AppearancePhase.override;
 
   SonusAppearanceSpec get spec => SonusAppearanceSpec(
@@ -199,6 +202,40 @@ class AppearanceController extends ChangeNotifier {
     return _apply(preferences: true);
   }
 
+  /// Applies a theme chosen in the gallery's preview together with its
+  /// customisation, as one change and one save (B3 S5): Apply commits
+  /// once; Cancel calls nothing, so nothing changes. The theme joins the
+  /// recently used themes. With scheduling on, the theme overrides the
+  /// schedule until the next transition, as [selectTheme] does.
+  Future<void> applyThemeChoice({
+    required SonusThemeId theme,
+    required SonusTypeRoles roleFonts,
+    required SonusDecorationIntensity decoration,
+    required bool decorativeMotion,
+  }) {
+    _preferences = _preferences
+        .copyWith(
+          roleFonts: roleFonts,
+          decoration: decoration,
+          decorativeMotion: decorativeMotion,
+        )
+        .withRecent(theme);
+    if (_preferences.schedule.enabled) {
+      _device = _device.copyWith(
+        scheduleOverride: () => AppearanceOverride(theme: theme, setAt: _now()),
+      );
+      return _apply(preferences: true, device: true);
+    }
+    _preferences = _preferences.copyWith(theme: theme);
+    return _apply(preferences: true);
+  }
+
+  /// Adds [theme] to the favourites, or removes it.
+  Future<void> toggleFavourite(SonusThemeId theme) {
+    _preferences = _preferences.toggledFavourite(theme);
+    return _apply(preferences: true);
+  }
+
   /// Returns to the scheduled theme before the next transition.
   Future<void> clearOverride() {
     if (_device.scheduleOverride == null) {
@@ -290,7 +327,10 @@ class AppearanceController extends ChangeNotifier {
         next.enabled &&
         next.copyWith(enabled: false) == previous;
     if (firstEnable) {
-      next = next.copyWith(dayTheme: _resolved.theme, nightTheme: _resolved.theme);
+      next = next.copyWith(
+        dayTheme: _resolved.theme,
+        nightTheme: _resolved.theme,
+      );
     }
     next = next.copyWith(configured: true);
 
