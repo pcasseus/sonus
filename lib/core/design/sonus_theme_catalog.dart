@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
 
+import 'sonus_brand.dart';
 import 'sonus_theme_definition.dart';
 import 'sonus_theme_id.dart';
+import 'sonus_type_roles.dart';
 
-/// The nine Sonus themes.
+/// The Sonus themes: the nine historical themes and Sonus Signal.
+///
+/// App Update 1.5 Expression: the nine historical themes are scheduled for
+/// modernization in a later checkpoint (TH-04); until then their palettes,
+/// motifs and metrics must stay exactly as they are (checked by
+/// `sonus_theme_equivalence_test.dart`). Their storage keys are permanent.
 ///
 /// Sonus is a black-based app: every theme's page background is black or a
 /// near-black tinted with its identity, and the personality comes from
@@ -50,6 +57,7 @@ abstract final class SonusThemeCatalog {
       artworkRadius: 10,
       hasTexture: true,
       motionCurve: Curves.easeOutCubic,
+      family: SonusThemeFamily.street,
     ),
     SonusThemeId.kickflip: SonusThemeDefinition(
       id: SonusThemeId.kickflip,
@@ -76,6 +84,7 @@ abstract final class SonusThemeCatalog {
       artworkRadius: 6,
       hasTexture: true,
       motionCurve: Curves.easeOutBack,
+      family: SonusThemeFamily.street,
     ),
     SonusThemeId.afterHours: SonusThemeDefinition(
       id: SonusThemeId.afterHours,
@@ -102,6 +111,7 @@ abstract final class SonusThemeCatalog {
       artworkRadius: 12,
       hasTexture: false,
       motionCurve: Curves.easeInOutCubic,
+      family: SonusThemeFamily.atmospheric,
     ),
     SonusThemeId.y2kReplay: SonusThemeDefinition(
       id: SonusThemeId.y2kReplay,
@@ -128,6 +138,7 @@ abstract final class SonusThemeCatalog {
       artworkRadius: 14,
       hasTexture: false,
       motionCurve: Curves.easeOutQuart,
+      family: SonusThemeFamily.retro,
     ),
     SonusThemeId.neonMixtape: SonusThemeDefinition(
       id: SonusThemeId.neonMixtape,
@@ -154,6 +165,7 @@ abstract final class SonusThemeCatalog {
       artworkRadius: 8,
       hasTexture: false,
       motionCurve: Curves.easeOutExpo,
+      family: SonusThemeFamily.electric,
     ),
     SonusThemeId.haze2017: SonusThemeDefinition(
       id: SonusThemeId.haze2017,
@@ -180,6 +192,7 @@ abstract final class SonusThemeCatalog {
       artworkRadius: 16,
       hasTexture: false,
       motionCurve: Curves.easeInOutSine,
+      family: SonusThemeFamily.atmospheric,
     ),
     SonusThemeId.monochrome: SonusThemeDefinition(
       id: SonusThemeId.monochrome,
@@ -207,6 +220,7 @@ abstract final class SonusThemeCatalog {
       artworkRadius: 2,
       hasTexture: false,
       motionCurve: Curves.linear,
+      family: SonusThemeFamily.minimal,
     ),
     SonusThemeId.daylight: SonusThemeDefinition(
       id: SonusThemeId.daylight,
@@ -234,6 +248,7 @@ abstract final class SonusThemeCatalog {
       artworkRadius: 6,
       hasTexture: false,
       motionCurve: Curves.easeOutCubic,
+      family: SonusThemeFamily.editorial,
     ),
     SonusThemeId.evergreen: SonusThemeDefinition(
       id: SonusThemeId.evergreen,
@@ -262,6 +277,46 @@ abstract final class SonusThemeCatalog {
       artworkRadius: 12,
       hasTexture: false,
       motionCurve: Curves.easeInOutCubic,
+      family: SonusThemeFamily.atmospheric,
+    ),
+    // App Update 1.5 Expression: the core identity (palette Direction A,
+    // BR-01). Fraunces for Display and Editorial (already bundled), the
+    // platform face for Interface; no ornament beyond one signal stroke.
+    SonusThemeId.sonusSignal: SonusThemeDefinition(
+      id: SonusThemeId.sonusSignal,
+      identity: 'The Sonus signature: electric blue, rose and clean charcoal.',
+      palette: SonusPalette(
+        brightness: Brightness.dark,
+        background: SonusBrand.signalBackground,
+        surface: SonusBrand.signalSurface,
+        raisedSurface: SonusBrand.signalRaised,
+        neutral: SonusBrand.signalNeutral,
+        primary: SonusBrand.signalBlue,
+        secondary: SonusBrand.signalRose,
+        tertiary: SonusBrand.signalTertiary,
+        text: SonusBrand.signalText,
+        secondaryText: SonusBrand.signalSecondaryText,
+        divider: SonusBrand.signalDivider,
+        error: Color(0xFFFF6B6B),
+        chartUp: _up,
+        chartDown: _down,
+      ),
+      motif: SonusMotif.signal,
+      progressStyle: SonusProgressStyle.minimalLinear,
+      cardRadius: 16,
+      artworkRadius: 12,
+      hasTexture: false,
+      motionCurve: Curves.easeOutCubic,
+      controlRadius: 14,
+      family: SonusThemeFamily.minimal,
+      surfaceTreatment: SonusSurfaceTreatment.glass,
+      texture: SonusTextureKind.none,
+      lighting: SonusLighting.topGlow,
+      atmosphere: SonusAtmosphere(
+        primary: Color(0xFF1C2C52),
+        secondary: Color(0xFF3A1E33),
+      ),
+      typeRoles: SonusTypeRoles(display: 'Fraunces', editorial: 'Fraunces'),
     ),
   };
 }

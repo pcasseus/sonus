@@ -5,7 +5,9 @@ import 'sonus_reactivity.dart';
 import 'sonus_theme_catalog.dart';
 import 'sonus_theme_definition.dart';
 import 'sonus_theme_id.dart';
+import 'sonus_theme_treatment.dart';
 import 'sonus_tokens.dart';
+import 'sonus_type_roles.dart';
 import 'sonus_typography.dart';
 
 /// The fully resolved inputs of one rendered theme.
@@ -23,6 +25,8 @@ class SonusAppearanceSpec {
     this.lowEffects = false,
     this.reactivity,
     this.boldText = false,
+    this.decorativeMotion = false,
+    this.roleFonts = SonusTypeRoles.none,
   });
 
   final SonusThemeId themeId;
@@ -40,6 +44,13 @@ class SonusAppearanceSpec {
   /// text). Typography only: never changes colours or decoration.
   final bool boldText;
 
+  /// The user opted in to the theme's decorative motion (App Update 1.5,
+  /// TH-08). Still off under Reduce motion and low effects.
+  final bool decorativeMotion;
+
+  /// The user's global font per role (TY-02); empty keeps theme defaults.
+  final SonusTypeRoles roleFonts;
+
   SonusAppearanceSpec copyWith({SonusThemeId? themeId}) {
     return SonusAppearanceSpec(
       themeId: themeId ?? this.themeId,
@@ -50,6 +61,8 @@ class SonusAppearanceSpec {
       lowEffects: lowEffects,
       reactivity: reactivity,
       boldText: boldText,
+      decorativeMotion: decorativeMotion,
+      roleFonts: roleFonts,
     );
   }
 
@@ -63,7 +76,9 @@ class SonusAppearanceSpec {
         other.reduceMotion == reduceMotion &&
         other.lowEffects == lowEffects &&
         other.reactivity == reactivity &&
-        other.boldText == boldText;
+        other.boldText == boldText &&
+        other.decorativeMotion == decorativeMotion &&
+        other.roleFonts == roleFonts;
   }
 
   @override
@@ -76,6 +91,8 @@ class SonusAppearanceSpec {
     lowEffects,
     reactivity,
     boldText,
+    decorativeMotion,
+    roleFonts,
   );
 }
 
@@ -108,9 +125,16 @@ abstract final class SonusThemeFactory {
       spec.typography,
       colors.textPrimary,
     );
-    final textTheme = spec.boldText
+    final emboldened = spec.boldText
         ? SonusTypography.embolden(presetTextTheme)
         : presetTextTheme;
+    final typeRoles = SonusTypeRoleResolver.resolve(
+      theme: definition.typeRoles,
+      user: spec.roleFonts,
+      boldText: spec.boldText,
+      highContrast: spec.highContrast,
+    );
+    final textTheme = _applyTypeRoles(emboldened, typeRoles);
 
     // Tab labels and two Sonus styles set their own weights; Bold text
     // raises them by the same step so the hierarchy holds.
@@ -225,7 +249,66 @@ abstract final class SonusThemeFactory {
         metrics,
         decorationFor(definition, spec),
         SonusMotion(reduced: spec.reduceMotion, curve: definition.motionCurve),
+        treatmentFor(definition, spec, typeRoles),
       ],
+    );
+  }
+
+  /// The font family of each role applied over the preset's text theme:
+  /// Display to display and large headline styles, Editorial to the small
+  /// headline and large title, Interface to every other text style. Roles
+  /// without a family leave their styles exactly as the preset made them,
+  /// so the historical themes (no roles) are unchanged.
+  static TextTheme _applyTypeRoles(TextTheme theme, SonusTypeRoles roles) {
+    if (roles.isEmpty) return theme;
+    TextStyle? family(TextStyle? style, String? name) =>
+        name == null ? style : style?.copyWith(fontFamily: name);
+    final display = roles.display;
+    final editorial = roles.editorial;
+    final interface = roles.interface;
+    return theme.copyWith(
+      displayLarge: family(theme.displayLarge, display),
+      displayMedium: family(theme.displayMedium, display),
+      displaySmall: family(theme.displaySmall, display),
+      headlineLarge: family(theme.headlineLarge, display),
+      headlineMedium: family(theme.headlineMedium, display),
+      headlineSmall: family(theme.headlineSmall, editorial),
+      titleLarge: family(theme.titleLarge, editorial),
+      titleMedium: family(theme.titleMedium, interface),
+      titleSmall: family(theme.titleSmall, interface),
+      bodyLarge: family(theme.bodyLarge, interface),
+      bodyMedium: family(theme.bodyMedium, interface),
+      bodySmall: family(theme.bodySmall, interface),
+      labelLarge: family(theme.labelLarge, interface),
+      labelMedium: family(theme.labelMedium, interface),
+      labelSmall: family(theme.labelSmall, interface),
+    );
+  }
+
+  /// The Expression token groups of [definition] under [spec].
+  static SonusThemeTreatment treatmentFor(
+    SonusThemeDefinition definition,
+    SonusAppearanceSpec spec,
+    SonusTypeRoles typeRoles,
+  ) {
+    final decoration = decorationFor(definition, spec);
+    final texture = definition.effectiveTexture;
+    final limited = spec.lowEffects;
+    return SonusThemeTreatment(
+      family: definition.family,
+      surface: definition.effectiveSurface,
+      texture: texture,
+      textureStrength: texture == SonusTextureKind.none || !decoration.showTexture
+          ? 0
+          : decoration.textureOpacity,
+      lighting: limited || !decoration.allowGlow
+          ? SonusLighting.none
+          : definition.lighting,
+      atmosphere: definition.atmosphere,
+      typeRoles: typeRoles,
+      decorativeMotion: spec.decorativeMotion && !spec.reduceMotion && !limited
+          ? definition.decorativeMotion
+          : SonusDecorativeMotion.none,
     );
   }
 

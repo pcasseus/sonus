@@ -192,6 +192,13 @@ class SonusMotifPainter extends CustomPainter {
           path.lineTo(x, h * 0.5 + math.sin(x / w * math.pi * 2) * h * 0.3);
         }
         canvas.drawPath(path, stroke(main, h * 0.24));
+      case SonusMotif.signal:
+        // One clean stroke in the brand blue: no ornament.
+        canvas.drawLine(
+          Offset(h * 0.2, h * 0.5),
+          Offset(w * 0.4, h * 0.5),
+          stroke(main, h * 0.22),
+        );
     }
   }
 

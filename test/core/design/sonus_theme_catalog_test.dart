@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_contrast.dart';
 import 'package:sonus_next/core/design/sonus_theme_catalog.dart';
+import 'package:sonus_next/core/design/sonus_theme_definition.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
@@ -25,6 +26,9 @@ void main() {
         'monochrome',
         'daylight',
         'evergreen',
+        // App Update 1.5 Expression: new themes are appended; the nine
+        // historical keys above are permanent.
+        'sonus_signal',
       ]);
 
       for (final id in SonusThemeId.values) {
@@ -49,6 +53,60 @@ void main() {
       expect(palette.text, const Color(0xFFEDE9DF));
       expect(palette.secondaryText, const Color(0xFFADB2BA));
       expect(palette.divider, const Color(0xFF3B4048));
+    });
+
+    test('Sonus Signal is the new-install theme; existing installs keep '
+        'Concrete & Spray as the fallback', () {
+      expect(SonusThemeId.newInstallTheme, SonusThemeId.sonusSignal);
+      expect(SonusThemeId.defaultTheme, SonusThemeId.concreteSpray);
+      expect(SonusThemeId.sonusSignal.label, 'Sonus Signal');
+    });
+
+    test('Sonus Signal uses the approved Direction A palette', () {
+      final definition = SonusThemeCatalog.of(SonusThemeId.sonusSignal);
+      final palette = definition.palette;
+
+      expect(palette.background, const Color(0xFF111318));
+      expect(palette.surface, const Color(0xFF1A1D24));
+      expect(palette.raisedSurface, const Color(0xFF242833));
+      expect(palette.text, const Color(0xFFF2EFE8));
+      expect(palette.secondaryText, const Color(0xFFA9AFBC));
+      expect(palette.divider, const Color(0xFF2C313C));
+      expect(palette.primary, const Color(0xFF4D8DFF));
+      expect(palette.secondary, const Color(0xFFFF5C98));
+      expect(definition.motif, SonusMotif.signal);
+      expect(definition.family, SonusThemeFamily.minimal);
+    });
+
+    test('every theme is placed in a family', () {
+      for (final definition in SonusThemeCatalog.all) {
+        expect(definition.family, isNotNull, reason: definition.id.label);
+      }
+      // Street & Culture holds the two themes that defined it.
+      expect(SonusThemeCatalog.of(SonusThemeId.concreteSpray).family,
+          SonusThemeFamily.street);
+      expect(SonusThemeCatalog.of(SonusThemeId.kickflip).family,
+          SonusThemeFamily.street);
+    });
+
+    test('the historical themes keep their pre-1.5 treatment defaults', () {
+      // B2-D0: new token groups default to what the themes already did.
+      for (final key in const [
+        'concrete_spray', 'kickflip', 'after_hours', 'y2k_replay',
+        'neon_mixtape', 'haze_2017', 'monochrome', 'daylight', 'evergreen',
+      ]) {
+        final d = SonusThemeCatalog.of(SonusThemeId.fromStorageKey(key)!);
+        expect(d.lighting, SonusLighting.none, reason: key);
+        expect(d.atmosphere, isNull, reason: key);
+        expect(d.typeRoles.isEmpty, isTrue, reason: key);
+        expect(d.decorativeMotion, SonusDecorativeMotion.none, reason: key);
+        expect(d.effectiveSurface, SonusSurfaceTreatment.glass, reason: key);
+        expect(
+          d.effectiveTexture,
+          d.hasTexture ? SonusTextureKind.grain : SonusTextureKind.none,
+          reason: key,
+        );
+      }
     });
 
     test('every theme is black-based', () {

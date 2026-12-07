@@ -1,4 +1,9 @@
-/// The nine Sonus visual themes.
+/// The Sonus visual themes.
+///
+/// The first nine are the historical themes; their keys are permanent and
+/// users' choices keep pointing at them even when their designs are
+/// modernized (App Update 1.5 Expression, TH-04). New themes are added at
+/// the end.
 ///
 /// [storageKey] is the persisted identity of a theme. It must never change
 /// once released, because saved preferences, and later backups and cloud
@@ -12,14 +17,25 @@ enum SonusThemeId {
   haze2017('haze_2017', '2017 Haze'),
   monochrome('monochrome', 'Monochrome'),
   daylight('daylight', 'Daylight'),
-  evergreen('evergreen', 'Evergreen');
+  evergreen('evergreen', 'Evergreen'),
+
+  /// The Sonus core identity (App Update 1.5 Expression, BR-01).
+  sonusSignal('sonus_signal', 'Sonus Signal');
 
   const SonusThemeId(this.storageKey, this.label);
 
   final String storageKey;
   final String label;
 
+  /// The theme used when a stored value is missing or unreadable, and for
+  /// installations that existed before App Update 1.5. Unchanged, so no
+  /// existing user's theme moves.
   static const SonusThemeId defaultTheme = concreteSpray;
+
+  /// The theme a brand-new installation starts with (TH-07). Chosen once,
+  /// from the persisted install marker; never applied to an existing
+  /// installation.
+  static const SonusThemeId newInstallTheme = sonusSignal;
 
   /// The theme stored under [key], or null for an unknown or missing key.
   static SonusThemeId? fromStorageKey(Object? key) {
