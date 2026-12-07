@@ -70,7 +70,7 @@ const _setups = [
   ),
 ];
 
-Future<Map<CoverArt, String>> _paint(WidgetTester tester) async {
+Future<Map<CoverArt, String>> paintHomecomingArt(WidgetTester tester) async {
   final dir = Directory.systemTemp.createTempSync('homecoming_page_art_');
   final paths = <CoverArt, String>{};
   await tester.runAsync(() async {
@@ -88,7 +88,7 @@ Future<Map<CoverArt, String>> _paint(WidgetTester tester) async {
   return paths;
 }
 
-HomePageSources _sources(Map<CoverArt, String> art) {
+HomePageSources homecomingArtSources(Map<CoverArt, String> art) {
   final kinds = [
     CoverArt.songNeon,
     CoverArt.albumCharcoal,
@@ -150,7 +150,7 @@ HomePageSources _sources(Map<CoverArt, String> art) {
     );
 }
 
-Future<void> _decode(ImageProvider provider) {
+Future<void> decodeHomecomingImage(ImageProvider provider) {
   final done = Completer<void>();
   final stream = provider.resolve(ImageConfiguration.empty);
   late final ImageStreamListener listener;
@@ -169,7 +169,7 @@ Future<void> _decode(ImageProvider provider) {
 }
 
 /// Lets file images decode in real time, then delivers them.
-Future<void> _settleImages(WidgetTester tester) async {
+Future<void> settleHomecomingImages(WidgetTester tester) async {
   for (var i = 0; i < 4; i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 120)),
@@ -194,18 +194,18 @@ void main() {
 
   for (final setup in _setups) {
     testWidgets('the page, screen by screen: ${setup.label}', (tester) async {
-      art = await _paint(tester);
+      art = await paintHomecomingArt(tester);
       await tester.runAsync(() async {
         for (final path in art.values) {
           for (final visible in const [0.45, 1.0]) {
             await insights.analyse(path, visibleWidth: visible);
           }
-          await _decode(
+          await decodeHomecomingImage(
             MagazineCoverView.artworkProviderFor(path, setup.size, setup.ratio),
           );
         }
       });
-      final controller = _sources(art).controller();
+      final controller = homecomingArtSources(art).controller();
       addTearDown(controller.dispose);
       await controller.load();
 
@@ -222,7 +222,7 @@ void main() {
         // Full Hot 100 is drawn.
         shell: AppShellController()..attachNavigator((_) {}),
       );
-      await _settleImages(tester);
+      await settleHomecomingImages(tester);
 
       final position = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
@@ -244,7 +244,7 @@ void main() {
           (position.pixels + step).clamp(0, position.maxScrollExtent),
         );
         await tester.pump();
-        await _settleImages(tester);
+        await settleHomecomingImages(tester);
       }
       expect(screens.length, greaterThan(2));
       await tester.pumpWidget(const SizedBox());
@@ -294,16 +294,16 @@ void main() {
     // (device review 2026-12-05).
     const size = Size(384, 572);
     const ratio = 2.8125;
-    art = await _paint(tester);
+    art = await paintHomecomingArt(tester);
     await tester.runAsync(() async {
       for (final path in art.values) {
         for (final visible in const [0.45, 1.0]) {
           await insights.analyse(path, visibleWidth: visible);
         }
-        await _decode(MagazineCoverView.artworkProviderFor(path, size, ratio));
+        await decodeHomecomingImage(MagazineCoverView.artworkProviderFor(path, size, ratio));
       }
     });
-    final controller = _sources(art).controller();
+    final controller = homecomingArtSources(art).controller();
     addTearDown(controller.dispose);
     await controller.load();
 
@@ -325,7 +325,7 @@ void main() {
           coverHeightRule: rule,
           shell: AppShellController()..attachNavigator((_) {}),
         );
-        await _settleImages(tester);
+        await settleHomecomingImages(tester);
         if (page > 0) {
           tester
               .state<MagazineCoverPagerState>(find.byType(MagazineCoverPager))
@@ -333,7 +333,7 @@ void main() {
           for (var i = 0; i < 12; i++) {
             await tester.pump(const Duration(milliseconds: 100));
           }
-          await _settleImages(tester);
+          await settleHomecomingImages(tester);
         }
         expect(tester.takeException(), isNull, reason: '$label $page');
         final cover = tester.getSize(find.byType(MagazineCoverPager)).height;
@@ -369,16 +369,16 @@ void main() {
     const size = Size(384, 572);
     const ratio = 2.8125;
     const stage = String.fromEnvironment('SONUS_LAB_STAGE', defaultValue: '');
-    art = await _paint(tester);
+    art = await paintHomecomingArt(tester);
     await tester.runAsync(() async {
       for (final path in art.values) {
         for (final visible in const [0.45, 1.0]) {
           await insights.analyse(path, visibleWidth: visible);
         }
-        await _decode(MagazineCoverView.artworkProviderFor(path, size, ratio));
+        await decodeHomecomingImage(MagazineCoverView.artworkProviderFor(path, size, ratio));
       }
     });
-    final controller = _sources(art).controller();
+    final controller = homecomingArtSources(art).controller();
     addTearDown(controller.dispose);
     await controller.load();
     final cells = <BoardCell>[];
@@ -398,14 +398,14 @@ void main() {
           captureKey: _captureKey,
           shell: AppShellController()..attachNavigator((_) {}),
         );
-        await _settleImages(tester);
+        await settleHomecomingImages(tester);
         final cover = tester.getSize(find.byType(MagazineCoverPager)).height;
         tester
             .state<ScrollableState>(find.byType(Scrollable).first)
             .position
             .jumpTo(cover - left);
         await tester.pump();
-        await _settleImages(tester);
+        await settleHomecomingImages(tester);
         expect(tester.takeException(), isNull);
         final boundary = tester.renderObject<RenderRepaintBoundary>(
           find.byKey(_captureKey),

@@ -210,11 +210,12 @@ LibraryAlbum _album(String title) => LibraryAlbum(
   dateAdded: DateTime.utc(2026, 9, 1),
 );
 
-Future<ChartsController> _pump(
+Future<ChartsController> pumpChartStudio(
   WidgetTester tester, {
   SonusAppearanceSpec spec = const SonusAppearanceSpec(),
   LabDevice device = LabDevice.s26,
   Size? surface,
+  ThemeData? theme,
 }) async {
   setDevice(tester, size: surface ?? device.size, ratio: device.ratio);
   final art = LabArtworkFiles.ensure();
@@ -247,7 +248,7 @@ Future<ChartsController> _pump(
         child: MaterialApp(
           key: UniqueKey(),
           debugShowCheckedModeBanner: false,
-          theme: labTheme(spec),
+          theme: theme ?? labTheme(spec),
           themeAnimationDuration: Duration.zero,
           builder: (context, child) => RepaintBoundary(
             key: labCaptureKey,
@@ -327,7 +328,7 @@ void main() {
       testWidgets('collapsed and expanded without overflow: ${device.name}', (
         tester,
       ) async {
-        await _pump(tester, device: device);
+        await pumpChartStudio(tester, device: device);
         await _scrollToRows(tester);
         expect(tester.takeException(), isNull);
         await _expand(tester, 'songs_1');
@@ -338,7 +339,7 @@ void main() {
     }
     for (final MapEntry(key: name, value: spec) in _accessibility.entries) {
       testWidgets('expanded without overflow: $name', (tester) async {
-        await _pump(tester, spec: spec);
+        await pumpChartStudio(tester, spec: spec);
         await _scrollToRows(tester);
         await _expand(tester, 'songs_1');
         expect(tester.takeException(), isNull);
@@ -355,7 +356,7 @@ void main() {
         Future<ui.Image> shot() async =>
             (await captureLab(tester, pixelRatio: 2)).$2;
 
-        await _pump(tester);
+        await pumpChartStudio(tester);
         await _scrollToRows(tester);
         final collapsed = await shot();
         await _expand(tester, 'songs_1');
@@ -363,12 +364,12 @@ void main() {
         await _expand(tester, 'songs_4');
         final fourth = await shot();
 
-        await _pump(tester, device: LabDevice.small.withText(1.3));
+        await pumpChartStudio(tester, device: LabDevice.small.withText(1.3));
         await _scrollToRows(tester);
         await _expand(tester, 'songs_1');
         final small = await shot();
 
-        await _pump(tester, spec: _accessibility['High contrast']!);
+        await pumpChartStudio(tester, spec: _accessibility['High contrast']!);
         await _scrollToRows(tester);
         await _expand(tester, 'songs_1');
         final contrast = await shot();
