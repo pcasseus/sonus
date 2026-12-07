@@ -359,6 +359,7 @@ class ConceptDock extends StatelessWidget {
     required this.onSelect,
     required this.playing,
     this.tucked = false,
+    this.flush = false,
   });
 
   final BrandTokens tokens;
@@ -367,6 +368,10 @@ class ConceptDock extends StatelessWidget {
   final NavEntry selected;
   final ValueChanged<NavEntry> onSelect;
   final bool playing;
+
+  /// Docked flat to the bottom edge without the floating margins: the
+  /// Library, whose protected roster needs the height (B1 refinement).
+  final bool flush;
 
   /// Scrolled down: the navigation row has slid away; only the
   /// mini-player stays (nothing at all when nothing is playing). Scrolling
@@ -377,9 +382,10 @@ class ConceptDock extends StatelessWidget {
 
   /// Height the dock covers above the system navigation area: content
   /// must pad its scroll end by this much.
-  static double reserve(DockStyle style, bool playing, {bool tucked = false}) {
+  static double reserve(DockStyle style, bool playing,
+      {bool tucked = false, bool flush = false}) {
     if (tucked) return playing ? margin * 2 + ConceptMiniPlayer.height : 0;
-    return margin * 2 +
+    return (flush ? 0 : margin * 2) +
         ConceptNavBar.rowHeight +
         (playing ? ConceptMiniPlayer.height + (style == DockStyle.stacked ? 8 : 1) : 0);
   }
@@ -391,7 +397,7 @@ class ConceptDock extends StatelessWidget {
           ? Padding(
               key: const ValueKey<String>('concept-dock'),
               padding: const EdgeInsets.all(margin),
-              child: ConceptMiniPlayer(tokens: tokens, fonts: fonts),
+              child: ConceptMiniPlayer(key: const ValueKey<String>('concept-mini-player'), tokens: tokens, fonts: fonts),
             )
           : const SizedBox.shrink(key: ValueKey<String>('concept-dock'));
     }
@@ -412,7 +418,7 @@ class ConceptDock extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ConceptMiniPlayer(tokens: tokens, fonts: fonts, flat: true),
+            ConceptMiniPlayer(key: const ValueKey<String>('concept-mini-player'), tokens: tokens, fonts: fonts, flat: true),
             Container(height: 1, color: tokens.text.withValues(alpha: 0.07)),
             nav,
           ],
@@ -424,7 +430,7 @@ class ConceptDock extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: ConceptMiniPlayer(tokens: tokens, fonts: fonts),
+            child: ConceptMiniPlayer(key: const ValueKey<String>('concept-mini-player'), tokens: tokens, fonts: fonts),
           ),
           const SizedBox(height: 8),
           nav,
@@ -433,7 +439,7 @@ class ConceptDock extends StatelessWidget {
     }
     return Padding(
       key: const ValueKey<String>('concept-dock'),
-      padding: const EdgeInsets.all(margin),
+      padding: EdgeInsets.all(flush ? 0 : margin),
       child: dock,
     );
   }

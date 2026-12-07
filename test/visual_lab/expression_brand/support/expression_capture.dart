@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../support/device_layout.dart';
 import '../../support/lab_board.dart';
 import 'brand_proposal.dart';
+import 'typography_catalog.dart';
 
 const String labOut = String.fromEnvironment('SONUS_LAB_OUT');
 
@@ -116,7 +117,7 @@ String contrastTable(BrandTokens tokens) {
 /// name. Returns false when [labFonts] is unset or a file is missing.
 Future<bool> loadSpecimenFonts() async {
   if (labFonts.isEmpty) return false;
-  for (final font in FontShortlist.all) {
+  for (final font in FontCatalog.all) {
     if (font.bundled) continue;
     final loader = FontLoader(font.labFamily);
     for (final name in font.files) {
