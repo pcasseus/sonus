@@ -242,7 +242,7 @@
     "lib/core/design/sonus_count_label.dart": "742f8b57c0d5c5a85a557fa2074dcc7ce4ad9a0036017f79d24d36ad20e83595",
     "lib/core/design/sonus_reactivity.dart": "1cbfac1a33f8d057c854c682008bd42bd58ab8bfdd139650b37ec9800aa3a629",
     "lib/core/design/sonus_theme.dart": "eee8cad69797a4e7f0c9bee3522837d5bb143d69f250b599e25eb0186afa5c24",
-    "lib/core/design/sonus_theme_catalog.dart": "11aab18b6da026b75626ab0f8d17dbfa9a0c7e7a2e76f6177430712aed916d92",
+    "lib/core/design/sonus_theme_catalog.dart": "695f5b42e6f9f85bd234c1c4528e3baf2ee59ac7125546e706c2194b78744043",
     "lib/core/design/sonus_theme_definition.dart": "cbe59269cf6daabad850e3f4834715cde898e7068a728bbc3e848094a488bfea",
     "lib/core/design/sonus_theme_factory.dart": "ba1c6b24906f38411fcf76e77b1d9c73da77dd4873b05797639f4674b941702e",
     "lib/core/design/sonus_theme_id.dart": "bcf1faa6f8c64f591aead4f22a9e4db7d11b77508e905bfa577704c14beab9d8",
@@ -659,6 +659,26 @@
         "navigation: shared now includes lib/core/design/sonus_type_roles.dart",
         "now_playing: shared now includes lib/core/design/sonus_type_roles.dart"
       ]
+    },
+    {
+      "date": "2026-12-07",
+      "approval": "EXPR-B3-SIGNAL (B3 S1 Signal: atmosphere 16233F/111318, control radius 12; Signal is in no protected golden, pixels unchanged)",
+      "protectedChanges": {},
+      "sharedChanges": {
+        "roster": [
+          "lib/core/design/sonus_theme_catalog.dart"
+        ],
+        "home": [
+          "lib/core/design/sonus_theme_catalog.dart"
+        ],
+        "navigation": [
+          "lib/core/design/sonus_theme_catalog.dart"
+        ],
+        "now_playing": [
+          "lib/core/design/sonus_theme_catalog.dart"
+        ]
+      },
+      "dependencyListChanges": []
     }
   ]
 }

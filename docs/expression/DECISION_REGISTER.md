@@ -140,7 +140,19 @@ Newest entries are last within each section. Working proposals, renders and meas
 |---|---|---|
 | B3-P1 | B3 covers: the final Sonus Signal review; the expanded theme system and initial launch themes; the 60-family typography architecture with a realistic bundled and optional font strategy; a redesigned Appearance gallery; the Homecoming editorial colours as a separately validated slice | APPROVED (assignment) |
 | B3-P2 | Planning only: no production source changes, no protected baseline changes, no push or merge. The plan and decision list are delivered before implementation. | APPROVED |
-| B3-D0…D13 | The plan's decisions (slices, font delivery, theme keys, Signal reconciliation, gallery, deferrals, approvals) | PENDING |
+| B3-D0 | Seven-slice structure | APPROVED |
+| B3-D1/D2 | Unmodified launch font files (F-A); the 31 launch families bundled; the full 60-family catalog retained as the long-term target | APPROVED |
+| B3-D3 | New theme names and keys: Newsprint Night `newsprint_night`, Voltage `voltage`, Dusk `dusk`, Tape Deck `tape_deck` | APPROVED |
+| B3-D4 | Signal (EXPR-B3-SIGNAL): atmosphere `#16233F` into `#111318`, top glow kept, control radius 12, Display and Editorial Fraunces, Interface and Accent the readable interface face (no Bebas Neue); brand colours and Waveform S unchanged | APPROVED |
+| B3-D5/D6 | Readable Interface restriction; accessible upper-case display (original case kept for screen readers) | APPROVED |
+| B3-D7 | Redesigned Appearance gallery (search, families, live preview, Apply/Cancel/Reset, role fonts, favourites, recents) | APPROVED |
+| B3-D8 | Typography architecture must support future per-artist and per-album overrides; their persistence and editing UI stay deferred (no migration) | APPROVED |
+| B3-D9 | Appearance preferences device-only in B3; backup and sync reserved for a later review | APPROVED |
+| B3-D10 | Protected baselines: capture, render, diff, separate intended changes from regressions; re-record only changes covered by the authorization, documented; any change to the Library roster's core presentation stops for review | APPROVED (EXPR-B3-CONSOLIDATED) |
+| B3-D11 | Historical Homecoming covers are not silently recoloured; archived issues keep their treatment and wording | APPROVED (replaces the plan's recommendation) |
+| B3-D12 | Release-APK size measurement, not installed | APPROVED |
+| B3-D13 | Phone QA after rendering lands, in a separately authorised session | APPROVED (deferred) |
+| B3-C0 | **EXPR-B3-CONSOLIDATED**: S1–S7 implemented as one milestone with scoped commits per slice, without stopping between slices except for data risk, out-of-scope roster change, a material spec conflict, a new paid/external dependency or licensing problem, or an unresolvable regression. No migrations; listening, charts, sync, backup schema, identifiers and playback untouched. | APPROVED |
 
 ## Standing rules
 

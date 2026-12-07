@@ -78,6 +78,26 @@ void main() {
       expect(definition.family, SonusThemeFamily.minimal);
     });
 
+    test('Sonus Signal keeps the S1 decisions (EXPR-B3-SIGNAL)', () {
+      final definition = SonusThemeCatalog.of(SonusThemeId.sonusSignal);
+      // A single navy field fading into the charcoal background.
+      expect(
+        definition.atmosphere,
+        const SonusAtmosphere(
+          primary: Color(0xFF16233F),
+          secondary: Color(0xFF111318),
+        ),
+      );
+      expect(definition.atmosphere!.secondary, definition.palette.background);
+      expect(definition.lighting, SonusLighting.topGlow);
+      expect(definition.controlRadius, 12);
+      expect(definition.typeRoles.display, 'Fraunces');
+      expect(definition.typeRoles.editorial, 'Fraunces');
+      // Interface and Accent stay on the readable platform face.
+      expect(definition.typeRoles.interface, isNull);
+      expect(definition.typeRoles.accent, isNull);
+    });
+
     test('every theme is placed in a family', () {
       for (final definition in SonusThemeCatalog.all) {
         expect(definition.family, isNotNull, reason: definition.id.label);

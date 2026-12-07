@@ -33,15 +33,15 @@ void main() {
     }
   });
 
-  test('Sonus Signal: Ambient, 14 radius, glass', () {
+  test('Sonus Signal: Ambient, 12 radius, glass (EXPR-B3-SIGNAL)', () {
     final definition = SonusThemeCatalog.of(SonusThemeId.sonusSignal);
     expect(definition.reactivityDefault, SonusReactivityMode.ambient);
-    expect(definition.controlRadius, 14);
+    expect(definition.controlRadius, 12);
     expect(definition.surfaceStyle, SonusSurfaceStyle.glass);
     final theme = SonusThemeFactory.build(
       const SonusAppearanceSpec(themeId: SonusThemeId.sonusSignal),
     );
-    expect(theme.extension<SonusMetrics>()!.controlRadius, 14);
+    expect(theme.extension<SonusMetrics>()!.controlRadius, 12);
   });
 
   test('the user\'s choice overrides the theme default', () {
