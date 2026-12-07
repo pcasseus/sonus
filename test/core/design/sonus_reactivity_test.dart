@@ -12,8 +12,13 @@ SonusDecorationTokens tokens(SonusAppearanceSpec spec) =>
     SonusThemeFactory.build(spec).extension<SonusDecorationTokens>()!;
 
 void main() {
-  test('every theme keeps today\'s behaviour: Ambient, 12 radius, glass', () {
-    for (final id in SonusThemeId.values) {
+  test('every historical theme keeps today\'s behaviour: Ambient, 12 '
+      'radius, glass', () {
+    // The nine themes that existed before App Update 1.5 (the first nine
+    // ids); new themes are pinned by their own tests below.
+    final historical = SonusThemeId.values.take(9).toList();
+    expect(historical.last, SonusThemeId.evergreen);
+    for (final id in historical) {
       final definition = SonusThemeCatalog.of(id);
       expect(definition.reactivityDefault, SonusReactivityMode.ambient);
       expect(definition.controlRadius, 12);
@@ -26,6 +31,17 @@ void main() {
         SonusReactivityMode.ambient,
       );
     }
+  });
+
+  test('Sonus Signal: Ambient, 14 radius, glass', () {
+    final definition = SonusThemeCatalog.of(SonusThemeId.sonusSignal);
+    expect(definition.reactivityDefault, SonusReactivityMode.ambient);
+    expect(definition.controlRadius, 14);
+    expect(definition.surfaceStyle, SonusSurfaceStyle.glass);
+    final theme = SonusThemeFactory.build(
+      const SonusAppearanceSpec(themeId: SonusThemeId.sonusSignal),
+    );
+    expect(theme.extension<SonusMetrics>()!.controlRadius, 14);
   });
 
   test('the user\'s choice overrides the theme default', () {

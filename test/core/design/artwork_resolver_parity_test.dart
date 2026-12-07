@@ -31,8 +31,13 @@ const artworks = <SonusArtworkColors?>[
   SonusArtworkColors(accent: Color(0xFF101010), container: Color(0xFF050505)),
 ];
 
+/// The themes whose resolver output was recorded before the shared engine:
+/// the nine historical themes, the first nine ids. Themes added later
+/// (App Update 1.5: Sonus Signal) have no earlier output to match.
+final _recordedThemes = SonusThemeId.values.take(9).toList();
+
 List<SonusAppearanceSpec> specs() => [
-  for (final themeId in SonusThemeId.values)
+  for (final themeId in _recordedThemes)
     for (final decoration in SonusDecorationIntensity.values)
       SonusAppearanceSpec(themeId: themeId, decoration: decoration),
   const SonusAppearanceSpec(highContrast: true),
@@ -200,6 +205,13 @@ const expected = <String, String>{
 };
 
 void main() {
+  test('the recorded themes are the nine historical themes', () {
+    expect(_recordedThemes.map((id) => id.storageKey), [
+      'concrete_spray', 'kickflip', 'after_hours', 'y2k_replay',
+      'neon_mixtape', 'haze_2017', 'monochrome', 'daylight', 'evergreen',
+    ]);
+  });
+
   test('resolver outputs are unchanged by the shared engine', () {
     final actual = fingerprints();
     if (recording) {

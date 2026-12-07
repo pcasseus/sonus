@@ -329,7 +329,11 @@ void main() {
     }
     // Every 1.4 preference survives: each storage key continues as a theme.
     final legacy = {for (final s in all) if (s.legacyKey != null) s.legacyKey!: s.name};
-    for (final id in SonusThemeId.values) {
+    // The 1.4 keys are the first nine ids; later themes (Sonus Signal)
+    // are new, not continuations.
+    final keys14 = SonusThemeId.values.take(9).toList();
+    expect(keys14.last, SonusThemeId.evergreen);
+    for (final id in keys14) {
       expect(legacy, contains(id.storageKey), reason: id.storageKey);
     }
 
