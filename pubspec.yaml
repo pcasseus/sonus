@@ -82,6 +82,19 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # App Update 1.4 Homecoming: the magazine cover display font (user decision
+  # 2026-12-04). Unmodified Fraunces variable files under the SIL OFL 1.1;
+  # provenance and checksums in assets/fonts/fraunces/SOURCE.md.
+  fonts:
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/fraunces/Fraunces-VF.ttf
+        - asset: assets/fonts/fraunces/Fraunces-Italic-VF.ttf
+          style: italic
+
+  assets:
+    - assets/fonts/fraunces/OFL.txt
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

@@ -430,6 +430,40 @@ void main() {
       'corrected_at': '2026-11-20T00:00:00.000Z',
     });
 
+    // App Update 1.4: a finalized Sonus Cover Archive issue, every column
+    // set, and an unpublished week. Snapshots: no foreign keys.
+    await db.insert(DatabaseTables.magazineCoverIssues, {
+      'week_start': '2026-11-30',
+      'week_end': '2026-12-06',
+      'status': 'published',
+      'issue_number': 1,
+      'unpublished_reason': null,
+      'artist_id': 'artist-at-finalization',
+      'artist_name': 'Original Artist',
+      'artwork_path': '/data/user/0/sonus/artwork/artist.jpg',
+      'headline_id': 'AR-001',
+      'headline': 'Front and center',
+      'streams': 14,
+      'listening_ms': 7380000,
+      'is_outright_leader': 1,
+      'top_song_id': singleSongId,
+      'top_song_title': 'Original Title',
+      'top_song_streams': 9,
+      'chart_week_start_utc': '2026-11-29T05:00:00.000Z',
+      'chart_week_end_utc': '2026-12-06T05:00:00.000Z',
+      'chart_song_id': singleSongId,
+      'chart_song_title': 'Original Title',
+      'chart_rank': 4,
+      'finalized_at_utc': '2026-12-07T09:00:00.000Z',
+    });
+    await db.insert(DatabaseTables.magazineCoverIssues, {
+      'week_start': '2026-12-07',
+      'week_end': '2026-12-13',
+      'status': 'unpublished',
+      'unpublished_reason': 'belowThreshold',
+      'finalized_at_utc': '2026-12-14T09:00:00.000Z',
+    });
+
     // Step 5: soundtrack collaborators and user edits.
     await db.insert(DatabaseTables.albumReleaseClassifications, {
       'album_id': soundtrack,
@@ -723,6 +757,19 @@ void main() {
         )).single['song_id'],
         ids['single'],
       );
+
+      // The Cover Archive's issues come back exactly as finalized.
+      expect(
+        await dbB.query(
+          DatabaseTables.magazineCoverIssues,
+          orderBy: 'week_start',
+        ),
+        await dbA.query(
+          DatabaseTables.magazineCoverIssues,
+          orderBy: 'week_start',
+        ),
+      );
+      expect(await dbB.query(DatabaseTables.magazineCoverIssues), hasLength(2));
 
       // The named disc comes back on its edition and disc.
       final discLabels = await dbB.query(DatabaseTables.albumEditionDiscLabels);

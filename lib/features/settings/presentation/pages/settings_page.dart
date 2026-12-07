@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_page_header.dart';
 import '../../../account/application/controllers/account_controller.dart';
+import '../../../homecoming/presentation/pages/home_settings_page.dart';
 import '../../../player/application/controllers/playback_preferences_controller.dart';
 import '../../../recovery/application/controllers/backup_restore_controller.dart';
 import '../../../recovery/presentation/pages/backup_restore_page.dart';
@@ -54,6 +55,7 @@ class SettingsPage extends StatelessWidget {
             title: 'Experience',
             children: [
               const _AppearanceTile(),
+              const _HomeTile(),
               const _AccessibilityTile(),
               const _PlaybackTile(),
             ],
@@ -316,4 +318,14 @@ class _BackupRestoreTile extends StatelessWidget {
       onTap: () => pushSettingsPage(context, const BackupRestorePage()),
     );
   }
+}
+
+/// Settings › Experience › Home (App Update 1.4): the Home experience and
+/// Home customization.
+class _HomeTile extends StatelessWidget {
+  const _HomeTile();
+
+  @override
+  Widget build(BuildContext context) =>
+      HomeSettingsTile(page: () => const HomeSettingsPage());
 }

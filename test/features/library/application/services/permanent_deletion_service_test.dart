@@ -839,6 +839,55 @@ void main() {
     expect([for (final r in left) r['song_id']], ['echo']);
   });
 
+  // App Update 1.4: Sonus Cover Archive issues of a deleted artist, or
+  // citing a deleted song, go in the same step; every other issue stays,
+  // unchanged.
+  test('Cover Archive issues of a deleted artist or citing a deleted song '
+      'go; others stay', () async {
+    await seedWorld();
+    Future<void> issue(
+      String week,
+      int number,
+      String artist, {
+      String? topSong,
+      String? chartSong,
+    }) => db.insert(DatabaseTables.magazineCoverIssues, {
+      'week_start': week,
+      'week_end': week,
+      'status': 'published',
+      'issue_number': number,
+      'artist_id': artist,
+      'artist_name': artist,
+      'headline_id': 'AR-001',
+      'headline': 'Front and center',
+      'streams': 5,
+      'top_song_id': topSong,
+      'top_song_title': topSong,
+      'chart_week_start_utc': chartSong == null ? null : '2026-11-01',
+      'chart_song_id': chartSong,
+      'chart_song_title': chartSong,
+      'chart_rank': chartSong == null ? null : 3,
+      'finalized_at_utc': '2026-12-07T09:00:00.000Z',
+    });
+    await issue('2026-11-02', 1, 'lumen', topSong: 'echo');
+    await issue('2026-11-09', 2, 'echo', chartSong: 'echo');
+    await issue('2026-11-16', 3, 'lumen');
+
+    await service.delete(
+      await service.preview(const PermanentDeletionTarget.song('echo')),
+    );
+    expect(
+      [
+        for (final r in await db.query(
+          DatabaseTables.magazineCoverIssues,
+          orderBy: 'week_start',
+        ))
+          r['week_start'],
+      ],
+      ['2026-11-16'],
+    );
+  });
+
   test('deleting the same thing twice changes nothing more', () async {
     await seedWorld();
     final preview = await service.preview(

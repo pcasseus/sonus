@@ -59,7 +59,7 @@ void main() {
     final statements = [
       for (final row in await (await fresh.database).rawQuery(
         "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL "
-        "AND name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
+        "AND name NOT LIKE 'sqlite_%' ORDER BY type = 'trigger', type DESC, name",
       ))
         (row['name']! as String, row['sql']! as String),
     ];
@@ -118,7 +118,7 @@ void main() {
     final db = await freshDatabase();
     expect(
       (await db.rawQuery('PRAGMA user_version')).single['user_version'],
-      48,
+      49,
     );
     expect(
       (await columnsOf(
@@ -188,7 +188,7 @@ void main() {
 
     expect(
       (await opened.rawQuery('PRAGMA user_version')).single['user_version'],
-      48,
+      49,
     );
     expect(await objectsOf(opened), await objectsOf(fresh));
     expect(

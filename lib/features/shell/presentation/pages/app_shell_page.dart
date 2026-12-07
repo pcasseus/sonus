@@ -7,7 +7,7 @@ import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_brand_mark.dart';
 import '../../../charts/presentation/pages/charts_page.dart';
 import '../../../analytics/presentation/pages/pulse_insights_page.dart';
-import '../../../home/presentation/pages/home_page.dart';
+import '../../../homecoming/presentation/preview/home_preview.dart';
 import '../../../import/presentation/pages/imports_page.dart';
 import '../../../library/presentation/pages/library_page.dart';
 import '../../../library/presentation/pages/tracks_page.dart';
@@ -15,6 +15,7 @@ import '../../../playlists/presentation/pages/playlists_page.dart';
 import '../../../search/presentation/pages/search_page.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
 import '../../application/controllers/app_shell_controller.dart';
+import '../../application/controllers/shell_home_coordination.dart';
 import '../../domain/models/app_destination.dart';
 
 class AppShellPage extends StatefulWidget {
@@ -50,6 +51,35 @@ class _AppShellPageState extends State<AppShellPage>
       initialIndex: _shellController.currentIndex,
     );
     _tabController.addListener(_handleTabChange);
+
+    // App Update 1.4 Phase 4 (NAV-HOMECOMING-1).
+    _shellController.attachNavigator(_selectDestination);
+    _pageController.addListener(_handlePagesMoved);
+    _headerCollapse.addListener(_updateHeaderFraction);
+  }
+
+  /// NAV-HOMECOMING-1: Home's collapsing title row and the pages' settling.
+  final ShellHeaderCollapse _headerCollapse = ShellHeaderCollapse();
+  final ShellTransition _transition = ShellTransition();
+
+  /// How far the title row is collapsed: what Home asked for, scaled by
+  /// how much of Home is on screen. Zero everywhere else, and always zero
+  /// with the original Home (it never asks).
+  final ValueNotifier<double> _headerFraction = ValueNotifier<double>(0);
+
+  double get _pagePosition => _pageController.hasClients
+      ? (_pageController.page ?? _shellController.currentIndex.toDouble())
+      : _shellController.currentIndex.toDouble();
+
+  void _handlePagesMoved() {
+    _transition.update(_pagePosition);
+    _updateHeaderFraction();
+  }
+
+  void _updateHeaderFraction() {
+    final homeShare = (1 - (_pagePosition - AppDestination.home.index).abs())
+        .clamp(0.0, 1.0);
+    _headerFraction.value = _headerCollapse.requested * homeShare;
   }
 
   void _selectDestination(AppDestination destination) {
@@ -217,7 +247,9 @@ class _AppShellPageState extends State<AppShellPage>
         : switch (destination) {
             AppDestination.tracks => const TracksPage(),
             AppDestination.library => const LibraryPage(),
-            AppDestination.home => const HomePage(),
+            // The original Home unless a debug / profile preview chose
+            // the Living Magazine (NAV-HOMECOMING-1).
+            AppDestination.home => const HomeDestination(),
             AppDestination.playlists => const PlaylistsPage(),
             AppDestination.settings => const SettingsPage(),
             AppDestination.hot100 => const ChartsPage(),
@@ -232,74 +264,123 @@ class _AppShellPageState extends State<AppShellPage>
     );
   }
 
+  /// [child] unchanged when [fraction] is 0, so the header is built exactly
+  /// as before whenever nothing is collapsed.
+  static Widget _collapsing(Widget child, double fraction) {
+    if (fraction == 0) return child;
+    return IgnorePointer(
+      ignoring: fraction > 0.5,
+      child: ExcludeSemantics(
+        excluding: fraction >= 1,
+        child: Opacity(opacity: 1 - fraction, child: child),
+      ),
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar(BuildContext context, double fraction) {
+    final toolbarHeight =
+        AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight;
+    _headerCollapse.recordApplied(fraction: fraction, extent: toolbarHeight);
+    return AppBar(
+      toolbarHeight: fraction == 0 ? null : toolbarHeight * (1 - fraction),
+      titleSpacing: 16,
+      title: _collapsing(const _SonusAppTitle(), fraction),
+      actions: [
+        _collapsing(
+          IconButton(
+            key: const ValueKey<String>('shell-search-button'),
+            tooltip: 'Search',
+            onPressed: _openSearch,
+            icon: const Icon(Icons.search_rounded),
+          ),
+          fraction,
+        ),
+        _collapsing(
+          IconButton(
+            key: const ValueKey<String>('shell-import-button'),
+            tooltip: 'Imports',
+            onPressed: _openImports,
+            icon: const Icon(Icons.add_rounded),
+          ),
+          fraction,
+        ),
+        _collapsing(
+          IconButton(
+            key: const ValueKey<String>('shell-settings-button'),
+            tooltip: 'Settings',
+            onPressed: _openSettings,
+            icon: const Icon(Icons.settings_rounded),
+          ),
+          fraction,
+        ),
+      ],
+      bottom: TabBar(
+        controller: _tabController,
+        isScrollable: true,
+        tabs: [
+          for (final destination in AppDestination.values)
+            Tab(
+              key: ValueKey<String>('app-tab-${destination.name}'),
+              // As Tab(text:) builds it, keyed so it can be centred.
+              child: KeyedSubtree(
+                key: _tabLabels[destination],
+                child: Text(
+                  destination.label,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                ),
+              ),
+            ),
+        ],
+        onTap: (index) {
+          _selectDestination(AppDestination.values[index]);
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider<AppShellController>.value(
-      value: _shellController,
-      child: Scaffold(
-        appBar: AppBar(
-          titleSpacing: 16,
-          title: const _SonusAppTitle(),
-          actions: [
-            IconButton(
-              key: const ValueKey<String>('shell-search-button'),
-              tooltip: 'Search',
-              onPressed: _openSearch,
-              icon: const Icon(Icons.search_rounded),
-            ),
-            IconButton(
-              key: const ValueKey<String>('shell-import-button'),
-              tooltip: 'Imports',
-              onPressed: _openImports,
-              icon: const Icon(Icons.add_rounded),
-            ),
-            IconButton(
-              key: const ValueKey<String>('shell-settings-button'),
-              tooltip: 'Settings',
-              onPressed: _openSettings,
-              icon: const Icon(Icons.settings_rounded),
-            ),
-          ],
-          bottom: TabBar(
-            controller: _tabController,
-            isScrollable: true,
-            tabs: [
-              for (final destination in AppDestination.values)
-                Tab(
-                  key: ValueKey<String>('app-tab-${destination.name}'),
-                  // As Tab(text:) builds it, keyed so it can be centred.
-                  child: KeyedSubtree(
-                    key: _tabLabels[destination],
-                    child: Text(
-                      destination.label,
-                      softWrap: false,
-                      overflow: TextOverflow.fade,
-                    ),
-                  ),
-                ),
-            ],
-            onTap: (index) {
-              _selectDestination(AppDestination.values[index]);
-            },
-          ),
+    final body = NotificationListener<ScrollNotification>(
+      onNotification: _handleNestedScroll,
+      child: PageView(
+        controller: _pageController,
+        onPageChanged: _handlePageChanged,
+        children: [
+          for (final destination in AppDestination.values)
+            _buildDestinationPage(destination),
+        ],
+      ),
+    );
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppShellController>.value(
+          value: _shellController,
         ),
-        body: NotificationListener<ScrollNotification>(
-          onNotification: _handleNestedScroll,
-          child: PageView(
-            controller: _pageController,
-            onPageChanged: _handlePageChanged,
-            children: [
-              for (final destination in AppDestination.values)
-                _buildDestinationPage(destination),
-            ],
-          ),
+        ChangeNotifierProvider<ShellHeaderCollapse>.value(
+          value: _headerCollapse,
         ),
+        ChangeNotifierProvider<ShellTransition>.value(value: _transition),
+      ],
+      // Only the header rebuilds as the title row collapses; the pages are
+      // the same widget.
+      child: ValueListenableBuilder<double>(
+        valueListenable: _headerFraction,
+        child: body,
+        builder: (context, fraction, body) =>
+            Scaffold(appBar: _buildAppBar(context, fraction), body: body),
       ),
     );
   }
 
   @override
   void dispose() {
+    _shellController.detachNavigator(_selectDestination);
+    _pageController.removeListener(_handlePagesMoved);
+    _headerCollapse.removeListener(_updateHeaderFraction);
+    _headerFraction.dispose();
+    _headerCollapse.dispose();
+    _transition.dispose();
     _tabController.dispose();
     _pageController.dispose();
     _shellController.dispose();

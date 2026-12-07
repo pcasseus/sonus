@@ -145,6 +145,9 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    // App Update 1.4 added the Home row above; built is not on screen.
+    await tester.ensureVisible(libraryTile);
+    await tester.pumpAndSettle();
     await tester.tap(libraryTile);
     await tester.pumpAndSettle();
 

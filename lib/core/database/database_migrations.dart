@@ -6,6 +6,7 @@ import '../identity/entity_id.dart';
 import '../identity/text_normalizer.dart';
 import 'database_tables.dart';
 import 'schema/album_edition_disc_label_schema.dart';
+import 'schema/magazine_cover_archive_schema.dart';
 import 'schema/new_release_publication_schema.dart';
 import 'schema/song_single_presentation_schema.dart';
 import 'schema/lyrics_provenance_schema.dart';
@@ -577,6 +578,14 @@ abstract final class DatabaseMigrations {
         // not recorded, never assumed to be the listener's edit).
         if (!await _tableExists(db, DatabaseTables.trackLyrics)) return;
         await LyricsProvenanceSchema.addColumns(db);
+        return;
+
+      case 49:
+        // App Update 1.4: the Sonus Cover Archive. Two new, empty tables
+        // (and the trigger that keeps issues unchanged); every existing
+        // row is untouched. The archive begins when it is first used:
+        // earlier weeks are never backfilled.
+        await MagazineCoverArchiveSchema.create(db);
         return;
 
       default:

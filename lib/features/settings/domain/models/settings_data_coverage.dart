@@ -63,6 +63,8 @@ abstract final class SettingsDataCoverage {
     // App Update 1.3: published new-release stories are chart moments.
     DatabaseTables.newReleaseDebutPublications:
         'Personal charts and chart moments',
+    // App Update 1.4: the weekly Artist covers (awaiting wording review).
+    DatabaseTables.magazineCoverIssues: 'Sonus Cover Archive',
     DatabaseTables.playlists: 'Playlists',
     DatabaseTables.playlistItems: 'Playlists',
     DatabaseTables.mediaFileBindings:

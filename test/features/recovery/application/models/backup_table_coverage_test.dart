@@ -9,7 +9,7 @@ void main() {
     final tables = BackupCoverageContract.tables;
     final names = tables.map((entry) => entry.table).toSet();
 
-    expect(tables.length, 40);
+    expect(tables.length, 42);
     expect(names.length, tables.length);
     expect(names.every((name) => name.trim().isNotEmpty), isTrue);
   });
@@ -19,7 +19,7 @@ void main() {
         .map((entry) => entry.table)
         .toSet();
 
-    expect(names.length, 23);
+    expect(names.length, 24);
 
     expect(
       names,
@@ -49,6 +49,8 @@ void main() {
         DatabaseTables.songSinglePresentations,
         // Published new-release debut stories (App Update 1.3, version 48).
         DatabaseTables.newReleaseDebutPublications,
+        // The Sonus Cover Archive (App Update 1.4, version 49).
+        DatabaseTables.magazineCoverIssues,
       ]),
     );
   });
@@ -65,6 +67,7 @@ void main() {
         DatabaseTables.albumEditionDiscLabels,
         DatabaseTables.songSinglePresentations,
         DatabaseTables.newReleaseDebutPublications,
+        DatabaseTables.magazineCoverIssues,
       },
     );
     expect(
@@ -116,8 +119,9 @@ void main() {
         .map((entry) => entry.table)
         .toSet();
 
-    expect(internal.length, 10);
+    expect(internal.length, 11);
     expect(internal, contains(DatabaseTables.chartHistoryOrigin));
+    expect(internal, contains(DatabaseTables.magazineCoverArchiveState));
     expect(internal, contains(DatabaseTables.syncState));
     expect(internal, contains(DatabaseTables.syncOutbox));
     expect(internal, contains(DatabaseTables.localAccountBinding));
@@ -138,7 +142,9 @@ void main() {
           // The chart history origin (version 46) is internal but not sync
           // state: a restore resets it, which must never read as a change of
           // sync state or as a cloud association.
-          ..remove(DatabaseTables.chartHistoryOrigin);
+          ..remove(DatabaseTables.chartHistoryOrigin)
+          // Likewise the Cover Archive's bookkeeping (version 49).
+          ..remove(DatabaseTables.magazineCoverArchiveState);
 
     // Restore change detection and the post-restore sync assessment both
     // rely on this list; an internal table missing here goes unnoticed.

@@ -194,6 +194,13 @@ abstract final class BackupCoverageContract {
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
     ),
+    // The Sonus Cover Archive's finalized weekly issues (database version
+    // 49). Backups made before restore without them.
+    BackupTableCoverage(
+      table: DatabaseTables.magazineCoverIssues,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
 
     // Never restore as another device's active sync/ownership state.
     BackupTableCoverage(
@@ -255,6 +262,14 @@ abstract final class BackupCoverageContract {
     // not in RecoveryFingerprintService.syncStateTables.
     BackupTableCoverage(
       table: DatabaseTables.chartHistoryOrigin,
+      policy: BackupTablePolicy.internalState,
+    ),
+    // When the Sonus Cover Archive began and the latest week it decided
+    // (version 49): internal bookkeeping, never taken from a backup and
+    // kept through a restore, so a restore never makes the archive decide
+    // a week again from different data.
+    BackupTableCoverage(
+      table: DatabaseTables.magazineCoverArchiveState,
       policy: BackupTablePolicy.internalState,
     ),
   ];
