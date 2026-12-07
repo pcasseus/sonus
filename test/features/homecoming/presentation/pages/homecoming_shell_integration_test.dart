@@ -13,6 +13,7 @@ import 'package:sonus_next/features/charts/presentation/controllers/charts_contr
 import 'package:sonus_next/features/charts/presentation/models/charts_presentation_mode.dart';
 import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
 import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_pager.dart';
+import 'package:sonus_next/features/homecoming/presentation/home_experience/home_experience.dart';
 import 'package:sonus_next/features/homecoming/presentation/pages/homecoming_page.dart';
 import 'package:sonus_next/features/homecoming/presentation/sections/homecoming_section_copy.dart';
 import 'package:sonus_next/features/shell/application/controllers/app_shell_controller.dart';
@@ -119,6 +120,89 @@ Future<void> _jumpTo(WidgetTester tester, String key) async {
   await tester.pump();
 }
 
+class _MemoryExperienceStore implements HomeExperienceStore {
+  String? value;
+
+  @override
+  Future<String?> read() async => value;
+
+  @override
+  Future<void> write(String storageId) async => value = storageId;
+}
+
+Finder get _coverPageView => find.descendant(
+  of: find.byType(MagazineCoverPager),
+  matching: find.byType(PageView),
+);
+
+Finder _coverAt(int index) =>
+    find.byKey(ValueKey<String>('magazine-cover-$index'), skipOffstage: false);
+
+/// The cover on screen, from where the covers are laid out (not from the
+/// pager's own page number).
+int _visibleCover(WidgetTester tester) {
+  final centre = tester.getRect(_coverPageView).center.dx;
+  final shown = [
+    for (var i = 0; i < 3; i++)
+      if (_coverAt(i).evaluate().isNotEmpty &&
+          (tester.getRect(_coverAt(i)).center.dx - centre).abs() < 0.5)
+        i,
+  ];
+  expect(shown, hasLength(1), reason: 'exactly one cover fills the pager');
+  return shown.single;
+}
+
+/// The cover the indicator marks as selected.
+int _selectedDot(WidgetTester tester) {
+  final selected = [
+    for (var i = 0; i < 3; i++)
+      if (tester
+              .widget<Semantics>(
+                find
+                    .ancestor(
+                      of: _key('magazine-cover-dot-$i'),
+                      matching: find.byType(Semantics),
+                    )
+                    .first,
+              )
+              .properties
+              .selected ??
+          false)
+        i,
+  ];
+  expect(selected, hasLength(1), reason: 'exactly one cover is selected');
+  return selected.single;
+}
+
+/// The cover screen readers are given (needs semantics enabled).
+int _announcedCover(WidgetTester tester) {
+  final nodes = find.semantics
+      .byLabel(RegExp(r'^\w+ cover, \d of 3\.'))
+      .evaluate()
+      .toList();
+  expect(nodes, hasLength(1), reason: 'screen readers see one cover');
+  final number = RegExp(r' cover, (\d) of 3\.').firstMatch(nodes.single.label);
+  return int.parse(number![1]!) - 1;
+}
+
+/// The cover shown, the indicator and screen readers agree on [cover].
+void _expectInStep(WidgetTester tester, int cover, {required String reason}) {
+  expect(_visibleCover(tester), cover, reason: '$reason: shown');
+  expect(_selectedDot(tester), cover, reason: '$reason: indicator');
+  expect(_announcedCover(tester), cover, reason: '$reason: screen reader');
+  expect(
+    tester.widget<PageView>(_coverPageView).controller!.page,
+    cover.toDouble(),
+    reason: '$reason: page',
+  );
+}
+
+/// The interval passes, then the turn runs to its end.
+Future<void> _nextTurn(WidgetTester tester) async {
+  await tester.pump(MagazineCoverPager.rotationInterval);
+  await tester.pumpAndSettle();
+}
+
 /// A stand-in for the original Home: scrolls, never reports.
 class _OriginalHome extends StatelessWidget {
   const _OriginalHome();
@@ -143,6 +227,7 @@ void main() {
     bool accessibleNavigation = false,
     bool disableAnimations = false,
     ChartsController? charts,
+    HomeExperienceController? experiences,
   }) async {
     setPhone(tester);
     controller = HomePageSources().controller();
@@ -161,18 +246,32 @@ void main() {
         home: ChangeNotifierProvider<ChartsController?>.value(
           value: charts,
           child: AppShellPage(
-            pageBuilder: (destination) => destination == AppDestination.home
-                ? magazine
-                      ? ChangeNotifierProvider<HomecomingController?>.value(
-                          value: controller,
-                          child: HomecomingPage(
-                            actions: RecordingActions(),
-                            now: () => DateTime.utc(2026, 12, 4, 21),
-                            toLocal: (instant) => instant.toUtc(),
-                          ),
-                        )
-                      : const _OriginalHome()
-                : Center(child: Text(destination.name)),
+            pageBuilder: (destination) {
+              if (destination != AppDestination.home) {
+                return Center(child: Text(destination.name));
+              }
+              final living =
+                  ChangeNotifierProvider<HomecomingController?>.value(
+                    value: controller,
+                    child: HomecomingPage(
+                      actions: RecordingActions(),
+                      now: () => DateTime.utc(2026, 12, 4, 21),
+                      toLocal: (instant) => instant.toUtc(),
+                    ),
+                  );
+              // As in the app: the Home tab's page follows the chosen Home
+              // experience.
+              if (experiences != null) {
+                return ChangeNotifierProvider<HomeExperienceController>.value(
+                  value: experiences,
+                  child: HomeDestination(
+                    legacy: const _OriginalHome(),
+                    livingMagazine: living,
+                  ),
+                );
+              }
+              return magazine ? living : const _OriginalHome();
+            },
           ),
         ),
       ),
@@ -470,6 +569,183 @@ void main() {
       await _jumpTo(tester, 'homecoming-bulletin-expand');
       expect(_key('homecoming-bulletin-full-chart'), findsNothing);
     });
+  });
+
+  group('a rebuilt Home keeps its covers in step (D1, App Update 1.4 RC2)', () {
+    testWidgets('Home, Hot 100, Home and Home, Library, Home, again and '
+        'again: the cover shown, the indicator and screen readers agree, '
+        'each visit starts on the Artist cover, rotation resumes and the '
+        'scroll position is kept', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpShell(tester);
+      _expectInStep(tester, 0, reason: 'first visit');
+      expect(_pager(tester).isRotating, isTrue);
+
+      for (final (round, away) in [
+        AppDestination.hot100,
+        AppDestination.library,
+        AppDestination.hot100,
+        AppDestination.library,
+        AppDestination.hot100,
+        AppDestination.library,
+      ].indexed) {
+        final reason = 'round $round (${away.name})';
+        // Scroll, then let a cover turn: the turn ends after the list last
+        // stored its position.
+        await _scrollTo(tester, 240);
+        await _nextTurn(tester);
+        _expectInStep(tester, 1, reason: '$reason, turned');
+
+        _shell(tester).requestDestination(away);
+        await tester.pumpAndSettle();
+        expect(find.text(away.name), findsOneWidget, reason: reason);
+        expect(find.byType(MagazineCoverPager), findsNothing, reason: reason);
+
+        _shell(tester).requestDestination(AppDestination.home);
+        await tester.pumpAndSettle();
+        expect(_pagePosition(tester).pixels, 240, reason: '$reason: scroll');
+        _expectInStep(tester, 0, reason: '$reason, back on Home');
+        expect(_pager(tester).mode, MagazineRotationMode.automatic);
+        expect(_pager(tester).isRotating, isTrue, reason: reason);
+      }
+
+      await _nextTurn(tester);
+      _expectInStep(tester, 1, reason: 'rotation after the last return');
+      await _nextTurn(tester);
+      _expectInStep(tester, 2, reason: 'and the next');
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+
+    testWidgets('Living Magazine, Legacy Home, Living Magazine (twice): the '
+        'covers start on the Artist cover, in step, and rotate', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final experiences = HomeExperienceController(
+        store: _MemoryExperienceStore(),
+      );
+      addTearDown(experiences.dispose);
+      await experiences.load();
+      await pumpShell(tester, experiences: experiences);
+      await tester.pumpAndSettle();
+      _expectInStep(tester, 0, reason: 'first visit');
+
+      for (var round = 0; round < 2; round++) {
+        await _nextTurn(tester);
+        _expectInStep(tester, 1, reason: 'round $round, turned');
+
+        await experiences.select(HomeExperience.legacy);
+        await tester.pumpAndSettle();
+        expect(_key('original-home-list'), findsOneWidget);
+        expect(find.byType(MagazineCoverPager), findsNothing);
+        // Legacy Home's own list scrolls and stores its position too.
+        tester
+            .state<ScrollableState>(
+              find.descendant(
+                of: _key('original-home-list'),
+                matching: find.byType(Scrollable),
+              ),
+            )
+            .position
+            .jumpTo(400);
+        await tester.pump();
+
+        await experiences.select(HomeExperience.livingMagazine);
+        await tester.pumpAndSettle();
+        _expectInStep(tester, 0, reason: 'round $round, Living Magazine');
+        expect(_pager(tester).isRotating, isTrue);
+      }
+      await _nextTurn(tester);
+      _expectInStep(tester, 1, reason: 'rotation after switching back');
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+
+    testWidgets('to the background and back, on Home and from another tab: '
+        'the covers stay in step and rotation resumes', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final binding = tester.binding;
+      void background() {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      }
+
+      void foreground() {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      }
+
+      await pumpShell(tester);
+      await _nextTurn(tester);
+      _expectInStep(tester, 1, reason: 'turned');
+
+      // On Home: the visit continues where it was.
+      background();
+      await tester.pump();
+      expect(_pager(tester).isRotating, isFalse);
+      await tester.pump(MagazineCoverPager.rotationInterval * 2);
+      _expectInStep(tester, 1, reason: 'no turn in the background');
+      foreground();
+      await tester.pump();
+      expect(_pager(tester).isRotating, isTrue);
+      _expectInStep(tester, 1, reason: 'back from the background');
+      await _nextTurn(tester);
+      _expectInStep(tester, 2, reason: 'rotation resumed');
+
+      // From another tab: a new visit to Home.
+      _shell(tester).requestDestination(AppDestination.hot100);
+      await tester.pumpAndSettle();
+      background();
+      await tester.pump();
+      foreground();
+      await tester.pump();
+      _shell(tester).requestDestination(AppDestination.home);
+      await tester.pumpAndSettle();
+      _expectInStep(tester, 0, reason: 'new visit after the background');
+      expect(_pager(tester).isRotating, isTrue);
+      await _nextTurn(tester);
+      _expectInStep(tester, 1, reason: 'rotation after the new visit');
+      semantics.dispose();
+    });
+
+    for (final (name, screenReader, reducedMotion) in [
+      ('a screen reader', true, false),
+      ('reduced motion', false, true),
+    ]) {
+      testWidgets('with $name: a cover chosen by hand, then another tab and '
+          'back, starts on the Artist cover, in step, without turning', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        await pumpShell(
+          tester,
+          accessibleNavigation: screenReader,
+          disableAnimations: reducedMotion,
+        );
+        expect(_pager(tester).isRotating, isFalse);
+        await tester.tap(_key('magazine-cover-dot-2'));
+        await tester.pumpAndSettle();
+        _expectInStep(tester, 2, reason: 'chosen by hand');
+        expect(_pager(tester).mode, MagazineRotationMode.manual);
+
+        for (final away in [AppDestination.hot100, AppDestination.library]) {
+          _shell(tester).requestDestination(away);
+          await tester.pumpAndSettle();
+          _shell(tester).requestDestination(AppDestination.home);
+          await tester.pumpAndSettle();
+          _expectInStep(tester, 0, reason: 'back from ${away.name}');
+          expect(_pager(tester).isRotating, isFalse);
+          await tester.tap(_key('magazine-cover-dot-1'));
+          await tester.pumpAndSettle();
+          _expectInStep(tester, 1, reason: 'chosen after ${away.name}');
+        }
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
+      });
+    }
   });
 
   group('shell navigation (D-4)', () {
