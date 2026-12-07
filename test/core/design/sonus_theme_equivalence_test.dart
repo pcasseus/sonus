@@ -1,8 +1,8 @@
 // App Update 1.5 Expression, Checkpoint B2: the nine historical themes must
 // stay visually identical while the theme engine grows (decision B2-D0).
 //
-// The fixture was generated BEFORE any B2 engine change (at 8a4e823 plus
-// docs), from the then-current SonusThemeFactory. For every historical
+// The fixture was generated BEFORE any B2 engine change (the theme files
+// as at 8a4e823), from the then-current SonusThemeFactory. For every historical
 // theme across the full appearance matrix it records a SHA-256 of:
 //   - the whole ThemeData diagnostics tree (ColorScheme, TextTheme, every
 //     component theme), and
@@ -124,9 +124,13 @@ Map<String, Object?> _extensions(ThemeData theme) {
 }
 
 /// The diagnostics tree of [theme], with identity hashes removed (they are
-/// not stable between runs) and extensions replaced by their values.
+/// not stable between runs) and extensions replaced by their values. The
+/// tree lists extensions only by type name, so it is taken without them:
+/// the five pre-B2 extensions are compared value by value below, and an
+/// extension B2 adds (SonusThemeTreatment) is checked by its own tests.
 String _canonical(ThemeData theme) {
   final tree = theme
+      .copyWith(extensions: const <ThemeExtension<dynamic>>[])
       .toDiagnosticsNode()
       .toStringDeep(minLevel: DiagnosticLevel.debug)
       .replaceAll(RegExp(r'#[0-9a-f]{5}\b'), '#');
