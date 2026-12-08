@@ -47,6 +47,7 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
       ...await _playlists(db),
       ...await _sessions(db),
       ...await _deletions(db),
+      ...await _corrections(db),
       // Display-only text never leaves the device; unset provenance is
       // left out (see LyricsArchiveSyncGate.payloadFor).
       for (final row in await db.query(DatabaseTables.trackLyrics))
@@ -150,6 +151,38 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
     ];
   }
 
+  /// App Update 1.5 (B7 release hardening): each Chart Administration
+  /// ledger entry, with the plays a session removal excludes. The ledger is
+  /// append-only, so a record never changes once written.
+  Future<List<CloudArchiveRecord>> _corrections(Database db) async {
+    final plays = <String, List<Map<String, Object?>>>{};
+    for (final row in await db.query(
+      DatabaseTables.chartCorrectionPlays,
+      orderBy: 'correction_id, play_id',
+    )) {
+      (plays[row['correction_id']! as String] ??= []).add({
+        'play_id': row['play_id'],
+        'song_id': row['song_id'],
+        'qualified_at': row['qualified_at'],
+      });
+    }
+    return [
+      for (final row in await db.query(
+        DatabaseTables.chartCorrections,
+        orderBy: 'created_at_utc, id',
+      ))
+        CloudArchiveRecord(
+          kind: CloudArchiveKind.chartCorrection,
+          key: row['id']! as String,
+          payload: {
+            'correction': {...row},
+            'plays': plays[row['id']] ?? const <Map<String, Object?>>[],
+          },
+          clientUpdatedAt: _latest([row['created_at_utc']]),
+        ),
+    ];
+  }
+
   CloudArchiveRecord _record(
     CloudArchiveKind kind,
     String key,
@@ -173,12 +206,16 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
 
   @override
   Future<CloudArchiveApplyOutcome> apply(CloudArchiveRecord record) async {
-    final outcome = await appDatabase.transaction(
-      (txn) => _applyIn(txn, record),
-    );
+    final CloudArchiveApplyOutcome outcome;
+    try {
+      outcome = await appDatabase.transaction((txn) => _applyIn(txn, record));
+    } on _UnreadableCorrection {
+      return CloudArchiveApplyOutcome.missingDependencies;
+    }
     if (outcome == CloudArchiveApplyOutcome.applied) {
       _changes.notify(
-        record.kind == CloudArchiveKind.listeningSession
+        record.kind == CloudArchiveKind.listeningSession ||
+                record.kind == CloudArchiveKind.chartCorrection
             ? LibraryChangeKind.listeningRecorded
             : LibraryChangeKind.libraryEdited,
       );
@@ -439,6 +476,122 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
           now: _now,
         ).apply(txn, record.key, payload);
         if (!applied) return CloudArchiveApplyOutcome.missingDependencies;
+
+      case CloudArchiveKind.chartCorrection:
+        return _applyCorrection(txn, record);
+    }
+    return CloudArchiveApplyOutcome.applied;
+  }
+
+  static const _correctionKinds = {'adjust', 'removeSessions', 'reset', 'undo'};
+
+  /// The songs a correction record is about, along their merge chains.
+  static Future<List<String>> _correctionSongChain(
+    DatabaseExecutor db,
+    Map<String, Object?> payload,
+  ) async {
+    final correction = payload['correction'];
+    final plays = payload['plays'];
+    final merges = await MergeHistoryRemap.load(db);
+    return [
+      for (final id in {
+        if (correction is Map) correction['song_id'],
+        if (plays is List)
+          for (final play in plays)
+            if (play is Map) play['song_id'],
+      })
+        if (id is String) ...merges.chains.path('songs', id),
+    ];
+  }
+
+  /// App Update 1.5 (B7 release hardening): a correction made on another
+  /// device. Applied as written, keeping its id, so a retry or a second
+  /// delivery changes nothing. A reset's effect is worked out where totals
+  /// are read, from the plays here (zero at its instant).
+  ///
+  /// - Of a song the user permanently deleted here: never applied.
+  /// - An Undo waits (changing nothing) until what it reverses is here.
+  /// - An Undo of a correction already undone here (two devices undid it
+  ///   at once): the same outcome, so nothing more is written.
+  /// - Content this version cannot read (a later kind of correction):
+  ///   left waiting for an update, never guessed at.
+  static Future<CloudArchiveApplyOutcome> _applyCorrection(
+    Transaction txn,
+    CloudArchiveRecord record,
+  ) async {
+    final correction = record.payload['correction'];
+    final plays = record.payload['plays'];
+    if (correction is! Map || plays is! List) {
+      return CloudArchiveApplyOutcome.missingDependencies;
+    }
+    final row = Map<String, Object?>.from(correction);
+    final id = row['id'];
+    final kind = row['kind'];
+    if (id != record.key ||
+        row['song_id'] is! String ||
+        !_correctionKinds.contains(kind)) {
+      return CloudArchiveApplyOutcome.missingDependencies;
+    }
+    final List<String> songChain;
+    try {
+      songChain = await _correctionSongChain(txn, record.payload);
+    } on MergeChainException {
+      return CloudArchiveApplyOutcome.missingDependencies;
+    }
+    if (await SqliteLibraryDeletionLedger(
+      txn,
+    ).anyDeletedByUser(DeletionLedgerEntity.song, songChain)) {
+      return CloudArchiveApplyOutcome.deletedHere;
+    }
+    if (await _exists(txn, DatabaseTables.chartCorrections, 'id', id)) {
+      return CloudArchiveApplyOutcome.applied;
+    }
+    final reverses = row['reverses_id'];
+    if (reverses != null) {
+      if (!await _exists(
+        txn,
+        DatabaseTables.chartCorrections,
+        'id',
+        reverses,
+      )) {
+        return CloudArchiveApplyOutcome.missingDependencies;
+      }
+      if (await _exists(
+        txn,
+        DatabaseTables.chartCorrections,
+        'reverses_id',
+        reverses,
+      )) {
+        return CloudArchiveApplyOutcome.applied;
+      }
+    }
+    final excluded = <Map<String, Object?>>[];
+    for (final play in plays) {
+      if (play is! Map ||
+          play['play_id'] is! String ||
+          play['song_id'] is! String ||
+          play['qualified_at'] is! String) {
+        return CloudArchiveApplyOutcome.missingDependencies;
+      }
+      excluded.add({
+        'correction_id': id,
+        'play_id': play['play_id'],
+        'song_id': play['song_id'],
+        'qualified_at': play['qualified_at'],
+      });
+    }
+    try {
+      await txn.insert(DatabaseTables.chartCorrections, row);
+      for (final play in excluded) {
+        await txn.insert(
+          DatabaseTables.chartCorrectionPlays,
+          play,
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+    } on DatabaseException {
+      // The ledger's own checks refused it: rolled back and left waiting.
+      throw const _UnreadableCorrection();
     }
     return CloudArchiveApplyOutcome.applied;
   }
@@ -484,8 +637,24 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
   }
 
   @override
-  Future<bool> deletedHere(CloudArchiveKind kind, String key) async {
-    final ledger = SqliteLibraryDeletionLedger(await appDatabase.database);
+  Future<bool> deletedHere(
+    CloudArchiveKind kind,
+    String key, {
+    Map<String, Object?>? payload,
+  }) async {
+    final db = await appDatabase.database;
+    final ledger = SqliteLibraryDeletionLedger(db);
+    if (kind == CloudArchiveKind.chartCorrection) {
+      if (payload == null) return false;
+      try {
+        return await ledger.anyDeletedByUser(
+          DeletionLedgerEntity.song,
+          await _correctionSongChain(db, payload),
+        );
+      } on MergeChainException {
+        return false;
+      }
+    }
     return switch (kind) {
       CloudArchiveKind.listeningSession => ledger.deletedByUser(
         DeletionLedgerEntity.playbackSession,
@@ -687,6 +856,30 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  static String _catchUpEntity(CloudArchiveKind kind) =>
+      'archive_catch_up:${kind.wireName}';
+
+  @override
+  Future<bool> caughtUp(String userId, CloudArchiveKind kind) async {
+    final db = await appDatabase.database;
+    return (await db.query(
+      DatabaseTables.syncState,
+      where: 'user_id = ? AND entity_type = ?',
+      whereArgs: [userId, _catchUpEntity(kind)],
+      limit: 1,
+    )).isNotEmpty;
+  }
+
+  @override
+  Future<void> saveCaughtUp(String userId, CloudArchiveKind kind) async {
+    final db = await appDatabase.database;
+    await db.insert(DatabaseTables.syncState, {
+      'user_id': userId,
+      'entity_type': _catchUpEntity(kind),
+      'updated_at': _now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   @override
   Future<CloudArchiveCursor?> cursor(String userId) async {
     final db = await appDatabase.database;
@@ -719,4 +912,9 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
       'updated_at': _now().toUtc().toIso8601String(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
+}
+
+/// A correction record the ledger refused; nothing of it is written.
+class _UnreadableCorrection implements Exception {
+  const _UnreadableCorrection();
 }

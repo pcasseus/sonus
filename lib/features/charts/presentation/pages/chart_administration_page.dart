@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/identity/entity_id.dart';
 import '../../../account/application/controllers/account_controller.dart';
+import '../../../sync/application/services/cloud_correction_readiness.dart';
 import '../../application/services/chart_correction_service.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_correction_request.dart';
@@ -243,6 +244,12 @@ class _ChartAdministrationSongPageState
   final _amount = TextEditingController();
   final _reason = TextEditingController();
   bool _busy = false;
+  _Access _access = _Access.checking;
+  bool? _signedIn;
+
+  /// B7 release hardening: changes only where they can reach every device
+  /// of the account (or on a device not signed in).
+  bool get _canChange => _access.canChange;
 
   ChartCorrectionService get _service => widget.service;
   String get _songId => widget.song.songId;
@@ -251,6 +258,19 @@ class _ChartAdministrationSongPageState
   void initState() {
     super.initState();
     unawaited(_load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final signedIn = context.watch<AccountController?>()?.isSignedIn ?? false;
+    if (signedIn == _signedIn) return;
+    _signedIn = signedIn;
+    unawaited(
+      _accessOf(context).then((access) {
+        if (mounted && _signedIn == signedIn) setState(() => _access = access);
+      }),
+    );
   }
 
   @override
@@ -323,6 +343,7 @@ class _ChartAdministrationSongPageState
   }
 
   Future<void> _confirmAndApply(ChartCorrectionRequest request) async {
+    if (!_canChange) return;
     final ChartCorrectionPreview preview;
     try {
       preview = await _service.preview(request);
@@ -338,7 +359,7 @@ class _ChartAdministrationSongPageState
         request: request,
         preview: preview,
         songTitle: widget.song.title,
-        signedIn: context.read<AccountController?>()?.isSignedIn ?? false,
+        synced: _access == _Access.synced,
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -396,6 +417,7 @@ class _ChartAdministrationSongPageState
               color: colors.textSecondary,
             ),
           ),
+          if (_access == _Access.unavailable) const _DeviceNotice(),
           const SizedBox(height: 12),
           Wrap(
             spacing: 24,
@@ -507,7 +529,9 @@ class _ChartAdministrationSongPageState
           const SizedBox(height: 8),
           FilledButton(
             key: const ValueKey<String>('chart-admin-review'),
-            onPressed: _canReview && !_busy ? () => unawaited(_review()) : null,
+            onPressed: _canReview && !_busy && _canChange
+                ? () => unawaited(_review())
+                : null,
             child: const Text('Review correction'),
           ),
           const SizedBox(height: 24),
@@ -526,7 +550,7 @@ class _ChartAdministrationSongPageState
             service: _service,
             onChanged: _load,
             showSong: false,
-            onUndo: _busy
+            onUndo: _busy || !_canChange
                 ? null
                 : (correction) => unawaited(
                     _confirmAndApply(
@@ -660,13 +684,15 @@ class _ConfirmDialog extends StatefulWidget {
     required this.request,
     required this.preview,
     required this.songTitle,
-    required this.signedIn,
+    required this.synced,
   });
 
   final ChartCorrectionRequest request;
   final ChartCorrectionPreview preview;
   final String songTitle;
-  final bool signedIn;
+
+  /// Signed in, with a cloud that carries corrections.
+  final bool synced;
 
   @override
   State<_ConfirmDialog> createState() => _ConfirmDialogState();
@@ -674,13 +700,10 @@ class _ConfirmDialog extends StatefulWidget {
 
 class _ConfirmDialogState extends State<_ConfirmDialog> {
   final _typed = TextEditingController();
-  bool _acknowledged = false;
 
   bool get _isReset => widget.request is ResetSongRequest;
 
-  bool get _ready =>
-      (!widget.signedIn || _acknowledged) &&
-      (!_isReset || _typed.text.trim() == widget.songTitle.trim());
+  bool get _ready => !_isReset || _typed.text.trim() == widget.songTitle.trim();
 
   @override
   void dispose() {
@@ -735,19 +758,14 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
                 onChanged: (_) => setState(() {}),
               ),
             ],
-            if (widget.signedIn)
-              CheckboxListTile(
-                key: const ValueKey<String>('chart-admin-acknowledge'),
-                contentPadding: EdgeInsets.zero,
-                value: _acknowledged,
-                onChanged: (value) =>
-                    setState(() => _acknowledged = value ?? false),
-                title: const Text(
-                  'I understand this correction stays on this device and in '
-                  'its backups. Other devices signed in to my account keep '
-                  'their own totals.',
-                ),
+            if (widget.synced) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Your other devices signed in to this account make the same '
+                'change when they sync.',
+                key: ValueKey<String>('chart-admin-sync-line'),
               ),
+            ],
           ],
         ),
       ),
@@ -784,25 +802,93 @@ class _Intro extends StatelessWidget {
   }
 }
 
-/// On a signed-in device: corrections are not synced (the cloud archive
-/// cannot carry them), and it is said plainly.
-class _DeviceNotice extends StatelessWidget {
+/// Who may change corrections on this device (B7 release hardening).
+enum _Access {
+  checking,
+
+  /// Not signed in: corrections stay on this device and in its backups,
+  /// and go to the cloud once signed in to an account whose cloud carries
+  /// them.
+  local,
+
+  /// Signed in, and the cloud carries corrections to every device.
+  synced,
+
+  /// Signed in, and the cloud cannot carry corrections (not yet updated),
+  /// or that was never confirmed (offline): no changes, so no device
+  /// keeps different totals.
+  unavailable;
+
+  bool get canChange => this == local || this == synced;
+}
+
+Future<_Access> _accessOf(BuildContext context) async {
+  final signedIn = context.read<AccountController?>()?.isSignedIn ?? false;
+  if (!signedIn) return _Access.local;
+  CloudCorrectionReadiness? readiness;
+  try {
+    readiness = context.read<CloudCorrectionReadiness?>();
+  } on ProviderNotFoundException {
+    readiness = null;
+  }
+  if (readiness == null) return _Access.unavailable;
+  try {
+    return await readiness.isReady() ? _Access.synced : _Access.unavailable;
+  } catch (_) {
+    return _Access.unavailable;
+  }
+}
+
+/// On a signed-in device: whether corrections reach the account's other
+/// devices, or are paused because they cannot, said plainly.
+class _DeviceNotice extends StatefulWidget {
   const _DeviceNotice();
 
   @override
-  Widget build(BuildContext context) {
+  State<_DeviceNotice> createState() => _DeviceNoticeState();
+}
+
+class _DeviceNoticeState extends State<_DeviceNotice> {
+  _Access _access = _Access.checking;
+  bool? _signedIn;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     final signedIn = context.watch<AccountController?>()?.isSignedIn ?? false;
-    if (!signedIn) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: _Notice(
-        key: const ValueKey<String>('chart-admin-device-notice'),
-        icon: Icons.phone_android_rounded,
-        text:
-            'Corrections stay on this device and in its backups. Other '
-            'devices signed in to your account keep their own totals.',
-      ),
+    if (signedIn == _signedIn) return;
+    _signedIn = signedIn;
+    unawaited(
+      _accessOf(context).then((access) {
+        if (mounted && _signedIn == signedIn) setState(() => _access = access);
+      }),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notice = switch (_access) {
+      _Access.synced => const _Notice(
+        key: ValueKey<String>('chart-admin-device-notice'),
+        icon: Icons.devices_rounded,
+        text:
+            'Corrections reach your other devices signed in to this account '
+            'when they sync. A device still on an earlier version of Sonus '
+            'shows its totals without them until it is updated.',
+      ),
+      _Access.unavailable => const _Notice(
+        key: ValueKey<String>('chart-admin-sync-unavailable'),
+        icon: Icons.cloud_off_rounded,
+        text:
+            'Corrections are paused while you are signed in: Sonus could not '
+            'confirm that your cloud can carry them to your other devices. '
+            'You can still view totals and history. Your charts and '
+            'listening are not affected.',
+      ),
+      _ => null,
+    };
+    if (notice == null) return const SizedBox.shrink();
+    return Padding(padding: const EdgeInsets.only(top: 12), child: notice);
   }
 }
 

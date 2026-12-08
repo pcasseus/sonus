@@ -16,7 +16,13 @@ enum CloudArchiveKind {
   /// App Update 1.2: one permanent deletion or duplicate merge (ids only).
   /// Every device applies it, including one that connects later. Needs a
   /// server with the permanent_deletion_v1 capability.
-  libraryDeletion('library_deletion', mutable: false);
+  libraryDeletion('library_deletion', mutable: false),
+
+  /// App Update 1.5 (B7 release hardening): one entry of the Chart
+  /// Administration ledger (key: the correction id). Written once, never
+  /// changed; an Undo is its own record. Needs a server with the
+  /// chart_corrections_v1 capability (migration 20261208000001).
+  chartCorrection('chart_correction', mutable: false);
 
   const CloudArchiveKind(this.wireName, {required this.mutable});
 

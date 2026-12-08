@@ -46,8 +46,19 @@ abstract interface class CloudArchiveLocalStore {
   Future<List<CloudArchiveRecord>> collect();
 
   /// Whether a history record (a listening session or an all-time Moment)
-  /// is missing because the user permanently deleted it here.
-  Future<bool> deletedHere(CloudArchiveKind kind, String key);
+  /// is missing because the user permanently deleted it here. A chart
+  /// correction is judged by its song, from the cloud copy's [payload].
+  Future<bool> deletedHere(
+    CloudArchiveKind kind,
+    String key, {
+    Map<String, Object?>? payload,
+  });
+
+  /// Whether every cloud record of [kind] was read once on this device
+  /// (see [CloudArchiveSyncService] on kinds added by an app update).
+  Future<bool> caughtUp(String userId, CloudArchiveKind kind);
+
+  Future<void> saveCaughtUp(String userId, CloudArchiveKind kind);
 
   Future<CloudArchiveApplyOutcome> apply(CloudArchiveRecord record);
 
@@ -112,6 +123,15 @@ typedef QueueLibraryUpload =
 /// A backup restore does not change what this device last agreed with the
 /// cloud, so after a restore the restored content is treated as this
 /// device's current content; sync stays held for review until then.
+///
+/// Chart corrections (App Update 1.5, B7 release hardening) are sent only
+/// to a server with the chart_corrections_v1 capability. They are
+/// permanent once in the cloud: only an Undo (its own record) takes one
+/// back. A correction missing here that the cloud still has (a restored
+/// backup from before it) is brought back, unless its song was permanently
+/// deleted here, when the cloud copy is emptied instead. A device updated
+/// from a version that did not know corrections reads every one once,
+/// since its pull cursor may already have passed them.
 class CloudArchiveSyncService {
   CloudArchiveSyncService({
     required this._gateway,
@@ -140,6 +160,9 @@ class CloudArchiveSyncService {
   /// Whether this pass's server keeps history tombstones final and empty.
   bool _deletionSupported = false;
 
+  /// Whether this pass's server takes chart corrections.
+  bool _correctionsSupported = false;
+
   Future<CloudArchiveSyncReport> synchronize(String userId) async {
     final report = CloudArchiveSyncReport();
 
@@ -154,10 +177,12 @@ class CloudArchiveSyncService {
 
     final deletionSupported = await _gateway.supportsPermanentDeletion();
     _deletionSupported = deletionSupported;
+    _correctionsSupported = await _gateway.supportsChartCorrections();
     await _push(userId, report, deletionSupported: deletionSupported);
     // Records left waiting by an earlier pass; the pull handles the rest.
     await _retryPending(userId, report);
     await _pull(userId, report);
+    await _catchUp(userId, report);
     return report;
   }
 
@@ -176,6 +201,11 @@ class CloudArchiveSyncService {
       // A server without permanent deletion would refuse the kind.
       if (record.kind == CloudArchiveKind.libraryDeletion &&
           !deletionSupported) {
+        continue;
+      }
+      // A server without chart corrections would refuse the kind.
+      if (record.kind == CloudArchiveKind.chartCorrection &&
+          !_correctionsSupported) {
         continue;
       }
       if (record.kind == CloudArchiveKind.lyrics && !uploadLyrics) continue;
@@ -204,6 +234,7 @@ class CloudArchiveSyncService {
 
     // Removed here since the last sync: marked removed in the cloud, which
     // keeps the content so it can still be recovered.
+    final missingCorrections = <String>[];
     for (final MapEntry(key: recordId, value: state) in states.entries) {
       SyncCancellation.checkpoint();
       if (seen.contains(recordId) || state.pendingApply || state.cloudDeleted) {
@@ -214,6 +245,10 @@ class CloudArchiveSyncService {
       if (kind == null || kind == CloudArchiveKind.libraryDeletion) continue;
       if (kind == CloudArchiveKind.lyrics && !uploadLyrics) continue;
       final key = recordId.substring(separator + 1);
+      if (kind == CloudArchiveKind.chartCorrection) {
+        if (_correctionsSupported) missingCorrections.add(key);
+        continue;
+      }
       // History (listening, Moments) leaves the cloud only when the user
       // permanently deleted it here, and only on a server that keeps such
       // tombstones final and empty (App Update 1.2).
@@ -257,6 +292,78 @@ class CloudArchiveSyncService {
           ),
         );
       }
+    }
+
+    // A correction is never removed from the cloud by its absence here: it
+    // is applied again (only Undo takes one back), or, when its song was
+    // permanently deleted here, emptied in the cloud (by _download).
+    for (var start = 0; start < missingCorrections.length; start += pageSize) {
+      final end = start + pageSize > missingCorrections.length
+          ? missingCorrections.length
+          : start + pageSize;
+      for (final cloud in await _gateway.fetch(
+        userId: userId,
+        kind: CloudArchiveKind.chartCorrection,
+        keys: missingCorrections.sublist(start, end),
+      )) {
+        SyncCancellation.checkpoint();
+        await _download(userId, cloud, report);
+      }
+    }
+  }
+
+  /// Reads every cloud record of each kind once on this device, by key,
+  /// with the same rules as the pull. Two reasons (App Update 1.5, B7
+  /// release hardening):
+  /// - a device updated from a version that did not know a kind (chart
+  ///   corrections) has a pull cursor that may already be past its records;
+  /// - before 1.5 the pull read pages newest first, so a pull of more than
+  ///   one page left older records behind.
+  Future<void> _catchUp(String userId, CloudArchiveSyncReport report) async {
+    Map<String, CloudArchiveRecord>? local;
+    for (final kind in CloudArchiveKind.values) {
+      if (kind == CloudArchiveKind.chartCorrection && !_correctionsSupported) {
+        continue;
+      }
+      if (await _store.caughtUp(userId, kind)) continue;
+      local ??= {
+        for (final record in await _store.collect()) record.recordId: record,
+      };
+      String? after;
+      while (true) {
+        SyncCancellation.checkpoint();
+        final page = await _gateway.readKind(
+          userId: userId,
+          kind: kind,
+          afterKey: after,
+          limit: pageSize,
+        );
+        if (page.isEmpty) break;
+        final states = await _store.states(userId);
+        for (final cloud in page) {
+          SyncCancellation.checkpoint();
+          after = cloud.key;
+          final state = states[cloud.recordId];
+          final here = local[cloud.recordId];
+          // Already known here (agreed, or waiting for what it needs, which
+          // _retryPending handles).
+          final agreed =
+              state != null && state.fingerprint == cloud.fingerprint;
+          // Changed here and not yet sent: the push owns it, as in _pull.
+          final changedHere =
+              state != null &&
+              here != null &&
+              here.fingerprint != state.fingerprint;
+          if (agreed || changedHere) continue;
+          if (here != null && here.fingerprint == cloud.fingerprint) {
+            await _agree(userId, cloud, cloud.serverRevision!);
+          } else {
+            await _download(userId, cloud, report);
+          }
+        }
+        if (page.length < pageSize) break;
+      }
+      await _store.saveCaughtUp(userId, kind);
     }
   }
 

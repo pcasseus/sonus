@@ -30,6 +30,22 @@ abstract interface class CloudArchiveGateway {
   /// on a linked device.
   Future<bool> supportsPermanentDeletion();
 
+  /// True when the server carries chart corrections (migration
+  /// 20261208000001: the chart_correction kind, permanent once written).
+  /// Until then corrections are never sent, and Chart Administration makes
+  /// no changes on a signed-in device.
+  Future<bool> supportsChartCorrections();
+
+  /// Every record of one kind, by key after [afterKey]. For a device that
+  /// learned the kind after its pull cursor had already passed such
+  /// records (an app update).
+  Future<List<CloudArchiveRecord>> readKind({
+    required String userId,
+    required CloudArchiveKind kind,
+    String? afterKey,
+    required int limit,
+  });
+
   /// Records changed after [after], oldest first.
   Future<List<CloudArchiveRecord>> readPage({
     required String userId,

@@ -107,6 +107,53 @@ void main() {
     });
   });
 
+  // App Update 1.5 (B7 release hardening).
+  group('capabilities', () {
+    test('a server with 20261208000001 carries corrections and deletion; '
+        'asked once', () async {
+      respond = (_) => ['permanent_deletion_v1', 'chart_corrections_v1'];
+      expect(await gateway.supportsChartCorrections(), isTrue);
+      expect(await gateway.supportsPermanentDeletion(), isTrue);
+      expect(requests.single.uri.path, '/rest/v1/rpc/sonus_capabilities');
+    });
+
+    test('the deployed 1.2 server carries deletion only', () async {
+      respond = (_) => ['permanent_deletion_v1'];
+      expect(await gateway.supportsChartCorrections(), isFalse);
+      expect(await gateway.supportsPermanentDeletion(), isTrue);
+    });
+
+    test('a server without the probe carries neither', () async {
+      status = 404;
+      respond = (_) => {'code': 'PGRST202', 'message': 'no function'};
+      expect(await gateway.supportsChartCorrections(), isFalse);
+      expect(await gateway.supportsPermanentDeletion(), isFalse);
+    });
+
+    test('a failed probe is not mistaken for a no', () async {
+      status = 503;
+      respond = (_) => {'code': 'PGRST000', 'message': 'unavailable'};
+      await expectLater(
+        gateway.supportsChartCorrections(),
+        throwsA(isA<PostgrestException>()),
+      );
+    });
+
+    test('reading one kind pages by key', () async {
+      await gateway.readKind(
+        userId: 'user-1',
+        kind: CloudArchiveKind.chartCorrection,
+        afterKey: 'c-1',
+        limit: 50,
+      );
+      final query = requests.single;
+      expect(query.query('kind'), 'eq.chart_correction');
+      expect(query.query('record_key'), 'gt.c-1');
+      expect(query.query('order'), 'record_key.asc.nullslast');
+      expect(query.query('limit'), '50');
+    });
+  });
+
   group('writes', () {
     test('insert-if-absent never overwrites an existing record', () async {
       respond = (_) => [
@@ -205,11 +252,26 @@ void main() {
         'gt.2026-10-25T12:00:00.123456Z',
       );
       expect(requests[1].query('limit'), '4');
+      // Oldest first (B7 release hardening: postgrest's default is
+      // descending, which left older records behind).
+      expect(requests[0].query('order'), 'record_id.asc.nullslast');
+      expect(
+        requests[1].query('order'),
+        'server_updated_at.asc.nullslast,record_id.asc.nullslast',
+      );
       for (final request in requests) {
         expect(request.query('user_id'), 'eq.user-1');
         expect(request.query('kind'), startsWith('in.('));
         expect(request.query('kind'), contains('listening_session'));
       }
+    });
+
+    test('the first page is oldest first', () async {
+      await gateway.readPage(userId: 'user-1', limit: 5);
+      expect(
+        requests.single.query('order'),
+        'server_updated_at.asc.nullslast,record_id.asc.nullslast',
+      );
     });
 
     test('rows read back exactly, to the microsecond', () async {

@@ -32,23 +32,44 @@ class SupabaseCloudArchiveGateway implements CloudArchiveGateway {
     }
   }
 
-  bool? _supportsDeletion;
+  List<Object?>? _capabilities;
 
-  @override
-  Future<bool> supportsPermanentDeletion() async {
-    final known = _supportsDeletion;
+  /// What the server says it carries (20261108000001 and later); empty for
+  /// a server without the probe.
+  Future<List<Object?>> _capabilityList() async {
+    final known = _capabilities;
     if (known != null) return known;
     try {
       final capabilities = await client.rpc<Object?>('sonus_capabilities');
-      final list = capabilities is List ? capabilities : const [];
-      return _supportsDeletion = list.contains('permanent_deletion_v1');
+      return _capabilities = capabilities is List ? capabilities : const [];
     } on PostgrestException catch (error) {
       // No such function: a server without the migration.
       if (error.code == 'PGRST202' || error.code == '42883') {
-        return _supportsDeletion = false;
+        return _capabilities = const [];
       }
       rethrow;
     }
+  }
+
+  @override
+  Future<bool> supportsPermanentDeletion() async =>
+      (await _capabilityList()).contains('permanent_deletion_v1');
+
+  @override
+  Future<bool> supportsChartCorrections() async =>
+      (await _capabilityList()).contains('chart_corrections_v1');
+
+  @override
+  Future<List<CloudArchiveRecord>> readKind({
+    required String userId,
+    required CloudArchiveKind kind,
+    String? afterKey,
+    required int limit,
+  }) async {
+    var query = _owned(userId).eq('kind', kind.wireName);
+    if (afterKey != null) query = query.gt('record_key', afterKey);
+    final rows = await query.order('record_key', ascending: true).limit(limit);
+    return [for (final row in rows) _fromRow(row)];
   }
 
   /// Kinds added by a newer app version are left alone, not misread.
@@ -62,6 +83,10 @@ class SupabaseCloudArchiveGateway implements CloudArchiveGateway {
             for (final kind in CloudArchiveKind.values) kind.wireName,
           ]);
 
+  // Every read is oldest first. postgrest's order() is descending unless
+  // asked otherwise: before App Update 1.5 (B7 release hardening) pages
+  // came newest first, so a pull of more than one page left older records
+  // behind (recovered by CloudArchiveSyncService's one-time catch-up).
   @override
   Future<List<CloudArchiveRecord>> readPage({
     required String userId,
@@ -69,9 +94,10 @@ class SupabaseCloudArchiveGateway implements CloudArchiveGateway {
     required int limit,
   }) async {
     if (after == null) {
-      final rows = await _owned(
-        userId,
-      ).order('server_updated_at').order('record_id').limit(limit);
+      final rows = await _owned(userId)
+          .order('server_updated_at', ascending: true)
+          .order('record_id', ascending: true)
+          .limit(limit);
       return [for (final row in rows) _fromRow(row)];
     }
 
@@ -79,15 +105,15 @@ class SupabaseCloudArchiveGateway implements CloudArchiveGateway {
     final same = await _owned(userId)
         .eq('server_updated_at', at)
         .gt('record_id', after.recordId)
-        .order('record_id')
+        .order('record_id', ascending: true)
         .limit(limit);
     final records = [for (final row in same) _fromRow(row)];
 
     if (records.length < limit) {
       final later = await _owned(userId)
           .gt('server_updated_at', at)
-          .order('server_updated_at')
-          .order('record_id')
+          .order('server_updated_at', ascending: true)
+          .order('record_id', ascending: true)
           .limit(limit - records.length);
       records.addAll([for (final row in later) _fromRow(row)]);
     }

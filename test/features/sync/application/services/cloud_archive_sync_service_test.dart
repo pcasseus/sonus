@@ -613,6 +613,22 @@ class _CancelAfterFirstWrite implements CloudArchiveGateway {
       _inner.supportsPermanentDeletion();
 
   @override
+  Future<bool> supportsChartCorrections() => _inner.supportsChartCorrections();
+
+  @override
+  Future<List<CloudArchiveRecord>> readKind({
+    required String userId,
+    required CloudArchiveKind kind,
+    String? afterKey,
+    required int limit,
+  }) => _inner.readKind(
+    userId: userId,
+    kind: kind,
+    afterKey: afterKey,
+    limit: limit,
+  );
+
+  @override
   Future<List<CloudArchiveRecord>> readPage({
     required String userId,
     CloudArchiveCursor? after,

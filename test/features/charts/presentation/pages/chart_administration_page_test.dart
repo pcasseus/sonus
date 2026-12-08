@@ -1,12 +1,14 @@
 // App Update 1.5 Expression (B7): Settings → Advanced → Chart
 // Administration. Every correction is previewed and confirmed (a reset by
 // typing the title), shown with its before and after, kept in a history
-// and undoable; a signed-in device acknowledges that corrections stay on
-// this device.
+// and undoable. B7 release hardening: a signed-in device makes changes only
+// when its cloud carries them to every device; otherwise they are paused.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:sonus_next/features/sync/application/services/cloud_correction_readiness.dart';
 
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
@@ -16,6 +18,7 @@ import 'package:sonus_next/features/account/domain/entities/account_user.dart';
 import 'package:sonus_next/features/account/domain/repositories/account_repository.dart';
 import 'package:sonus_next/features/charts/application/services/chart_correction_service.dart';
 import 'package:sonus_next/features/charts/data/repositories/sqlite_chart_correction_store.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_correction_request.dart';
 import 'package:sonus_next/features/charts/presentation/pages/chart_administration_page.dart';
 
 import '../../support/qualified_play_fixtures.dart';
@@ -93,6 +96,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     bool signedIn = false,
+    CloudCorrectionReadiness? readiness,
     double textScale = 1,
     SonusAppearanceSpec spec = const SonusAppearanceSpec(),
   }) async {
@@ -105,8 +109,11 @@ void main() {
     )..initialize();
     addTearDown(account.dispose);
     await tester.pumpWidget(
-      ChangeNotifierProvider<AccountController?>.value(
-        value: account,
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AccountController?>.value(value: account),
+          Provider<CloudCorrectionReadiness?>.value(value: readiness),
+        ],
         child: MaterialApp(
           theme: SonusThemeFactory.build(spec),
           builder: (context, child) => MediaQuery.withClampedTextScaling(
@@ -177,7 +184,7 @@ void main() {
 
     expect(await tester.runAsync(() => service.effectiveTotal('song-a')), 7);
     expect(find.textContaining('Alpha: 7 streams, #1'), findsOneWidget);
-    expect(_key('chart-admin-acknowledge'), findsNothing);
+    expect(_key('chart-admin-sync-line'), findsNothing);
     expect(
       find.textContaining('10 → 7 streams'),
       findsOneWidget,
@@ -233,22 +240,96 @@ void main() {
     expect(find.text('Removed'), findsNWidgets(2));
   });
 
-  testWidgets('a signed-in device says corrections stay on it, and asks for '
-      'that to be acknowledged', (tester) async {
-    await seed(tester);
-    await pump(tester, signedIn: true);
-    expect(_key('chart-admin-device-notice'), findsOneWidget);
-    await tap(tester, 'chart-admin-song-song-a');
-    await tester.enterText(_key('chart-admin-amount'), '1');
-    await settle(tester);
-    await tap(tester, 'chart-admin-review');
-    expect(
-      tester.widget<FilledButton>(_key('chart-admin-confirm')).onPressed,
-      isNull,
-    );
-    await tap(tester, 'chart-admin-acknowledge');
-    await tap(tester, 'chart-admin-confirm');
-    expect(await tester.runAsync(() => service.effectiveTotal('song-a')), 9);
+  group('B7 hardening: signed in', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    testWidgets('with a cloud that carries corrections: changes are made and '
+        'said to reach the other devices', (tester) async {
+      await seed(tester);
+      await pump(
+        tester,
+        signedIn: true,
+        readiness: CloudCorrectionReadiness(() async => true),
+      );
+      expect(_key('chart-admin-device-notice'), findsOneWidget);
+      expect(_key('chart-admin-sync-unavailable'), findsNothing);
+      await tap(tester, 'chart-admin-song-song-a');
+      await tester.enterText(_key('chart-admin-amount'), '1');
+      await settle(tester);
+      await tap(tester, 'chart-admin-review');
+      expect(_key('chart-admin-sync-line'), findsOneWidget);
+      await tap(tester, 'chart-admin-confirm');
+      expect(await tester.runAsync(() => service.effectiveTotal('song-a')), 9);
+    });
+
+    for (final (name, readiness) in <(String, CloudCorrectionReadiness?)>[
+      (
+        'a cloud without the update',
+        CloudCorrectionReadiness(() async => false),
+      ),
+      (
+        'offline, never confirmed',
+        CloudCorrectionReadiness(() async => throw StateError('offline')),
+      ),
+      ('no sync composed yet', null),
+    ]) {
+      testWidgets('$name: changes are paused, viewing still works', (
+        tester,
+      ) async {
+        await seed(tester);
+        // An earlier correction, made while signed out.
+        await tester.runAsync(
+          () => service.apply(
+            AdjustStreamsRequest(
+              id: 'earlier',
+              song: const ChartCorrectionSong(
+                songId: 'song-a',
+                title: 'Alpha',
+                artistName: 'Artist Alpha',
+              ),
+              amount: 1,
+            ),
+          ),
+        );
+        await pump(tester, signedIn: true, readiness: readiness);
+        expect(_key('chart-admin-sync-unavailable'), findsOneWidget);
+        await tap(tester, 'chart-admin-song-song-a');
+        expect(
+          find.descendant(
+            of: _key('chart-admin-total'),
+            matching: find.text('9'),
+          ),
+          findsOneWidget,
+        );
+        await tester.enterText(_key('chart-admin-amount'), '1');
+        await settle(tester);
+        expect(
+          tester.widget<FilledButton>(_key('chart-admin-review')).onPressed,
+          isNull,
+        );
+        expect(_key('chart-admin-undo-earlier'), findsNothing);
+        expect(_key('chart-admin-sync-unavailable'), findsOneWidget);
+        expect(
+          await tester.runAsync(() => service.effectiveTotal('song-a')),
+          9,
+        );
+      });
+    }
+
+    testWidgets('a confirmed cloud is remembered offline', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        CloudCorrectionReadiness.preferenceKey: true,
+      });
+      await seed(tester);
+      await pump(
+        tester,
+        signedIn: true,
+        readiness: CloudCorrectionReadiness(
+          () async => throw StateError('offline'),
+        ),
+      );
+      expect(_key('chart-admin-device-notice'), findsOneWidget);
+    });
   });
 
   for (final (name, spec, scale) in const [
