@@ -154,6 +154,16 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B3-D13 | Phone QA after rendering lands, in a separately authorised session | APPROVED (deferred) |
 | B3-C0 | **EXPR-B3-CONSOLIDATED**: S1–S7 implemented as one milestone with scoped commits per slice, without stopping between slices except for data risk, out-of-scope roster change, a material spec conflict, a new paid/external dependency or licensing problem, or an unresolvable regression. No migrations; listening, charts, sync, backup schema, identifiers and playback untouched. | APPROVED |
 
+## Checkpoint B3: final integration (2026-12-08)
+
+| ID | Decision | Status |
+|---|---|---|
+| B3-F1 | **EXPR-B3-LEGACY-THEMES**: the nine historical themes modernized (keys, preferences and the responsive roster composition kept; Concrete & Spray keeps Revision 9 colours; Y2K Replay keeps chrome). References updated only after review; 24 of 33 re-recorded, each listed in `design/B3_S6_PROTECTED_REFERENCES.md`; the pre-B2 equivalence fixture retired for a post-S6 snapshot | APPROVED, DONE (842407c) |
+| B3-F2 | Live Homecoming covers, including look-back covers for earlier months, use the red/blue/gold inks; finalized Cover Archive issues keep their saved presentation, headlines, statistics and data | APPROVED, DONE (69e6737) |
+| B3-F3 | Typography defect found in the S6 review (named faces flattened Material's medium titles and labels) fixed before any re-recording | DONE (2141f45) |
+| B3-F4 | Accelerated closeout: focused verification for local closeout; the complete Flutter suite deferred to the pre-merge gate and must pass before `app-update-1.5` merges into `main` | APPROVED |
+| B3-STATUS | **B3 implementation complete, pending full regression.** Not pushed, not merged; no next checkpoint started | CURRENT |
+
 ## Standing rules
 
 - No push, merge, pull request, deployment, phone installation or cloud change without the owner's authorization. Silence is not authorization.
