@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sonus_next/core/design/sonus_font_catalog.dart';
 import 'package:sonus_next/core/design/sonus_theme_catalog.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
@@ -407,6 +408,60 @@ void main() {
           style.fontFeatures,
           contains(const FontFeature.tabularFigures()),
         );
+      }
+    });
+
+    // B3 S6 review: a named Interface face must not flatten Material's
+    // medium titles and labels (buttons, tabs, time labels) to regular.
+    // Interface styles carry no preset weight (presets size and weigh
+    // headings only), so Material's default is the expected weight.
+    test('named faces keep Material default weights, clamped to the face', () {
+      final material = Typography.material2021().englishLike;
+      for (final id in SonusThemeId.values) {
+        final definition = SonusThemeCatalog.of(id);
+        final roles = definition.typeRoles;
+        if (roles.isEmpty) continue;
+        final resolved = ThemeData.localize(
+          SonusThemeFactory.build(SonusAppearanceSpec(themeId: id)),
+          material,
+        ).textTheme;
+        final slots = <String, (TextStyle?, TextStyle?, String?)>{
+          'titleMedium': (
+            resolved.titleMedium,
+            material.titleMedium,
+            roles.interface,
+          ),
+          'titleSmall': (
+            resolved.titleSmall,
+            material.titleSmall,
+            roles.interface,
+          ),
+          'bodyMedium': (
+            resolved.bodyMedium,
+            material.bodyMedium,
+            roles.interface,
+          ),
+          'labelLarge': (
+            resolved.labelLarge,
+            material.labelLarge,
+            roles.interface,
+          ),
+          'labelSmall': (
+            resolved.labelSmall,
+            material.labelSmall,
+            roles.interface,
+          ),
+        };
+        for (final MapEntry(key: slot, value: (style, base, family))
+            in slots.entries) {
+          if (family == null) continue;
+          final weights = SonusFontCatalog.of(family)!.weights;
+          expect(
+            style!.fontWeight,
+            weights.clamp(base!.fontWeight!),
+            reason: '${id.storageKey} $slot ($family)',
+          );
+        }
       }
     });
   });

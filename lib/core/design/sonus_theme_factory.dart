@@ -149,7 +149,9 @@ abstract final class SonusThemeFactory {
     FontWeight weight(FontWeight value) =>
         spec.boldText ? SonusTypography.bolder(value) : value;
 
-    var sonusText = SonusTextStyles.fromTextTheme(textTheme);
+    var sonusText = SonusTextStyles.fromTextTheme(
+      _applyTypeRoles(emboldened, typeRoles, materialWeights: false),
+    );
     if (spec.boldText) {
       sonusText = sonusText.copyWith(
         sectionHeading: sonusText.sectionHeading.copyWith(
@@ -288,17 +290,34 @@ abstract final class SonusThemeFactory {
   /// headline and large title, Interface to every other text style. Roles
   /// without a family leave their styles exactly as the preset made them,
   /// so the historical themes (no roles) are unchanged.
-  static TextTheme _applyTypeRoles(TextTheme theme, SonusTypeRoles roles) {
+  ///
+  /// A style that leaves its weight unset takes Material's default weight
+  /// for that style (medium for titles and labels) before it is clamped:
+  /// the clamped weight is written into the style, and an explicit regular
+  /// would otherwise override Material's medium when the theme merges its
+  /// type geometry, so buttons, tabs and labels would lose a step of
+  /// weight. With [materialWeights] false an unset weight counts as
+  /// regular, for styles used without that geometry.
+  static TextTheme _applyTypeRoles(
+    TextTheme theme,
+    SonusTypeRoles roles, {
+    bool materialWeights = true,
+  }) {
     if (roles.isEmpty) return theme;
+    final geometry = materialWeights
+        ? Typography.material2021().englishLike
+        : null;
     // The family, with the style's weight moved to one the family really
     // has, so no weight is synthesized (a single-weight display face stays
     // at its own weight).
-    TextStyle? family(TextStyle? style, String? name) {
+    TextStyle? family(TextStyle? style, String? name, TextStyle? material) {
       if (name == null || style == null) return style;
       final weights = SonusFontCatalog.of(name)?.weights;
+      final weight =
+          style.fontWeight ?? material?.fontWeight ?? FontWeight.w400;
       return style.copyWith(
         fontFamily: name,
-        fontWeight: weights?.clamp(style.fontWeight ?? FontWeight.w400),
+        fontWeight: weights?.clamp(weight),
       );
     }
 
@@ -306,21 +325,37 @@ abstract final class SonusThemeFactory {
     final editorial = roles.editorial;
     final interface = roles.interface;
     return theme.copyWith(
-      displayLarge: family(theme.displayLarge, display),
-      displayMedium: family(theme.displayMedium, display),
-      displaySmall: family(theme.displaySmall, display),
-      headlineLarge: family(theme.headlineLarge, display),
-      headlineMedium: family(theme.headlineMedium, display),
-      headlineSmall: family(theme.headlineSmall, editorial),
-      titleLarge: family(theme.titleLarge, editorial),
-      titleMedium: family(theme.titleMedium, interface),
-      titleSmall: family(theme.titleSmall, interface),
-      bodyLarge: family(theme.bodyLarge, interface),
-      bodyMedium: family(theme.bodyMedium, interface),
-      bodySmall: family(theme.bodySmall, interface),
-      labelLarge: family(theme.labelLarge, interface),
-      labelMedium: family(theme.labelMedium, interface),
-      labelSmall: family(theme.labelSmall, interface),
+      displayLarge: family(theme.displayLarge, display, geometry?.displayLarge),
+      displayMedium: family(
+        theme.displayMedium,
+        display,
+        geometry?.displayMedium,
+      ),
+      displaySmall: family(theme.displaySmall, display, geometry?.displaySmall),
+      headlineLarge: family(
+        theme.headlineLarge,
+        display,
+        geometry?.headlineLarge,
+      ),
+      headlineMedium: family(
+        theme.headlineMedium,
+        display,
+        geometry?.headlineMedium,
+      ),
+      headlineSmall: family(
+        theme.headlineSmall,
+        editorial,
+        geometry?.headlineSmall,
+      ),
+      titleLarge: family(theme.titleLarge, editorial, geometry?.titleLarge),
+      titleMedium: family(theme.titleMedium, interface, geometry?.titleMedium),
+      titleSmall: family(theme.titleSmall, interface, geometry?.titleSmall),
+      bodyLarge: family(theme.bodyLarge, interface, geometry?.bodyLarge),
+      bodyMedium: family(theme.bodyMedium, interface, geometry?.bodyMedium),
+      bodySmall: family(theme.bodySmall, interface, geometry?.bodySmall),
+      labelLarge: family(theme.labelLarge, interface, geometry?.labelLarge),
+      labelMedium: family(theme.labelMedium, interface, geometry?.labelMedium),
+      labelSmall: family(theme.labelSmall, interface, geometry?.labelSmall),
     );
   }
 
