@@ -1,7 +1,7 @@
 // Phase 4 (NAV-HOMECOMING-1): the Living Magazine inside the real app
 // shell. Only the title-and-actions row collapses, only on Home, following
-// the page's scroll; the tab bar stays pinned; other tabs keep the full
-// header; the cover keeps its height and the content follows the finger;
+// the page's scroll; the navigation stays (the floating dock since App
+// Update 1.5 Expression, B4); other destinations keep the full header; the cover keeps its height and the content follows the finger;
 // the cover pauses mid-swipe and off Home; a screen reader keeps the row.
 // The original Home (any page that does not report) never collapses it.
 import 'package:flutter/material.dart';
@@ -20,6 +20,7 @@ import 'package:sonus_next/features/shell/application/controllers/app_shell_cont
 import 'package:sonus_next/features/shell/application/controllers/shell_home_coordination.dart';
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
 import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/sonus_dock.dart';
 
 import '../../support/homecoming_page_fixtures.dart';
 import '../../support/homecoming_page_harness.dart';
@@ -56,7 +57,17 @@ AppShellController _shell(WidgetTester tester) =>
 
 Rect _appBar(WidgetTester tester) => tester.getRect(find.byType(AppBar));
 
-Rect _tabBar(WidgetTester tester) => tester.getRect(find.byType(TabBar));
+/// The navigation row (B4: the floating dock; here, without a playback
+/// host, the shell's own).
+Rect _dockRow(WidgetTester tester) =>
+    tester.getRect(_key('shell-dock-navigation'));
+
+/// The destination the dock shows as selected.
+String _dockSelection(WidgetTester tester) => tester
+    .widget<SonusDockNavigationRow>(find.byType(SonusDockNavigationRow))
+    .entries
+    .singleWhere((entry) => entry.selected)
+    .key;
 
 bool _hasSemanticsTooltip(WidgetTester tester, String tooltip) {
   var found = false;
@@ -281,12 +292,13 @@ void main() {
   }
 
   group('the header (D-3)', () {
-    testWidgets('scrolling collapses only the title-and-actions row; the tab '
-        'bar stays pinned at full height', (tester) async {
+    testWidgets('scrolling collapses only the title-and-actions row; the '
+        'navigation stays at full height (B4: the dock)', (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpShell(tester);
       final appBar = _appBar(tester);
-      final tabs = _tabBar(tester);
+      final dock = _dockRow(tester);
+      expect(find.byType(TabBar), findsNothing);
       final extent = _collapse(tester).extent;
       expect(extent, greaterThan(40));
       expect(_collapse(tester).applied, 0);
@@ -295,15 +307,13 @@ void main() {
       await _scrollTo(tester, extent / 2);
       expect(_collapse(tester).applied, closeTo(0.5, 0.001));
       expect(_appBar(tester).height, closeTo(appBar.height - extent / 2, 0.01));
-      expect(_tabBar(tester).height, tabs.height);
+      expect(_dockRow(tester), dock);
       expect(_searchIgnoresPointer(tester), isFalse);
 
       await _scrollTo(tester, 600);
       expect(_collapse(tester).applied, 1);
       expect(_appBar(tester).height, closeTo(appBar.height - extent, 0.01));
-      expect(_tabBar(tester).height, tabs.height);
-      expect(_tabBar(tester).top, closeTo(tabs.top - extent, 0.01));
-      expect(_tabBar(tester).top, greaterThanOrEqualTo(0));
+      expect(_dockRow(tester), dock);
       // Collapsed: out of reach and out of the semantics tree.
       expect(_searchIgnoresPointer(tester), isTrue);
       expect(_hasSemanticsTooltip(tester, 'Search'), isFalse);
@@ -355,17 +365,19 @@ void main() {
       expect(moved, closeTo(_pagePosition(tester).pixels, 0.01));
     });
 
-    testWidgets('other tabs keep the full header; returning to Home restores '
-        'the header for its scroll position', (tester) async {
+    testWidgets('other destinations keep the full header; returning to Home '
+        'restores the header for its scroll position', (tester) async {
       await pumpShell(tester);
       final appBar = _appBar(tester);
       await _scrollTo(tester, 700);
       expect(_collapse(tester).applied, 1);
 
+      // B4: the primary destinations; Playlists and Settings open as
+      // pages of their own, with their own header.
       for (final destination in [
         AppDestination.hot100,
-        AppDestination.playlists,
-        AppDestination.settings,
+        AppDestination.library,
+        AppDestination.insights,
       ]) {
         _shell(tester).requestDestination(destination);
         await tester.pumpAndSettle();
@@ -503,10 +515,10 @@ void main() {
       expect(_pager(tester).isRotating, isTrue);
     });
 
-    testWidgets('a tab tap pauses the cover from the first frame of the '
+    testWidgets('a dock tap pauses the cover from the first frame of the '
         'slide', (tester) async {
       await pumpShell(tester);
-      await tester.tap(_key('app-tab-${AppDestination.hot100.name}'));
+      await tester.tap(_key('dock-destination-${AppDestination.hot100.name}'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
       if (find.byType(MagazineCoverPager).evaluate().isNotEmpty) {
@@ -529,8 +541,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_shell(tester).currentDestination, AppDestination.hot100);
       expect(find.text('hot100'), findsOneWidget);
-      final tabBar = tester.widget<TabBar>(find.byType(TabBar));
-      expect(tabBar.controller!.index, AppDestination.hot100.index);
+      expect(_dockSelection(tester), 'dock-destination-hot100');
       // App Update 1.4 final release: the Bulletin's own finalized week,
       // not Career standings.
       final week = controller.bulletin.value!.weekStartUtc;
@@ -749,16 +760,37 @@ void main() {
   });
 
   group('shell navigation (D-4)', () {
-    testWidgets('requestDestination moves the tab bar, the pages and the '
-        'destination together, as a tab tap does', (tester) async {
+    testWidgets('requestDestination moves the dock, the pages and the '
+        'destination together, as a dock tap does', (tester) async {
       await pumpShell(tester);
       expect(_shell(tester).canNavigate, isTrue);
       _shell(tester).requestDestination(AppDestination.hot100);
       await tester.pumpAndSettle();
       expect(_shell(tester).currentDestination, AppDestination.hot100);
       expect(find.text('hot100'), findsOneWidget);
-      final tabBar = tester.widget<TabBar>(find.byType(TabBar));
-      expect(tabBar.controller!.index, AppDestination.hot100.index);
+      expect(_dockSelection(tester), 'dock-destination-hot100');
+    });
+
+    testWidgets('requestDestination opens a destination More holds as a '
+        'page, leaving the current destination (B4)', (tester) async {
+      await pumpShell(tester);
+      final shell = _shell(tester);
+      shell.requestDestination(AppDestination.settings);
+      await tester.pumpAndSettle();
+      expect(_key('shell-secondary-settings'), findsOneWidget);
+      expect(find.text('settings'), findsOneWidget);
+      expect(shell.currentDestination, AppDestination.home);
+      expect(
+        tester
+            .element(_key('shell-secondary-settings'))
+            .read<AppShellController>(),
+        same(shell),
+        reason: 'the page can still ask for another destination',
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(_key('shell-secondary-settings'), findsNothing);
+      expect(find.byType(HomecomingPage), findsOneWidget);
     });
   });
 }

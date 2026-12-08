@@ -283,15 +283,14 @@ void main() {
       expect(shell(tester).currentDestination, AppDestination.home);
     });
 
-    testWidgets('another tab pauses the cover; coming back resumes it', (
-      tester,
-    ) async {
+    testWidgets('another destination pauses the cover; coming back resumes '
+        'it', (tester) async {
       await pumpShell(tester);
       expect(_pager(tester).isRotating, isTrue);
-      final tab = _key('app-tab-${AppDestination.playlists.name}');
-      await tester.ensureVisible(tab);
-      await tester.pump();
-      await tester.tap(tab);
+      // B4: the floating dock.
+      await tester.tap(
+        _key('dock-destination-${AppDestination.insights.name}'),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
       expect(
@@ -299,10 +298,7 @@ void main() {
             !_pager(tester).isRotating,
         isTrue,
       );
-      final home = _key('app-tab-${AppDestination.home.name}');
-      await tester.ensureVisible(home);
-      await tester.pump();
-      await tester.tap(home);
+      await tester.tap(_key('dock-destination-${AppDestination.home.name}'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
       expect(_pager(tester).isRotating, isTrue);

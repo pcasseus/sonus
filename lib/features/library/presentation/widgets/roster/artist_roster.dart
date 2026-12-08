@@ -431,7 +431,9 @@ class _ArtistRosterState extends State<ArtistRoster> {
     } on ProviderNotFoundException {
       return 0;
     }
-    return shown ? 0 : SonusMiniPlayer.addedHeight(context);
+    // B4: the mini-player is the top row of the floating dock, above the
+    // navigation row, so it adds exactly its own height.
+    return shown ? 0 : SonusMiniPlayer.barHeight(context);
   }
 
   Widget _body(SonusCinematicColors colors, double miniPlayerAllowance) {
@@ -683,7 +685,8 @@ class _ArtistRosterState extends State<ArtistRoster> {
 /// The previewed artist: portrait, name, rank, statistics and top track.
 /// The featured artist's artwork and statistics (V3): the artwork on
 /// [_ArtistRosterState.artworkShare] of the width with an accent rim and
-/// glow, the statistics beside it on glass. In the scrolling layout the
+/// glow, the statistics beside it (no outer frame since B4). In the
+/// scrolling layout the
 /// artwork leads and the statistics follow at full width.
 class _Featured extends StatelessWidget {
   const _Featured({
@@ -744,10 +747,11 @@ class _Featured extends StatelessWidget {
     );
   }
 
-  Widget _statsPanel() => SonusGlassPanel(
-    base: colors.surface,
-    edge: colors.edge,
-    glow: colors.glow,
+  /// The statistics without an outer frame (App Update 1.5 Expression,
+  /// NV-06, Library 10.1): the glass panel that enclosed them is gone; the
+  /// grid keeps exactly the position and size the panel's padding gave it.
+  Widget _statsPanel() => Padding(
+    key: const ValueKey<String>('roster-featured-stats'),
     padding: const EdgeInsets.all(6),
     child: _StatsGrid(
       artist: artist,

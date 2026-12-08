@@ -1,0 +1,119 @@
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../domain/models/app_destination.dart';
+
+/// What the shell gives the floating dock's navigation row (App Update 1.5
+/// Expression, B4, NV-01).
+@immutable
+class ShellDockNavigation {
+  const ShellDockNavigation({
+    required this.selected,
+    required this.onSelect,
+    required this.onMore,
+    this.covered,
+    this.autoHide = true,
+  });
+
+  /// The current primary destination.
+  final AppDestination selected;
+
+  /// A dock tap on a primary destination.
+  final ValueChanged<AppDestination> onSelect;
+
+  /// A tap on More.
+  final VoidCallback onMore;
+
+  /// How far a pushed route covers the shell (the shell route's secondary
+  /// animation): the navigation row folds away in step with it, so pushed
+  /// pages (Tracks, profiles, Studios, Settings) show only the mini-player
+  /// and their own back control.
+  final Animation<double>? covered;
+
+  /// Whether scrolling may tuck the row away on the current destination.
+  /// Off on the Library, whose roster sizes itself from the height left
+  /// (NV-05).
+  final bool autoHide;
+}
+
+/// The floating dock's state, shared by the playback host (which draws the
+/// dock below every route) and the shell (which owns the navigation).
+///
+/// The mini-player never depends on this: it shows whenever something is
+/// queued, whether or not the navigation row is tucked (NV-03).
+class ShellDockController extends ChangeNotifier {
+  ShellDockNavigation? _navigation;
+  Object? _owner;
+  bool _tucked = false;
+  bool _disposed = false;
+
+  /// The navigation row's content, or null when no shell is attached.
+  ShellDockNavigation? get navigation => _navigation;
+
+  /// Whether scrolling has tucked the navigation row away. Always false
+  /// while the current destination does not allow it.
+  bool get tucked => _tucked && (_navigation?.autoHide ?? false);
+
+  /// From the shell: shows [navigation] in the dock. [owner] identifies the
+  /// shell for [detach].
+  void attach(ShellDockNavigation navigation, {required Object owner}) {
+    if (_disposed) return;
+    final changed =
+        !identical(_owner, owner) ||
+        _navigation?.selected != navigation.selected ||
+        _navigation?.autoHide != navigation.autoHide ||
+        _navigation?.covered != navigation.covered;
+    _owner = owner;
+    _navigation = navigation;
+    if (changed) _notify();
+  }
+
+  /// From the shell, when it goes away.
+  void detach(Object owner) {
+    if (_disposed || !identical(_owner, owner)) return;
+    _owner = null;
+    _navigation = null;
+    _tucked = false;
+    _notify();
+  }
+
+  /// Scrolling forward through content: tuck the navigation row away.
+  void tuck() => _setTucked(true);
+
+  /// Scrolling back, reaching the end, or changing destination: bring the
+  /// navigation row back.
+  void reveal() => _setTucked(false);
+
+  void _setTucked(bool value) {
+    if (_disposed || _tucked == value) return;
+    _tucked = value;
+    _notify();
+  }
+
+  bool _notifyScheduled = false;
+
+  /// The shell attaches while it builds, and scroll notifications can come
+  /// during layout; the dock is drawn by an ancestor (the playback host),
+  /// so a change made mid-frame is announced once the frame is done.
+  void _notify() {
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase != SchedulerPhase.persistentCallbacks &&
+        phase != SchedulerPhase.midFrameMicrotasks) {
+      notifyListeners();
+      return;
+    }
+    if (_notifyScheduled) return;
+    _notifyScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _notifyScheduled = false;
+      if (!_disposed) notifyListeners();
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

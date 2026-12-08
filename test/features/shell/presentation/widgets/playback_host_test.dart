@@ -458,7 +458,13 @@ void main() {
         await startPlaying(tester);
 
         expectAboveInset(tester, insetDp);
-        expect(tester.getRect(bar).bottom, closeTo(screenHeight, 0.5));
+        // B4: the floating dock's background reaches the screen bottom.
+        expect(
+          tester
+              .getRect(find.byKey(const ValueKey<String>('playback-host-dock')))
+              .bottom,
+          closeTo(screenHeight, 0.5),
+        );
       });
     }
 

@@ -402,12 +402,16 @@ Future<BaselineLibrary> pumpBaselineApp(
   return library;
 }
 
-/// Brings the tab for [destination] into view and opens it.
+/// Opens [destination]: a primary destination from the floating dock, a
+/// destination More holds from its sheet (App Update 1.5 Expression, B4).
 Future<void> openTab(WidgetTester tester, AppDestination destination) async {
-  final tab = byKey('app-tab-${destination.name}');
-  await tester.ensureVisible(tab);
-  await tester.pumpAndSettle();
-  await tester.tap(tab);
+  if (destination.isPrimary) {
+    await tester.tap(byKey('dock-destination-${destination.name}'));
+  } else {
+    await tester.tap(byKey('dock-more'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('more-destination-${destination.name}'));
+  }
   await settleArtwork(tester);
 }
 

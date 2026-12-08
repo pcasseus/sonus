@@ -363,10 +363,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    // The tabs scroll sideways: bring Library into view, then tap it.
-    await tester.ensureVisible(byKey('app-tab-library'));
-    await tester.pumpAndSettle();
-    await tester.tap(byKey('app-tab-library'));
+    // B4: the Library is a primary destination in the floating dock.
+    await tester.tap(byKey('dock-destination-library'));
     await tester.pumpAndSettle();
   }
 
@@ -473,12 +471,23 @@ void main() {
     ) async {
       await pumpInShell(tester);
 
-      expect(byKey('app-tab-library'), findsOneWidget, reason: 'tabs stay');
+      expect(
+        byKey('dock-destination-library'),
+        findsOneWidget,
+        reason: 'the dock stays',
+      );
       expect(byKey('playback-host-bar'), findsOneWidget);
       expect(byKey('roster-compact'), findsNothing, reason: 'no scrolling');
       final roster = tester.getRect(byKey('artist-roster'));
-      expect(roster.top, 144, reason: 'below the 40dp status bar and bar');
-      expect(roster.bottom, miniPlayerTop(tester));
+      expect(
+        roster.top,
+        92,
+        reason: 'below the 40dp status bar and the 52dp header (B4)',
+      );
+      // B4: down to the floating dock, whose top margin sits above the
+      // mini-player row.
+      expect(roster.bottom, tester.getTopLeft(byKey('playback-host-dock')).dy);
+      expect(roster.height, closeTo(570, 0.01), reason: 'NV-05');
 
       expect(tilesInView(tester), 10, reason: 'five portraits, two rows');
       expect(byKey('roster-tile-artist-10'), findsNothing, reason: 'page 2');
@@ -612,7 +621,7 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(byKey('roster-compact'), findsOneWidget);
-        expect(byKey('app-tab-library'), findsOneWidget);
+        expect(byKey('dock-destination-library'), findsOneWidget);
         expectFullSizeStatistics(tester);
         final select = tester.getRect(byKey('roster-select'));
         expect(select.bottom, lessThanOrEqualTo(miniPlayerTop(tester)));
@@ -727,7 +736,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(featuredName(tester), 'ARTIST H0');
-      expect(byKey('app-tab-library'), findsOneWidget);
+      expect(byKey('dock-destination-library'), findsOneWidget);
     });
 
     testWidgets('the tab opens on the Roster, with no view switch, and the '
@@ -738,9 +747,10 @@ void main() {
       expect(byKey('library-view-reel'), findsNothing);
       expect(byKey('film-reel-pages'), findsNothing);
 
-      await tester.ensureVisible(byKey('app-tab-playlists'));
+      // B4: Playlists opens from More as a pushed page.
+      await tester.tap(byKey('dock-more'));
       await tester.pumpAndSettle();
-      await tester.tap(byKey('app-tab-playlists'));
+      await tester.tap(byKey('more-destination-playlists'));
       await tester.pumpAndSettle();
       expect(find.text('Playlists page'), findsOneWidget);
     });

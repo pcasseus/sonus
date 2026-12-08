@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
@@ -15,9 +16,24 @@ import '../../../playlists/presentation/pages/playlists_page.dart';
 import '../../../search/presentation/pages/search_page.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
 import '../../application/controllers/app_shell_controller.dart';
+import '../../application/controllers/shell_dock_controller.dart';
 import '../../application/controllers/shell_home_coordination.dart';
 import '../../domain/models/app_destination.dart';
+import '../widgets/playback_host.dart';
+import '../widgets/sonus_dock.dart';
 
+/// The app shell (App Update 1.5 Expression, B4).
+///
+/// A slim header (the Sonus mark, Search and Import) above the four primary
+/// destinations, Home, Sonus 100, Library and Insights, which a sideways
+/// swipe moves between (Model B, NV-02). The floating dock below every
+/// route carries their navigation row and More, which opens Tracks,
+/// Playlists and Settings as pushed pages with a back control.
+///
+/// Scrolling a page forward tucks the navigation row away; scrolling back,
+/// reaching the end, or changing destination brings it back (NV-01). The
+/// Library never tucks it, since its roster sizes itself from the height
+/// left (NV-05).
 class AppShellPage extends StatefulWidget {
   const AppShellPage({super.key, this.pageBuilder});
 
@@ -25,37 +41,63 @@ class AppShellPage extends StatefulWidget {
   @visibleForTesting
   final Widget Function(AppDestination destination)? pageBuilder;
 
+  /// The route name of a destination More opens.
+  static String routeNameOf(AppDestination destination) =>
+      'shell/${destination.name}';
+
   @override
   State<AppShellPage> createState() => _AppShellPageState();
 }
 
-class _AppShellPageState extends State<AppShellPage>
-    with SingleTickerProviderStateMixin {
+class _AppShellPageState extends State<AppShellPage> {
   late final AppShellController _shellController;
   late final PageController _pageController;
-  late final TabController _tabController;
+
+  /// The playback host's dock, or null when the shell runs without one
+  /// (it then draws its own navigation row).
+  ShellDockController? _dock;
+  ModalRoute<dynamic>? _route;
 
   @override
   void initState() {
     super.initState();
 
     _shellController = AppShellController();
-
     _pageController = PageController(
       initialPage: _shellController.currentIndex,
     );
 
-    _tabController = TabController(
-      length: AppDestination.values.length,
-      vsync: this,
-      initialIndex: _shellController.currentIndex,
-    );
-    _tabController.addListener(_handleTabChange);
-
     // App Update 1.4 Phase 4 (NAV-HOMECOMING-1).
     _shellController.attachNavigator(_selectDestination);
+    _shellController.addListener(_publishDock);
     _pageController.addListener(_handlePagesMoved);
     _headerCollapse.addListener(_updateHeaderFraction);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final dock = PlaybackHost.dockOf(context);
+    if (!identical(dock, _dock)) {
+      _dock?.detach(this);
+      _dock = dock;
+    }
+    _route = ModalRoute.of(context);
+    _publishDock();
+  }
+
+  /// Gives the dock the current navigation (B4).
+  void _publishDock() {
+    _dock?.attach(
+      ShellDockNavigation(
+        selected: _shellController.currentDestination,
+        onSelect: _selectDestination,
+        onMore: _openMore,
+        covered: _route?.secondaryAnimation,
+        autoHide: _shellController.currentDestination != AppDestination.library,
+      ),
+      owner: this,
+    );
   }
 
   /// NAV-HOMECOMING-1: Home's collapsing title row and the pages' settling.
@@ -77,22 +119,25 @@ class _AppShellPageState extends State<AppShellPage>
   }
 
   void _updateHeaderFraction() {
-    final homeShare = (1 - (_pagePosition - AppDestination.home.index).abs())
-        .clamp(0.0, 1.0);
+    final homeShare =
+        (1 - (_pagePosition - AppDestination.home.primaryIndex).abs()).clamp(
+          0.0,
+          1.0,
+        );
     _headerFraction.value = _headerCollapse.requested * homeShare;
   }
 
   void _selectDestination(AppDestination destination) {
+    if (!destination.isPrimary) {
+      _openSecondary(destination);
+      return;
+    }
+
     final motion = SonusTheme.of(context).motion;
+    final index = destination.primaryIndex;
 
     _shellController.selectDestination(destination);
-
-    if (_tabController.index != destination.index) {
-      _tabController.animateTo(
-        destination.index,
-        duration: motion.reduced ? Duration.zero : kTabScrollDuration,
-      );
-    }
+    _dock?.reveal();
 
     if (!_pageController.hasClients) {
       return;
@@ -101,13 +146,13 @@ class _AppShellPageState extends State<AppShellPage>
     // Reduced motion switches destinations without sliding through the
     // pages in between.
     if (motion.reduced) {
-      _pageController.jumpToPage(destination.index);
+      _pageController.jumpToPage(index);
       return;
     }
 
-    _animatingTo = destination.index;
+    _animatingTo = index;
     _pageController.animateToPage(
-      destination.index,
+      index,
       duration: motion.medium,
       // Not the theme's curve: an overshooting curve would drag the
       // PageView past its first or last page.
@@ -115,59 +160,24 @@ class _AppShellPageState extends State<AppShellPage>
     );
   }
 
-  /// App Update 1.2 (BUG-02): the destination a tab tap is sliding to.
+  /// App Update 1.2 (BUG-02): the destination a dock tap is sliding to.
   /// The slide passes the pages in between, which report themselves as it
   /// goes; they must not make the current destination pass back through
   /// them (each one briefly became "current"). Cleared on arrival, or when
   /// the listener takes over with a drag.
   int? _animatingTo;
 
-  /// Each tab's label, to centre the selected tab once it has settled.
-  final Map<AppDestination, GlobalKey> _tabLabels = {
-    for (final destination in AppDestination.values) destination: GlobalKey(),
-  };
-
-  /// App Update 1.2 (BUG-02): the tab bar centres the selected tab when
-  /// the index changes, while the selected label is still turning bold
-  /// and the others back to regular, so tab widths are still changing and
-  /// it settles off centre (by about 0.6 to 0.7 dp, either way, depending
-  /// on how the change was made). Once the change is complete and the
-  /// final labels are laid out, the selected tab is centred on its real
-  /// width (or as near as the bar's ends allow).
-  void _handleTabChange() {
-    if (_tabController.indexIsChanging) return;
-    final label = _tabLabels[AppDestination.values[_tabController.index]]!;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final context = label.currentContext;
-      if (!mounted || context == null || _tabController.indexIsChanging) {
-        return;
-      }
-      final motion = SonusTheme.of(this.context).motion;
-      unawaited(
-        Scrollable.ensureVisible(
-          context,
-          alignment: 0.5,
-          duration: motion.short,
-          curve: Curves.easeOutCubic,
-        ),
-      );
-    });
-  }
-
   void _handlePageChanged(int index) {
     final target = _animatingTo;
     if (target != null) {
-      // Neither the current destination nor the tab indicator follows the
-      // pages the slide passes: the tab already went to the target.
+      // The current destination does not follow the pages the slide
+      // passes: the dock already shows the target.
       if (index != target) return;
       _animatingTo = null;
     }
 
     _shellController.selectIndex(index);
-
-    if (_tabController.index != index) {
-      _tabController.animateTo(index);
-    }
+    _dock?.reveal();
   }
 
   /// App Update 1.2 (BUG-02): a horizontal list or pager inside a
@@ -178,11 +188,43 @@ class _AppShellPageState extends State<AppShellPage>
   /// nearest one, as a swipe anywhere else does.
   bool _handOff = false;
 
-  bool _handleNestedScroll(ScrollNotification notification) {
-    if (notification.metrics.axis != Axis.horizontal) return false;
+  /// Content still to scroll before a forward scroll may tuck the
+  /// navigation row: a page that barely scrolls keeps it.
+  static const double _tuckMinExtentAfter = 120;
 
+  bool _handleScroll(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical) {
+      _handleVerticalScroll(notification);
+      return false;
+    }
+    return _handleNestedScroll(notification);
+  }
+
+  /// B4 (NV-01): the navigation row tucks away while a page is scrolled
+  /// forward by the listener, and returns when they scroll back or reach
+  /// the end. The dock itself declines on the Library, under Reduce motion
+  /// and while a screen reader is navigating.
+  void _handleVerticalScroll(ScrollNotification notification) {
+    final dock = _dock;
+    if (dock == null) return;
+    final metrics = notification.metrics;
+    if (notification is UserScrollNotification) {
+      if (notification.direction == ScrollDirection.reverse &&
+          metrics.extentAfter > _tuckMinExtentAfter) {
+        dock.tuck();
+      } else if (notification.direction == ScrollDirection.forward) {
+        dock.reveal();
+      }
+    } else if (notification is ScrollEndNotification &&
+        metrics.maxScrollExtent > 0 &&
+        metrics.extentAfter <= 0.5) {
+      dock.reveal();
+    }
+  }
+
+  bool _handleNestedScroll(ScrollNotification notification) {
     if (notification.depth == 0) {
-      // The destinations themselves: a drag takes over from a tab slide.
+      // The destinations themselves: a drag takes over from a dock slide.
       if (notification is ScrollStartNotification &&
           notification.dragDetails != null) {
         _animatingTo = null;
@@ -236,8 +278,41 @@ class _AppShellPageState extends State<AppShellPage>
     ).push(MaterialPageRoute<void>(builder: (_) => const ImportsPage()));
   }
 
-  void _openSettings() {
-    _selectDestination(AppDestination.settings);
+  /// More: the destinations that are not in the dock (NV-02).
+  void _openMore() {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        // Sized to its entries, up to most of the screen; scrolls with
+        // very large text.
+        isScrollControlled: true,
+        builder: (sheetContext) => _MoreSheet(
+          onOpen: (destination) {
+            Navigator.of(sheetContext).pop();
+            _openSecondary(destination);
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Opens a destination More holds as a pushed page with a back control.
+  void _openSecondary(AppDestination destination) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: RouteSettings(name: AppShellPage.routeNameOf(destination)),
+        // The shell's controller still reaches the page, as when it was a
+        // tab, so it can ask for another destination.
+        builder: (_) => ChangeNotifierProvider<AppShellController>.value(
+          value: _shellController,
+          child: _SecondaryDestinationPage(
+            destination: destination,
+            child: _buildDestinationPage(destination),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildDestinationPage(AppDestination destination) {
@@ -277,12 +352,13 @@ class _AppShellPageState extends State<AppShellPage>
     );
   }
 
+  /// The slim header (B4): the tab strip that sat under it is gone, so the
+  /// pages start higher; Settings moved into More.
   PreferredSizeWidget _buildAppBar(BuildContext context, double fraction) {
-    final toolbarHeight =
-        AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight;
+    const toolbarHeight = SonusDockMetrics.headerHeight;
     _headerCollapse.recordApplied(fraction: fraction, extent: toolbarHeight);
     return AppBar(
-      toolbarHeight: fraction == 0 ? null : toolbarHeight * (1 - fraction),
+      toolbarHeight: toolbarHeight * (1 - fraction),
       titleSpacing: 16,
       title: _collapsing(const _SonusAppTitle(), fraction),
       actions: [
@@ -304,54 +380,25 @@ class _AppShellPageState extends State<AppShellPage>
           ),
           fraction,
         ),
-        _collapsing(
-          IconButton(
-            key: const ValueKey<String>('shell-settings-button'),
-            tooltip: 'Settings',
-            onPressed: _openSettings,
-            icon: const Icon(Icons.settings_rounded),
-          ),
-          fraction,
-        ),
+        const SizedBox(width: 4),
       ],
-      bottom: TabBar(
-        controller: _tabController,
-        isScrollable: true,
-        tabs: [
-          for (final destination in AppDestination.values)
-            Tab(
-              key: ValueKey<String>('app-tab-${destination.name}'),
-              // As Tab(text:) builds it, keyed so it can be centred.
-              child: KeyedSubtree(
-                key: _tabLabels[destination],
-                child: Text(
-                  destination.label,
-                  softWrap: false,
-                  overflow: TextOverflow.fade,
-                ),
-              ),
-            ),
-        ],
-        onTap: (index) {
-          _selectDestination(AppDestination.values[index]);
-        },
-      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final body = NotificationListener<ScrollNotification>(
-      onNotification: _handleNestedScroll,
+      onNotification: _handleScroll,
       child: PageView(
         controller: _pageController,
         onPageChanged: _handlePageChanged,
         children: [
-          for (final destination in AppDestination.values)
+          for (final destination in AppDestination.primary)
             _buildDestinationPage(destination),
         ],
       ),
     );
+    final hostDock = _dock;
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<AppShellController>.value(
@@ -367,25 +414,151 @@ class _AppShellPageState extends State<AppShellPage>
       child: ValueListenableBuilder<double>(
         valueListenable: _headerFraction,
         child: body,
-        builder: (context, fraction, body) =>
-            Scaffold(appBar: _buildAppBar(context, fraction), body: body),
+        builder: (context, fraction, body) => Scaffold(
+          appBar: _buildAppBar(context, fraction),
+          body: body,
+          // Without a playback host (tests of the shell alone) the shell
+          // draws the navigation row itself.
+          bottomNavigationBar: hostDock == null
+              ? ListenableBuilder(
+                  listenable: _shellController,
+                  builder: (context, _) => _StandaloneDock(
+                    selected: _shellController.currentDestination,
+                    onSelect: _selectDestination,
+                    onMore: _openMore,
+                  ),
+                )
+              : null,
+        ),
       ),
     );
   }
 
   @override
   void dispose() {
+    _dock?.detach(this);
     _shellController.detachNavigator(_selectDestination);
+    _shellController.removeListener(_publishDock);
     _pageController.removeListener(_handlePagesMoved);
     _headerCollapse.removeListener(_updateHeaderFraction);
     _headerFraction.dispose();
     _headerCollapse.dispose();
     _transition.dispose();
-    _tabController.dispose();
     _pageController.dispose();
     _shellController.dispose();
 
     super.dispose();
+  }
+}
+
+/// The navigation row on its own, for a shell without a playback host.
+class _StandaloneDock extends StatelessWidget {
+  const _StandaloneDock({
+    required this.selected,
+    required this.onSelect,
+    required this.onMore,
+  });
+
+  final AppDestination selected;
+  final ValueChanged<AppDestination> onSelect;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(
+        SonusDockMetrics.sideMargin,
+        SonusDockMetrics.topMargin,
+        SonusDockMetrics.sideMargin,
+        SonusDockMetrics.bottomMargin,
+      ),
+      child: SonusDockSurface(
+        child: SonusDockNavigationRow(
+          entries: [
+            for (final destination in AppDestination.primary)
+              SonusDockEntry(
+                key: 'dock-destination-${destination.name}',
+                label: destination.label,
+                icon: sonusDockIcon(destination, selected: false),
+                selectedIcon: sonusDockIcon(destination, selected: true),
+                selected: selected == destination,
+                onTap: () => onSelect(destination),
+              ),
+            SonusDockEntry(
+              key: 'dock-more',
+              label: 'More',
+              icon: Icons.more_horiz_rounded,
+              selectedIcon: Icons.more_horiz_rounded,
+              onTap: onMore,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// More's sheet: Tracks, Playlists and Settings, each one tap away.
+class _MoreSheet extends StatelessWidget {
+  const _MoreSheet({required this.onOpen});
+
+  final ValueChanged<AppDestination> onOpen;
+
+  static String _description(AppDestination destination) =>
+      switch (destination) {
+        AppDestination.tracks => 'Every song in your library',
+        AppDestination.playlists => 'Your playlists',
+        AppDestination.settings => 'Appearance, listening, backup and more',
+        _ => '',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
+    return SafeArea(
+      key: const ValueKey<String>('shell-more-sheet'),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: ListView(
+          shrinkWrap: true,
+          padding: EdgeInsets.zero,
+          children: [
+            for (final destination in AppDestination.secondary)
+              ListTile(
+                key: ValueKey<String>('more-destination-${destination.name}'),
+                leading: Icon(sonusDockIcon(destination, selected: true)),
+                title: Text(destination.label),
+                subtitle: Text(_description(destination)),
+                onTap: () => onOpen(destination),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A destination More opens, as a pushed page with a back control.
+class _SecondaryDestinationPage extends StatelessWidget {
+  const _SecondaryDestinationPage({
+    required this.destination,
+    required this.child,
+  });
+
+  final AppDestination destination;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      key: ValueKey<String>('shell-secondary-${destination.name}'),
+      appBar: AppBar(
+        toolbarHeight: SonusDockMetrics.headerHeight,
+        title: Text(destination.label),
+      ),
+      body: child,
+    );
   }
 }
 

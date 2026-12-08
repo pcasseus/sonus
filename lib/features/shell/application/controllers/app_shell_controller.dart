@@ -2,18 +2,28 @@ import 'package:flutter/foundation.dart';
 
 import '../../domain/models/app_destination.dart';
 
+/// The shell's current primary destination.
+///
+/// App Update 1.5 Expression, B4: only the four primary destinations
+/// (Home, Sonus 100, Library, Insights) can be current; Tracks, Playlists
+/// and Settings open as pushed pages and leave it unchanged.
 class AppShellController extends ChangeNotifier {
   AppShellController({AppDestination initialDestination = AppDestination.home})
-    : _currentDestination = initialDestination;
+    : assert(initialDestination.isPrimary),
+      _currentDestination = initialDestination;
 
   AppDestination _currentDestination;
 
   AppDestination get currentDestination => _currentDestination;
 
-  int get currentIndex => _currentDestination.index;
+  /// The current destination's position among the primary destinations,
+  /// which is its page in the shell.
+  int get currentIndex => _currentDestination.primaryIndex;
 
+  /// Makes [destination] current. A destination More opens is not a page
+  /// of the shell, so it never becomes current.
   void selectDestination(AppDestination destination) {
-    if (_currentDestination == destination) {
+    if (!destination.isPrimary || _currentDestination == destination) {
       return;
     }
 
@@ -21,22 +31,24 @@ class AppShellController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Makes the primary destination at [index] current.
   void selectIndex(int index) {
-    if (index < 0 || index >= AppDestination.values.length) {
+    if (index < 0 || index >= AppDestination.primary.length) {
       throw RangeError.range(
         index,
         0,
-        AppDestination.values.length - 1,
+        AppDestination.primary.length - 1,
         'index',
       );
     }
 
-    selectDestination(AppDestination.values[index]);
+    selectDestination(AppDestination.primary[index]);
   }
 
   // App Update 1.4 Phase 4 (NAV-HOMECOMING-1): a page may ask the shell to
   // show another destination. The shell attaches its own navigation, which
-  // moves the tab bar, the pages and the current destination together.
+  // moves the dock, the pages and the current destination together (and
+  // pushes a destination More opens).
   void Function(AppDestination destination)? _navigator;
 
   /// Whether a shell is attached to carry out [requestDestination].
@@ -50,7 +62,7 @@ class AppShellController extends ChangeNotifier {
     if (_navigator == navigate) _navigator = null;
   }
 
-  /// Shows [destination] through the attached shell, as a tab tap does;
+  /// Shows [destination] through the attached shell, as a dock tap does;
   /// without one, only the current destination changes.
   void requestDestination(AppDestination destination) {
     final navigate = _navigator;

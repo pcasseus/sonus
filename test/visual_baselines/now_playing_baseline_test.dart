@@ -14,7 +14,7 @@ Future<void> openNowPlaying(
   WidgetTester tester,
   BaselineScenario scenario,
 ) async {
-  await pumpBaselineApp(tester, scenario, destination: AppDestination.tracks);
+  await pumpBaselineApp(tester, scenario, destination: AppDestination.insights);
   await tester.tap(byKey('mini-player-open'));
   await settleArtwork(tester);
   expect(byKey('now-playing-artwork'), findsOneWidget);

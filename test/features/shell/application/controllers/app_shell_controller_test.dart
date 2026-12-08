@@ -18,25 +18,71 @@ void main() {
       );
 
       expect(controller.currentDestination, AppDestination.library);
-      expect(controller.currentIndex, AppDestination.library.index);
+      expect(controller.currentIndex, 2, reason: 'third in the dock');
     });
 
     test('selectDestination changes the active destination', () {
       final controller = AppShellController();
 
-      controller.selectDestination(AppDestination.tracks);
+      controller.selectDestination(AppDestination.insights);
 
-      expect(controller.currentDestination, AppDestination.tracks);
-      expect(controller.currentIndex, AppDestination.tracks.index);
+      expect(controller.currentDestination, AppDestination.insights);
+      expect(controller.currentIndex, 3);
+    });
+
+    test('a destination More opens never becomes current (B4)', () {
+      final controller = AppShellController();
+      var notificationCount = 0;
+      controller.addListener(() => notificationCount++);
+
+      for (final destination in AppDestination.secondary) {
+        controller.selectDestination(destination);
+      }
+
+      expect(controller.currentDestination, AppDestination.home);
+      expect(notificationCount, 0);
+    });
+
+    test('the primary destinations are the dock, in order (B4, NV-02)', () {
+      expect(AppDestination.primary, [
+        AppDestination.home,
+        AppDestination.hot100,
+        AppDestination.library,
+        AppDestination.insights,
+      ]);
+      expect(AppDestination.secondary, [
+        AppDestination.tracks,
+        AppDestination.playlists,
+        AppDestination.settings,
+      ]);
+      expect(
+        {...AppDestination.primary, ...AppDestination.secondary},
+        AppDestination.values.toSet(),
+        reason: 'every destination stays reachable',
+      );
     });
 
     test('selectIndex changes the active destination', () {
       final controller = AppShellController();
 
-      controller.selectIndex(AppDestination.settings.index);
+      controller.selectIndex(2);
 
-      expect(controller.currentDestination, AppDestination.settings);
-      expect(controller.currentIndex, AppDestination.settings.index);
+      expect(controller.currentDestination, AppDestination.library);
+      expect(controller.currentIndex, 2);
+    });
+
+    test('requestDestination goes through the attached shell', () {
+      final controller = AppShellController();
+      final requested = <AppDestination>[];
+      void navigate(AppDestination destination) => requested.add(destination);
+      controller.attachNavigator(navigate);
+
+      controller.requestDestination(AppDestination.settings);
+
+      expect(requested, [AppDestination.settings]);
+      controller.detachNavigator(navigate);
+      controller.requestDestination(AppDestination.library);
+      expect(controller.currentDestination, AppDestination.library);
     });
 
     test('notifies listeners when the destination changes', () {
@@ -75,7 +121,7 @@ void main() {
       final controller = AppShellController();
 
       expect(
-        () => controller.selectIndex(AppDestination.values.length),
+        () => controller.selectIndex(AppDestination.primary.length),
         throwsRangeError,
       );
     });

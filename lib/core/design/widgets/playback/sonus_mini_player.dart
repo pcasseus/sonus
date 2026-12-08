@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
@@ -51,6 +49,7 @@ class SonusMiniPlayer extends StatelessWidget {
     this.onDismiss,
     this.accentColor,
     this.keyPrefix = 'sonus-mini-player',
+    this.embedded = false,
   });
 
   final String title;
@@ -98,6 +97,11 @@ class SonusMiniPlayer extends StatelessWidget {
   /// `-progress` and `-swipe`.
   final String keyPrefix;
 
+  /// Drawn as the top row of the floating dock (App Update 1.5 Expression,
+  /// B4): no margins, border, corner radius or shadow of its own, since the
+  /// dock's surface provides them. The bar is [barHeight] tall either way.
+  final bool embedded;
+
   /// Bar height at normal text sizes.
   static const double height = 64;
   static const double _margin = 8;
@@ -111,27 +115,14 @@ class SonusMiniPlayer extends StatelessWidget {
   static const double swipeUpVelocity = 300;
 
   /// The bar's height at the current text size: two lines of text plus
-  /// padding, never less than [height].
+  /// padding, never less than [height]. In the floating dock (B4) this is
+  /// exactly how much taller the dock is while something is queued, which
+  /// pages that size themselves from the height left (the Artist Roster)
+  /// use to keep one layout whether or not something is loaded.
   static double barHeight(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
     final text = scaler.scale(14) * 1.45 + scaler.scale(12) * 1.45 + 16;
     return text > height ? text : height;
-  }
-
-  /// How much taller the bottom of the screen is while the bar shows than
-  /// without it: its top margin and its own height, plus any part of its
-  /// bottom margin the system's bottom inset does not already cover. Pages
-  /// that size themselves from the height left (the Artist Roster) use it
-  /// to keep one layout whether or not something is loaded.
-  static double addedHeight(BuildContext context) {
-    // The window's own bottom inset: pages below the playback host see it
-    // removed from their MediaQuery, so it is read from the view itself.
-    final view = View.of(context);
-    final systemBottom =
-        math.max(view.padding.bottom, view.viewPadding.bottom) /
-        view.devicePixelRatio;
-    final bottomMargin = _margin > systemBottom ? _margin - systemBottom : 0.0;
-    return _topMargin + barHeight(context) + bottomMargin;
   }
 
   /// Space a page should leave at its bottom so the bar never covers it.
@@ -145,26 +136,28 @@ class SonusMiniPlayer extends StatelessWidget {
     final onDismiss = this.onDismiss;
     final onOpen = this.onOpen;
 
+    final Widget bar = Semantics(
+      container: true,
+      label: 'Now playing',
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'Open Now Playing'): ?onOpen,
+        const CustomSemanticsAction(label: 'Close player'): ?onDismiss,
+      },
+      child: _SwipeSurface(
+        key: _key('swipe'),
+        onSwipeUp: onSwipeUp,
+        onDismiss: onDismiss,
+        child: SonusArtworkAtmosphereBuilder(
+          artworkPath: artworkPath,
+          builder: (context, atmosphere) => _bar(context, atmosphere),
+        ),
+      ),
+    );
+    if (embedded) return bar;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(_margin, _topMargin, _margin, _margin),
-      child: Semantics(
-        container: true,
-        label: 'Now playing',
-        customSemanticsActions: {
-          const CustomSemanticsAction(label: 'Open Now Playing'): ?onOpen,
-          const CustomSemanticsAction(label: 'Close player'): ?onDismiss,
-        },
-        child: _SwipeSurface(
-          key: _key('swipe'),
-          onSwipeUp: onSwipeUp,
-          onDismiss: onDismiss,
-          child: SonusArtworkAtmosphereBuilder(
-            artworkPath: artworkPath,
-            builder: (context, atmosphere) => _bar(context, atmosphere),
-          ),
-        ),
-      ),
+      child: bar,
     );
   }
 
@@ -201,13 +194,15 @@ class SonusMiniPlayer extends StatelessWidget {
     return Material(
       key: ValueKey<String>(keyPrefix),
       color: surface,
-      elevation: lowEffects ? 0 : 2,
+      elevation: lowEffects || embedded ? 0 : 2,
       shadowColor: Colors.black.withValues(alpha: 0.25),
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: BorderSide(color: colors.divider),
-      ),
-      clipBehavior: Clip.antiAlias,
+      shape: embedded
+          ? const RoundedRectangleBorder()
+          : RoundedRectangleBorder(
+              borderRadius: radius,
+              side: BorderSide(color: colors.divider),
+            ),
+      clipBehavior: embedded ? Clip.none : Clip.antiAlias,
       child: SizedBox(
         height: barHeight(context),
         child: Stack(
