@@ -121,7 +121,7 @@ Four themes join Sonus Signal, appended after it with permanent keys (B3-D3). Va
 - **Schedule:** the day and night pickers still list every theme.
 - **Review board:** `test/visual_lab/expression_b3/gallery_lab_test.dart` (G01: gallery, search, preview, samples, customise, font picker at 1.0× and 2.0×).
 
-## Modernized historical themes (B3 S6, awaiting EXPR-B3-LEGACY-THEMES)
+## Modernized historical themes (B3 S6, EXPR-B3-LEGACY-THEMES)
 
 The nine historical themes are rebuilt from the reviewed B1 lab library (plan section 2.1). Storage keys are unchanged, so saved choices, schedules, favourites and recents carry over without migration.
 
@@ -143,7 +143,7 @@ The nine historical themes are rebuilt from the reviewed B1 lab library (plan se
 - **Identity lines** are the lab's stories (Y2K Replay's adapted to its chrome motif).
 - **Typography presets** now size and weigh headings only: every theme names its own faces, and a face is drawn only at weights it has (S2). The per-role font picker (S5) chooses families.
 - **Engine paths kept under test:** the non-expressive and role-less paths still exist. Tests check them against the frozen pre-S6 definitions (`test/core/design/support/pre_s6_historical_themes.dart`, via `SonusThemeFactory.buildDefinition`). The artwork-resolver parity fingerprints are unchanged on those inputs.
-- **Protected screens:** see the S6 report (`_internal/expression/06_checkpoint_b3/s6_legacy_themes/`). Geometry is unchanged. Re-recording the changed goldens and retiring the pre-B2 equivalence fixture wait for named approval `EXPR-B3-LEGACY-THEMES`.
+- **Protected screens:** 24 of 33 references re-recorded under EXPR-B3-LEGACY-THEMES; each one and its rationale is in `B3_S6_PROTECTED_REFERENCES.md`. Geometry and the roster composition are unchanged; High contrast is identical. The theme equivalence guard now holds the modernized themes (`fixtures/theme_equivalence_post_b3_s6.json`).
 
 ## Homecoming editorial inks (B3 S7, EXPR-B3-CONSOLIDATED)
 

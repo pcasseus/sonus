@@ -1,8 +1,10 @@
-// App Update 1.5 Expression, Checkpoint B2: the nine historical themes must
-// stay visually identical while the theme engine grows (decision B2-D0).
+// App Update 1.5 Expression: the nine historical themes must stay visually
+// identical while the theme engine grows (decision B2-D0).
 //
-// The fixture was generated BEFORE any B2 engine change (the theme files
-// as at 8a4e823), from the then-current SonusThemeFactory. For every historical
+// B3 S6 modernized the nine themes (approval EXPR-B3-LEGACY-THEMES), which
+// retired the pre-B2 fixture. The current fixture was generated from the
+// modernized definitions after the integration of S6 with S7 and the
+// typography weight fix (B3 closeout). For every historical
 // theme across the full appearance matrix it records a SHA-256 of:
 //   - the whole ThemeData diagnostics tree (ColorScheme, TextTheme, every
 //     component theme), and
@@ -26,7 +28,8 @@ import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/core/design/sonus_typography.dart';
 
 const _write = bool.fromEnvironment('SONUS_WRITE_THEME_EQUIVALENCE');
-const _fixturePath = 'test/core/design/fixtures/theme_equivalence_pre_b2.json';
+const _fixturePath =
+    'test/core/design/fixtures/theme_equivalence_post_b3_s6.json';
 
 /// The nine themes that existed before B2, by their permanent storage keys.
 const historicalKeys = [
@@ -188,39 +191,54 @@ void main() {
     for (final id in ids) {
       for (final mode in SonusReactivityMode.values) {
         final key = '${id.storageKey}|reactivity=${mode.storageKey}';
-        final text = _canonical(SonusThemeFactory.build(
-            SonusAppearanceSpec(themeId: id, reactivity: mode)));
+        final text = _canonical(
+          SonusThemeFactory.build(
+            SonusAppearanceSpec(themeId: id, reactivity: mode),
+          ),
+        );
         actual[key] = _sha(text);
         canonical[key] = text;
       }
     }
-    expect(actual, hasLength(9 * 4 * 2 * 2 * 2 * 2 * 3 +
-        9 * SonusReactivityMode.values.length));
+    expect(
+      actual,
+      hasLength(
+        9 * 4 * 2 * 2 * 2 * 2 * 3 + 9 * SonusReactivityMode.values.length,
+      ),
+    );
 
     final file = File(_fixturePath);
     if (_write) {
       file.parent.createSync(recursive: true);
-      file.writeAsStringSync(const JsonEncoder.withIndent(' ').convert({
-        'about': 'SHA-256 of each historical theme spec before App Update '
-            '1.5 B2. Regenerate only with a named approval.',
-        'specs': actual,
-      }));
+      file.writeAsStringSync(
+        const JsonEncoder.withIndent(' ').convert({
+          'about':
+              'SHA-256 of each historical theme spec as modernized in '
+              'App Update 1.5 B3 S6 (EXPR-B3-LEGACY-THEMES). Regenerate '
+              'only with a named approval.',
+          'specs': actual,
+        }),
+      );
       return;
     }
 
-    final expected = (jsonDecode(file.readAsStringSync())
-        as Map<String, Object?>)['specs']! as Map<String, Object?>;
+    final expected =
+        (jsonDecode(file.readAsStringSync()) as Map<String, Object?>)['specs']!
+            as Map<String, Object?>;
     expect(actual.keys.toSet(), expected.keys.toSet());
     final changed = [
       for (final key in expected.keys)
         if (expected[key] != actual[key]) key,
     ];
     if (changed.isNotEmpty) {
-      final dump = File('${Directory.systemTemp.path}/sonus_theme_'
-          'equivalence_${changed.first.replaceAll(RegExp(r'[^a-z0-9]+'), '_')}.txt')
-        ..writeAsStringSync(canonical[changed.first]!);
-      fail('${changed.length} historical theme specs changed, first: '
-          '${changed.first} (current tree written to ${dump.path})');
+      final dump = File(
+        '${Directory.systemTemp.path}/sonus_theme_'
+        'equivalence_${changed.first.replaceAll(RegExp(r'[^a-z0-9]+'), '_')}.txt',
+      )..writeAsStringSync(canonical[changed.first]!);
+      fail(
+        '${changed.length} historical theme specs changed, first: '
+        '${changed.first} (current tree written to ${dump.path})',
+      );
     }
   });
 }

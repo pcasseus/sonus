@@ -256,9 +256,9 @@
     "lib/core/design/sonus_font_catalog_data.dart": "2df3d87ffe62239b992938f48cfae915c668681b2e1d1a2767659d345230104a",
     "lib/core/design/sonus_reactivity.dart": "1cbfac1a33f8d057c854c682008bd42bd58ab8bfdd139650b37ec9800aa3a629",
     "lib/core/design/sonus_theme.dart": "8f6ffe59d1d801585072df381bca7872121b4ac6ccf36f4af8f01a7cbd45c9cd",
-    "lib/core/design/sonus_theme_catalog.dart": "58d8c6558e35034e45f5ef96ead67f2bb5f72097400179f6752361fdd33d4814",
+    "lib/core/design/sonus_theme_catalog.dart": "6cf4185979f30572a6accd963d62bed174bd7847051ef9277aa4e776dd28a0f0",
     "lib/core/design/sonus_theme_definition.dart": "ea8beb9f5ddcc6743e1e237b455334f237986a1cf10c6bcacfd23c0590cb8915",
-    "lib/core/design/sonus_theme_factory.dart": "0fa1bb1ff6dfacf31d95474c5ecb63aa937850a7e3c762a2b01165fe96f4f4cc",
+    "lib/core/design/sonus_theme_factory.dart": "75a9a747474f6ddaba75bbe4f559254c3f01ec70f75f987a2cf3e0a194a92270",
     "lib/core/design/sonus_theme_id.dart": "f46ede09b312ac345513bc42b3eef7a88fb14c9f592d0157be3d25149077d550",
     "lib/core/design/sonus_theme_treatment.dart": "e2627c2a65439d5723d60a95c37d4d936bfdf8b6eb3df9d6a30406f7902d41a4",
     "lib/core/design/sonus_tokens.dart": "7ea664bb8f3e5c20fad2f63370da76a641ce478bf48715feffa09dd8b46e40c3",
@@ -870,6 +870,30 @@
           "lib/core/design/sonus_theme_factory.dart"
         ],
         "now_playing": [
+          "lib/core/design/sonus_theme_factory.dart"
+        ]
+      },
+      "dependencyListChanges": []
+    },
+    {
+      "date": "2026-12-08",
+      "approval": "EXPR-B3-LEGACY-THEMES: nine historical themes modernized (B3 S6, integrated with S7 and the weight fix); 24 of 33 goldens re-recorded after review (Monochrome secondary text lighter, Concrete grain in the backdrop; geometry, roster composition and High contrast unchanged), recorded in docs/expression/design/B3_S6_PROTECTED_REFERENCES.md",
+      "protectedChanges": {},
+      "sharedChanges": {
+        "roster": [
+          "lib/core/design/sonus_theme_catalog.dart",
+          "lib/core/design/sonus_theme_factory.dart"
+        ],
+        "home": [
+          "lib/core/design/sonus_theme_catalog.dart",
+          "lib/core/design/sonus_theme_factory.dart"
+        ],
+        "navigation": [
+          "lib/core/design/sonus_theme_catalog.dart",
+          "lib/core/design/sonus_theme_factory.dart"
+        ],
+        "now_playing": [
+          "lib/core/design/sonus_theme_catalog.dart",
           "lib/core/design/sonus_theme_factory.dart"
         ]
       },
