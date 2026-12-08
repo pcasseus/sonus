@@ -191,7 +191,27 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B5-9 | Hero titles cap scaled text at 72 dp | DONE |
 | B5-10 | Protected references: none re-recorded; the protected manifest check reports no change | DONE |
 | B5-11 | Focused verification only; the complete Flutter suite stays deferred to the pre-merge gate (B3-F4) | APPROVED |
-| B5-STATUS | **B5 implementation complete, pending full regression and device QA.** Not pushed, not merged; B6 not started | CURRENT |
+| B5-STATUS | **B5 implementation complete, pending full regression and device QA.** Not pushed, not merged | DONE (superseded by B6-STATUS) |
+
+## Checkpoint B6: immersive Now Playing and the Studios (2026-12-08)
+
+| ID | Decision | Status |
+|---|---|---|
+| B6-1 | **EXPR-B6-PLAYER-STUDIOS**: immersive Now Playing, connected mini-player gestures, Artist Studio consolidation, Release Studio presentation. Presentation and interaction only (no playback engine, queue, stream-qualification, analytics, media-session, schema, migration, sync, edition-persistence, track-identity or ordering change). Contract: `design/PLAYER_STUDIOS.md` | APPROVED, DONE |
+| B6-2 | Now Playing backdrop: a blurred extension of the cover (decoded at 96 px, blurred once, its own layer) fills the upper 74% behind the status bar with a vivid tone map and a soft status-bar scrim. None under Low effects or Decoration Off; restrained under High contrast | DONE |
+| B6-3 | Cover at its own shape (0.66–1.78) inside the layout's square slot, wide covers resting at its foot, with a soft depth shadow where glow is allowed; a High-contrast border; placeholder when missing | DONE |
+| B6-4 | No visible "Now Playing" title (redundant); the route is still named for screen readers. Close and More on control scrims | DONE |
+| B6-5 | Queue and Lyrics as 48 dp glass capsules (solid with a border under High contrast). No quality badges: Sonus has no verified lossless or hi-res information to show | DONE |
+| B6-6 | Swipe down collapses Now Playing (140 dp or a 900 dp/s fling; follows the finger, springs back otherwise; only from the top where the page scrolls; drags starting in the system gesture area are ignored; immediate under reduced motion). Close kept | DONE |
+| B6-7 | The mini-player also opens on a deliberate 40 dp upward pull, not only a fling. The open transition stays the existing rise from the bar: a shared-element (hero) flight is not possible because the mini-player is outside the navigator | DONE |
+| B6-8 | Protected `now_playing` references (8 goldens + geometry) re-recorded under EXPR-B6-PLAYER-STUDIOS after a full pixel comparison: roster, Home and navigation identical (25 of 25). Record: `design/B6_PLAYER_PROTECTED_REFERENCES.md` | DONE |
+| B6-9 | Artist Studio is the one place for artist edits: identity (name, merge, library placement), artwork (banner and portrait with previews; add or replace with the crop editor, reposition, clear), MusicBrainz, and Manage (remove from the library, delete permanently, with their existing confirmations). The Artist Profile keeps a single Studio button in place of its actions menu | DONE |
+| B6-10 | Release Studio: a release preview (cover at its own shape), flat section headings, flat song rows with hairlines, quieter track-order tools, cover preview at its own shape. Every key, anchor, flow and ordering rule kept | DONE |
+| B6-11 | Track Studio unchanged: it already uses the shared Studio sections; restyling it would only risk its editing contracts | DONE |
+| B6-12 | Studios keep Sonus colours; only their previews show the artist's or release's own artwork. Profiles and Now Playing remain artwork-driven | DONE |
+| B6-13 | Two roster tests failing since B5 (they read the artist's name from the profile's former bar title) now check the opened profile's own artist | DONE |
+| B6-14 | Focused verification only; the complete Flutter suite stays deferred to the pre-merge gate (B3-F4) | APPROVED |
+| B6-STATUS | **B6 implementation complete, pending full regression and device QA.** Not pushed, not merged; B7 not started | CURRENT |
 
 ## Standing rules
 

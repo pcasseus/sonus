@@ -10,6 +10,7 @@ Expression is the visual redesign of Sonus: a permanent brand identity, a token-
 | `design/TYPOGRAPHY.md` | The approved typography roles, catalog rules and licence rules |
 | `design/NAVIGATION.md` | The approved navigation direction and the Library contract |
 | `design/PROFILES.md` | The immersive Artist and Album Profiles (B5): map, contracts and limits |
+| `design/PLAYER_STUDIOS.md` | The immersive Now Playing and the Studios (B6): map, contracts and limits |
 | `design/CHART_HISTORY.md` | The approved chart-history direction, and what is still under review |
 
 **Rules for this folder:**
@@ -20,4 +21,4 @@ Expression is the visual redesign of Sonus: a permanent brand identity, a token-
 
 **Status (2026-12-08):**
 - Checkpoints A, B1 and B2 are reviewed and closed.
-- B3 (themes and typography), B4 (shell) and B5 (immersive profiles) are implemented locally, pending the full regression at the pre-merge gate and device QA. See `DECISION_REGISTER.md`.
+- B3 (themes and typography), B4 (shell), B5 (immersive profiles) and B6 (immersive Now Playing and the Studios) are implemented locally, pending the full regression at the pre-merge gate and device QA. See `DECISION_REGISTER.md`.
