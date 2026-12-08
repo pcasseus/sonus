@@ -7,12 +7,21 @@ import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/core/design/widgets/sonus_artwork_frame.dart';
 import 'package:sonus_next/core/design/widgets/sonus_decorations.dart';
 
+import 'support/pre_s6_historical_themes.dart';
+
 const _markKey = ValueKey<String>('sonus-motif-mark');
 const _textureKey = ValueKey<String>('sonus-surface-texture');
 
-Widget _themed(SonusAppearanceSpec spec, Widget child) {
+Widget _themed(SonusAppearanceSpec spec, Widget child, {bool frozen = false}) {
   return MaterialApp(
-    theme: SonusThemeFactory.build(spec),
+    // frozen: the pre-S6 definition of the spec's theme (no expressive
+    // treatment), to keep checking the engine's historical path.
+    theme: frozen
+        ? SonusThemeFactory.buildDefinition(
+            preS6HistoricalDefinitions[spec.themeId]!,
+            spec,
+          )
+        : SonusThemeFactory.build(spec),
     // Each pump should show the new spec, not a frame of the transition.
     themeAnimationDuration: Duration.zero,
     home: Scaffold(body: child),
@@ -83,6 +92,7 @@ void main() {
         _themed(
           spec,
           const SizedBox(width: 200, height: 80, child: SonusSurfaceTexture()),
+          frozen: true,
         ),
       );
       return find.byKey(_textureKey);
@@ -105,6 +115,21 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('expressive themes draw their texture in the backdrop, never '
+      'twice', (tester) async {
+    // B3 S6: every catalog theme is expressive; the page backdrop paints
+    // the texture, so the card-level texture stays empty.
+    for (final themeId in SonusThemeId.values) {
+      await tester.pumpWidget(
+        _themed(
+          SonusAppearanceSpec(themeId: themeId),
+          const SizedBox(width: 200, height: 80, child: SonusSurfaceTexture()),
+        ),
+      );
+      expect(find.byKey(_textureKey), findsNothing, reason: themeId.name);
+    }
   });
 
   testWidgets('artwork frame clips to the theme radius and stays circular for '

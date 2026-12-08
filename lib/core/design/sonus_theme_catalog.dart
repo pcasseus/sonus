@@ -6,22 +6,23 @@ import 'sonus_theme_definition.dart';
 import 'sonus_theme_id.dart';
 import 'sonus_type_roles.dart';
 
-/// The Sonus themes: the nine historical themes and Sonus Signal.
+/// The Sonus themes: the nine historical themes, Sonus Signal and the four
+/// Expression launch themes.
 ///
-/// App Update 1.5 Expression: the nine historical themes are scheduled for
-/// modernization in a later checkpoint (TH-04); until then their palettes,
-/// motifs and metrics must stay exactly as they are (checked by
-/// `sonus_theme_equivalence_test.dart`). Their storage keys are permanent.
+/// App Update 1.5 Expression, B3 S6 (TH-04): the nine historical themes are
+/// modernized from the reviewed B1 lab library: palettes, faces, surfaces,
+/// textures, lighting, atmosphere and opt-in motion. Their storage keys,
+/// motifs, progress styles, radii and curves are unchanged, so saved
+/// choices carry over and layout does not move.
 ///
 /// Sonus is a black-based app: every theme's page background is black or a
 /// near-black tinted with its identity, and the personality comes from
 /// accents, surfaces, decoration and borders. Light colours (ivory, cream,
 /// icy white) appear only as text and accents, never as the background.
 ///
-/// Concrete & Spray uses Revision 9's palette exactly; its tertiary, error
-/// and chart colours are derived. The other eight palettes are proposals
-/// built from the documented colour families and are pending visual review.
-/// Every palette is contrast-checked by `sonus_theme_catalog_test.dart`.
+/// Concrete & Spray keeps Revision 9's palette exactly (the logo shares
+/// its blue and rose). Every palette is contrast-checked by
+/// `sonus_theme_catalog_test.dart`.
 abstract final class SonusThemeCatalog {
   static SonusThemeDefinition of(SonusThemeId id) => _definitions[id]!;
 
@@ -35,13 +36,14 @@ abstract final class SonusThemeCatalog {
   static const Map<SonusThemeId, SonusThemeDefinition> _definitions = {
     SonusThemeId.concreteSpray: SonusThemeDefinition(
       id: SonusThemeId.concreteSpray,
-      identity: 'Urban concrete, skate culture and graffiti accents.',
+      identity: 'Urban concrete and graffiti: marker headlines, spray drips.',
       palette: SonusPalette(
         brightness: Brightness.dark,
         background: Color(0xFF17191D),
         surface: Color(0xFF22252B),
         raisedSurface: Color(0xFF2D3138),
         neutral: Color(0xFF575D64),
+        // Revision 9's blue, which the logo shares (SonusBrand.markPrimary).
         primary: Color(0xFF398BFF),
         secondary: Color(0xFFFF4F91),
         tertiary: Color(0xFF8FC1FF),
@@ -59,10 +61,17 @@ abstract final class SonusThemeCatalog {
       hasTexture: true,
       motionCurve: Curves.easeOutCubic,
       family: SonusThemeFamily.street,
+      surfaceTreatment: SonusSurfaceTreatment.matte,
+      texture: SonusTextureKind.grain,
+      typeRoles: SonusTypeRoles(
+        display: 'Permanent Marker',
+        editorial: 'Archivo',
+        accent: 'Bebas Neue',
+      ),
     ),
     SonusThemeId.kickflip: SonusThemeDefinition(
       id: SonusThemeId.kickflip,
-      identity: 'Skate decks, stickers, asphalt and retro skate graphics.',
+      identity: 'Skate decks and asphalt: sticker edges, lime and orange.',
       palette: SonusPalette(
         brightness: Brightness.dark,
         background: Color(0xFF111310),
@@ -72,9 +81,9 @@ abstract final class SonusThemeCatalog {
         primary: Color(0xFFC6F432),
         secondary: Color(0xFFF2763A),
         tertiary: Color(0xFFB5C48A),
-        text: Color(0xFFF1F3E6),
-        secondaryText: Color(0xFFB7BDA6),
-        divider: Color(0xFF333929),
+        text: Color(0xFFF1F3E8),
+        secondaryText: Color(0xFFB4B9A6),
+        divider: Color(0xFF363B2D),
         error: Color(0xFFFF6B6B),
         chartUp: _up,
         chartDown: _down,
@@ -86,22 +95,30 @@ abstract final class SonusThemeCatalog {
       hasTexture: true,
       motionCurve: Curves.easeOutBack,
       family: SonusThemeFamily.street,
+      surfaceTreatment: SonusSurfaceTreatment.flat,
+      texture: SonusTextureKind.grain,
+      typeRoles: SonusTypeRoles(
+        display: 'Bungee',
+        editorial: 'Archivo',
+        interface: 'Plus Jakarta Sans',
+        accent: 'Rubik Mono One',
+      ),
     ),
     SonusThemeId.afterHours: SonusThemeDefinition(
       id: SonusThemeId.afterHours,
-      identity: 'Night skating, city lights and reflective surfaces.',
+      identity: 'Night skating through the city: light trails and reflections.',
       palette: SonusPalette(
         brightness: Brightness.dark,
         background: Color(0xFF060A14),
-        surface: Color(0xFF0E1628),
-        raisedSurface: Color(0xFF172238),
+        surface: Color(0xFF0D1322),
+        raisedSurface: Color(0xFF151D31),
         neutral: Color(0xFF34496A),
         primary: Color(0xFF2EE6D6),
         secondary: Color(0xFFFF6A4D),
         tertiary: Color(0xFF4FC3C3),
-        text: Color(0xFFE8F1FA),
-        secondaryText: Color(0xFFA3B5CB),
-        divider: Color(0xFF1C2A45),
+        text: Color(0xFFEAF2FF),
+        secondaryText: Color(0xFFA3B2CC),
+        divider: Color(0xFF1E2A42),
         error: Color(0xFFFF7A7A),
         chartUp: _up,
         chartDown: Color(0xFFFF7A7A),
@@ -110,25 +127,39 @@ abstract final class SonusThemeCatalog {
       progressStyle: SonusProgressStyle.minimalLinear,
       cardRadius: 14,
       artworkRadius: 12,
-      hasTexture: false,
+      hasTexture: true,
       motionCurve: Curves.easeInOutCubic,
       family: SonusThemeFamily.atmospheric,
+      surfaceTreatment: SonusSurfaceTreatment.glass,
+      texture: SonusTextureKind.starfield,
+      lighting: SonusLighting.neonBloom,
+      atmosphere: SonusAtmosphere(
+        primary: Color(0xFF0B2A3A),
+        secondary: Color(0xFF2A0F14),
+      ),
+      typeRoles: SonusTypeRoles(
+        display: 'Sora',
+        editorial: 'Instrument Serif',
+        interface: 'Sora',
+        accent: 'Oxanium',
+      ),
+      decorativeMotion: SonusDecorativeMotion.atmosphereDrift,
     ),
     SonusThemeId.y2kReplay: SonusThemeDefinition(
       id: SonusThemeId.y2kReplay,
-      identity: 'Early-2000s pop and digital culture.',
+      identity: 'Bubblegum gel, translucent plastic, chrome highlights.',
       palette: SonusPalette(
         brightness: Brightness.dark,
         background: Color(0xFF0B0B14),
-        surface: Color(0xFF151624),
-        raisedSurface: Color(0xFF1F2135),
+        surface: Color(0xFF15152A),
+        raisedSurface: Color(0xFF1F1F3A),
         neutral: Color(0xFF3F4466),
         primary: Color(0xFFFF6FB5),
         secondary: Color(0xFFB9A6FF),
         tertiary: Color(0xFF9FD8FF),
-        text: Color(0xFFF2F4FF),
-        secondaryText: Color(0xFFB4B9D6),
-        divider: Color(0xFF292D47),
+        text: Color(0xFFF5F2FF),
+        secondaryText: Color(0xFFBDB5DE),
+        divider: Color(0xFF2D2D52),
         error: Color(0xFFFF7A8A),
         chartUp: _up,
         chartDown: Color(0xFFFF7A8A),
@@ -140,22 +171,37 @@ abstract final class SonusThemeCatalog {
       hasTexture: false,
       motionCurve: Curves.easeOutQuart,
       family: SonusThemeFamily.retro,
+      surfaceTreatment: SonusSurfaceTreatment.satin,
+      texture: SonusTextureKind.none,
+      lighting: SonusLighting.topGlow,
+      atmosphere: SonusAtmosphere(
+        primary: Color(0xFF3A1A55),
+        secondary: Color(0xFF0B0B14),
+      ),
+      typeRoles: SonusTypeRoles(
+        display: 'Tilt Warp',
+        editorial: 'Sora',
+        interface: 'Sora',
+        accent: 'Silkscreen',
+      ),
+      decorativeMotion: SonusDecorativeMotion.highlightShimmer,
     ),
     SonusThemeId.neonMixtape: SonusThemeDefinition(
       id: SonusThemeId.neonMixtape,
-      identity: 'Early-2010s pop and electronic aesthetics.',
+      identity:
+          'Early-2010s electro: cyan and magenta tubes over faint scanlines.',
       palette: SonusPalette(
         brightness: Brightness.dark,
         background: Color(0xFF0B0714),
-        surface: Color(0xFF160F25),
-        raisedSurface: Color(0xFF211736),
+        surface: Color(0xFF150E22),
+        raisedSurface: Color(0xFF1F1530),
         neutral: Color(0xFF45366B),
         primary: Color(0xFF22E3F0),
         secondary: Color(0xFFFF4FAE),
         tertiary: Color(0xFFC18CFF),
         text: Color(0xFFF4EEFF),
-        secondaryText: Color(0xFFBBAED6),
-        divider: Color(0xFF2B2042),
+        secondaryText: Color(0xFFB6A8D0),
+        divider: Color(0xFF2E2244),
         error: Color(0xFFFF7A8A),
         chartUp: _up,
         chartDown: Color(0xFFFF7A8A),
@@ -164,25 +210,39 @@ abstract final class SonusThemeCatalog {
       progressStyle: SonusProgressStyle.frequencyBars,
       cardRadius: 12,
       artworkRadius: 8,
-      hasTexture: false,
+      hasTexture: true,
       motionCurve: Curves.easeOutExpo,
       family: SonusThemeFamily.electric,
+      surfaceTreatment: SonusSurfaceTreatment.glass,
+      texture: SonusTextureKind.scanlines,
+      lighting: SonusLighting.neonBloom,
+      atmosphere: SonusAtmosphere(
+        primary: Color(0xFF2A0C40),
+        secondary: Color(0xFF07233A),
+      ),
+      typeRoles: SonusTypeRoles(
+        display: 'Syne',
+        editorial: 'Space Grotesk',
+        interface: 'DM Sans',
+        accent: 'Big Shoulders',
+      ),
+      decorativeMotion: SonusDecorativeMotion.beatPulse,
     ),
     SonusThemeId.haze2017: SonusThemeDefinition(
       id: SonusThemeId.haze2017,
-      identity: 'Atmospheric late-2010s music culture.',
+      identity: 'Late-2010s haze: lilac fog, heavy blur, condensed serif.',
       palette: SonusPalette(
         brightness: Brightness.dark,
         background: Color(0xFF131116),
-        surface: Color(0xFF1F1C23),
-        raisedSurface: Color(0xFF2A262F),
+        surface: Color(0xFF1D1A21),
+        raisedSurface: Color(0xFF28242D),
         neutral: Color(0xFF58505F),
         primary: Color(0xFFC3A8F0),
         secondary: Color(0xFFE59AA8),
         tertiary: Color(0xFFFFB98A),
-        text: Color(0xFFF3ECEE),
-        secondaryText: Color(0xFFBDB3BC),
-        divider: Color(0xFF36313C),
+        text: Color(0xFFF3EEF6),
+        secondaryText: Color(0xFFBDB3C4),
+        divider: Color(0xFF36303D),
         error: Color(0xFFFF8A80),
         chartUp: _up,
         chartDown: Color(0xFFFF8A80),
@@ -191,25 +251,39 @@ abstract final class SonusThemeCatalog {
       progressStyle: SonusProgressStyle.softWave,
       cardRadius: 20,
       artworkRadius: 16,
-      hasTexture: false,
+      hasTexture: true,
       motionCurve: Curves.easeInOutSine,
       family: SonusThemeFamily.atmospheric,
+      surfaceTreatment: SonusSurfaceTreatment.glass,
+      texture: SonusTextureKind.grain,
+      lighting: SonusLighting.vignette,
+      atmosphere: SonusAtmosphere(
+        primary: Color(0xFF3A2D4F),
+        secondary: Color(0xFF4A2C38),
+      ),
+      typeRoles: SonusTypeRoles(
+        display: 'Instrument Serif',
+        editorial: 'Instrument Serif',
+        interface: 'Manrope',
+        accent: 'Space Mono',
+      ),
+      decorativeMotion: SonusDecorativeMotion.atmosphereDrift,
     ),
     SonusThemeId.monochrome: SonusThemeDefinition(
       id: SonusThemeId.monochrome,
-      identity: 'Minimal, graphic and modern.',
+      identity: 'Pure black and white, solid geometric blocks.',
       palette: SonusPalette(
         brightness: Brightness.dark,
         background: Color(0xFF000000),
-        surface: Color(0xFF111111),
-        raisedSurface: Color(0xFF1C1C1C),
+        surface: Color(0xFF0E0E0E),
+        raisedSurface: Color(0xFF1A1A1A),
         neutral: Color(0xFF444444),
         primary: Color(0xFFFFFFFF),
         secondary: Color(0xFFBDBDBD),
         tertiary: Color(0xFFE0E0E0),
         text: Color(0xFFFFFFFF),
-        secondaryText: Color(0xFFB3B3B3),
-        divider: Color(0xFF2A2A2A),
+        secondaryText: Color(0xFFBDBDBD),
+        divider: Color(0xFF2C2C2C),
         error: Color(0xFFFF8A80),
         // Grayscale by design; the movement icons carry the meaning.
         chartUp: Color(0xFFFFFFFF),
@@ -222,23 +296,33 @@ abstract final class SonusThemeCatalog {
       hasTexture: false,
       motionCurve: Curves.linear,
       family: SonusThemeFamily.minimal,
+      surfaceTreatment: SonusSurfaceTreatment.flat,
+      texture: SonusTextureKind.none,
+      typeRoles: SonusTypeRoles(
+        display: 'Montserrat',
+        editorial: 'Newsreader',
+        interface: 'Inter',
+        accent: 'Bebas Neue',
+      ),
+      displayUppercase: true,
     ),
     SonusThemeId.daylight: SonusThemeDefinition(
       id: SonusThemeId.daylight,
       // Warm ivory and muted green on a warm black: editorial, not bright.
-      identity: 'Warm editorial minimalism.',
+      identity:
+          'Warm editorial minimalism: cream type on warm black, late-sun wash.',
       palette: SonusPalette(
         brightness: Brightness.dark,
         background: Color(0xFF0F0E0C),
-        surface: Color(0xFF1A1916),
-        raisedSurface: Color(0xFF24221E),
+        surface: Color(0xFF1A1814),
+        raisedSurface: Color(0xFF24211C),
         neutral: Color(0xFF4A463E),
         primary: Color(0xFFEDE4CF),
         secondary: Color(0xFF9DB38E),
         tertiary: Color(0xFFD8C9A8),
-        text: Color(0xFFF3EEE3),
-        secondaryText: Color(0xFFB9B2A4),
-        divider: Color(0xFF2F2D28),
+        text: Color(0xFFF1E9D8),
+        secondaryText: Color(0xFFB8AE9A),
+        divider: Color(0xFF34302A),
         error: Color(0xFFFF8A80),
         chartUp: _up,
         chartDown: Color(0xFFFF8A80),
@@ -247,27 +331,37 @@ abstract final class SonusThemeCatalog {
       progressStyle: SonusProgressStyle.minimalLinear,
       cardRadius: 12,
       artworkRadius: 6,
-      hasTexture: false,
+      hasTexture: true,
       motionCurve: Curves.easeOutCubic,
       family: SonusThemeFamily.editorial,
+      surfaceTreatment: SonusSurfaceTreatment.paper,
+      texture: SonusTextureKind.paperFibre,
+      lighting: SonusLighting.sunset,
+      typeRoles: SonusTypeRoles(
+        display: 'Instrument Serif',
+        editorial: 'Newsreader',
+        interface: 'Figtree',
+        accent: 'Space Mono',
+      ),
     ),
     SonusThemeId.evergreen: SonusThemeDefinition(
       id: SonusThemeId.evergreen,
       // Forest-tinted black with mint and sage, distinct from Daylight's
       // warm neutrals.
-      identity: 'Natural, sophisticated and calm.',
+      identity:
+          'Forest calm: moss light, paper grain, organic curves, handwriting.',
       palette: SonusPalette(
         brightness: Brightness.dark,
         background: Color(0xFF07100C),
-        surface: Color(0xFF0F1C16),
-        raisedSurface: Color(0xFF172820),
+        surface: Color(0xFF0E1A14),
+        raisedSurface: Color(0xFF15241C),
         neutral: Color(0xFF2F4B3D),
         primary: Color(0xFF6FD3A4),
         secondary: Color(0xFFA7C4A0),
         tertiary: Color(0xFFEDE6D3),
-        text: Color(0xFFE9F2EC),
-        secondaryText: Color(0xFFA9BDB1),
-        divider: Color(0xFF1F3329),
+        text: Color(0xFFECF6EF),
+        secondaryText: Color(0xFFA7C2B1),
+        divider: Color(0xFF1F3528),
         error: Color(0xFFFF8A80),
         chartUp: _up,
         chartDown: Color(0xFFFF8A80),
@@ -276,9 +370,23 @@ abstract final class SonusThemeCatalog {
       progressStyle: SonusProgressStyle.softWave,
       cardRadius: 16,
       artworkRadius: 12,
-      hasTexture: false,
+      hasTexture: true,
       motionCurve: Curves.easeInOutCubic,
       family: SonusThemeFamily.atmospheric,
+      surfaceTreatment: SonusSurfaceTreatment.matte,
+      texture: SonusTextureKind.paperFibre,
+      lighting: SonusLighting.topGlow,
+      atmosphere: SonusAtmosphere(
+        primary: Color(0xFF16402A),
+        secondary: Color(0xFF07100C),
+      ),
+      typeRoles: SonusTypeRoles(
+        display: 'Cormorant',
+        editorial: 'Literata',
+        interface: 'Figtree',
+        accent: 'Caveat',
+      ),
+      decorativeMotion: SonusDecorativeMotion.atmosphereDrift,
     ),
     // App Update 1.5 Expression: the core identity (palette Direction A,
     // BR-01). Fraunces for Display and Editorial (already bundled), the

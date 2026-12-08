@@ -173,13 +173,18 @@ void main() {
       final before = controller.preferences;
       await tapVisible(tester, tile(SonusThemeId.voltage));
 
-      // The app keeps its theme; only the preview box is Voltage.
+      // The app keeps its theme (Concrete & Spray); only the preview box
+      // is Voltage.
       final page = tester.element(
         find.byKey(_key('appearance-theme-preview-page')),
       );
       expect(
-        Theme.of(page).extension<SonusThemeTreatment>()!.expressive,
-        isFalse,
+        Theme.of(page).extension<SonusColors>()!.background,
+        const Color(0xFF17191D),
+      );
+      expect(
+        Theme.of(page).extension<SonusThemeTreatment>()!.typeRoles.display,
+        'Permanent Marker',
       );
       final preview = tester.element(
         find.byKey(_key('appearance-theme-preview')),

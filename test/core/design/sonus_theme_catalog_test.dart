@@ -9,6 +9,8 @@ import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/core/design/sonus_type_roles.dart';
 
+import 'support/pre_s6_historical_themes.dart';
+
 void main() {
   group('catalog', () {
     test('defines every theme exactly once', () {
@@ -110,29 +112,183 @@ void main() {
         expect(definition.family, isNotNull, reason: definition.id.label);
       }
       // Street & Culture holds the two themes that defined it.
-      expect(SonusThemeCatalog.of(SonusThemeId.concreteSpray).family,
-          SonusThemeFamily.street);
-      expect(SonusThemeCatalog.of(SonusThemeId.kickflip).family,
-          SonusThemeFamily.street);
+      expect(
+        SonusThemeCatalog.of(SonusThemeId.concreteSpray).family,
+        SonusThemeFamily.street,
+      );
+      expect(
+        SonusThemeCatalog.of(SonusThemeId.kickflip).family,
+        SonusThemeFamily.street,
+      );
     });
 
-    test('the historical themes keep their pre-1.5 treatment defaults', () {
-      // B2-D0: new token groups default to what the themes already did.
-      for (final key in const [
-        'concrete_spray', 'kickflip', 'after_hours', 'y2k_replay',
-        'neon_mixtape', 'haze_2017', 'monochrome', 'daylight', 'evergreen',
-      ]) {
+    test('the nine historical themes keep everything that places things '
+        '(B3 S6)', () {
+      // Modernized paint only: keys, motifs, progress styles, radii, curves,
+      // families and reactivity are exactly as before S6, so layout and the
+      // Library roster's composition do not move.
+      for (final MapEntry(key: id, value: before)
+          in preS6HistoricalDefinitions.entries) {
+        final after = SonusThemeCatalog.of(id);
+        final key = id.storageKey;
+        expect(after.id, before.id, reason: key);
+        expect(after.motif, before.motif, reason: key);
+        expect(after.progressStyle, before.progressStyle, reason: key);
+        expect(after.cardRadius, before.cardRadius, reason: key);
+        expect(after.artworkRadius, before.artworkRadius, reason: key);
+        expect(after.controlRadius, before.controlRadius, reason: key);
+        expect(after.motionCurve, before.motionCurve, reason: key);
+        expect(after.family, before.family, reason: key);
+        expect(after.reactivityDefault, before.reactivityDefault, reason: key);
+        expect(after.surfaceStyle, before.surfaceStyle, reason: key);
+        expect(after.palette.brightness, before.palette.brightness);
+        // And they are now expressive, with their own four-face sets.
+        expect(after.isExpressive, isTrue, reason: key);
+        expect(after.typeRoles.display, isNotNull, reason: key);
+        expect(after.typeRoles.editorial, isNotNull, reason: key);
+        expect(after.typeRoles.accent, isNotNull, reason: key);
+      }
+      expect(preS6HistoricalDefinitions.keys, SonusThemeId.values.take(9));
+    });
+
+    test('the modernized treatments are the approved launch set (B3 S6)', () {
+      // Plan section 2.1. Y2K Replay keeps its chrome motif (the ten
+      // pre-S4 themes keep distinct decorations).
+      const expected = {
+        'concrete_spray': (
+          'matte',
+          'grain',
+          'none',
+          false,
+          'none',
+          'Permanent Marker',
+          'Archivo',
+          null,
+          'Bebas Neue',
+          false,
+        ),
+        'kickflip': (
+          'flat',
+          'grain',
+          'none',
+          false,
+          'none',
+          'Bungee',
+          'Archivo',
+          'Plus Jakarta Sans',
+          'Rubik Mono One',
+          false,
+        ),
+        'after_hours': (
+          'glass',
+          'starfield',
+          'neonBloom',
+          true,
+          'atmosphereDrift',
+          'Sora',
+          'Instrument Serif',
+          'Sora',
+          'Oxanium',
+          false,
+        ),
+        'y2k_replay': (
+          'satin',
+          'none',
+          'topGlow',
+          true,
+          'highlightShimmer',
+          'Tilt Warp',
+          'Sora',
+          'Sora',
+          'Silkscreen',
+          false,
+        ),
+        'neon_mixtape': (
+          'glass',
+          'scanlines',
+          'neonBloom',
+          true,
+          'beatPulse',
+          'Syne',
+          'Space Grotesk',
+          'DM Sans',
+          'Big Shoulders',
+          false,
+        ),
+        'haze_2017': (
+          'glass',
+          'grain',
+          'vignette',
+          true,
+          'atmosphereDrift',
+          'Instrument Serif',
+          'Instrument Serif',
+          'Manrope',
+          'Space Mono',
+          false,
+        ),
+        'monochrome': (
+          'flat',
+          'none',
+          'none',
+          false,
+          'none',
+          'Montserrat',
+          'Newsreader',
+          'Inter',
+          'Bebas Neue',
+          true,
+        ),
+        'daylight': (
+          'paper',
+          'paperFibre',
+          'sunset',
+          false,
+          'none',
+          'Instrument Serif',
+          'Newsreader',
+          'Figtree',
+          'Space Mono',
+          false,
+        ),
+        'evergreen': (
+          'matte',
+          'paperFibre',
+          'topGlow',
+          true,
+          'atmosphereDrift',
+          'Cormorant',
+          'Literata',
+          'Figtree',
+          'Caveat',
+          false,
+        ),
+      };
+      for (final MapEntry(:key, :value) in expected.entries) {
         final d = SonusThemeCatalog.of(SonusThemeId.fromStorageKey(key)!);
-        expect(d.lighting, SonusLighting.none, reason: key);
-        expect(d.atmosphere, isNull, reason: key);
-        expect(d.typeRoles.isEmpty, isTrue, reason: key);
-        expect(d.decorativeMotion, SonusDecorativeMotion.none, reason: key);
-        expect(d.effectiveSurface, SonusSurfaceTreatment.glass, reason: key);
-        expect(
-          d.effectiveTexture,
-          d.hasTexture ? SonusTextureKind.grain : SonusTextureKind.none,
-          reason: key,
-        );
+        final (
+          surface,
+          texture,
+          lighting,
+          atmosphere,
+          motion,
+          display,
+          editorial,
+          interface,
+          accent,
+          upper,
+        ) = value;
+        expect(d.effectiveSurface.name, surface, reason: key);
+        expect(d.effectiveTexture.name, texture, reason: key);
+        expect(d.lighting.name, lighting, reason: key);
+        expect(d.atmosphere != null, atmosphere, reason: key);
+        expect(d.decorativeMotion.name, motion, reason: key);
+        expect(d.typeRoles.display, display, reason: key);
+        expect(d.typeRoles.editorial, editorial, reason: key);
+        expect(d.typeRoles.interface, interface, reason: key);
+        expect(d.typeRoles.accent, accent, reason: key);
+        expect(d.displayUppercase, upper, reason: key);
+        expect(d.hasTexture, texture != 'none', reason: key);
       }
     });
 

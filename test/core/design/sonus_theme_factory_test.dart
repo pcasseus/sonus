@@ -4,7 +4,20 @@ import 'package:sonus_next/core/design/sonus_theme_catalog.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
+import 'package:sonus_next/core/design/sonus_font_catalog.dart';
 import 'package:sonus_next/core/design/sonus_typography.dart';
+import 'package:sonus_next/core/design/widgets/sonus_theme_backdrop.dart';
+
+import 'support/pre_s6_historical_themes.dart';
+
+/// The engine's behaviour for a theme without type roles or expressive
+/// treatment (every historical theme before B3 S6): built from the frozen
+/// pre-S6 Concrete & Spray, so these contracts keep checking that path.
+ThemeData _roleless(SonusAppearanceSpec spec) =>
+    SonusThemeFactory.buildDefinition(
+      preS6HistoricalDefinitions[SonusThemeId.concreteSpray]!,
+      spec,
+    );
 
 void main() {
   test('builds every theme, typography and decoration combination', () {
@@ -182,9 +195,7 @@ void main() {
 
   group('motion', () {
     test('reduced motion zeroes durations and page transitions', () {
-      final theme = SonusThemeFactory.build(
-        const SonusAppearanceSpec(reduceMotion: true),
-      );
+      final theme = _roleless(const SonusAppearanceSpec(reduceMotion: true));
       final motion = theme.extension<SonusMotion>()!;
 
       expect(motion.reduced, isTrue);
@@ -217,17 +228,138 @@ void main() {
     });
 
     test('normal motion keeps Material page transitions', () {
-      final theme = SonusThemeFactory.build(const SonusAppearanceSpec());
+      final theme = _roleless(const SonusAppearanceSpec());
 
       expect(theme.extension<SonusMotion>()!.medium, isNot(Duration.zero));
       expect(theme.pageTransitionsTheme, const PageTransitionsTheme());
     });
+
+    test('an expressive theme under reduced motion shows the page as-is '
+        'over its backdrop', () {
+      // B3 S6: every catalog theme is expressive.
+      final theme = SonusThemeFactory.build(
+        const SonusAppearanceSpec(reduceMotion: true),
+      );
+      expect(theme.extension<SonusMotion>()!.medium, Duration.zero);
+      const page = SizedBox();
+      final route = MaterialPageRoute<void>(builder: (_) => page);
+      addTearDown(route.dispose);
+      for (final platform in TargetPlatform.values) {
+        final built = theme.pageTransitionsTheme.builders[platform]!
+            .buildTransitions(
+              route,
+              _FakeContext(),
+              kAlwaysDismissedAnimation,
+              kAlwaysDismissedAnimation,
+              page,
+            );
+        // No slide, fade or zoom: only the backdrop around the page.
+        expect(built, isA<SonusThemeBackdrop>(), reason: platform.name);
+        expect(
+          identical((built as SonusThemeBackdrop).child, page),
+          isTrue,
+          reason: platform.name,
+        );
+      }
+    });
+
+    test('an expressive theme keeps Material transitions around its '
+        'backdrop', () {
+      final theme = SonusThemeFactory.build(const SonusAppearanceSpec());
+      final defaults = const PageTransitionsTheme().builders;
+      for (final platform in TargetPlatform.values) {
+        final builder = theme.pageTransitionsTheme.builders[platform];
+        expect(builder, isA<SonusBackdropPageTransitionsBuilder>());
+        expect(
+          (builder! as SonusBackdropPageTransitionsBuilder).inner.runtimeType,
+          (defaults[platform] ?? const ZoomPageTransitionsBuilder())
+              .runtimeType,
+          reason: platform.name,
+        );
+      }
+    });
   });
 
   group('typography', () {
-    TextTheme textOf(SonusTypographyPreset preset) => SonusThemeFactory.build(
-      SonusAppearanceSpec(typography: preset),
-    ).textTheme;
+    TextTheme textOf(SonusTypographyPreset preset) =>
+        _roleless(SonusAppearanceSpec(typography: preset)).textTheme;
+
+    List<TextStyle> stylesOf(TextTheme t) => [
+      t.displayLarge!, t.displayMedium!, t.displaySmall!, //
+      t.headlineLarge!, t.headlineMedium!, t.headlineSmall!,
+      t.titleLarge!, t.titleMedium!, t.titleSmall!,
+      t.bodyLarge!, t.bodyMedium!, t.bodySmall!,
+      t.labelLarge!, t.labelMedium!, t.labelSmall!,
+    ];
+
+    // B3 S6: every catalog theme sets its own faces. Presets still size the
+    // headings; a face is only ever drawn at a weight it really has.
+    test('on every catalog theme, presets size the headings and faces keep '
+        'their real weights', () {
+      for (final id in SonusThemeId.values) {
+        TextTheme of(SonusTypographyPreset preset) => SonusThemeFactory.build(
+          SonusAppearanceSpec(themeId: id, typography: preset),
+        ).textTheme;
+        final street = of(SonusTypographyPreset.streetBold);
+        final classic = of(SonusTypographyPreset.classicUi);
+        expect(
+          street.headlineMedium!.fontSize,
+          greaterThan(classic.headlineMedium!.fontSize!),
+          reason: id.name,
+        );
+        final display = SonusThemeCatalog.of(id).typeRoles.display;
+        if (display != null) {
+          expect(street.headlineMedium!.fontFamily, display, reason: id.name);
+        }
+        for (final preset in SonusTypographyPreset.values) {
+          for (final style in stylesOf(of(preset))) {
+            final weights = SonusFontCatalog.of(
+              style.fontFamily ?? '',
+            )?.weights;
+            if (weights == null) continue;
+            expect(
+              weights.clamp(style.fontWeight!),
+              style.fontWeight,
+              reason: '${id.name} ${preset.name} ${style.fontFamily}',
+            );
+          }
+        }
+      }
+    });
+
+    test('on every catalog theme, Bold text never lightens text and puts '
+        'interface text on the platform face', () {
+      for (final id in SonusThemeId.values) {
+        TextTheme resolved(bool bold) => ThemeData.localize(
+          SonusThemeFactory.build(
+            SonusAppearanceSpec(themeId: id, boldText: bold),
+          ),
+          Typography.material2021().englishLike,
+        ).textTheme;
+        final plain = stylesOf(resolved(false));
+        final bold = stylesOf(resolved(true));
+        final interface = SonusThemeCatalog.of(id).typeRoles.interface;
+        for (var i = 0; i < plain.length; i++) {
+          expect(
+            bold[i].fontWeight!.value,
+            greaterThanOrEqualTo(plain[i].fontWeight!.value),
+            reason: '${id.name} $i',
+          );
+          expect(bold[i].fontSize, plain[i].fontSize, reason: '${id.name} $i');
+        }
+        // Body and label text (Interface) is bolder, in the platform face.
+        for (var i = 9; i < plain.length; i++) {
+          expect(
+            bold[i].fontWeight!.value,
+            greaterThan(plain[i].fontWeight!.value),
+            reason: '${id.name} $i',
+          );
+          if (interface != null) {
+            expect(bold[i].fontFamily, isNot(interface), reason: id.name);
+          }
+        }
+      }
+    });
 
     test('presets change display headings', () {
       final street = textOf(SonusTypographyPreset.streetBold);
@@ -263,9 +395,7 @@ void main() {
       for (final preset in SonusTypographyPreset.values) {
         // Theme.of adds the Material geometry; compare what screens see.
         TextTheme resolved(bool bold) => ThemeData.localize(
-          SonusThemeFactory.build(
-            SonusAppearanceSpec(typography: preset, boldText: bold),
-          ),
+          _roleless(SonusAppearanceSpec(typography: preset, boldText: bold)),
           Typography.material2021().englishLike,
         ).textTheme;
 

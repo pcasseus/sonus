@@ -14,6 +14,8 @@ import 'package:sonus_next/core/design/sonus_theme_treatment.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/core/design/widgets/sonus_theme_backdrop.dart';
 
+import 'support/pre_s6_historical_themes.dart';
+
 const _signal = SonusAppearanceSpec(themeId: SonusThemeId.sonusSignal);
 
 ThemeData _with(ThemeData base, SonusThemeTreatment treatment) => base.copyWith(
@@ -35,10 +37,19 @@ Future<List<int>> _pixels(SonusBackdropPainter painter) async {
 final _backdrop = find.byKey(const ValueKey<String>('sonus-theme-backdrop'));
 
 void main() {
-  group('the historical themes keep their look', () {
+  // The engine's path for a definition without a surface treatment, as
+  // every historical theme was before B3 S6 (frozen definitions).
+  group('a non-expressive definition keeps the plain look', () {
+    ThemeData frozen(SonusAppearanceSpec spec) =>
+        SonusThemeFactory.buildDefinition(
+          preS6HistoricalDefinitions[spec.themeId]!,
+          spec,
+        );
+
     for (final id in SonusThemeId.values.take(9)) {
-      test('${id.storageKey}: no backdrop, opaque pages, same transitions', () {
-        final theme = SonusThemeFactory.build(SonusAppearanceSpec(themeId: id));
+      test('${id.storageKey} before S6: no backdrop, opaque pages, same '
+          'transitions', () {
+        final theme = frozen(SonusAppearanceSpec(themeId: id));
         final colors = theme.extension<SonusColors>()!;
         expect(theme.extension<SonusThemeTreatment>()!.expressive, isFalse);
         expect(theme.scaffoldBackgroundColor, colors.background);
@@ -54,7 +65,7 @@ void main() {
     ) async {
       await tester.pumpWidget(
         MaterialApp(
-          theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+          theme: frozen(const SonusAppearanceSpec()),
           home: const SonusThemeBackdrop(child: Text('page')),
         ),
       );
@@ -66,7 +77,7 @@ void main() {
       ShapeDecoration? found;
       await tester.pumpWidget(
         MaterialApp(
-          theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+          theme: frozen(const SonusAppearanceSpec()),
           home: Builder(
             builder: (context) {
               found = SonusSurfaces.decorationOf(context);
@@ -76,6 +87,34 @@ void main() {
         ),
       );
       expect(found, isNull);
+    });
+  });
+
+  group('the nine modernized themes are expressive (B3 S6)', () {
+    for (final id in SonusThemeId.values.take(9)) {
+      test('${id.storageKey}: transparent pages, each route on its '
+          'backdrop', () {
+        final theme = SonusThemeFactory.build(SonusAppearanceSpec(themeId: id));
+        expect(theme.extension<SonusThemeTreatment>()!.expressive, isTrue);
+        expect(theme.scaffoldBackgroundColor, Colors.transparent);
+        expect(theme.appBarTheme.backgroundColor, Colors.transparent);
+        for (final builder in theme.pageTransitionsTheme.builders.values) {
+          expect(builder, isA<SonusBackdropPageTransitionsBuilder>());
+        }
+      });
+    }
+
+    testWidgets('the default theme draws one backdrop under the page', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+          home: const Scaffold(body: Text('page')),
+        ),
+      );
+      expect(_backdrop, findsOneWidget);
+      expect(find.text('page'), findsOneWidget);
     });
   });
 

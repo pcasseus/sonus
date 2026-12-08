@@ -1,0 +1,249 @@
+// App Update 1.5 Expression, Checkpoint B3 S6: before/after evidence for
+// the protected screens, for named approval EXPR-B3-LEGACY-THEMES.
+//
+// Renders every protected golden scenario exactly as its baseline test
+// does (same scenarios, same pump steps, same fonts, same capture), and
+// compares it with the committed golden, which is the "before". Reports
+// exact differences, not the protected tolerance: the share of pixels
+// that changed at all, the share beyond the tolerance (8/255), and the
+// largest channel change. Nothing in test/visual_baselines is written.
+//
+// Boards and STATS.md only with --dart-define=SONUS_LAB_OUT=<folder>
+// (outside the repository).
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
+
+import '../../visual_baselines/navigation_baseline_test.dart'
+    show navigationScenarios;
+import '../../visual_baselines/now_playing_baseline_test.dart'
+    show nowPlayingScenarios, openNowPlaying;
+import '../../visual_baselines/support/baseline_app.dart';
+import '../../visual_baselines/support/baseline_fonts.dart';
+import '../expression_brand/support/expression_capture.dart' as ex;
+import '../support/lab_board.dart';
+
+class _Shot {
+  _Shot(this.suite, this.name, this.pump);
+
+  final String suite;
+  final String name;
+  final Future<void> Function(WidgetTester tester) pump;
+}
+
+class _Result {
+  _Result(this.shot, this.before, this.after, this.diff, this.stats);
+
+  final _Shot shot;
+  final ui.Image before;
+  final ui.Image after;
+  final ui.Image diff;
+  final _Stats stats;
+}
+
+class _Stats {
+  _Stats({
+    required this.sameSize,
+    required this.anyShare,
+    required this.overShare,
+    required this.maxDelta,
+  });
+
+  final bool sameSize;
+  final double anyShare;
+  final double overShare;
+  final int maxDelta;
+
+  /// The protected comparator's verdict (8/255, 0.2% of pixels).
+  bool get passesProtected => sameSize && overShare <= 0.002;
+
+  String pct(double v) => '${(v * 100).toStringAsFixed(2)}%';
+}
+
+List<_Shot> _shots() {
+  final shots = <_Shot>[];
+  for (final s in standardScenarios) {
+    shots.add(
+      _Shot(
+        'roster',
+        s.name,
+        (t) => pumpBaselineApp(t, s, destination: AppDestination.library),
+      ),
+    );
+  }
+  for (final s in standardScenarios) {
+    shots.add(_Shot('home', s.name, (t) => pumpBaselineApp(t, s)));
+  }
+  for (final s in const [
+    BaselineScenario('s26_scrolled_track'),
+    BaselineScenario('s26_scrolled_no_track', withTrack: false),
+  ]) {
+    shots.add(
+      _Shot('home', s.name, (t) async {
+        await pumpBaselineApp(t, s);
+        await t.drag(
+          find.byKey(const ValueKey<String>('home-top-artists-heading')),
+          const Offset(0, -700),
+        );
+        await settleArtwork(t);
+      }),
+    );
+  }
+  for (final s in navigationScenarios) {
+    shots.add(
+      _Shot(
+        'navigation',
+        s.name,
+        (t) => pumpBaselineApp(t, s, destination: AppDestination.tracks),
+      ),
+    );
+  }
+  for (final s in nowPlayingScenarios) {
+    shots.add(_Shot('now_playing', s.name, (t) => openNowPlaying(t, s)));
+  }
+  return shots;
+}
+
+Future<(ui.Image, Uint8List)> _decode(Uint8List png) async {
+  final codec = await ui.instantiateImageCodec(png);
+  final image = (await codec.getNextFrame()).image;
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  return (image, data!.buffer.asUint8List());
+}
+
+Future<ui.Image> _fromPixels(Uint8List rgba, int w, int h) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(rgba);
+  final descriptor = ui.ImageDescriptor.raw(
+    buffer,
+    width: w,
+    height: h,
+    pixelFormat: ui.PixelFormat.rgba8888,
+  );
+  final codec = await descriptor.instantiateCodec();
+  return (await codec.getNextFrame()).image;
+}
+
+void main() {
+  setUpAll(loadBaselineFonts);
+
+  testWidgets('S6 protected before/after boards', (tester) async {
+    if (ex.labOut.isEmpty) {
+      markTestSkipped('SONUS_LAB_OUT not set');
+      return;
+    }
+    final results = <_Result>[];
+    for (final shot in _shots()) {
+      await tester.pumpWidget(const SizedBox());
+      await shot.pump(tester);
+      expect(tester.takeException(), isNull, reason: shot.name);
+      final element = find.byType(MaterialApp).evaluate().single;
+      final result = await tester.runAsync(() async {
+        final captured = await captureImage(element);
+        final afterPng = (await captured.toByteData(
+          format: ui.ImageByteFormat.png,
+        ))!.buffer.asUint8List();
+        final (after, a) = await _decode(afterPng);
+        final goldenPng = await File(
+          'test/visual_baselines/goldens/${shot.suite}/${shot.name}.png',
+        ).readAsBytes();
+        final (before, b) = await _decode(goldenPng);
+        final sameSize =
+            after.width == before.width && after.height == before.height;
+        var any = 0, over = 0, maxDelta = 0;
+        final w = after.width, h = after.height;
+        final diff = Uint8List(w * h * 4);
+        for (var i = 0; i < w * h; i++) {
+          var delta = 0;
+          if (sameSize) {
+            for (var c = 0; c < 3; c++) {
+              delta = math.max(delta, (a[i * 4 + c] - b[i * 4 + c]).abs());
+            }
+          } else {
+            delta = 255;
+          }
+          if (delta > 0) any++;
+          if (delta > 8) over++;
+          maxDelta = math.max(maxDelta, delta);
+          // Unchanged: a dim copy of the new image. Changed: magenta,
+          // amplified 8x so a faint grain is visible.
+          final grey = (a[i * 4] + a[i * 4 + 1] + a[i * 4 + 2]) ~/ 12;
+          final amp = math.min(255, delta * 8);
+          diff[i * 4] = delta == 0 ? grey : math.max(grey, amp);
+          diff[i * 4 + 1] = delta == 0 ? grey : grey ~/ 2;
+          diff[i * 4 + 2] = delta == 0 ? grey : math.max(grey, amp);
+          diff[i * 4 + 3] = 255;
+        }
+        return _Result(
+          shot,
+          before,
+          after,
+          await _fromPixels(diff, w, h),
+          _Stats(
+            sameSize: sameSize,
+            anyShare: any / (w * h),
+            overShare: over / (w * h),
+            maxDelta: maxDelta,
+          ),
+        );
+      });
+      results.add(result!);
+    }
+    await tester.pumpWidget(const SizedBox());
+
+    // One board per suite: before | after | diff, two scenarios a row.
+    for (final suite in ['roster', 'home', 'navigation', 'now_playing']) {
+      final mine = results.where((r) => r.shot.suite == suite).toList();
+      final rows = <List<BoardCell>>[];
+      for (var i = 0; i < mine.length; i += 2) {
+        rows.add([
+          for (final r in mine.skip(i).take(2)) ...[
+            BoardCell('${r.shot.name} · before (golden)', r.before),
+            BoardCell('${r.shot.name} · after', r.after),
+            BoardCell(
+              'diff ×8 · ${r.stats.pct(r.stats.anyShare)} changed, '
+              '${r.stats.pct(r.stats.overShare)} >8/255, max ${r.stats.maxDelta}',
+              r.diff,
+            ),
+          ],
+        ]);
+      }
+      await ex.board(
+        tester,
+        'S6_${suite}_before_after.png',
+        'B3 S6 · protected $suite: before (committed golden), after (S6), '
+            'difference ×8',
+        rows,
+        cellHeight: 900,
+      );
+    }
+
+    final lines = <String>[
+      '# B3 S6: protected screens, before and after',
+      '',
+      'Exact comparison of every protected golden with the S6 rendering '
+          '(same scenarios, pump steps, fonts and capture as the baseline '
+          'tests). "Protected verdict" applies the protected comparator '
+          '(at most 0.2% of pixels beyond 8/255).',
+      '',
+      '| Suite | Scenario | Same size | Changed (any) | Changed (>8/255) '
+          '| Max channel change | Protected verdict |',
+      '|---|---|---|---|---|---|---|',
+      for (final r in results)
+        '| ${r.shot.suite} | ${r.shot.name} | ${r.stats.sameSize ? 'yes' : 'NO'} '
+            '| ${r.stats.pct(r.stats.anyShare)} '
+            '| ${r.stats.pct(r.stats.overShare)} | ${r.stats.maxDelta} '
+            '| ${r.stats.passesProtected ? 'passes' : 'fails'} |',
+      '',
+      'Images: ${results.length}; identical: '
+          '${results.where((r) => r.stats.anyShare == 0).length}; pass the '
+          'protected tolerance: '
+          '${results.where((r) => r.stats.passesProtected).length}.',
+    ];
+    File('${ex.labOut}/STATS.md').writeAsStringSync('${lines.join('\n')}\n');
+  });
+}
