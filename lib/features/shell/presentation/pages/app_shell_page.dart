@@ -45,6 +45,10 @@ class AppShellPage extends StatefulWidget {
   static String routeNameOf(AppDestination destination) =>
       'shell/${destination.name}';
 
+  /// The route names of Search and Imports (EXPR-1.5-FINAL-POLISH).
+  static const String searchRouteName = 'shell/search';
+  static const String importsRouteName = 'shell/imports';
+
   @override
   State<AppShellPage> createState() => _AppShellPageState();
 }
@@ -132,6 +136,10 @@ class _AppShellPageState extends State<AppShellPage> {
       _openSecondary(destination);
       return;
     }
+
+    // The dock stays above More's sheet: a destination chosen there closes
+    // the sheet first.
+    _closeMore();
 
     final motion = SonusTheme.of(context).motion;
     final index = destination.primaryIndex;
@@ -265,21 +273,53 @@ class _AppShellPageState extends State<AppShellPage> {
   }
 
   void _openSearch() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => const Scaffold(body: SearchPage()),
-      ),
+    _pushOnce(
+      AppShellPage.searchRouteName,
+      (_) => const Scaffold(body: SearchPage()),
     );
   }
 
   void _openImports() {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const ImportsPage()));
+    _pushOnce(AppShellPage.importsRouteName, (_) => const ImportsPage());
   }
+
+  /// EXPR-1.5-FINAL-POLISH: the routes the shell has pushed and that are
+  /// still open, by name. A second request for one of them (a repeated or
+  /// rapid tap, or a page asking for a destination already open) brings
+  /// that page back instead of stacking another copy.
+  final Set<String> _openRoutes = <String>{};
+
+  void _pushOnce(String name, WidgetBuilder builder) {
+    final navigator = Navigator.of(context);
+    if (_openRoutes.contains(name)) {
+      navigator.popUntil(
+        (route) => route.settings.name == name || route.isFirst,
+      );
+      return;
+    }
+    _openRoutes.add(name);
+    unawaited(
+      navigator
+          .push(
+            MaterialPageRoute<void>(
+              settings: RouteSettings(name: name),
+              builder: builder,
+            ),
+          )
+          .whenComplete(() => _openRoutes.remove(name)),
+    );
+  }
+
+  /// More's sheet while it is open (EXPR-1.5-FINAL-POLISH): the dock is
+  /// drawn above it, so More can be tapped again; that must not open a
+  /// second sheet.
+  BuildContext? _moreSheet;
+  bool _moreOpen = false;
 
   /// More: the destinations that are not in the dock (NV-02).
   void _openMore() {
+    if (_moreOpen) return;
+    _moreOpen = true;
     unawaited(
       showModalBottomSheet<void>(
         context: context,
@@ -287,29 +327,49 @@ class _AppShellPageState extends State<AppShellPage> {
         // Sized to its entries, up to most of the screen; scrolls with
         // very large text.
         isScrollControlled: true,
-        builder: (sheetContext) => _MoreSheet(
-          onOpen: (destination) {
-            Navigator.of(sheetContext).pop();
-            _openSecondary(destination);
-          },
-        ),
-      ),
+        builder: (sheetContext) {
+          _moreSheet = sheetContext;
+          return _MoreSheet(
+            onOpen: (destination) {
+              // A second tap while the sheet is already closing.
+              if (ModalRoute.of(sheetContext)?.isCurrent != true) return;
+              Navigator.of(sheetContext).pop();
+              _openSecondary(destination);
+            },
+          );
+        },
+      ).whenComplete(() {
+        _moreOpen = false;
+        _moreSheet = null;
+      }),
     );
+  }
+
+  void _closeMore() {
+    final sheet = _moreSheet;
+    if (!_moreOpen || sheet == null || !sheet.mounted) return;
+    final route = ModalRoute.of(sheet);
+    _moreOpen = false;
+    _moreSheet = null;
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.of(sheet).pop();
+    } else {
+      Navigator.of(sheet).removeRoute(route);
+    }
   }
 
   /// Opens a destination More holds as a pushed page with a back control.
   void _openSecondary(AppDestination destination) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        settings: RouteSettings(name: AppShellPage.routeNameOf(destination)),
-        // The shell's controller still reaches the page, as when it was a
-        // tab, so it can ask for another destination.
-        builder: (_) => ChangeNotifierProvider<AppShellController>.value(
-          value: _shellController,
-          child: _SecondaryDestinationPage(
-            destination: destination,
-            child: _buildDestinationPage(destination),
-          ),
+    _pushOnce(
+      AppShellPage.routeNameOf(destination),
+      // The shell's controller still reaches the page, as when it was a
+      // tab, so it can ask for another destination.
+      (_) => ChangeNotifierProvider<AppShellController>.value(
+        value: _shellController,
+        child: _SecondaryDestinationPage(
+          destination: destination,
+          child: _buildDestinationPage(destination),
         ),
       ),
     );

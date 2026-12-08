@@ -318,7 +318,7 @@
     "lib/features/shell/application/controllers/shell_dock_controller.dart": "e939e520ce760c94a41898522d37a22879cb81df0eac6a73bf42231f1f870780",
     "lib/features/shell/application/controllers/shell_home_coordination.dart": "050e8391274bc3e81ec2c2d873c56c57820254d6ecced2f7aa83169f5ac20f91",
     "lib/features/shell/domain/models/app_destination.dart": "f1d75a1620936787bc3c79530b1b4006f5e204c0c2cda04e95c4f63b0d254139",
-    "lib/features/shell/presentation/pages/app_shell_page.dart": "2ff02cc9dc841e91d5f33e29cbff6e17c4d4712f32a5225893d8067d3aa7ac35",
+    "lib/features/shell/presentation/pages/app_shell_page.dart": "685cb6072d0b6d2a742600991253fa4b93fe429e12defe4baf081500e40d8276",
     "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart": "8cfab0be0d1e02a5b23f07a56e76224eba76f6d6942ee43241b65ddcb10c2477",
     "lib/features/shell/presentation/widgets/playback_host.dart": "828893cd47280aa9d0b883c516d4f9c5995d0d81cbd6588ad102a15b293ef6ad",
     "lib/features/shell/presentation/widgets/shell_playback_slot.dart": "bc884265a10281aa2cfb7da1526d881818aa8f294e7706a41cc97443783ad90c",
@@ -1017,6 +1017,24 @@
         "now_playing: shared now includes lib/core/design/widgets/sonus_artwork_environment.dart",
         "now_playing: shared now includes lib/core/design/widgets/sonus_display_text.dart"
       ]
+    },
+    {
+      "date": "2026-12-08",
+      "approval": "EXPR-1.5-FINAL-POLISH (owner authorization 2026-12-08, item 1 critical bug): the shell never stacks routes; More opens one sheet, a dock destination closes it, Search/Imports/More destinations push once. Source only: protected suites pass, no golden or geometry re-recorded",
+      "protectedChanges": {
+        "navigation": [
+          "lib/features/shell/presentation/pages/app_shell_page.dart"
+        ]
+      },
+      "sharedChanges": {
+        "roster": [
+          "lib/features/shell/presentation/pages/app_shell_page.dart"
+        ],
+        "home": [
+          "lib/features/shell/presentation/pages/app_shell_page.dart"
+        ]
+      },
+      "dependencyListChanges": []
     }
   ]
 }
