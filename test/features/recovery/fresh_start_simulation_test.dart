@@ -464,6 +464,53 @@ void main() {
       'finalized_at_utc': '2026-12-14T09:00:00.000Z',
     });
 
+    // App Update 1.5 (B7): a recorded Sonus 100 week and a correction
+    // (a session removal and an adjustment). No foreign keys to plays.
+    await db.insert(DatabaseTables.sonus100WeekSnapshots, {
+      'chart_type': 'songs',
+      'week_start_utc': '2026-11-29T05:00:00.000Z',
+      'week_end_utc': '2026-12-06T05:00:00.000Z',
+      'recorded_at_utc': '2026-12-07T09:00:00.000Z',
+      'rules_version': 1,
+      'source_play_count': 9,
+      'correction_count': 0,
+      'entry_count': 1,
+    });
+    await db.insert(DatabaseTables.sonus100WeekEntries, {
+      'chart_type': 'songs',
+      'week_start_utc': '2026-11-29T05:00:00.000Z',
+      'rank': 1,
+      'entity_id': singleSongId,
+      'title': 'Original Title',
+      'artist_id': 'artist-at-record',
+      'artist_name': 'Original Artist',
+      'album_title': 'Original Album',
+      'lifetime_streams': 9,
+      'previous_rank': 2,
+      'movement': 'up',
+      'peak_rank': 1,
+      'weeks_on_chart': 3,
+    });
+    await db.insert(DatabaseTables.chartCorrections, {
+      'id': 'correction-1',
+      'song_id': singleSongId,
+      'kind': 'removeSessions',
+      'count_delta': 0,
+      'play_count': 1,
+      'previous_total': 9,
+      'resulting_total': 8,
+      'reason': 'Left on repeat',
+      'song_title': 'Original Title',
+      'artist_name': 'Original Artist',
+      'created_at_utc': '2026-12-07T10:00:00.000Z',
+    });
+    await db.insert(DatabaseTables.chartCorrectionPlays, {
+      'correction_id': 'correction-1',
+      'play_id': 'play-0',
+      'song_id': singleSongId,
+      'qualified_at': '2026-11-30T00:00:00.000Z',
+    });
+
     // Step 5: soundtrack collaborators and user edits.
     await db.insert(DatabaseTables.albumReleaseClassifications, {
       'album_id': soundtrack,
@@ -770,6 +817,19 @@ void main() {
         ),
       );
       expect(await dbB.query(DatabaseTables.magazineCoverIssues), hasLength(2));
+
+      // The Sonus 100's recorded week and the correction ledger come back
+      // exactly as they were.
+      for (final table in [
+        DatabaseTables.sonus100WeekSnapshots,
+        DatabaseTables.sonus100WeekEntries,
+        DatabaseTables.chartCorrections,
+        DatabaseTables.chartCorrectionPlays,
+      ]) {
+        final restored = await dbB.query(table);
+        expect(restored, await dbA.query(table), reason: table);
+        expect(restored, hasLength(1), reason: table);
+      }
 
       // The named disc comes back on its edition and disc.
       final discLabels = await dbB.query(DatabaseTables.albumEditionDiscLabels);

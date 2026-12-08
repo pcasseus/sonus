@@ -24,7 +24,7 @@ void main() {
       final result = await db.rawQuery('PRAGMA user_version');
 
       expect(result.single['user_version'], AppDatabase.databaseVersion);
-      expect(AppDatabase.databaseVersion, 49);
+      expect(AppDatabase.databaseVersion, 50);
     } finally {
       await appDatabase.close();
     }
@@ -1564,7 +1564,7 @@ void main() {
 
     try {
       await expectLater(
-        DatabaseMigrations.migrate(db, oldVersion: 49, newVersion: 50),
+        DatabaseMigrations.migrate(db, oldVersion: 50, newVersion: 51),
         throwsA(isA<UnsupportedError>()),
       );
     } finally {

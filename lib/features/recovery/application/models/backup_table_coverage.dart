@@ -201,6 +201,30 @@ abstract final class BackupCoverageContract {
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
     ),
+    // The Sonus 100's recorded weeks and the chart correction ledger
+    // (database version 50). Backups made before restore without them; a
+    // restore without the ledger clears it (the restored plays predate
+    // every correction).
+    BackupTableCoverage(
+      table: DatabaseTables.sonus100WeekSnapshots,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.sonus100WeekEntries,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartCorrections,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartCorrectionPlays,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
 
     // Never restore as another device's active sync/ownership state.
     BackupTableCoverage(
@@ -270,6 +294,13 @@ abstract final class BackupCoverageContract {
     // a week again from different data.
     BackupTableCoverage(
       table: DatabaseTables.magazineCoverArchiveState,
+      policy: BackupTablePolicy.internalState,
+    ),
+    // When the Sonus 100's history began and the latest week it recorded
+    // (version 50): kept through a restore, so a restore never makes a
+    // week be recorded again from different data.
+    BackupTableCoverage(
+      table: DatabaseTables.sonus100HistoryState,
       policy: BackupTablePolicy.internalState,
     ),
   ];

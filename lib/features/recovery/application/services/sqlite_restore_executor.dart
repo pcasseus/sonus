@@ -90,6 +90,20 @@ class SqliteRestoreExecutor {
     DatabaseTables.newReleaseDebutPublications,
     // The Sonus Cover Archive's issues (database version 49).
     DatabaseTables.magazineCoverIssues,
+    // The Sonus 100's recorded weeks and the chart correction ledger
+    // (database version 50), parents first.
+    DatabaseTables.sonus100WeekSnapshots,
+    DatabaseTables.sonus100WeekEntries,
+    DatabaseTables.chartCorrections,
+    DatabaseTables.chartCorrectionPlays,
+  ];
+
+  /// Optional tables cleared when the backup lacks them: corrections made
+  /// here apply to this device's plays, and a backup made before the
+  /// ledger existed restores plays that no correction has touched.
+  static const clearedWhenAbsentTables = [
+    DatabaseTables.chartCorrections,
+    DatabaseTables.chartCorrectionPlays,
   ];
 
   Future<void> apply({
@@ -134,6 +148,11 @@ class SqliteRestoreExecutor {
     // 1. Dependent tables reference anchors; clear them children first.
     for (final table in [...dependentTables, ...restoredOptional].reversed) {
       await transaction.delete(table);
+    }
+    for (final table in clearedWhenAbsentTables.reversed) {
+      if (!restoredOptional.contains(table)) {
+        await transaction.delete(table);
+      }
     }
     await afterPhase?.call(RestorePhase.clearDependentTables);
 

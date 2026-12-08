@@ -35,6 +35,14 @@ abstract final class DatabaseTables {
   static const String magazineCoverArchiveState =
       'magazine_cover_archive_state';
 
+  // The lifetime Sonus 100's recorded weeks and the chart correction
+  // ledger (App Update 1.5 Expression B7, database version 50).
+  static const String sonus100WeekSnapshots = 'sonus100_week_snapshots';
+  static const String sonus100WeekEntries = 'sonus100_week_entries';
+  static const String sonus100HistoryState = 'sonus100_history_state';
+  static const String chartCorrections = 'chart_corrections';
+  static const String chartCorrectionPlays = 'chart_correction_plays';
+
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';
 

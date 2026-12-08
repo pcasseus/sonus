@@ -488,6 +488,14 @@ class AllTimeHistoryReplay {
       day ??= dayStartOf(at.toLocal());
       closeDaysBefore(at);
 
+      // App Update 1.5 Expression (B7): a chart correction changes the
+      // total at the instant it was made. It moves the standings but is
+      // never a play: no story, peak or milestone comes from it.
+      if (event.isCorrection) {
+        _applyCorrection(states, top, event, at);
+        continue;
+      }
+
       final state = states.putIfAbsent(
         event.entityId,
         () => _State(event.entityId),
@@ -901,6 +909,45 @@ class AllTimeHistoryReplay {
       if (rank <= candidate) zone = candidate;
     }
     return zone;
+  }
+
+  /// Applies a correction to [states] and the standings [top]: the entity
+  /// reaches its new total at [at]; a total never goes below zero; a
+  /// place that opens goes to the best entity outside the standings.
+  static void _applyCorrection(
+    Map<String, _State> states,
+    List<_State> top,
+    ChartRankingEvent event,
+    DateTime at,
+  ) {
+    final state = states.putIfAbsent(
+      event.entityId,
+      () => _State(event.entityId),
+    );
+    if (state.inTop) top.remove(state);
+    state.inTop = false;
+    final next = state.count + event.countDelta;
+    state
+      ..count = next < 0 ? 0 : next
+      ..reachedAt = at;
+    if (event.countDelta > 0 && state.count > 0) {
+      final position = _insertionPoint(top, state);
+      if (position < standingsLimit) {
+        top.insert(position, state..inTop = true);
+      }
+      while (top.length > standingsLimit) {
+        top.removeLast().inTop = false;
+      }
+    }
+    while (top.length < standingsLimit) {
+      _State? best;
+      for (final candidate in states.values) {
+        if (candidate.inTop || candidate.count == 0) continue;
+        if (best == null || _ahead(candidate, best)) best = candidate;
+      }
+      if (best == null) break;
+      top.insert(_insertionPoint(top, best), best..inTop = true);
+    }
   }
 
   /// Where [state] goes in [top]: after every entity with more plays, or

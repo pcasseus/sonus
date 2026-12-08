@@ -90,8 +90,9 @@ void main() {
       47,
       48,
       49,
+      50,
     });
-    expect(AppDatabase.databaseVersion, 49);
+    expect(AppDatabase.databaseVersion, 50);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -154,7 +155,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 49);
+      expect(await userVersion(await v48.database), 50);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -238,7 +239,7 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 49);
+      expect(await userVersion(db), 50);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);
@@ -247,6 +248,17 @@ void main() {
       // Migration 49 adds the Sonus Cover Archive, empty and not begun.
       expect(rowsAfter[DatabaseTables.magazineCoverIssues], isEmpty);
       expect(rowsAfter[DatabaseTables.magazineCoverArchiveState], isEmpty);
+      // Migration 50 adds the Sonus 100's history and the correction
+      // ledger, empty and not begun.
+      for (final table in [
+        DatabaseTables.sonus100WeekSnapshots,
+        DatabaseTables.sonus100WeekEntries,
+        DatabaseTables.sonus100HistoryState,
+        DatabaseTables.chartCorrections,
+        DatabaseTables.chartCorrectionPlays,
+      ]) {
+        expect(rowsAfter[table], isEmpty, reason: table);
+      }
       // Migration 48 keeps every lyrics text and records no provenance.
       for (final row in rowsAfter[DatabaseTables.trackLyrics]!) {
         for (final column in LyricsProvenanceSchema.columnNames) {
@@ -306,6 +318,11 @@ void main() {
         ..remove(DatabaseTables.newReleaseDebutPublications)
         ..remove(DatabaseTables.magazineCoverIssues)
         ..remove(DatabaseTables.magazineCoverArchiveState)
+        ..remove(DatabaseTables.sonus100WeekSnapshots)
+        ..remove(DatabaseTables.sonus100WeekEntries)
+        ..remove(DatabaseTables.sonus100HistoryState)
+        ..remove(DatabaseTables.chartCorrections)
+        ..remove(DatabaseTables.chartCorrectionPlays)
         ..remove(DatabaseTables.chartHistoryOrigin)
         ..remove(DatabaseTables.libraryDeletionLedger)
         ..remove(DatabaseTables.libraryDeletionJournal)

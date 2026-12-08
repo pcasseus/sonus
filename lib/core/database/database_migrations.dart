@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import '../identity/entity_id.dart';
 import '../identity/text_normalizer.dart';
 import 'database_tables.dart';
+import 'schema/sonus100_schema.dart';
 import 'schema/album_edition_disc_label_schema.dart';
 import 'schema/magazine_cover_archive_schema.dart';
 import 'schema/new_release_publication_schema.dart';
@@ -586,6 +587,15 @@ abstract final class DatabaseMigrations {
         // row is untouched. The archive begins when it is first used:
         // earlier weeks are never backfilled.
         await MagazineCoverArchiveSchema.create(db);
+        return;
+
+      case 50:
+        // App Update 1.5 Expression (B7): the lifetime Sonus 100's recorded
+        // weeks and the chart correction ledger. Five new, empty tables
+        // (and the triggers that keep them unchanged); every existing row
+        // is untouched. The history begins when it is first used: weeks
+        // that closed before are never backfilled.
+        await Sonus100Schema.create(db);
         return;
 
       default:

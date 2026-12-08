@@ -225,12 +225,21 @@ the code did at 943438d, and what B7 keeps, changes and adds.
 - Identifiers (`hot100`, `AppDestination.hot100`, table names) are
   unchanged.
 
-## 3. Migrations
+## 3. Migration
 
-- **v50: lifetime history.** Adds `sonus100_week_snapshots`,
-  `sonus100_week_entries` and `sonus100_history_state`.
-- **v51: correction ledger.** Adds `chart_corrections` and
-  `chart_correction_plays`.
-- Both only add empty tables. No row is rewritten, so rolling back means
-  ignoring the empty tables.
-- Pre-existing totals are verified unchanged by tests.
+- **v50 (one step).** Adds the lifetime history tables
+  (`sonus100_week_snapshots`, `sonus100_week_entries` and
+  `sonus100_history_state`) and the correction ledger (`chart_corrections`
+  and `chart_correction_plays`).
+- Every new table starts empty, with UPDATE-refusing triggers on the
+  history and the ledger. No existing row is rewritten, so rolling back
+  means ignoring the empty tables.
+- Backups:
+  - The history and the ledger are portable and optional, and v50 joins
+    the restorable versions.
+  - The history state is internal and kept through a restore.
+  - A backup without the ledger (made before v50) clears it, because its
+    plays predate every correction.
+- Tests: fresh install equals upgrade, idempotent re-run, constraints,
+  triggers, exclusion SQL, backup coverage, and the fresh-reinstall
+  restore.

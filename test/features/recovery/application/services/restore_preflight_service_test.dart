@@ -147,6 +147,7 @@ void main() {
       47,
       48,
       49,
+      50,
     });
     expect(
       BackupCompatibility.restorableDatabaseVersions,

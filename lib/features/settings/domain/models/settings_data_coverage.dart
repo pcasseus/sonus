@@ -65,6 +65,11 @@ abstract final class SettingsDataCoverage {
         'Personal charts and chart moments',
     // App Update 1.4: the weekly Artist covers (awaiting wording review).
     DatabaseTables.magazineCoverIssues: 'Sonus Cover Archive',
+    // App Update 1.5 (B7): the Sonus 100's weeks and chart corrections.
+    DatabaseTables.sonus100WeekSnapshots: 'Personal charts and chart moments',
+    DatabaseTables.sonus100WeekEntries: 'Personal charts and chart moments',
+    DatabaseTables.chartCorrections: 'Chart corrections',
+    DatabaseTables.chartCorrectionPlays: 'Chart corrections',
     DatabaseTables.playlists: 'Playlists',
     DatabaseTables.playlistItems: 'Playlists',
     DatabaseTables.mediaFileBindings:

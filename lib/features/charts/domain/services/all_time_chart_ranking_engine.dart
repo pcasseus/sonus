@@ -11,6 +11,12 @@ import 'chart_ranking_engine.dart';
 /// Peaks and chart entry are replayed from every play, including plays of
 /// songs that are now blocked or removed. A position an entity really held
 /// stays its peak; blocking another song later never improves it.
+///
+/// Chart corrections (App Update 1.5 Expression, B7) change a total at the
+/// instant they were made: the corrected entity reaches its new total then
+/// (so it stands behind others already on that total), a total never goes
+/// below zero, an entity on zero takes no place, and a correction never
+/// sets a peak or a first appearance, its own or another entity's.
 class AllTimeChartRankingEngine {
   const AllTimeChartRankingEngine();
 
@@ -30,7 +36,12 @@ class AllTimeChartRankingEngine {
     final cutoff = comparisonStartUtc.toUtc();
     final states = <String, _LifetimeState>{};
     // Entities per total, so a rank is a count of totals at or above it.
-    final totals = _CountTree(ordered.length);
+    // A total never exceeds the sum of every increase.
+    var maxTotal = 0;
+    for (final event in ordered) {
+      if (event.countDelta > 0) maxTotal += event.countDelta;
+    }
+    final totals = _CountTree(maxTotal);
     _Comparison? comparison;
 
     for (final event in ordered) {
@@ -51,10 +62,14 @@ class AllTimeChartRankingEngine {
       if (state.count > 0) {
         totals.add(state.count, -1);
       }
+      final next = state.count + event.countDelta;
       state
-        ..count += 1
+        ..count = next < 0 ? 0 : next
         ..reachedAt = at;
-      totals.add(state.count, 1);
+      if (state.count > 0) {
+        totals.add(state.count, 1);
+      }
+      if (event.isCorrection || state.count == 0) continue;
 
       // Everyone else on this total reached it no later than now, so they
       // stay ahead; only this play can improve this entity's rank.
@@ -79,7 +94,9 @@ class AllTimeChartRankingEngine {
 
     comparison ??= _Comparison.of(states.values, isEligible);
 
-    final standings = _sortedStates(states.values.where(isEligible));
+    final standings = _sortedStates(
+      states.values.where((state) => state.count > 0 && isEligible(state)),
+    );
     final limit = standings.length < ChartRankingEngine.extendedStandingsLimit
         ? standings.length
         : ChartRankingEngine.extendedStandingsLimit;
@@ -96,7 +113,8 @@ class AllTimeChartRankingEngine {
     _Comparison comparison,
   ) {
     final previousRank = comparison.ranks[state.entityId];
-    final peakRank = state.peakRank!;
+    // Corrections never set a peak; an entity always has had a play.
+    final peakRank = state.peakRank ?? rank;
 
     return AllTimeRankedEntity(
       entityId: state.entityId,
@@ -106,7 +124,7 @@ class AllTimeChartRankingEngine {
       peakRank: peakRank < rank ? peakRank : rank,
       peakAchievedAt: peakRank < rank
           ? state.peakAchievedAt!
-          : state.reachedAt!,
+          : state.peakAchievedAt ?? state.reachedAt!,
       previousRank: previousRank,
       priorPeakRank: state.priorPeakRank,
       firstChartedAt: state.firstChartedAt,
@@ -176,7 +194,9 @@ class _Comparison {
     Iterable<_LifetimeState> states,
     bool Function(_LifetimeState) isEligible,
   ) {
-    final standings = _sortedStates(states.where(isEligible));
+    final standings = _sortedStates(
+      states.where((state) => state.count > 0 && isEligible(state)),
+    );
     return _Comparison(
       ranks: {
         for (
@@ -191,12 +211,15 @@ class _Comparison {
       // had charted at some point before the comparison start.
       charted: {
         for (final state in states)
-          if (state.peakRank! <= ChartRankingEngine.extendedStandingsLimit)
+          if ((state.peakRank ??
+                  ChartRankingEngine.extendedStandingsLimit + 1) <=
+              ChartRankingEngine.extendedStandingsLimit)
             state.entityId,
       },
       chartedHot100: {
         for (final state in states)
-          if (state.peakRank! <= ChartRankingEngine.officialChartLimit)
+          if ((state.peakRank ?? ChartRankingEngine.officialChartLimit + 1) <=
+              ChartRankingEngine.officialChartLimit)
             state.entityId,
       },
     );

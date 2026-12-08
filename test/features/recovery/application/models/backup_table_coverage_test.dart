@@ -9,7 +9,7 @@ void main() {
     final tables = BackupCoverageContract.tables;
     final names = tables.map((entry) => entry.table).toSet();
 
-    expect(tables.length, 42);
+    expect(tables.length, 47);
     expect(names.length, tables.length);
     expect(names.every((name) => name.trim().isNotEmpty), isTrue);
   });
@@ -19,7 +19,7 @@ void main() {
         .map((entry) => entry.table)
         .toSet();
 
-    expect(names.length, 24);
+    expect(names.length, 28);
 
     expect(
       names,
@@ -51,6 +51,12 @@ void main() {
         DatabaseTables.newReleaseDebutPublications,
         // The Sonus Cover Archive (App Update 1.4, version 49).
         DatabaseTables.magazineCoverIssues,
+        // The Sonus 100's weeks and the chart corrections (App Update 1.5,
+        // version 50).
+        DatabaseTables.sonus100WeekSnapshots,
+        DatabaseTables.sonus100WeekEntries,
+        DatabaseTables.chartCorrections,
+        DatabaseTables.chartCorrectionPlays,
       ]),
     );
   });
@@ -68,6 +74,12 @@ void main() {
         DatabaseTables.songSinglePresentations,
         DatabaseTables.newReleaseDebutPublications,
         DatabaseTables.magazineCoverIssues,
+        // The Sonus 100's weeks and the chart corrections (App Update 1.5,
+        // version 50).
+        DatabaseTables.sonus100WeekSnapshots,
+        DatabaseTables.sonus100WeekEntries,
+        DatabaseTables.chartCorrections,
+        DatabaseTables.chartCorrectionPlays,
       },
     );
     expect(
@@ -119,7 +131,8 @@ void main() {
         .map((entry) => entry.table)
         .toSet();
 
-    expect(internal.length, 11);
+    expect(internal.length, 12);
+    expect(internal, contains(DatabaseTables.sonus100HistoryState));
     expect(internal, contains(DatabaseTables.chartHistoryOrigin));
     expect(internal, contains(DatabaseTables.magazineCoverArchiveState));
     expect(internal, contains(DatabaseTables.syncState));
@@ -144,7 +157,9 @@ void main() {
           // sync state or as a cloud association.
           ..remove(DatabaseTables.chartHistoryOrigin)
           // Likewise the Cover Archive's bookkeeping (version 49).
-          ..remove(DatabaseTables.magazineCoverArchiveState);
+          ..remove(DatabaseTables.magazineCoverArchiveState)
+          // And the Sonus 100's history bookkeeping (version 50).
+          ..remove(DatabaseTables.sonus100HistoryState);
 
     // Restore change detection and the post-restore sync assessment both
     // rely on this list; an internal table missing here goes unnoticed.

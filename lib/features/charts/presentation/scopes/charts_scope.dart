@@ -10,6 +10,8 @@ import '../../../../core/events/library_change_signal.dart';
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
+import '../../application/services/sonus100_history_service.dart';
+import '../../data/repositories/sqlite_sonus100_history_store.dart';
 import '../../application/services/all_time_chart_service.dart';
 import '../../application/services/all_time_moment_service.dart';
 import '../../application/services/chart_finalization_service.dart';
@@ -313,6 +315,14 @@ class _ChartsScopeState extends State<ChartsScope> {
 
     _controller = controller;
 
+    // App Update 1.5 Expression (B7): each closed week's lifetime Sonus 100
+    // is recorded once, from the week the history began on this device.
+    final history = Sonus100HistoryService(
+      inputs: allTimeCharts.inputs,
+      store: SqliteSonus100HistoryStore(database),
+      nowLocal: widget.now,
+    );
+
     // App Update 1.1: a Moment's chart journey, replayed read-only from the
     // same qualified plays as the all-time chart.
     final journeys = MomentChartJourneyService(
@@ -370,6 +380,7 @@ class _ChartsScopeState extends State<ChartsScope> {
     );
 
     unawaited(controller.load());
+    unawaited(history.recordDueWeeks());
   }
 
   @override

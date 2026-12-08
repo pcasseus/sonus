@@ -48,6 +48,9 @@ abstract final class BackupCompatibility {
     48,
     // App Update 1.4: adds the Sonus Cover Archive (an optional table).
     49,
+    // App Update 1.5 (B7): adds the Sonus 100's recorded weeks and the
+    // chart correction ledger (optional tables).
+    50,
   };
 
   static bool canRestore(BackupManifest manifest) =>

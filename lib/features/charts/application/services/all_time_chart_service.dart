@@ -1,5 +1,6 @@
 // ignore_for_file: prefer_initializing_formals
 
+import '../../domain/models/chart_correction.dart';
 import '../../../analytics/domain/entities/qualified_play.dart';
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
@@ -36,7 +37,9 @@ class AllTimeChartService {
     AllTimeHistoryReplay replay = const AllTimeHistoryReplay(),
     ChartWeekResolver weekResolver = const ChartWeekResolver(),
     ReleaseChartEligibility? releaseEligibility,
+    ChartCorrectionReader? corrections,
   }) : _qualifiedPlays = qualifiedPlays,
+       _corrections = corrections,
        _library = library,
        _playbackSessions = playbackSessions,
        _rankingEngine = rankingEngine,
@@ -54,15 +57,14 @@ class AllTimeChartService {
   /// Singles never chart as releases; without this every album does.
   final ReleaseChartEligibility? _releaseEligibility;
 
-  Future<AllTimeChart> load({
-    required ChartType chartType,
-    required DateTime referenceLocal,
-    ChartViewSize viewSize = ChartViewSize.top100,
-    // App Update 1.4: callers that need only the ranks (the Home magazine)
-    // skip the per-entry statistics; ranks and entries are identical.
-    bool includeStats = true,
-  }) async {
-    final comparisonStartUtc = _weekResolver.resolve(referenceLocal).startUtc;
+  /// Chart Administration's count corrections (App Update 1.5, B7), applied
+  /// to the songs chart at the instant each was made. Session removals are
+  /// already left out of the plays read.
+  final ChartCorrectionReader? _corrections;
+
+  /// The plays (and, for songs, count corrections) the lifetime chart is
+  /// ranked from, and the entities that may take a place, keyed by id.
+  Future<LifetimeChartInputs> inputs(ChartType chartType) async {
     final excluded = chartType == ChartType.albums
         ? await excludedReleaseIds(_releaseEligibility)
         : const <String>{};
@@ -84,7 +86,7 @@ class AllTimeChartService {
 
     // A Single's plays never enter the release chart, so it neither takes
     // a place nor pushes other releases down.
-    final events = [
+    final events = <ChartRankingEvent>[
       for (final play in plays)
         if (!excluded.contains(_entityIdFor(play, chartType)))
           ChartRankingEvent(
@@ -92,7 +94,32 @@ class AllTimeChartService {
             qualifiedAt: play.qualifiedAt,
             sourceEventId: play.id,
           ),
+      if (chartType == ChartType.songs && _corrections != null)
+        for (final correction in await _corrections.countCorrections())
+          ChartRankingEvent.correction(
+            entityId: correction.songId,
+            at: correction.atUtc,
+            countDelta: correction.countDelta,
+            correctionId: correction.id,
+          ),
     ];
+    return LifetimeChartInputs(
+      events: List.unmodifiable(events),
+      entities: Map.unmodifiable(entities),
+      playCount: plays.length,
+    );
+  }
+
+  Future<AllTimeChart> load({
+    required ChartType chartType,
+    required DateTime referenceLocal,
+    ChartViewSize viewSize = ChartViewSize.top100,
+    // App Update 1.4: callers that need only the ranks (the Home magazine)
+    // skip the per-entry statistics; ranks and entries are identical.
+    bool includeStats = true,
+  }) async {
+    final comparisonStartUtc = _weekResolver.resolve(referenceLocal).startUtc;
+    final LifetimeChartInputs(:events, :entities) = await inputs(chartType);
     final ranked = _rankingEngine.rank(
       events: events,
       comparisonStartUtc: comparisonStartUtc,
@@ -133,6 +160,8 @@ class AllTimeChartService {
     final thisWeek = <String, int>{};
     final lastWeek = <String, int>{};
     for (final event in events) {
+      // A count correction belongs to no week (App Update 1.5, B7).
+      if (event.isCorrection) continue;
       if (!entityIds.contains(event.entityId)) continue;
       final at = event.qualifiedAt.toUtc();
       if (!at.isBefore(weekStartUtc) && !at.isAfter(now)) {
@@ -227,4 +256,23 @@ class AllTimeChartService {
       movement: result.movement,
     );
   }
+}
+
+/// What the lifetime chart is ranked from (App Update 1.5 Expression, B7).
+class LifetimeChartInputs {
+  const LifetimeChartInputs({
+    required this.events,
+    required this.entities,
+    required this.playCount,
+  });
+
+  /// Plays, then count corrections (songs only), in no particular order.
+  final List<ChartRankingEvent> events;
+
+  /// Entities that may take a place: in the library and not blocked, or
+  /// removed but heard, keyed by id.
+  final Map<String, ChartEntitySnapshot> entities;
+
+  /// Qualified plays read (excluded ones already left out).
+  final int playCount;
 }
