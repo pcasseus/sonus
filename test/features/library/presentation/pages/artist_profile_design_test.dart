@@ -5,7 +5,6 @@ import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
 import 'package:sonus_next/core/design/sonus_profile_colors.dart';
 import 'package:sonus_next/core/design/sonus_contrast.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
-import 'package:sonus_next/core/design/widgets/sonus_frosted_glass.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/features/analytics/domain/entities/playback_listening_segment.dart';
@@ -13,6 +12,8 @@ import 'package:sonus_next/features/analytics/domain/entities/playback_session.d
 import 'package:sonus_next/features/analytics/domain/repositories/playback_listening_segment_repository.dart';
 import 'package:sonus_next/features/analytics/domain/repositories/playback_session_repository.dart';
 import 'package:sonus_next/features/library/application/models/library_track.dart';
+import 'package:sonus_next/features/library/presentation/controllers/artist_profile_controller.dart';
+import 'package:sonus_next/features/library/presentation/models/artist_profile_sections.dart';
 import 'package:sonus_next/features/library/presentation/pages/artist_profile_page.dart';
 import 'package:sonus_next/features/player/application/controllers/playback_coordinator.dart';
 
@@ -111,6 +112,25 @@ void main() {
       )
       .backgroundColor!;
 
+  /// The artist's standing, as the page's controller computes it.
+  Future<ArtistStanding?> standingOf(
+    WidgetTester tester,
+    base.FakeLibraryQueryRepository repository,
+    base.FakeQualifiedPlayRepository plays, {
+    _FakeListening? listening,
+  }) async {
+    final controller = ArtistProfileController(
+      repository: repository,
+      artistId: 'artist-1',
+      qualifiedPlays: plays,
+      playbackSessions: listening,
+      listeningSegments: listening?.segments,
+    );
+    addTearDown(controller.dispose);
+    await tester.runAsync(controller.load);
+    return controller.standing;
+  }
+
   group('hero', () {
     // Regression: the album and song counts sat in an unconstrained Row and
     // overflowed the hero at 320dp with large text.
@@ -170,7 +190,15 @@ void main() {
       Finder initials() =>
           find.byKey(const ValueKey<String>('artist-profile-artwork-fallback'));
 
-      testWidgets('banner and portrait come from different saved images', (
+      Finder heroPortrait() => find.byKey(
+        const ValueKey<String>('artist-profile-hero-portrait-artist-1'),
+      );
+      String fileOf(Image image) =>
+          ((image.image as ResizeImage).imageProvider as FileImage).file.path;
+
+      // B5 (spec 9.1): the circular portrait is gone; the header photo
+      // leads the hero alone.
+      testWidgets('the banner leads the hero, with no portrait beside it', (
         tester,
       ) async {
         final (repository, plays) = catalogue(
@@ -180,28 +208,15 @@ void main() {
         );
         await pump(tester, repository: repository, plays: plays);
 
-        final bannerImage = tester.widget<Image>(banner());
-        final portraitImage = tester.widget<Image>(portrait());
-        String fileOf(Image image) =>
-            ((image.image as ResizeImage).imageProvider as FileImage).file.path;
-        expect(fileOf(bannerImage), '/art/banner.png');
-        expect(fileOf(portraitImage), '/art/portrait.png');
-      });
-
-      testWidgets('a banner alone never doubles as the portrait', (
-        tester,
-      ) async {
-        final (repository, plays) = catalogue({});
-        await pump(tester, repository: repository, plays: plays);
-
-        expect(banner(), findsOneWidget);
+        expect(fileOf(tester.widget<Image>(banner())), '/art/banner.png');
         expect(portrait(), findsNothing);
-        expect(initials(), findsOneWidget);
+        expect(heroPortrait(), findsNothing);
+        expect(initials(), findsNothing);
       });
 
-      testWidgets('a portrait alone gets an atmosphere backdrop', (
-        tester,
-      ) async {
+      // B5 (spec 9.4): without a header photo the portrait fills the hero,
+      // so the artist stays recognisable. Nothing saved changes.
+      testWidgets('a portrait alone fills the hero', (tester) async {
         final (repository, plays) = catalogue(
           {},
           headerArtworkPath: null,
@@ -211,13 +226,16 @@ void main() {
 
         expect(banner(), findsNothing);
         expect(
-          find.byKey(const ValueKey<String>('artist-profile-banner-fallback')),
-          findsOneWidget,
+          fileOf(tester.widget<Image>(heroPortrait())),
+          '/art/portrait.png',
         );
-        expect(portrait(), findsOneWidget);
+        expect(tester.getTopLeft(heroPortrait()).dy, 0);
+        expect(portrait(), findsNothing);
       });
 
-      testWidgets('the hero runs under a clear app bar to the screen top', (
+      // B5 (spec 11.5): a clear toolbar with no title; a soft scrim keeps
+      // the status bar and controls legible.
+      testWidgets('the hero runs under a clear, untitled toolbar', (
         tester,
       ) async {
         final (repository, plays) = catalogue({});
@@ -225,25 +243,35 @@ void main() {
 
         expect(tester.getTopLeft(banner()).dy, 0);
         final appBar = tester.widget<AppBar>(find.byType(AppBar));
-        expect(
-          appBar.backgroundColor is WidgetStateColor,
-          isTrue,
-          reason: 'clear at rest, solid only once scrolled under',
-        );
+        expect(appBar.backgroundColor, Colors.transparent);
+        expect(appBar.title, isNull);
+        expect(section('sonus-profile-top-scrim'), findsOneWidget);
       });
 
-      testWidgets('the standing comes from all-time qualified streams', (
+      // B5 (spec 9.1): the standing is no longer drawn, but it is still
+      // computed from all-time qualified streams and listening time.
+      testWidgets('the standing is still computed, but not shown', (
         tester,
       ) async {
         final (repository, plays) = catalogue({'a': 3, 'b': 2});
         await pump(tester, repository: repository, plays: plays);
 
-        expect(find.text('Your #1 artist'), findsOneWidget);
-        expect(find.text('5 streams'), findsOneWidget);
-        expect(find.textContaining('in your artists'), findsNothing);
+        final standing = await standingOf(tester, repository, plays);
+        expect(standing!.rankLabel, 'Your #1 artist');
+        expect(standing.streamCount, 5);
+        expect(find.text('Your #1 artist'), findsNothing);
+        expect(find.text('5 streams'), findsNothing);
+        for (final key in [
+          'artist-profile-standing',
+          'artist-profile-listening',
+          'artist-profile-standing-glass',
+          'artist-profile-stats-plate',
+        ]) {
+          expect(section(key), findsNothing, reason: key);
+        }
       });
 
-      testWidgets('a lower place reads "Ranked #N among your artists"', (
+      testWidgets('a lower place is still ranked among your artists', (
         tester,
       ) async {
         final (repository, plays) = catalogue({'a': 1});
@@ -256,50 +284,57 @@ void main() {
               artistId: 'artist-2',
             ),
         ]);
-        await pump(tester, repository: repository, plays: plays);
 
-        expect(find.text('Ranked #2 among your artists'), findsOneWidget);
-        expect(find.text('1 stream'), findsOneWidget);
+        final standing = await standingOf(tester, repository, plays);
+        expect(standing!.rankLabel, 'Ranked #2 among your artists');
+        expect(standing.streamCount, 1);
       });
 
-      testWidgets('listening time is shown beside the streams', (tester) async {
+      testWidgets('listening time is still credited to the artist', (
+        tester,
+      ) async {
         final (repository, plays) = catalogue({'a': 2});
-        await pump(
-          tester,
-          repository: repository,
-          plays: plays,
-          listening: _FakeListening({
-            'artist-1': const Duration(hours: 1, minutes: 58, seconds: 20),
-            'artist-2': const Duration(minutes: 5),
-          }),
-        );
+        final listening = _FakeListening({
+          'artist-1': const Duration(hours: 1, minutes: 58, seconds: 20),
+          'artist-2': const Duration(minutes: 5),
+        });
 
-        expect(find.text('Your #1 artist'), findsOneWidget);
-        expect(find.text('2 streams · 1h 58m listened'), findsOneWidget);
+        final standing = await standingOf(
+          tester,
+          repository,
+          plays,
+          listening: listening,
+        );
+        expect(standing!.rank, 1);
+        expect(standing.streamCount, 2);
+        expect(
+          standing.listened,
+          const Duration(hours: 1, minutes: 58, seconds: 20),
+        );
       });
 
       testWidgets('no standing is invented without streams', (tester) async {
         final (repository, plays) = catalogue({});
-        await pump(tester, repository: repository, plays: plays);
 
-        expect(
-          find.byKey(const ValueKey<String>('artist-profile-standing')),
-          findsNothing,
-        );
+        expect(await standingOf(tester, repository, plays), isNull);
       });
     });
 
-    testWidgets('an artist without a portrait shows their initials', (
+    // B5: no artwork at all keeps a typographic hero: the name over the
+    // page's colour, no initials disc.
+    testWidgets('an artist with no artwork keeps a typographic hero', (
       tester,
     ) async {
       final (repository, plays) = catalogue({}, headerArtworkPath: null);
       await pump(tester, repository: repository, plays: plays);
 
       expect(
-        find.byKey(const ValueKey<String>('artist-profile-artwork-fallback')),
+        find.byKey(const ValueKey<String>('artist-profile-banner-fallback')),
         findsOneWidget,
       );
-      expect(find.text('TA'), findsOneWidget);
+      expect(section('artist-profile-name-artist-1'), findsOneWidget);
+      expect(find.text('TA'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -628,7 +663,8 @@ void main() {
     });
 
     // UI redesign P1.
-    testWidgets('the performers sit on glass, and still open and play', (
+    // B5: directly on the page, no glass.
+    testWidgets('the performers sit on the page, and still open and play', (
       tester,
     ) async {
       await pump(
@@ -637,19 +673,20 @@ void main() {
         repository: castProject(),
       );
 
-      final glass = section('artist-profile-collaborators-glass');
-      expect(glass, findsOneWidget);
+      final rows = section('artist-profile-collaborators-rows');
+      expect(rows, findsOneWidget);
       expect(
         find.descendant(
-          of: glass,
+          of: rows,
           matching: find.byKey(const ValueKey('artist-collaborator-lead')),
         ),
         findsOneWidget,
       );
+      expect(section('sonus-frosted-glass-surface'), findsNothing);
       final tile = tester.widget<ListTile>(
         find.byKey(const ValueKey('artist-collaborator-lead')),
       );
-      expect(tile.tileColor, Colors.transparent, reason: 'on the glass');
+      expect(tile.tileColor, Colors.transparent, reason: 'on the page');
       expect(tile.onTap, isNotNull);
     });
 
@@ -807,7 +844,7 @@ void main() {
       final (repository, plays) = catalogue({'a': 1});
       await pump(tester, repository: repository, plays: plays, spec: spec);
 
-      final button = tester.widget<FilledButton>(
+      final button = tester.widget<IconButton>(
         find.byKey(const ValueKey<String>('artist-profile-play-all-button')),
       );
       expect(
@@ -950,8 +987,10 @@ void main() {
       expect(hue, anyOf(greaterThan(300), lessThan(20)), reason: 'pink');
     });
 
-    testWidgets('Top Tracks, Collaborations and Collaborators sit on glass; '
-        'headings carry the accent', (tester) async {
+    // B5: no glass panels and no accent bars; the compact Play takes the
+    // artwork's accent with a readable icon.
+    testWidgets('Top Tracks, Collaborations and Collaborators sit directly '
+        'on the page', (tester) async {
       final (repository, plays) = withCollaboration();
       await pump(
         tester,
@@ -960,30 +999,22 @@ void main() {
         plays: plays,
       );
 
-      expect(section('artist-profile-top-tracks-glass'), findsOneWidget);
-      expect(section('artist-profile-collaborations-glass'), findsOneWidget);
+      expect(section('artist-profile-top-tracks-rows'), findsOneWidget);
+      expect(section('artist-profile-collaborations-rows'), findsOneWidget);
+      expect(section('artist-profile-top-tracks-glass'), findsNothing);
+      expect(section('artist-profile-collaborations-glass'), findsNothing);
+      expect(section('sonus-frosted-glass-surface'), findsNothing);
+      expect(section('section-heading-accent'), findsNothing);
       final style = tester
-          .widget<FilledButton>(section('artist-profile-play-all-button'))
+          .widget<IconButton>(section('artist-profile-play-all-button'))
           .style!;
       final play = style.backgroundColor!.resolve(const {})!;
-      final label = style.foregroundColor!.resolve(const {})!;
-      final marks = tester.widgetList<Container>(
-        section('section-heading-accent'),
-      );
-      expect(marks.length, greaterThanOrEqualTo(3));
-      final accent = (marks.first.decoration! as BoxDecoration).color!;
-      for (final mark in marks) {
-        expect((mark.decoration! as BoxDecoration).color, accent);
-      }
-      // Profile Lab: Play all in a deep tone of the same accent, its label
-      // readable at 4.5:1.
-      final hue = HSLColor.fromColor(play).hue - HSLColor.fromColor(accent).hue;
-      expect(hue.abs() % 360, anyOf(lessThan(12), greaterThan(348)));
-      expect(SonusContrast.ratio(label, play), greaterThanOrEqualTo(4.5));
+      final icon = style.foregroundColor!.resolve(const {})!;
+      expect(SonusContrast.ratio(icon, play), greaterThanOrEqualTo(3));
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('rows on glass still play, with Top Tracks as the queue', (
+    testWidgets('rows on the page still play, with Top Tracks as the queue', (
       tester,
     ) async {
       final (repository, plays) = withCollaboration();
@@ -1004,20 +1035,12 @@ void main() {
       await engine.dispose();
     });
 
-    testWidgets('the standing sits on a glass pill and the name glows', (
-      tester,
-    ) async {
+    testWidgets('no standing in the hero, and the name glows', (tester) async {
       final (repository, plays) = catalogue({'a': 2});
       await pump(tester, repository: repository, plays: plays);
 
-      expect(section('artist-profile-standing-glass'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: section('artist-profile-standing-glass'),
-          matching: section('artist-profile-standing'),
-        ),
-        findsOneWidget,
-      );
+      expect(section('artist-profile-standing-glass'), findsNothing);
+      expect(section('artist-profile-standing'), findsNothing);
       final name = tester.widget<Text>(section('artist-profile-name-artist-1'));
       expect(name.style!.shadows!.length, 2, reason: 'accent glow added');
     });
@@ -1042,27 +1065,15 @@ void main() {
         const SonusAppearanceSpec(decoration: SonusDecorationIntensity.off),
       ),
     ]) {
-      testWidgets('$label: flat page, opaque panels, no glow', (tester) async {
+      testWidgets('$label: flat page, no glass, no glow', (tester) async {
         final (colors, _) = tokensFor(spec);
         final (repository, plays) = withCollaboration();
         await pump(tester, repository: repository, plays: plays, spec: spec);
 
         expect(background(tester).gradient, isNull);
         expect(background(tester).color, colors.background);
-        final glass = tester.widget<DecoratedBox>(
-          find
-              .descendant(
-                of: section('artist-profile-top-tracks-glass'),
-                // The profile's frosted glass (Profile Lab), solid here.
-                matching: find.byKey(
-                  const ValueKey<String>('sonus-frosted-glass-surface'),
-                ),
-              )
-              .first,
-        );
-        final box = glass.decoration as BoxDecoration;
-        expect(box.gradient, isNull);
-        expect(box.color!.a, 1, reason: 'opaque');
+        expect(section('sonus-frosted-glass-surface'), findsNothing);
+        expect(section('artist-profile-top-tracks-rows'), findsOneWidget);
         final name = tester.widget<Text>(
           section('artist-profile-name-artist-1'),
         );
@@ -1070,7 +1081,7 @@ void main() {
       });
     }
 
-    testWidgets('no artwork: theme colours, sections still on panels', (
+    testWidgets('no artwork: theme colours, sections on the page', (
       tester,
     ) async {
       final (colors, _) = tokensFor(const SonusAppearanceSpec());
@@ -1079,7 +1090,7 @@ void main() {
 
       expect(pageBackground(tester), colors.background);
       expect(background(tester).color, colors.background);
-      expect(section('artist-profile-top-tracks-glass'), findsOneWidget);
+      expect(section('artist-profile-top-tracks-rows'), findsOneWidget);
     });
   });
 
@@ -1146,13 +1157,16 @@ void main() {
           expect(hueDistance(hsl.hue, hue), lessThan(30), reason: name);
           expect(hsl.saturation, greaterThan(0.2), reason: 'not charcoal');
         }
-        // The shuffle control takes the artwork's colours too.
-        final shuffle = tester.widget<IconButton>(
-          section('artist-profile-shuffle-button'),
-        );
+        // The compact Play takes the artwork's colour too.
+        final play = tester
+            .widget<IconButton>(section('artist-profile-play-all-button'))
+            .style!
+            .backgroundColor!
+            .resolve(const {})!;
         expect(
-          shuffle.style!.backgroundColor!.resolve(const {}),
-          profile.surface.withValues(alpha: 0.55),
+          hueDistance(HSLColor.fromColor(play).hue, hue),
+          lessThan(30),
+          reason: name,
         );
       });
     }
@@ -1168,35 +1182,20 @@ void main() {
       expect(section('sonus-profile-light-high'), findsOneWidget);
     });
 
-    // Profile Lab: frosted glass. Its rim is a painted gradient (lit at the
-    // top, almost gone at the bottom), its shadow is painted outside the
-    // plate only, and the plate is translucent. Its measured separation
-    // from the page and the contrast of the text on it are checked on real
-    // renders in test/visual_lab/artist_profile_render_test.dart.
-    testWidgets('frosted glass without a heavy outline', (tester) async {
+    // B5: rows directly on the page, separated by hairlines.
+    testWidgets('rows sit on the page with hairline dividers', (tester) async {
       final (repository, plays) = catalogue({'a': 2, 'b': 1});
       await pump(tester, repository: repository, plays: plays);
 
-      final plate = find
-          .descendant(
-            of: section('artist-profile-top-tracks-glass'),
-            matching: section('sonus-frosted-glass-surface'),
-          )
-          .first;
-      final box =
-          tester.widget<DecoratedBox>(plate).decoration as BoxDecoration;
-      expect(box.border, isNull, reason: 'no even outline');
-      expect(box.boxShadow, isNull, reason: 'no shadow through the glass');
-      expect(box.gradient, isNotNull, reason: 'translucent');
-      expect(SonusFrostedGlass.rimAlpha, lessThanOrEqualTo(0.1));
-      expect(
+      final dividers = tester.widgetList<Divider>(
         find.descendant(
-          of: section('artist-profile-top-tracks-glass'),
-          matching: find.byType(CustomPaint),
+          of: section('artist-profile-top-tracks-rows'),
+          matching: find.byType(Divider),
         ),
-        findsWidgets,
-        reason: 'rim and outer shadow are painted',
       );
+      expect(dividers, hasLength(1), reason: 'between the two rows');
+      expect(dividers.single.thickness, 0.5);
+      expect(section('sonus-frosted-glass-surface'), findsNothing);
     });
 
     testWidgets('the banner photo fades into the page, with no band', (
@@ -1306,7 +1305,9 @@ void main() {
       }
     });
 
-    testWidgets('wide screens put the portrait beside the name', (
+    // B5: the Studio crop's 4:3 shape at full width, but never more than
+    // half the screen, so the catalog still starts on the first screen.
+    testWidgets('wide screens keep the banner within half the screen', (
       tester,
     ) async {
       final (repository, plays) = catalogue({
@@ -1319,13 +1320,19 @@ void main() {
         size: const Size(800, 600),
       );
 
-      final portrait = tester.getRect(
-        find.byKey(const ValueKey<String>('artist-profile-artwork-artist-1')),
+      final banner = tester.getRect(
+        find.byKey(const ValueKey<String>('artist-profile-banner-artist-1')),
       );
+      expect(banner.width, 800);
+      expect(banner.height, lessThanOrEqualTo(300.5));
       final name = tester.getRect(
         find.byKey(const ValueKey<String>('artist-profile-name-artist-1')),
       );
-      expect(name.left, greaterThan(portrait.right));
+      expect(name.top, greaterThan(banner.top + banner.height / 2));
+      expect(
+        find.byKey(const ValueKey<String>('artist-profile-artwork-artist-1')),
+        findsNothing,
+      );
     });
 
     testWidgets('row controls keep 48dp touch targets', (tester) async {

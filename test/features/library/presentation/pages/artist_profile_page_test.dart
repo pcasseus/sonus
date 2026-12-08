@@ -543,7 +543,7 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      final playButton = tester.widget<FilledButton>(
+      final playButton = tester.widget<IconButton>(
         find.byKey(const ValueKey<String>('artist-profile-play-all-button')),
       );
 

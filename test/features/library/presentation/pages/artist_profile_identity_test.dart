@@ -1,6 +1,7 @@
 // SN-45 Artist Profile: identity, release sections and the compact toolbar
 // title. Uses the profile page's own fakes plus a real
 // LibraryOrganizationService over in-memory organization data.
+import 'package:sonus_next/core/design/widgets/profile/sonus_immersive_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -658,7 +659,9 @@ void main() {
     );
   });
 
-  testWidgets('the toolbar names the artist only after the hero scrolls away', (
+  // B5 (spec 11.5): no pinned title. The toolbar keeps only its controls,
+  // and its scrim deepens once the name has scrolled under it.
+  testWidgets('the toolbar never pins a title; its scrim deepens on scroll', (
     tester,
   ) async {
     final releases = [
@@ -682,11 +685,13 @@ void main() {
       size: const Size(411, 400),
     );
 
-    double titleOpacity() => tester
-        .widget<AnimatedOpacity>(key('artist-profile-toolbar-title'))
-        .opacity;
+    bool scrolledUnder() => tester
+        .widget<SonusProfileTopScrim>(find.byType(SonusProfileTopScrim))
+        .scrolledUnder;
 
-    expect(titleOpacity(), 0, reason: 'the hero names the artist');
+    expect(key('artist-profile-toolbar-title'), findsNothing);
+    expect(tester.widget<AppBar>(find.byType(AppBar)).title, isNull);
+    expect(scrolledUnder(), isFalse, reason: 'the hero names the artist');
     final position = tester
         .state<ScrollableState>(
           find
@@ -710,10 +715,11 @@ void main() {
       reason: 'max ${position.maxScrollExtent}',
     );
     expect(
-      titleOpacity(),
-      1,
+      scrolledUnder(),
+      isTrue,
       reason: "pixels ${position.pixels} max ${position.maxScrollExtent}",
     );
+    expect(tester.widget<AppBar>(find.byType(AppBar)).title, isNull);
   });
 
   testWidgets('a contributor sees where it appears, never a catalog', (
@@ -943,7 +949,7 @@ void main() {
     expect(
       find.text(
         'Your most streamed songs. Streams of songs by Dove Cameron '
-        "count toward Dove Cameron's own artist total, not the one above.",
+        "count toward Dove Cameron's own artist total.",
       ),
       findsOneWidget,
     );
