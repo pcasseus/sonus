@@ -37,13 +37,127 @@ class _Shot {
 }
 
 class _Result {
-  _Result(this.shot, this.before, this.after, this.diff, this.stats);
+  _Result(
+    this.shot,
+    this.before,
+    this.after,
+    this.diff,
+    this.stats, {
+    required this.beforeRgba,
+    required this.afterRgba,
+  });
 
   final _Shot shot;
   final ui.Image before;
   final ui.Image after;
   final ui.Image diff;
   final _Stats stats;
+  final Uint8List beforeRgba;
+  final Uint8List afterRgba;
+}
+
+/// One connected area of pixels changed beyond the tolerance (8/255),
+/// found on a 12 px grid.
+class _Region {
+  _Region(this.left, this.top, this.right, this.bottom);
+
+  int left, top, right, bottom;
+  int over = 0;
+  int maxDelta = 0;
+  // Sums of the before/after colours of the changed pixels.
+  final List<int> beforeSum = [0, 0, 0];
+  final List<int> afterSum = [0, 0, 0];
+
+  int get width => right - left;
+  int get height => bottom - top;
+
+  String _hex(List<int> sum) => sum
+      .map((v) => (v ~/ math.max(1, over)).toRadixString(16).padLeft(2, '0'))
+      .join()
+      .toUpperCase();
+
+  String describe() =>
+      '($left,$top) ${width}x$height px: $over px beyond 8/255, '
+      'max $maxDelta, mean #${_hex(beforeSum)} -> #${_hex(afterSum)}';
+}
+
+List<_Region> _regions(Uint8List a, Uint8List b, int w, int h) {
+  const cell = 12;
+  final cols = (w + cell - 1) ~/ cell, rows = (h + cell - 1) ~/ cell;
+  final hot = List<bool>.filled(cols * rows, false);
+  int delta(int i) {
+    var d = 0;
+    for (var c = 0; c < 3; c++) {
+      d = math.max(d, (a[i * 4 + c] - b[i * 4 + c]).abs());
+    }
+    return d;
+  }
+
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      if (delta(y * w + x) > 8) hot[(y ~/ cell) * cols + x ~/ cell] = true;
+    }
+  }
+  final seen = List<bool>.filled(cols * rows, false);
+  final regions = <_Region>[];
+  for (var start = 0; start < hot.length; start++) {
+    if (!hot[start] || seen[start]) continue;
+    final region = _Region(1 << 30, 1 << 30, 0, 0);
+    final stack = [start];
+    seen[start] = true;
+    while (stack.isNotEmpty) {
+      final t = stack.removeLast();
+      final cx = t % cols, cy = t ~/ cols;
+      region.left = math.min(region.left, cx * cell);
+      region.top = math.min(region.top, cy * cell);
+      region.right = math.max(region.right, math.min(w, (cx + 1) * cell));
+      region.bottom = math.max(region.bottom, math.min(h, (cy + 1) * cell));
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          final nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+          final n = ny * cols + nx;
+          if (hot[n] && !seen[n]) {
+            seen[n] = true;
+            stack.add(n);
+          }
+        }
+      }
+    }
+    for (var y = region.top; y < region.bottom; y++) {
+      for (var x = region.left; x < region.right; x++) {
+        final i = y * w + x;
+        final d = delta(i);
+        if (d <= 8) continue;
+        region.over++;
+        region.maxDelta = math.max(region.maxDelta, d);
+        for (var c = 0; c < 3; c++) {
+          region.beforeSum[c] += b[i * 4 + c];
+          region.afterSum[c] += a[i * 4 + c];
+        }
+      }
+    }
+    regions.add(region);
+  }
+  regions.sort((x, y) => y.over.compareTo(x.over));
+  return regions;
+}
+
+/// [image] cut to [r] (with a margin) and enlarged [scale] times.
+Future<ui.Image> _crop(ui.Image image, _Region r, double scale) async {
+  const margin = 16;
+  final src = Rect.fromLTRB(
+    math.max(0, r.left - margin).toDouble(),
+    math.max(0, r.top - margin).toDouble(),
+    math.min(image.width, r.right + margin).toDouble(),
+    math.min(image.height, r.bottom + margin).toDouble(),
+  );
+  final recorder = ui.PictureRecorder();
+  final dst = Rect.fromLTWH(0, 0, src.width * scale, src.height * scale);
+  Canvas(
+    recorder,
+  ).drawImageRect(image, src, dst, Paint()..filterQuality = FilterQuality.none);
+  return recorder.endRecording().toImage(dst.width.round(), dst.height.round());
 }
 
 class _Stats {
@@ -189,6 +303,8 @@ void main() {
             overShare: over / (w * h),
             maxDelta: maxDelta,
           ),
+          beforeRgba: b,
+          afterRgba: a,
         );
       });
       results.add(result!);
@@ -245,5 +361,50 @@ void main() {
           '${results.where((r) => r.stats.passesProtected).length}.',
     ];
     File('${ex.labOut}/STATS.md').writeAsStringSync('${lines.join('\n')}\n');
+
+    // Where the changes beyond the tolerance are, for every image that has
+    // any, and enlarged crops of the largest areas in the Monochrome
+    // scenarios (the two beyond the protected tolerance among them).
+    final report = <String>[
+      '# B3 S6: where the changes beyond 8/255 are',
+      '',
+      'Connected areas on a 12 px grid, largest first; colours are the mean '
+          'of the changed pixels, before -> after.',
+    ];
+    for (final r in results.where((r) => r.stats.overShare > 0)) {
+      final regions = _regions(
+        r.afterRgba,
+        r.beforeRgba,
+        r.after.width,
+        r.after.height,
+      );
+      report
+        ..add('')
+        ..add('## ${r.shot.suite}/${r.shot.name} (${regions.length} areas)')
+        ..addAll(regions.take(12).map((g) => '- ${g.describe()}'));
+      if (!r.shot.name.contains('monochrome') || regions.isEmpty) continue;
+      final cells = await tester.runAsync(() async {
+        final out = <BoardCell>[];
+        for (final (i, g) in regions.take(8).indexed) {
+          out
+            ..add(BoardCell('#${i + 1} before', await _crop(r.before, g, 3)))
+            ..add(BoardCell('#${i + 1} after', await _crop(r.after, g, 3)));
+        }
+        return out;
+      });
+      final rows = <List<BoardCell>>[
+        for (var i = 0; i < cells!.length; i += 4)
+          cells.skip(i).take(4).toList(),
+      ];
+      await ex.board(
+        tester,
+        'S6_focus_${r.shot.suite}_${r.shot.name}.png',
+        'B3 S6 · ${r.shot.suite}/${r.shot.name}: largest areas beyond 8/255, '
+            '3× (nearest-neighbour)',
+        rows,
+        cellHeight: 360,
+      );
+    }
+    File('${ex.labOut}/REGIONS.md').writeAsStringSync('${report.join('\n')}\n');
   });
 }
