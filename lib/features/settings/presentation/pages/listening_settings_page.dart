@@ -4,6 +4,7 @@ import '../../../analytics/presentation/pages/listening_history_page.dart';
 import '../../../analytics/presentation/pages/monthly_listening_insights_page.dart';
 import '../../../analytics/presentation/pages/year_in_sonus_page.dart';
 import '../../../charts/presentation/pages/charts_page.dart';
+import '../../../charts/presentation/pages/moments_archive_page.dart';
 import '../../../wrapped/presentation/wrapped_pages.dart';
 import '../widgets/settings/settings_section.dart';
 
@@ -75,6 +76,17 @@ class ListeningSettingsPage extends StatelessWidget {
                   context,
                   const _TitledPage(title: 'Sonus 100', child: ChartsPage()),
                 ),
+              ),
+              // App Update 1.5 Expression (B7): the archive opens here.
+              SettingsNavTile(
+                key: const ValueKey<String>('settings-moments-archive'),
+                icon: Icons.inventory_2_outlined,
+                title: 'Moments archive',
+                subtitle:
+                    'Every Sonus Daily and PulsePop story from finalized '
+                    'chart weeks.',
+                onTap: () =>
+                    pushSettingsPage(context, const MomentsArchivePage()),
               ),
             ],
           ),

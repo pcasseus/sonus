@@ -42,6 +42,7 @@ import 'package:sonus_next/features/library/domain/entities/song_single_presenta
 import 'package:sonus_next/features/charts/presentation/news/moment_feed_cards.dart';
 import 'package:sonus_next/features/charts/presentation/editorial/moment_category.dart';
 import 'package:sonus_next/features/charts/presentation/editorial/moment_publisher.dart';
+import 'package:sonus_next/features/charts/presentation/pages/moments_archive_page.dart';
 import 'package:sonus_next/features/charts/presentation/pages/charts_page.dart';
 import 'package:sonus_next/features/charts/presentation/widgets/chart_board_rows.dart';
 import 'package:sonus_next/features/player/application/controllers/playback_coordinator.dart';
@@ -2650,7 +2651,7 @@ void main() {
       await _pumpPage(tester, controller, size: const Size(411, 1600));
       await tester.tap(find.text('Moments'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Archive'));
+      await _openArchive(tester);
       await tester.pumpAndSettle();
 
       final category = rectOf(tester, 'charts-moments-filter-Category');
@@ -2968,11 +2969,47 @@ void main() {
       expect(find.text(current.headline), findsOneWidget);
       expect(find.text(old.headline), findsNothing);
 
-      await tester.tap(find.text('Archive'));
+      await _openArchive(tester);
       await tester.pumpAndSettle();
       expect(find.text(old.headline), findsOneWidget);
       expect(find.text(current.headline), findsNothing);
       expect(old.headline, isNotEmpty, reason: 'stored wording, unchanged');
+      expect(find.text('Moments archive'), findsWidgets);
+
+      // B7: closing the archive puts the tab back on the recent feed.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pump();
+      expect(controller.momentsSection, MomentsSection.recent);
+      expect(controller.isShowingMoments, isTrue);
+      expect(find.text(current.headline), findsOneWidget);
+    });
+
+    testWidgets('B7: the feed has no Recent / Archive switch; its newest '
+        'story leads, and stories sit under their day', (tester) async {
+      final controller = await _controller(
+        moments: [
+          running(),
+          archived(0, title: 'Archived Hit'),
+        ],
+      );
+      await _pumpPage(tester, controller);
+      await tester.tap(find.text('Moments'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('charts-moments-section')),
+        findsNothing,
+      );
+      expect(find.text('Archive'), findsNothing);
+      final lead = controller.sectionMomentStories.first;
+      expect(
+        find.byKey(ValueKey<String>('moment-top-story-${lead.id}')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('charts-moments-dateline')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('the Archive reads every page and searches all of it', (
@@ -2991,7 +3028,7 @@ void main() {
       await _pumpPage(tester, controller);
       await tester.tap(find.text('Moments'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Archive'));
+      await _openArchive(tester);
       await tester.pumpAndSettle();
 
       expect(controller.hasMoreMoments, isFalse, reason: 'every page read');
@@ -3157,7 +3194,7 @@ void main() {
         );
         await tester.tap(find.text('Moments'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Archive'));
+        await _openArchive(tester);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       });
@@ -3579,6 +3616,16 @@ Future<void> _pumpPage(
     ),
   );
 
+  await tester.pumpAndSettle();
+}
+
+/// Opens the Moments archive the way Settings does (App Update 1.5 B7).
+Future<void> _openArchive(WidgetTester tester) async {
+  unawaited(
+    Navigator.of(
+      tester.element(find.byType(ChartsPage).first),
+    ).push(MaterialPageRoute<void>(builder: (_) => const MomentsArchivePage())),
+  );
   await tester.pumpAndSettle();
 }
 

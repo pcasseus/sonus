@@ -42,7 +42,12 @@ import '../widgets/chart_extended_divider.dart';
 import '../widgets/chart_info_sheet.dart';
 
 class ChartsPage extends StatelessWidget {
-  const ChartsPage({super.key});
+  const ChartsPage({super.key, this.momentsArchive = false});
+
+  /// The Moments archive alone (App Update 1.5 Expression, B7: opened from
+  /// Settings), without the Charts / Moments switch. Shown by
+  /// [MomentsArchivePage], which puts the controller on the archive.
+  final bool momentsArchive;
 
   @override
   Widget build(BuildContext context) {
@@ -111,11 +116,14 @@ class ChartsPage extends StatelessWidget {
                     children: [
                       _ChartsHeader(
                         moments: controller.isShowingMoments,
+                        archive: momentsArchive,
                         controller: controller,
                       ),
                       const SizedBox(height: 18),
-                      _ChartsPresentationSelector(controller: controller),
-                      const SizedBox(height: 20),
+                      if (!momentsArchive) ...[
+                        _ChartsPresentationSelector(controller: controller),
+                        const SizedBox(height: 20),
+                      ],
 
                       if (controller.isShowingCharts) ...[
                         _ChartTypeSelector(controller: controller),
@@ -188,14 +196,17 @@ class ChartsPage extends StatelessWidget {
                           const SizedBox(height: 14),
                         ],
                       ] else
-                        _MomentsFeedHeader(controller: controller),
+                        _MomentsFeedHeader(
+                          controller: controller,
+                          archive: momentsArchive,
+                        ),
                     ],
                   ),
                 ),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
                   sliver: controller.isShowingMoments
-                      ? _momentsFeedSliver(controller)
+                      ? _momentsFeedSliver(controller, archive: momentsArchive)
                       : SliverList.builder(
                           // Built lazily: only the rows on screen exist.
                           itemCount: entries.length,
@@ -261,7 +272,11 @@ class _ScrollToTopHostState extends State<_ScrollToTopHost> {
 }
 
 class _ChartsHeader extends StatelessWidget {
-  const _ChartsHeader({this.moments = false, this.controller});
+  const _ChartsHeader({
+    this.moments = false,
+    this.archive = false,
+    this.controller,
+  });
 
   final ChartsController? controller;
 
@@ -269,11 +284,21 @@ class _ChartsHeader extends StatelessWidget {
   /// chart story, in real time.") while Moments is shown.
   final bool moments;
 
+  /// The Moments archive's own masthead.
+  final bool archive;
+
   @override
   Widget build(BuildContext context) {
     final tokens = SonusTheme.of(context);
     final theme = Theme.of(context);
-    if (moments) return _MomentsMasthead(tokens: tokens, theme: theme);
+    if (moments) {
+      return _MomentsMasthead(
+        tokens: tokens,
+        theme: theme,
+        archive: archive,
+        today: controller?.currentTime().toLocal(),
+      );
+    }
 
     final colors = tokens.colors;
     final dateline = _dateline(controller);
@@ -346,10 +371,21 @@ class _ChartsHeader extends StatelessWidget {
 /// The Moments masthead (App Update 1.1, approved hybrid design): the
 /// chart's name as an eyebrow, "Moments" and the line under it.
 class _MomentsMasthead extends StatelessWidget {
-  const _MomentsMasthead({required this.tokens, required this.theme});
+  const _MomentsMasthead({
+    required this.tokens,
+    required this.theme,
+    this.archive = false,
+    this.today,
+  });
 
   final SonusThemeData tokens;
   final ThemeData theme;
+
+  /// The archive's masthead (App Update 1.5 Expression, B7).
+  final bool archive;
+
+  /// Today's edition, for the dateline.
+  final DateTime? today;
 
   @override
   Widget build(BuildContext context) {
@@ -375,7 +411,7 @@ class _MomentsMasthead extends StatelessWidget {
             Semantics(
               header: true,
               child: SonusDisplayText(
-                'Moments',
+                archive ? 'Moments archive' : 'Moments',
                 key: const ValueKey<String>('charts-title'),
                 // The theme's page title (tokens.text.pageTitle is built
                 // from the same headlineMedium).
@@ -389,12 +425,35 @@ class _MomentsMasthead extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'Your chart story, in real time.',
+              archive
+                  ? 'Every story from finalized chart weeks.'
+                  : 'Your chart story, in real time.',
               key: const ValueKey<String>('charts-moments-subtitle'),
               style: theme.textTheme.bodyLarge?.copyWith(
                 color: colors.textSecondary,
               ),
             ),
+            // B7: a newspaper dateline under the masthead.
+            if (today case final day? when !archive) ...[
+              const SizedBox(height: 10),
+              Container(
+                key: const ValueKey<String>('charts-moments-dateline'),
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border.symmetric(
+                    horizontal: BorderSide(color: colors.divider),
+                  ),
+                ),
+                child: Text(
+                  '${_weekdayName(day)}, ${chartShortDate(day, toLocal: (d) => d)}'
+                  ' · Sonus Daily and PulsePop',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.textSecondary,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ],
@@ -502,9 +561,13 @@ class _NewMomentsDot extends StatelessWidget {
 /// Above the stories: the feed's error and empty states, its filters and
 /// the refresh banner.
 class _MomentsFeedHeader extends StatelessWidget {
-  const _MomentsFeedHeader({required this.controller});
+  const _MomentsFeedHeader({required this.controller, this.archive = false});
 
   final ChartsController controller;
+
+  /// The archive page (B7): its search and week menu, no Recent / Archive
+  /// switch (the archive opens from Settings).
+  final bool archive;
 
   @override
   Widget build(BuildContext context) {
@@ -535,7 +598,6 @@ class _MomentsFeedHeader extends StatelessWidget {
       );
     }
 
-    final archive = controller.momentsSection == MomentsSection.archive;
     final narrowed =
         controller.isFilteringMoments ||
         (archive &&
@@ -549,24 +611,6 @@ class _MomentsFeedHeader extends StatelessWidget {
           _MomentsRefreshErrorBanner(onRetry: controller.refresh),
           const SizedBox(height: 14),
         ],
-        SonusSegmentedSelector<MomentsSection>(
-          key: const ValueKey<String>('charts-moments-section'),
-          segments: const [
-            SonusSegment(
-              value: MomentsSection.recent,
-              icon: Icons.bolt_rounded,
-              label: 'Recent',
-            ),
-            SonusSegment(
-              value: MomentsSection.archive,
-              icon: Icons.inventory_2_outlined,
-              label: 'Archive',
-            ),
-          ],
-          selected: controller.momentsSection,
-          onChanged: controller.selectMomentsSection,
-        ),
-        const SizedBox(height: 12),
         if (archive) ...[
           _MomentsArchiveSearch(controller: controller),
           const SizedBox(height: 10),
@@ -586,7 +630,8 @@ class _MomentsFeedHeader extends StatelessWidget {
                 : 'No Moments this chart week yet',
             message: archive
                 ? 'Stories move here when their chart week is finalized.'
-                : 'Earlier stories are in the Archive.',
+                : 'Earlier stories are in the Moments archive, in Settings '
+                      'under Listening & Charts.',
           ),
         if (controller.sectionMomentStories.isEmpty && complete && narrowed)
           _ChartsMessage(
@@ -966,30 +1011,109 @@ class _MomentsArchiveSearchState extends State<_MomentsArchiveSearch> {
 }
 
 /// The stories, built as they scroll into view, then the next page.
-Widget _momentsFeedSliver(ChartsController controller) {
+///
+/// App Update 1.5 Expression (B7), editorial order: the newest story leads
+/// the recent feed as the top story, and stories are set under the local
+/// day they happened (Today, Yesterday, then dates).
+Widget _momentsFeedSliver(ChartsController controller, {bool archive = false}) {
   final stories = controller.sectionMomentStories;
   final hasFooter = controller.hasMoreForSection;
   final now = controller.currentTime();
+  final today = DateUtils.dateOnly(now.toLocal());
+  final lead = !archive && !controller.isFilteringMoments;
+
+  // Day headings and stories, in order.
+  final items = <Object>[];
+  DateTime? day;
+  for (final (index, story) in stories.indexed) {
+    final storyDay = DateUtils.dateOnly(story.occurredAt.toLocal());
+    if (!(lead && index == 0) && storyDay != day) {
+      items.add(storyDay);
+    }
+    day = storyDay;
+    items.add(story);
+  }
 
   return SliverList.builder(
     key: const ValueKey<String>('charts-moments-feed'),
-    itemCount: stories.length + (hasFooter ? 1 : 0),
+    itemCount: items.length + (hasFooter ? 1 : 0),
     itemBuilder: (context, index) {
-      if (index == stories.length) {
+      if (index == items.length) {
         return _MomentsPageFooter(controller: controller);
       }
+      final item = items[index];
+      if (item is DateTime) {
+        return _MomentsDayHeading(day: item, today: today);
+      }
+      final story = item as MomentStory;
+      final isLead = lead && identical(story, stories.first);
 
       return Padding(
         padding: const EdgeInsets.only(bottom: 16),
         child: _MomentPost(
-          story: stories[index],
+          story: story,
           now: now,
           controller: controller,
+          lead: isLead,
         ),
       );
     },
   );
 }
+
+/// "Today", "Yesterday", or the date: a section of the feed.
+class _MomentsDayHeading extends StatelessWidget {
+  const _MomentsDayHeading({required this.day, required this.today});
+
+  final DateTime day;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    final difference = today.difference(day).inDays;
+    final label = switch (difference) {
+      0 => 'Today',
+      1 => 'Yesterday',
+      _ => '${_weekdayName(day)}, ${chartShortDate(day, toLocal: (d) => d)}',
+    };
+    final iso =
+        '${day.year}-${day.month.toString().padLeft(2, '0')}-'
+        '${day.day.toString().padLeft(2, '0')}';
+    return Padding(
+      key: ValueKey<String>('charts-moments-day-$iso'),
+      padding: const EdgeInsets.only(top: 6, bottom: 10),
+      child: Semantics(
+        header: true,
+        // The day over a rule, as a newspaper section; long dates wrap.
+        child: Container(
+          padding: const EdgeInsets.only(bottom: 6),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.divider)),
+          ),
+          child: Text(
+            label.toUpperCase(),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: colors.textSecondary,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.4,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _weekdayName(DateTime day) => const [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+][day.weekday - 1];
 
 /// Built only near the end of the loaded stories: reads the next page, or
 /// offers a retry when that failed.
@@ -1044,11 +1168,15 @@ class _MomentPost extends StatelessWidget {
     required this.story,
     required this.now,
     required this.controller,
+    this.lead = false,
   });
 
   final MomentStory story;
   final DateTime now;
   final ChartsController controller;
+
+  /// The top story (B7): told as a feature, under its own label.
+  final bool lead;
 
   @override
   Widget build(BuildContext context) {
@@ -1123,6 +1251,7 @@ class _MomentPost extends StatelessWidget {
       key: ValueKey<String>('charts-moment-${item.id}'),
       story: story,
       now: now,
+      lead: lead,
       credit: controller.creditForMoment(story),
       onOpen: () => unawaited(
         openMomentStory(

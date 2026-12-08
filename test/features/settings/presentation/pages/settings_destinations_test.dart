@@ -572,9 +572,17 @@ void main() {
         'settings-monthly-insights',
         'settings-year-in-sonus',
         'settings-personal-charts',
+        'settings-moments-archive',
       ]) {
         expect(find.byKey(_key(key)), findsOneWidget, reason: key);
       }
+      // App Update 1.5 (B7): the Moments archive opens from here.
+      await tester.ensureVisible(find.byKey(_key('settings-moments-archive')));
+      await tester.tap(find.byKey(_key('settings-moments-archive')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_key('moments-archive-page')), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       // B7: never backfilled; corrections can only remove streams.
       expect(find.textContaining('never backfilled'), findsOneWidget);
       expect(

@@ -14,6 +14,7 @@ import '../editorial/moment_family.dart';
 import '../editorial/moment_visuals.dart';
 import '../news/moment_feed_cards.dart';
 import '../news/moment_story_format.dart';
+import '../models/chart_week_label.dart';
 import '../widgets/chart_extended_divider.dart';
 import '../widgets/chart_version_badge.dart';
 
@@ -205,6 +206,16 @@ class _MomentStoryPageState extends State<MomentStoryPage> {
               ],
               const SizedBox(height: 14),
               _PublisherRow(story: story, now: widget.now, palette: palette),
+              // App Update 1.5 Expression (B7): the exact dateline.
+              const SizedBox(height: 8),
+              Text(
+                _dateline(story.occurredAt),
+                key: ValueKey<String>('moment-story-dateline-${story.id}'),
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colors.textSecondary,
+                  letterSpacing: 0.3,
+                ),
+              ),
               if (body != null) ...[
                 const SizedBox(height: 14),
                 Text(
@@ -1372,4 +1383,13 @@ Future<void> openMomentStory(
       ),
     ),
   );
+}
+
+/// "Dec 6, 2026 at 14:05", local time: when the story happened.
+String _dateline(DateTime occurredAt) {
+  final local = occurredAt.toLocal();
+  final time =
+      '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
+  return '${chartShortDate(occurredAt)} at $time';
 }

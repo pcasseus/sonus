@@ -159,6 +159,19 @@ void main() {
     expect(unavailable(story), findsNothing);
     // App Update 1.3 (REF-1.3-06): the chart the journey is on.
     expect(find.textContaining('on the Sonus 100'), findsOneWidget);
+    // App Update 1.5 (B7): the exact local date and time it happened.
+    final at = story.occurredAt.toLocal();
+    final dateline = tester.widget<Text>(
+      find.byKey(ValueKey<String>('moment-story-dateline-${story.id}')),
+    );
+    expect(
+      dateline.data,
+      endsWith(
+        ' at ${at.hour.toString().padLeft(2, '0')}:'
+        '${at.minute.toString().padLeft(2, '0')}',
+      ),
+    );
+    expect(dateline.data, contains('${at.year}'));
   });
 
   testWidgets('a weekly story never borrows the all-time journey', (
