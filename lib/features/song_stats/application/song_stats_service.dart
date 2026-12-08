@@ -1,5 +1,7 @@
 // ignore_for_file: prefer_initializing_formals
 
+import '../../charts/domain/services/lifetime_total.dart';
+import '../../charts/domain/models/chart_correction.dart';
 import '../../analytics/application/services/pulse/pulse_listening_records.dart';
 import '../../charts/application/services/this_week_chart_service.dart';
 import '../../charts/domain/entities/all_time_chart.dart';
@@ -32,7 +34,9 @@ class SongStatsService implements SongStatsLoader {
     DateTime Function()? nowLocal,
     ChartWeekResolver weekResolver = const ChartWeekResolver(),
     this.trendWeeks = 8,
-  }) : _charts = charts,
+    ChartCorrectionReader? corrections,
+  }) : _corrections = corrections,
+       _charts = charts,
        _records = records,
        _library = library,
        _liveSongs = liveSongs,
@@ -41,6 +45,10 @@ class SongStatsService implements SongStatsLoader {
        _weekResolver = weekResolver;
 
   final ChartEntityHistoryReader _charts;
+
+  /// Chart Administration's adjustments and resets (B7). Session removals
+  /// are already left out of the plays read.
+  final ChartCorrectionReader? _corrections;
   final Future<SongListeningRecords> Function() _records;
   final LibraryQueryRepository _library;
   final Future<ProvisionalWeekChart?> Function()? _liveSongs;
@@ -68,6 +76,7 @@ class SongStatsService implements SongStatsLoader {
     final playsFuture = records.audibleSessionsForSong(songId);
     final playedAsFuture = records.lastPlayedIdentity(songId);
     final historyFuture = records.firstSessionStartedAt();
+    final correctionsFuture = _songCorrections(songId);
 
     final track = await trackFuture;
     final stored = await weeksFuture;
@@ -100,6 +109,7 @@ class SongStatsService implements SongStatsLoader {
       streams: await streamsFuture,
       plays: await playsFuture,
       historyStartedAt: await historyFuture,
+      corrections: await correctionsFuture,
     );
 
     final playedAs = await playedAsFuture;
@@ -127,6 +137,15 @@ class SongStatsService implements SongStatsLoader {
     );
 
     return SongStats(identity: identity, chart: chart, listening: listening);
+  }
+
+  Future<List<ChartCountCorrection>> _songCorrections(String songId) async {
+    final reader = _corrections;
+    if (reader == null) return const [];
+    return [
+      for (final correction in await reader.countCorrections())
+        if (correction.songId == songId) correction,
+    ];
   }
 
   Future<AllTimeChart?> _readCareer() async {
@@ -218,6 +237,7 @@ class SongStatsService implements SongStatsLoader {
     required List<PulsePlayRecord> streams,
     required List<PulsePlayRecord> plays,
     required DateTime? historyStartedAt,
+    List<ChartCountCorrection> corrections = const [],
   }) {
     var listened = Duration.zero;
     for (final segment in segments) {
@@ -273,7 +293,11 @@ class SongStatsService implements SongStatsLoader {
     }
 
     return SongListeningStats(
-      streams: streams.length,
+      streams: LifetimeTotal.of(
+        plays: [for (final stream in streams) stream.at],
+        corrections: corrections,
+      ),
+      corrected: corrections.isNotEmpty,
       listened: listened,
       allPlays: plays.length,
       firstPlayedAt: first,

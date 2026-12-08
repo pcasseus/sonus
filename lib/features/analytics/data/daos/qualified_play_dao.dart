@@ -1,3 +1,4 @@
+import '../../../../core/database/schema/sonus100_schema.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/database_tables.dart';
@@ -78,11 +79,15 @@ class QualifiedPlayDao {
     );
   }
 
+  /// The plays every stream count is made from: all of them except those
+  /// a Chart Administration session removal in force excludes (App Update
+  /// 1.5 Expression, B7). Listening history and sync read sessions, not
+  /// this, so they keep every session.
   Future<List<Map<String, Object?>>> findAll({
     DateTime? qualifiedAtOrAfter,
     DateTime? qualifiedBefore,
   }) async {
-    final clauses = <String>[];
+    final clauses = <String>[Sonus100Schema.countedPlay('id')];
     final args = <Object?>[];
 
     if (qualifiedAtOrAfter != null) {
@@ -97,7 +102,7 @@ class QualifiedPlayDao {
 
     return db.query(
       DatabaseTables.qualifiedPlays,
-      where: clauses.isEmpty ? null : clauses.join(' AND '),
+      where: clauses.join(' AND '),
       whereArgs: args.isEmpty ? null : args,
       orderBy: 'qualified_at ASC, id ASC',
     );

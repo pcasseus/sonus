@@ -40,6 +40,17 @@ class ChartRankingEvent {
   ///
   /// Pure ranking callers may omit this when Moment observation is unused.
   final String? sourceEventId;
+
+  /// The order lifetime replays apply events in: by time, then entity id;
+  /// at the very same instant a play comes before a correction (B7), so
+  /// the order never depends on how the events were listed.
+  static int chronological(ChartRankingEvent a, ChartRankingEvent b) {
+    final byTime = a.qualifiedAt.toUtc().compareTo(b.qualifiedAt.toUtc());
+    if (byTime != 0) return byTime;
+    final byEntity = a.entityId.compareTo(b.entityId);
+    if (byEntity != 0 || a.isCorrection == b.isCorrection) return byEntity;
+    return a.isCorrection ? 1 : -1;
+  }
 }
 
 typedef ChartRankObservationCallback =

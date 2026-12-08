@@ -1366,10 +1366,18 @@ class _LifetimeWeekNavigator extends StatelessWidget {
         : reconstructed
         ? _ChartStatus.reconstructed
         : _ChartStatus.recorded;
+    final historyStart = controller.lifetimeCalendar.historyStartUtc;
+    final recordRemoved =
+        start != null && historyStart != null && !start.isBefore(historyStart);
     final note = switch (status) {
       _ChartStatus.reconstructed when controller.isShowingCorrectedView =>
         'Corrected view: rebuilt from your listening record with every '
             'correction made since. The recorded week is kept as it was.',
+      // A week after recording began that has no record: its record went
+      // with permanently deleted music.
+      _ChartStatus.reconstructed when recordRemoved =>
+        "Reconstructed from your listening record. This week's record was "
+            'removed with permanently deleted music.',
       _ChartStatus.reconstructed =>
         'Reconstructed from your listening record. The Sonus 100 began '
             'recording weeks after this one.',

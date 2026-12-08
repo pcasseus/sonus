@@ -15,7 +15,10 @@ enum ChartCorrectionKind {
   /// correction; plays after it count normally.
   reset('reset'),
 
-  /// Reverses one earlier correction, at most once.
+  /// Reverses one earlier correction, at most once. The reversed
+  /// correction stops applying: an adjustment or reset no longer removes
+  /// its streams, so plays made since are kept; a removal's plays count
+  /// again.
   undo('undo');
 
   const ChartCorrectionKind(this.wireName);
@@ -51,9 +54,10 @@ class ChartCorrection {
   final String songId;
   final ChartCorrectionKind kind;
 
-  /// The change to the lifetime total applied at [createdAtUtc]: negative
-  /// for an adjustment or reset, positive for undoing one, zero for a
-  /// session removal (its plays are excluded instead) and its undo.
+  /// For an adjustment or reset, the change to the lifetime total applied
+  /// at [createdAtUtc] (negative). Zero for a session removal (its plays
+  /// are excluded instead). For an undo, how much the total changed when
+  /// it was made (informational: the undo works by ending the original).
   final int countDelta;
 
   /// Plays a session removal excluded (or its undo restored).
@@ -99,7 +103,7 @@ class ChartCountCorrection {
 
 /// What the lifetime chart reads from the ledger.
 abstract interface class ChartCorrectionReader {
-  /// Every count change (adjustments, resets and their undos), oldest
-  /// first. Session removals are applied where plays are read instead.
+  /// Every adjustment and reset in force (not undone), oldest first.
+  /// Session removals are applied where plays are read instead.
   Future<List<ChartCountCorrection>> countCorrections();
 }

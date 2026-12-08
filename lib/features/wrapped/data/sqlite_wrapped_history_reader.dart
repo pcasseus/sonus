@@ -1,3 +1,4 @@
+import '../../../core/database/schema/sonus100_schema.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/database/database_tables.dart';
@@ -14,9 +15,12 @@ class SqliteWrappedHistoryReader implements WrappedHistoryReader {
 
   static const _margin = Duration(seconds: 2);
 
+  /// B7: plays a Chart Administration session removal excludes never count.
+  static final String _counted = Sonus100Schema.countedPlay('id');
+
   @override
   Future<List<WrappedGenrePlay>> genrePlays(AnalyticsTimeWindow window) async {
-    final clauses = <String>[];
+    final clauses = <String>[Sonus100Schema.countedPlay('q.id')];
     final args = <Object?>[];
     if (window.startUtc case final start?) {
       clauses.add('q.qualified_at >= ?');
@@ -26,7 +30,7 @@ class SqliteWrappedHistoryReader implements WrappedHistoryReader {
       clauses.add('q.qualified_at < ?');
       args.add(end.toUtc().add(_margin).toIso8601String());
     }
-    final where = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
+    final where = 'WHERE ${clauses.join(' AND ')}';
     final rows = await _db.rawQuery('''
       SELECT q.qualified_at AS at,
              COALESCE(
@@ -57,12 +61,12 @@ class SqliteWrappedHistoryReader implements WrappedHistoryReader {
     final early = limit.subtract(_margin).toIso8601String();
     final counted = await _db.rawQuery(
       'SELECT COUNT(*) AS n FROM ${DatabaseTables.qualifiedPlays} '
-      'WHERE qualified_at < ?',
+      'WHERE qualified_at < ? AND $_counted',
       [early],
     );
     final near = await _db.rawQuery(
       'SELECT qualified_at AS at FROM ${DatabaseTables.qualifiedPlays} '
-      'WHERE qualified_at >= ? AND qualified_at < ?',
+      'WHERE qualified_at >= ? AND qualified_at < ? AND $_counted',
       [early, limit.add(_margin).toIso8601String()],
     );
     return (counted.single['n']! as int) +
@@ -78,6 +82,7 @@ class SqliteWrappedHistoryReader implements WrappedHistoryReader {
     if (n < 1) return null;
     final rows = await _db.rawQuery(
       'SELECT qualified_at AS at FROM ${DatabaseTables.qualifiedPlays} '
+      'WHERE $_counted '
       'ORDER BY qualified_at, id LIMIT 1 OFFSET ?',
       [n - 1],
     );

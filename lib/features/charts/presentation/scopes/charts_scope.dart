@@ -1,3 +1,4 @@
+import '../../data/repositories/sqlite_chart_correction_store.dart';
 import '../../../library/data/repositories/sqlite_deletion_journal_reader.dart';
 import 'dart:async';
 
@@ -222,11 +223,15 @@ class _ChartsScopeState extends State<ChartsScope> {
       playbackSessions: playbackSessions,
     );
 
+    // App Update 1.5 Expression (B7): Chart Administration's ledger,
+    // applied wherever lifetime totals are read.
+    final corrections = SqliteChartCorrectionStore(database);
     final allTimeCharts = AllTimeChartService(
       qualifiedPlays: qualifiedPlays,
       library: library,
       playbackSessions: playbackSessions,
       releaseEligibility: releaseEligibility,
+      corrections: corrections,
     );
     final deletionJournal = SqliteDeletionJournalReader(
       () async => database.database,
@@ -265,6 +270,7 @@ class _ChartsScopeState extends State<ChartsScope> {
       releaseEligibility: releaseEligibility,
       artistAttribution: attribution,
       momentsCutoff: deletionJournal.momentsCutoff,
+      corrections: corrections,
     );
 
     // App Update 1.5 Expression (B7): each closed week's lifetime Sonus 100
@@ -275,6 +281,7 @@ class _ChartsScopeState extends State<ChartsScope> {
       inputs: allTimeCharts.inputs,
       store: SqliteSonus100HistoryStore(database),
       nowLocal: widget.now,
+      correctedSince: corrections.correctedSince,
     );
 
     final controller = ChartsController(
@@ -368,6 +375,7 @@ class _ChartsScopeState extends State<ChartsScope> {
         viewSize: ChartViewSize.top200,
       ),
       nowLocal: now,
+      corrections: corrections,
     );
 
     // New qualified plays move the all-time chart; imports and edits change

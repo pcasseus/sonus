@@ -386,6 +386,52 @@ void main() {
     expect(await db.query(DatabaseTables.newReleaseDebutPublications), isEmpty);
   });
 
+  // App Update 1.5 Expression (B7, version 50): Chart Administration's
+  // ledger travels with the plays it corrects.
+  test(
+    'an older backup without the correction ledger clears this '
+    "device's corrections; a backup with it restores them verbatim",
+    () async {
+      final db = await target.database;
+      await seedConnectedLibrary(db, key: 'a');
+      final correction = {
+        'id': 'correction-a',
+        'song_id': 'song-a',
+        'kind': 'adjust',
+        'count_delta': -1,
+        'play_count': 0,
+        'reverses_id': null,
+        'previous_total': 1,
+        'resulting_total': 0,
+        'reason': null,
+        'song_title': 'Song A',
+        'artist_name': 'Artist A',
+        'created_at_utc': '2026-12-01T00:00:00.000Z',
+      };
+
+      final full = await verifiedFixtureContents(
+        directory: root,
+        seed: (db) async {
+          await seedConnectedLibrary(db, key: 'a');
+          await db.insert(DatabaseTables.chartCorrections, correction);
+        },
+      );
+      expect(full.backup.payload.tables[DatabaseTables.chartCorrections], [
+        correction,
+      ]);
+
+      await db.insert(DatabaseTables.chartCorrections, {
+        ...correction,
+        'id': 'correction-local',
+      });
+      await apply(withoutOptionalTables(full));
+      expect(await db.query(DatabaseTables.chartCorrections), isEmpty);
+
+      await apply(full);
+      expect(await db.query(DatabaseTables.chartCorrections), [correction]);
+    },
+  );
+
   group('chart provenance (version 46)', () {
     Future<VerifiedBackupContents> backupWithOriginalWeek() =>
         verifiedFixtureContents(

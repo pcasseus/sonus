@@ -888,6 +888,84 @@ void main() {
     );
   });
 
+  test(
+    "App Update 1.5 B7: a deleted song's chart corrections go, and so "
+    'does every recorded Sonus 100 week it appears in; others stay',
+    () async {
+      await seedWorld();
+      Future<void> correction(String id, String songId, {String? reverses}) =>
+          db.insert(DatabaseTables.chartCorrections, {
+            'id': id,
+            'song_id': songId,
+            'kind': reverses == null ? 'adjust' : 'undo',
+            'count_delta': reverses == null ? -1 : 1,
+            'reverses_id': reverses,
+            'previous_total': 2,
+            'resulting_total': 1,
+            'song_title': songId,
+            'artist_name': 'Artist',
+            'created_at_utc': stamp,
+          });
+      await correction('c-echo', 'echo');
+      await correction('u-echo', 'echo', reverses: 'c-echo');
+      await correction('c-other', 'other-song');
+
+      Future<void> week(String start, List<String> songs) async {
+        await db.insert(DatabaseTables.sonus100WeekSnapshots, {
+          'chart_type': 'songs',
+          'week_start_utc': start,
+          'week_end_utc': start.replaceFirst('T00', 'T23'),
+          'recorded_at_utc': stamp,
+          'rules_version': 1,
+          'source_play_count': songs.length,
+          'correction_count': 0,
+          'entry_count': songs.length,
+        });
+        for (final (index, songId) in songs.indexed) {
+          await db.insert(DatabaseTables.sonus100WeekEntries, {
+            'chart_type': 'songs',
+            'week_start_utc': start,
+            'rank': index + 1,
+            'entity_id': songId,
+            'title': songId,
+            'artist_name': 'Artist',
+            'lifetime_streams': 1,
+            'movement': 'newEntry',
+            'peak_rank': index + 1,
+            'weeks_on_chart': 1,
+          });
+        }
+      }
+
+      await week('2026-11-01T00:00:00.000Z', ['other-song']);
+      await week('2026-11-08T00:00:00.000Z', ['other-song', 'echo']);
+
+      await service.delete(
+        await service.preview(const PermanentDeletionTarget.song('echo')),
+      );
+      expect(
+        [
+          for (final r in await db.query(DatabaseTables.chartCorrections))
+            r['id'],
+        ],
+        ['c-other'],
+      );
+      expect(
+        [
+          for (final r in await db.query(DatabaseTables.sonus100WeekSnapshots))
+            r['week_start_utc'],
+        ],
+        ['2026-11-01T00:00:00.000Z'],
+      );
+      expect(
+        await count(DatabaseTables.sonus100WeekEntries, 'week_start_utc = ?', [
+          '2026-11-08T00:00:00.000Z',
+        ]),
+        0,
+      );
+    },
+  );
+
   test('deleting the same thing twice changes nothing more', () async {
     await seedWorld();
     final preview = await service.preview(

@@ -1,0 +1,492 @@
+import 'package:sqflite/sqflite.dart';
+
+import '../../../../core/database/app_database.dart';
+import '../../../../core/database/database_tables.dart';
+import '../../../../core/database/schema/sonus100_schema.dart';
+import '../../../library/data/repositories/merge_history_remap.dart';
+import '../../domain/models/chart_correction.dart';
+import '../../domain/models/chart_correction_request.dart';
+import '../../domain/services/lifetime_total.dart';
+
+/// The Chart Administration ledger (App Update 1.5 Expression, B7).
+///
+/// Append-only: listening events are never changed or deleted, and a
+/// ledger row is never updated (an UPDATE trigger refuses it). Totals
+/// apply the ledger when they are read:
+/// - an adjustment or reset in force changes the lifetime total at the
+///   instant it was made;
+/// - a session removal in force excludes its plays wherever streams are
+///   counted ([Sonus100Schema.countedPlay]);
+/// - an undo ends the correction it reverses (at most once).
+///
+/// Every request is validated and written in one transaction; a repeated
+/// request id is answered with the correction it already made.
+class SqliteChartCorrectionStore implements ChartCorrectionReader {
+  SqliteChartCorrectionStore(this._database, {DateTime Function()? nowUtc})
+    : _nowUtc = nowUtc ?? (() => DateTime.now().toUtc());
+
+  final AppDatabase _database;
+  final DateTime Function() _nowUtc;
+
+  static const _corrections = DatabaseTables.chartCorrections;
+  static const _correctionPlays = DatabaseTables.chartCorrectionPlays;
+  static const _plays = DatabaseTables.qualifiedPlays;
+
+  @override
+  Future<List<ChartCountCorrection>> countCorrections() async =>
+      _countCorrections(await _database.database);
+
+  /// The song's lifetime total, as the Sonus 100 counts it.
+  Future<int> effectiveTotal(String songId) async =>
+      _total(await _database.database, songId);
+
+  /// Every one of the song's qualified plays, newest first, with whether
+  /// it still counts.
+  Future<List<ChartCorrectionPlay>> songPlays(String songId) async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT id, playback_session_id, qualified_at, '
+      'CASE WHEN ${Sonus100Schema.excludedPlay('id')} THEN 0 ELSE 1 END '
+      'AS counted '
+      'FROM $_plays WHERE song_id = ? '
+      'ORDER BY qualified_at DESC, id DESC',
+      [songId],
+    );
+    return [
+      for (final row in rows)
+        ChartCorrectionPlay(
+          playId: row['id']! as String,
+          playbackSessionId: row['playback_session_id']! as String,
+          qualifiedAtUtc: DateTime.parse(
+            row['qualified_at']! as String,
+          ).toUtc(),
+          counted: row['counted'] == 1,
+        ),
+    ];
+  }
+
+  /// The ledger, newest first; only [songId]'s entries when given.
+  Future<List<ChartCorrection>> history({String? songId}) async {
+    final db = await _database.database;
+    final all = await db.rawQuery(
+      'SELECT c.*, u.id AS reversed_by_id FROM $_corrections c '
+      'LEFT JOIN $_corrections u ON u.reverses_id = c.id '
+      'ORDER BY c.created_at_utc DESC, c.id DESC',
+    );
+    final current = songId == null
+        ? const <String, String>{}
+        : await _currentSongIds(db, {
+            for (final row in all) row['song_id']! as String,
+          });
+    final rows = [
+      for (final row in all)
+        if (songId == null || current[row['song_id']] == songId) row,
+    ];
+    final plays = <String, List<String>>{};
+    for (final row in await db.rawQuery(
+      'SELECT correction_id, play_id FROM $_correctionPlays '
+      'ORDER BY qualified_at, play_id',
+    )) {
+      plays
+          .putIfAbsent(row['correction_id']! as String, () => [])
+          .add(row['play_id']! as String);
+    }
+    return [for (final row in rows) _correctionOf(row, plays)];
+  }
+
+  /// What [request] would do now. Throws [ChartCorrectionRejected] when it
+  /// cannot be made.
+  Future<ChartCorrectionPreview> preview(ChartCorrectionRequest request) async {
+    final plan = await _plan(await _database.database, request, _nowUtc());
+    return plan.preview;
+  }
+
+  /// Makes [request] in one transaction. Throws [ChartCorrectionRejected]
+  /// when it cannot be made; nothing is written then.
+  Future<ChartCorrectionOutcome> apply(ChartCorrectionRequest request) {
+    return _database.transaction((txn) async {
+      final existing = await _byId(txn, request.id);
+      if (existing != null) {
+        if (existing.kind != request.kind) {
+          throw const ChartCorrectionRejected(ChartCorrectionProblem.idInUse);
+        }
+        return ChartCorrectionOutcome(correction: existing, alreadyMade: true);
+      }
+      final now = _nowUtc();
+      final plan = await _plan(txn, request, now);
+      await txn.insert(_corrections, {
+        'id': request.id,
+        'song_id': plan.preview.songId,
+        'kind': request.kind.wireName,
+        'count_delta': plan.countDelta,
+        'play_count': plan.preview.playCount,
+        'reverses_id': plan.reversesId,
+        'previous_total': plan.preview.previousTotal,
+        'resulting_total': plan.preview.resultingTotal,
+        'reason': _reason(request.reason),
+        'song_title': plan.songTitle,
+        'artist_name': plan.artistName,
+        'created_at_utc': now.toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.abort);
+      for (final (playId, at) in plan.removedPlays) {
+        await txn.insert(_correctionPlays, {
+          'correction_id': request.id,
+          'play_id': playId,
+          'song_id': plan.preview.songId,
+          'qualified_at': at,
+        }, conflictAlgorithm: ConflictAlgorithm.abort);
+      }
+      return ChartCorrectionOutcome(
+        correction: (await _byId(txn, request.id))!,
+        alreadyMade: false,
+      );
+    });
+  }
+
+  /// Whether a correction made after [recordedAtUtc] changed listening
+  /// before [weekEndUtc]: a session removal (or its undo) of a play heard
+  /// before the close, or the undo of an adjustment or reset made before
+  /// it. A recorded week stays as recorded; this only says so.
+  Future<bool> correctedSince({
+    required DateTime weekEndUtc,
+    required DateTime recordedAtUtc,
+  }) async {
+    final db = await _database.database;
+    final end = weekEndUtc.toUtc().toIso8601String();
+    final rows = await db.rawQuery(
+      'SELECT 1 FROM $_corrections c '
+      'LEFT JOIN $_corrections t ON t.id = c.reverses_id '
+      'WHERE c.created_at_utc > ? AND ('
+      "(c.kind = 'removeSessions' AND EXISTS (SELECT 1 FROM $_correctionPlays p "
+      'WHERE p.correction_id = c.id AND p.qualified_at < ?)) OR '
+      "(c.kind = 'undo' AND t.kind = 'removeSessions' AND EXISTS "
+      '(SELECT 1 FROM $_correctionPlays p WHERE p.correction_id = t.id '
+      'AND p.qualified_at < ?)) OR '
+      "(c.kind = 'undo' AND t.kind IN ('adjust', 'reset') "
+      'AND t.created_at_utc < ?)'
+      ') LIMIT 1',
+      [recordedAtUtc.toUtc().toIso8601String(), end, end, end],
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<_Plan> _plan(
+    DatabaseExecutor db,
+    ChartCorrectionRequest request,
+    DateTime now,
+  ) async {
+    switch (request) {
+      case AdjustStreamsRequest(:final song, :final amount):
+        final total = await _total(db, song.songId);
+        if (amount < 1) {
+          throw const ChartCorrectionRejected(
+            ChartCorrectionProblem.amountTooSmall,
+          );
+        }
+        if (amount > total) {
+          throw const ChartCorrectionRejected(
+            ChartCorrectionProblem.amountAboveTotal,
+          );
+        }
+        return _countPlan(
+          db,
+          song,
+          kind: request.kind,
+          delta: -amount,
+          now: now,
+        );
+      case ResetSongRequest(:final song):
+        final total = await _total(db, song.songId);
+        if (total == 0) {
+          throw const ChartCorrectionRejected(
+            ChartCorrectionProblem.nothingToReset,
+          );
+        }
+        return _countPlan(
+          db,
+          song,
+          kind: request.kind,
+          delta: -total,
+          now: now,
+        );
+      case RemoveSessionsRequest(:final song, :final playIds):
+        if (playIds.isEmpty) {
+          throw const ChartCorrectionRejected(
+            ChartCorrectionProblem.noSessionsChosen,
+          );
+        }
+        final plays = await _songPlays(db, song.songId);
+        final chosen = <(String, String)>[];
+        for (final id in playIds) {
+          final play = plays[id];
+          if (play == null || !play.counted) {
+            throw const ChartCorrectionRejected(
+              ChartCorrectionProblem.sessionNotCounted,
+            );
+          }
+          chosen.add((id, play.at));
+        }
+        chosen.sort((a, b) => a.$2.compareTo(b.$2));
+        final corrections = await _countCorrections(db, songId: song.songId);
+        final before = _totalOf(plays.values, corrections);
+        final after = _totalOf(
+          plays.values.where((p) => !playIds.contains(p.id)),
+          corrections,
+        );
+        return _Plan(
+          preview: ChartCorrectionPreview(
+            songId: song.songId,
+            kind: request.kind,
+            previousTotal: before,
+            resultingTotal: after,
+            playCount: chosen.length,
+          ),
+          countDelta: 0,
+          songTitle: song.title,
+          artistName: song.artistName,
+          removedPlays: chosen,
+        );
+      case UndoCorrectionRequest(:final correctionId):
+        final target = await _byId(db, correctionId);
+        if (target == null) {
+          throw const ChartCorrectionRejected(
+            ChartCorrectionProblem.correctionNotFound,
+          );
+        }
+        if (target.isUndo) {
+          throw const ChartCorrectionRejected(
+            ChartCorrectionProblem.cannotUndoUndo,
+          );
+        }
+        if (target.isUndone) {
+          throw const ChartCorrectionRejected(
+            ChartCorrectionProblem.alreadyUndone,
+          );
+        }
+        final songId = target.songId;
+        final plays = await _songPlays(db, songId, endingRemoval: target.id);
+        final corrections = await _countCorrections(db, songId: songId);
+        final current = await _total(db, songId);
+        final after = _totalOf(
+          plays.values,
+          corrections.where((c) => c.id != target.id),
+        );
+        return _Plan(
+          preview: ChartCorrectionPreview(
+            songId: songId,
+            kind: request.kind,
+            previousTotal: current,
+            resultingTotal: after,
+            playCount: target.playCount,
+          ),
+          countDelta: after - current,
+          songTitle: target.songTitle,
+          artistName: target.artistName,
+          reversesId: target.id,
+        );
+    }
+  }
+
+  Future<_Plan> _countPlan(
+    DatabaseExecutor db,
+    ChartCorrectionSong song, {
+    required ChartCorrectionKind kind,
+    required int delta,
+    required DateTime now,
+  }) async {
+    final plays = await _songPlays(db, song.songId);
+    final corrections = await _countCorrections(db, songId: song.songId);
+    final before = _totalOf(plays.values, corrections);
+    final after = _totalOf(plays.values, [
+      ...corrections,
+      ChartCountCorrection(
+        id: '',
+        songId: song.songId,
+        atUtc: now,
+        countDelta: delta,
+      ),
+    ]);
+    return _Plan(
+      preview: ChartCorrectionPreview(
+        songId: song.songId,
+        kind: kind,
+        previousTotal: before,
+        resultingTotal: after,
+      ),
+      countDelta: delta,
+      songTitle: song.title,
+      artistName: song.artistName,
+    );
+  }
+
+  Future<int> _total(DatabaseExecutor db, String songId) async => _totalOf(
+    (await _songPlays(db, songId)).values,
+    await _countCorrections(db, songId: songId),
+  );
+
+  static int _totalOf(
+    Iterable<_Play> plays,
+    Iterable<ChartCountCorrection> corrections,
+  ) => LifetimeTotal.of(
+    plays: [
+      for (final play in plays)
+        if (play.counted) DateTime.parse(play.at),
+    ],
+    corrections: corrections,
+  );
+
+  /// The song's plays by id. With [endingRemoval], as if that removal were
+  /// undone.
+  static Future<Map<String, _Play>> _songPlays(
+    DatabaseExecutor db,
+    String songId, {
+    String? endingRemoval,
+  }) async {
+    final rows = await db.rawQuery(
+      'SELECT q.id, q.qualified_at, EXISTS ('
+      'SELECT 1 FROM $_correctionPlays cp '
+      'WHERE cp.play_id = q.id AND cp.correction_id <> ? '
+      'AND NOT EXISTS (SELECT 1 FROM $_corrections u '
+      'WHERE u.reverses_id = cp.correction_id)) AS excluded '
+      'FROM $_plays q WHERE q.song_id = ?',
+      [endingRemoval ?? '', songId],
+    );
+    return {
+      for (final row in rows)
+        row['id']! as String: _Play(
+          row['id']! as String,
+          row['qualified_at']! as String,
+          counted: row['excluded'] != 1,
+        ),
+    };
+  }
+
+  /// The adjustments and resets in force, oldest first, each on the song
+  /// it now belongs to: a correction of a duplicate later merged into
+  /// another song follows its plays to the song that stayed (the ledger
+  /// itself is never rewritten).
+  static Future<List<ChartCountCorrection>> _countCorrections(
+    DatabaseExecutor db, {
+    String? songId,
+  }) async {
+    final rows = await db.rawQuery(
+      'SELECT c.id, c.song_id, c.created_at_utc, c.count_delta '
+      'FROM $_corrections c '
+      "WHERE c.kind IN ('adjust', 'reset') "
+      'AND NOT EXISTS (SELECT 1 FROM $_corrections u '
+      'WHERE u.reverses_id = c.id) '
+      'ORDER BY c.created_at_utc, c.id',
+    );
+    if (rows.isEmpty) return const [];
+    final current = await _currentSongIds(db, {
+      for (final row in rows) row['song_id']! as String,
+    });
+    return [
+      for (final row in rows)
+        if (current[row['song_id']]! case final resolved
+            when songId == null || resolved == songId)
+          ChartCountCorrection(
+            id: row['id']! as String,
+            songId: resolved,
+            atUtc: DateTime.parse(row['created_at_utc']! as String).toUtc(),
+            countDelta: row['count_delta']! as int,
+          ),
+    ];
+  }
+
+  /// Each of [songIds] followed through every song merge.
+  static Future<Map<String, String>> _currentSongIds(
+    DatabaseExecutor db,
+    Set<String> songIds,
+  ) async {
+    final remap = await MergeHistoryRemap.load(db);
+    return {for (final id in songIds) id: _resolve(remap, id)};
+  }
+
+  static String _resolve(MergeHistoryRemap remap, String songId) {
+    if (remap.isEmpty) return songId;
+    try {
+      return remap.chains.resolve('songs', songId);
+    } on MergeChainException {
+      return songId;
+    }
+  }
+
+  static Future<ChartCorrection?> _byId(DatabaseExecutor db, String id) async {
+    final rows = await db.rawQuery(
+      'SELECT c.*, u.id AS reversed_by_id FROM $_corrections c '
+      'LEFT JOIN $_corrections u ON u.reverses_id = c.id WHERE c.id = ?',
+      [id],
+    );
+    if (rows.isEmpty) return null;
+    final plays = {
+      id: [
+        for (final row in await db.query(
+          _correctionPlays,
+          columns: ['play_id'],
+          where: 'correction_id = ?',
+          whereArgs: [id],
+          orderBy: 'qualified_at, play_id',
+        ))
+          row['play_id']! as String,
+      ],
+    };
+    return _correctionOf(rows.single, plays);
+  }
+
+  static ChartCorrection _correctionOf(
+    Map<String, Object?> row,
+    Map<String, List<String>> plays,
+  ) {
+    final id = row['id']! as String;
+    return ChartCorrection(
+      id: id,
+      songId: row['song_id']! as String,
+      kind: ChartCorrectionKind.fromWire(row['kind']! as String),
+      countDelta: row['count_delta']! as int,
+      playCount: row['play_count']! as int,
+      previousTotal: row['previous_total']! as int,
+      resultingTotal: row['resulting_total']! as int,
+      songTitle: row['song_title']! as String,
+      artistName: row['artist_name']! as String,
+      createdAtUtc: DateTime.parse(row['created_at_utc']! as String).toUtc(),
+      reversesId: row['reverses_id'] as String?,
+      reason: row['reason'] as String?,
+      reversedById: row['reversed_by_id'] as String?,
+      playIds: List.unmodifiable(plays[id] ?? const <String>[]),
+    );
+  }
+
+  static String? _reason(String? reason) {
+    final trimmed = reason?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+}
+
+class _Play {
+  const _Play(this.id, this.at, {required this.counted});
+
+  final String id;
+  final String at;
+  final bool counted;
+}
+
+class _Plan {
+  const _Plan({
+    required this.preview,
+    required this.countDelta,
+    required this.songTitle,
+    required this.artistName,
+    this.reversesId,
+    this.removedPlays = const [],
+  });
+
+  final ChartCorrectionPreview preview;
+  final int countDelta;
+  final String songTitle;
+  final String artistName;
+  final String? reversesId;
+
+  /// (play id, qualified_at) of a removal's plays.
+  final List<(String, String)> removedPlays;
+}

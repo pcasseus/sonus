@@ -9,6 +9,7 @@ import '../../../../core/identity/entity_id.dart';
 import '../../../sync/data/daos/local_sync_dao.dart';
 import '../../../sync/data/repositories/sqlite_local_sync_repository.dart';
 import '../../../sync/domain/models/sync_data_contract.dart';
+import '../../data/repositories/merge_history_remap.dart';
 import '../../data/repositories/sqlite_library_deletion_ledger.dart';
 import '../../data/repositories/sqlite_permanent_deletion_impact_repository.dart';
 import '../../domain/deletion/permanent_deletion_impact.dart';
@@ -113,6 +114,64 @@ class PermanentDeletionService {
 
   /// Deletes exactly what [confirmed] showed. Throws [StaleDeletionPreview]
   /// or [DeletionBlocked] with nothing changed.
+  static Future<void> _deleteSonus100History(
+    DatabaseExecutor txn,
+    PermanentDeletionImpact impact,
+  ) async {
+    if (impact.songIds.isNotEmpty) {
+      final remap = await MergeHistoryRemap.load(txn);
+      final songIds = impact.songIds.toSet();
+      for (final row in await txn.rawQuery(
+        'SELECT DISTINCT song_id FROM ${DatabaseTables.chartCorrections}',
+      )) {
+        final songId = row['song_id']! as String;
+        if (!remap.chains.chainHitsAny('songs', songId, songIds)) continue;
+        // Undo entries first: they name what they reverse.
+        await txn.delete(
+          DatabaseTables.chartCorrections,
+          where: "song_id = ? AND kind = 'undo'",
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          DatabaseTables.chartCorrectionPlays,
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          DatabaseTables.chartCorrections,
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+      }
+    }
+    for (final (chartType, ids) in [
+      ('songs', impact.songIds),
+      ('albums', impact.albumIds),
+    ]) {
+      for (final id in ids) {
+        final weeks = await txn.query(
+          DatabaseTables.sonus100WeekEntries,
+          columns: ['week_start_utc'],
+          where: 'chart_type = ? AND entity_id = ?',
+          whereArgs: [chartType, id],
+        );
+        for (final week in weeks) {
+          final args = [chartType, week['week_start_utc']];
+          await txn.delete(
+            DatabaseTables.sonus100WeekEntries,
+            where: 'chart_type = ? AND week_start_utc = ?',
+            whereArgs: args,
+          );
+          await txn.delete(
+            DatabaseTables.sonus100WeekSnapshots,
+            where: 'chart_type = ? AND week_start_utc = ?',
+            whereArgs: args,
+          );
+        }
+      }
+    }
+  }
+
   Future<PermanentDeletionImpact> delete(
     PermanentDeletionImpact confirmed, {
     PermanentDeletionOptions options = const PermanentDeletionOptions(),
@@ -241,6 +300,13 @@ class PermanentDeletionService {
         whereArgs: [songId],
       );
     }
+
+    // App Update 1.5 Expression (B7): Chart Administration corrections of a
+    // deleted song (or of a duplicate merged into it) go with it, and so
+    // does every recorded Sonus 100 week it appears in: those weeks are
+    // then shown as reconstructed from the remaining listening, never as
+    // recorded. Weeks without the song are kept as recorded.
+    await _deleteSonus100History(txn, impact);
 
     // App Update 1.4: Sonus Cover Archive issues of a deleted artist, or
     // citing a deleted song, go in this same step. The week is not decided

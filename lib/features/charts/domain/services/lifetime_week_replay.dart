@@ -74,10 +74,7 @@ class LifetimeWeekReplay {
     Set<String>? eligibleEntityIds,
   }) {
     final ordered = events.toList(growable: false)
-      ..sort((a, b) {
-        final byTime = a.qualifiedAt.toUtc().compareTo(b.qualifiedAt.toUtc());
-        return byTime != 0 ? byTime : a.entityId.compareTo(b.entityId);
-      });
+      ..sort(ChartRankingEvent.chronological);
     ChartRankingEvent? firstPlay;
     for (final event in ordered) {
       if (!event.isCorrection) {

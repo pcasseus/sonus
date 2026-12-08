@@ -1,3 +1,4 @@
+import '../../../../core/database/schema/sonus100_schema.dart';
 import 'dart:math' as math;
 
 import '../../../../core/database/app_database.dart';
@@ -46,6 +47,7 @@ class SqliteNewReleaseEvidenceReader {
         'SELECT song_id, MIN(qualified_at) AS first_at '
         'FROM ${DatabaseTables.qualifiedPlays} '
         'WHERE song_id IN (${List.filled(part.length, '?').join(', ')}) '
+        'AND ${Sonus100Schema.countedPlay('id')} '
         'GROUP BY song_id',
         part,
       );

@@ -1,5 +1,6 @@
 // ignore_for_file: prefer_initializing_formals
 
+import '../../domain/models/chart_correction.dart';
 import 'dart:developer' as developer;
 
 import '../../../../core/database/library_mutation_coordinator.dart';
@@ -59,7 +60,9 @@ class AllTimeMomentService {
     ReleaseChartEligibility? releaseEligibility,
     ListeningArtistAttribution? artistAttribution,
     Future<DateTime?> Function()? momentsCutoff,
-  }) : _qualifiedPlays = qualifiedPlays,
+    ChartCorrectionReader? corrections,
+  }) : _corrections = corrections,
+       _qualifiedPlays = qualifiedPlays,
        _library = library,
        _moments = moments,
        _playbackSessions = playbackSessions,
@@ -75,6 +78,11 @@ class AllTimeMomentService {
   /// App Update 1.2 (D5): no play before the latest permanent deletion (or
   /// a merge that moved plays) may create a story.
   final Future<DateTime?> Function()? _momentsCutoff;
+
+  /// Chart Administration's adjustments and resets (B7): the song
+  /// standings stories are told from are the Sonus 100's. A correction
+  /// itself tells no story.
+  final ChartCorrectionReader? _corrections;
 
   final QualifiedPlayRepository _qualifiedPlays;
   final LibraryQueryRepository _library;
@@ -137,6 +145,7 @@ class AllTimeMomentService {
   }) async {
     final generation = _restoreGeneration?.call();
     final plays = await _qualifiedPlays.getAll();
+    final corrections = await _corrections?.countCorrections() ?? const [];
     final attributor = await ArtistAttributor.of(_artistAttribution);
     final (:entities, :blockedSongIds) = await _entities(attributor);
     final singles = await excludedReleaseIds(_releaseEligibility);
@@ -147,6 +156,7 @@ class AllTimeMomentService {
       ...await _eventsFor(
         ChartType.songs,
         plays: plays,
+        corrections: corrections,
         entities: entities[ChartType.songs]!,
         blockedIds: blockedSongIds,
         rules: rules,
@@ -212,6 +222,7 @@ class AllTimeMomentService {
   Future<List<ChartMomentEvent>> _eventsFor(
     ChartType chartType, {
     required List<QualifiedPlay> plays,
+    List<ChartCountCorrection> corrections = const [],
     required Map<String, ChartEntitySnapshot> entities,
     required Set<String> blockedIds,
     required ChartMomentRules rules,
@@ -226,6 +237,13 @@ class AllTimeMomentService {
             entityId: _entityIdOf(play, chartType),
             qualifiedAt: play.qualifiedAt,
             sourceEventId: play.id,
+          ),
+        for (final correction in corrections)
+          ChartRankingEvent.correction(
+            entityId: correction.songId,
+            at: correction.atUtc,
+            countDelta: correction.countDelta,
+            correctionId: correction.id,
           ),
       ],
       referenceLocal: referenceLocal,

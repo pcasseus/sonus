@@ -1,11 +1,13 @@
 // App Update 1.5 Expression (B7): the lifetime Sonus 100 at each week's
 // close, and lifetime ranking with chart corrections.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_correction.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_movement.dart';
 import 'package:sonus_next/features/charts/domain/services/all_time_chart_ranking_engine.dart';
 import 'package:sonus_next/features/charts/domain/services/all_time_history_replay.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_ranking_engine.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_week_resolver.dart';
+import 'package:sonus_next/features/charts/domain/services/lifetime_total.dart';
 import 'package:sonus_next/features/charts/domain/services/lifetime_week_replay.dart';
 
 // Chart weeks start on Sunday, local time. 2026-11-01 is a Sunday.
@@ -258,6 +260,86 @@ void main() {
         isEmpty,
       );
     });
+  });
+
+  group('lifetime totals', () {
+    ChartCountCorrection change(DateTime at, int delta) => ChartCountCorrection(
+      id: 'c$at',
+      songId: 'a',
+      atUtc: at.toUtc(),
+      countDelta: delta,
+    );
+
+    test('plays, then corrections in time order, never below zero', () {
+      final plays = [day(2), day(3), day(4)];
+      expect(LifetimeTotal.of(plays: plays), 3);
+      expect(
+        LifetimeTotal.of(plays: plays, corrections: [change(day(5), -2)]),
+        1,
+      );
+      // A reset brought to zero, then two new plays.
+      expect(
+        LifetimeTotal.of(
+          plays: [...plays, day(9), day(10)],
+          corrections: [change(day(5), -3)],
+        ),
+        2,
+      );
+      // An adjustment larger than the plays before it stops at zero.
+      expect(
+        LifetimeTotal.of(
+          plays: [day(2), day(9)],
+          corrections: [change(day(5), -4)],
+        ),
+        1,
+      );
+      // At the very same instant the play comes first.
+      expect(
+        LifetimeTotal.of(plays: [day(5)], corrections: [change(day(5), -1)]),
+        0,
+      );
+    });
+
+    test('agree with the lifetime ranking engine', () {
+      final events = [
+        ...plays('a', day(2), 4),
+        correction('a', day(5), -3),
+        ...plays('a', day(9), 2),
+      ];
+      final ranked = const AllTimeChartRankingEngine().rank(
+        events: events,
+        comparisonStartUtc: DateTime(2026, 11, 15).toUtc(),
+      );
+      expect(
+        LifetimeTotal.of(
+          plays: [
+            for (final e in events)
+              if (!e.isCorrection) e.qualifiedAt,
+          ],
+          corrections: [change(day(5), -3)],
+        ),
+        ranked.single.lifetimeStreamCount,
+      );
+    });
+  });
+
+  test('a stream milestone is told once, even when a correction brings the '
+      'total back below it', () {
+    final result = const AllTimeHistoryReplay().run(
+      events: [
+        ...plays('a', day(2), 2),
+        correction('a', day(3), -2),
+        ...plays('a', day(4), 3),
+      ],
+      referenceLocal: DateTime(2026, 11, 22),
+      streamMilestones: const [2],
+    );
+    expect(
+      result.achievements.where(
+        (a) => a.type == AllTimeAchievementType.streamMilestone,
+      ),
+      hasLength(1),
+    );
   });
 
   test('ChartWeekResolver closes weeks at Sunday 00:00 local', () {

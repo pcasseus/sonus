@@ -900,7 +900,9 @@ class _ListeningSectionState extends State<_ListeningSection> {
               key: const ValueKey<String>('song-stats-streams'),
               label: 'Streams',
               value: PulseFormat.grouped(listening.streams),
-              caption: 'Qualified plays, all time',
+              caption: listening.corrected
+                  ? 'Qualified plays, all time, with chart corrections'
+                  : 'Qualified plays, all time',
               featured: true,
             ),
             _Tile(

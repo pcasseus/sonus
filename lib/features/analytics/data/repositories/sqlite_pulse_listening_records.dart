@@ -1,3 +1,4 @@
+import '../../../../core/database/schema/sonus100_schema.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/database_tables.dart';
@@ -72,6 +73,8 @@ class SqlitePulseListeningRecords implements PulseListeningRecords {
       window,
       lowerColumn: 'qualified_at',
       upperColumn: 'qualified_at',
+      // B7: plays a session removal excludes never count.
+      extra: Sonus100Schema.countedPlay('id'),
     );
     final rows = await _db.rawQuery('''
       SELECT qualified_at AS at, song_id, artist_id, album_id

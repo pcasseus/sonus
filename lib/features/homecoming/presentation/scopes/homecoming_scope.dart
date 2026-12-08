@@ -9,6 +9,7 @@ import '../../../analytics/domain/repositories/playback_listening_segment_reposi
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
 import '../../../analytics/presentation/scopes/listening_artist_attribution_lookup.dart';
+import '../../../charts/data/repositories/sqlite_chart_correction_store.dart';
 import '../../../charts/domain/models/chart_type.dart';
 import '../../../charts/application/services/sonus100_history_service.dart';
 import '../../../charts/data/repositories/sqlite_sonus100_history_store.dart';
@@ -201,6 +202,7 @@ class _HomecomingScopeState extends State<HomecomingScope> {
             library: library,
             playbackSessions: playbackSessions,
             releaseEligibility: LibraryReleaseChartEligibility(organization),
+            corrections: SqliteChartCorrectionStore(database),
           ),
         ),
       ),
@@ -225,6 +227,7 @@ class _HomecomingScopeState extends State<HomecomingScope> {
             library: library,
             playbackSessions: playbackSessions,
             releaseEligibility: LibraryReleaseChartEligibility(organization),
+            corrections: SqliteChartCorrectionStore(database),
           ).inputs,
           store: SqliteSonus100HistoryStore(database),
           nowLocal: widget.now,

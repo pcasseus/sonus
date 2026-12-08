@@ -367,10 +367,7 @@ class AllTimeHistoryReplay {
     var observedDays = 0;
     String? leaderYesterday;
     final ordered = events.toList(growable: false)
-      ..sort((a, b) {
-        final byTime = a.qualifiedAt.toUtc().compareTo(b.qualifiedAt.toUtc());
-        return byTime != 0 ? byTime : a.entityId.compareTo(b.entityId);
-      });
+      ..sort(ChartRankingEvent.chronological);
 
     final states = <String, _State>{};
     final top = <_State>[];
@@ -745,7 +742,11 @@ class AllTimeHistoryReplay {
               : state.bestRank;
       }
 
-      if (collecting && milestones.contains(state.count)) {
+      // B7: a total brought back up after a correction reaches a milestone
+      // only when it passes its highest total yet: never a milestone twice.
+      final newHighest = state.count > state.highestCount;
+      if (newHighest) state.highestCount = state.count;
+      if (collecting && newHighest && milestones.contains(state.count)) {
         achievements.add(
           extra(AllTimeAchievementType.streamMilestone, state.count),
         );
@@ -979,6 +980,9 @@ class _State {
 
   final String entityId;
   int count = 0;
+
+  /// The highest [count] yet (B7: a correction can lower a count).
+  int highestCount = 0;
   DateTime? reachedAt;
   bool inTop = false;
   bool everInTop = false;

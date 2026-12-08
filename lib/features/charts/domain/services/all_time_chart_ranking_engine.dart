@@ -159,15 +159,8 @@ class AllTimeChartRankingEngine {
     return ChartMovement.same;
   }
 
-  static int _compareEvents(ChartRankingEvent a, ChartRankingEvent b) {
-    final timeComparison = a.qualifiedAt.toUtc().compareTo(
-      b.qualifiedAt.toUtc(),
-    );
-    if (timeComparison != 0) {
-      return timeComparison;
-    }
-    return a.entityId.compareTo(b.entityId);
-  }
+  static int _compareEvents(ChartRankingEvent a, ChartRankingEvent b) =>
+      ChartRankingEvent.chronological(a, b);
 
   static int _compareStates(_LifetimeState a, _LifetimeState b) {
     final countComparison = b.count.compareTo(a.count);

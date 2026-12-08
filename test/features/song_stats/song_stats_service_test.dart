@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:sonus_next/core/database/schema/sonus100_schema.dart';
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/database/database_tables.dart';
 import 'package:sonus_next/core/database/schema/analytics_schema.dart';
@@ -506,7 +507,11 @@ void main() {
         inMemoryDatabasePath,
         options: OpenDatabaseOptions(
           version: 1,
-          onCreate: (db, _) => AnalyticsSchema.create(db),
+          onCreate: (db, _) async {
+            await AnalyticsSchema.create(db);
+            // B7: stream counts leave out plays a correction excludes.
+            await Sonus100Schema.create(db);
+          },
         ),
       );
       addTearDown(db.close);
