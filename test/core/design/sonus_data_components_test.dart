@@ -186,7 +186,15 @@ void main() {
             )
             .first,
       );
-      expect((box.decoration as BoxDecoration).color, colors.raisedSurface);
+      // A plain box for a non-expressive theme, the theme's surface
+      // treatment otherwise (B3 S6: the default is matte); same colour.
+      final decoration = box.decoration;
+      final color = switch (decoration) {
+        BoxDecoration(:final color) => color,
+        ShapeDecoration(:final color) => color,
+        _ => null,
+      };
+      expect(color, colors.raisedSurface);
     });
 
     testWidgets('fits a narrow column at 2x text in every theme', (

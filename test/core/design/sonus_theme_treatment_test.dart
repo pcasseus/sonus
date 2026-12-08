@@ -8,6 +8,8 @@ import 'package:sonus_next/core/design/sonus_theme_treatment.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/core/design/sonus_type_roles.dart';
 
+import 'support/pre_s6_historical_themes.dart';
+
 SonusThemeTreatment _treatment(SonusAppearanceSpec spec) =>
     SonusThemeFactory.build(spec).extension<SonusThemeTreatment>()!;
 
@@ -35,7 +37,10 @@ void main() {
         theme: const SonusTypeRoles(display: 'Fraunces'),
         user: const SonusTypeRoles(editorial: 'Fraunces'),
       );
-      expect(r, const SonusTypeRoles(display: 'Fraunces', editorial: 'Fraunces'));
+      expect(
+        r,
+        const SonusTypeRoles(display: 'Fraunces', editorial: 'Fraunces'),
+      );
     });
 
     test('a family this build cannot draw is skipped, not applied', () {
@@ -54,7 +59,10 @@ void main() {
       for (final (bold, hc) in [(true, false), (false, true)]) {
         final r = SonusTypeRoleResolver.resolve(
           theme: const SonusTypeRoles(),
-          user: const SonusTypeRoles(interface: 'Fraunces', display: 'Fraunces'),
+          user: const SonusTypeRoles(
+            interface: 'Fraunces',
+            display: 'Fraunces',
+          ),
           boldText: bold,
           highContrast: hc,
         );
@@ -66,8 +74,10 @@ void main() {
     test('roles round-trip through storage keys', () {
       const roles = SonusTypeRoles(display: 'Fraunces', accent: 'X');
       expect(roles.toJson(), {'display': 'Fraunces', 'accent': 'X'});
-      expect(roles.withRole(SonusTypeRole.accent, null),
-          const SonusTypeRoles(display: 'Fraunces'));
+      expect(
+        roles.withRole(SonusTypeRole.accent, null),
+        const SonusTypeRoles(display: 'Fraunces'),
+      );
       for (final role in SonusTypeRole.values) {
         expect(SonusTypeRole.fromStorageKey(role.storageKey), role);
       }
@@ -83,10 +93,17 @@ void main() {
       }
     });
 
-    test('historical themes have no lighting, atmosphere, roles or motion',
-        () {
-      final t = _treatment(const SonusAppearanceSpec(
-          themeId: SonusThemeId.concreteSpray, decorativeMotion: true));
+    test('a definition without new token groups gets no lighting, '
+        'atmosphere, roles or motion', () {
+      // The historical themes before B3 S6 (frozen definition).
+      const spec = SonusAppearanceSpec(
+        themeId: SonusThemeId.concreteSpray,
+        decorativeMotion: true,
+      );
+      final t = SonusThemeFactory.buildDefinition(
+        preS6HistoricalDefinitions[SonusThemeId.concreteSpray]!,
+        spec,
+      ).extension<SonusThemeTreatment>()!;
       expect(t.lighting, SonusLighting.none);
       expect(t.atmosphere, isNull);
       expect(t.typeRoles.isEmpty, isTrue);
@@ -94,49 +111,80 @@ void main() {
       expect(t.texture, SonusTextureKind.grain);
     });
 
+    test('modernized Concrete & Spray: matte, grain, its own faces, no '
+        'motion to offer (B3 S6)', () {
+      final t = _treatment(const SonusAppearanceSpec(decorativeMotion: true));
+      expect(t.expressive, isTrue);
+      expect(t.surface, SonusSurfaceTreatment.matte);
+      expect(t.texture, SonusTextureKind.grain);
+      expect(t.lighting, SonusLighting.none);
+      expect(t.typeRoles.display, 'Permanent Marker');
+      expect(t.typeRoles.editorial, 'Archivo');
+      expect(t.decorativeMotion, SonusDecorativeMotion.none);
+    });
+
     test('Sonus Signal sets Display and Editorial in Fraunces and leaves '
         'Interface to the preset', () {
       final signal = SonusThemeFactory.build(
-          const SonusAppearanceSpec(themeId: SonusThemeId.sonusSignal));
+        const SonusAppearanceSpec(themeId: SonusThemeId.sonusSignal),
+      );
       final legacy = SonusThemeFactory.build(
-          const SonusAppearanceSpec(themeId: SonusThemeId.concreteSpray));
+        const SonusAppearanceSpec(themeId: SonusThemeId.concreteSpray),
+      );
       expect(signal.textTheme.displayLarge!.fontFamily, 'Fraunces');
       expect(signal.textTheme.headlineMedium!.fontFamily, 'Fraunces');
       expect(signal.textTheme.titleLarge!.fontFamily, 'Fraunces');
-      expect(signal.textTheme.bodyMedium!.fontFamily,
-          legacy.textTheme.bodyMedium!.fontFamily);
-      expect(signal.textTheme.labelLarge!.fontFamily,
-          legacy.textTheme.labelLarge!.fontFamily);
+      expect(
+        signal.textTheme.bodyMedium!.fontFamily,
+        legacy.textTheme.bodyMedium!.fontFamily,
+      );
+      expect(
+        signal.textTheme.labelLarge!.fontFamily,
+        legacy.textTheme.labelLarge!.fontFamily,
+      );
     });
 
     test("the user's global role font applies to that role", () {
       // Interface takes text-safe families only since B3 S2 (TY-08), so
       // the bundled Inter stands in for the Fraunces this test used in B2.
-      final theme = SonusThemeFactory.build(const SonusAppearanceSpec(
-        themeId: SonusThemeId.concreteSpray,
-        roleFonts: SonusTypeRoles(interface: 'Inter'),
-      ));
+      final theme = SonusThemeFactory.build(
+        const SonusAppearanceSpec(
+          themeId: SonusThemeId.concreteSpray,
+          roleFonts: SonusTypeRoles(interface: 'Inter'),
+        ),
+      );
       expect(theme.textTheme.bodyMedium!.fontFamily, 'Inter');
-      expect(theme.extension<SonusThemeTreatment>()!.typeRoles.interface,
-          'Inter');
+      expect(
+        theme.extension<SonusThemeTreatment>()!.typeRoles.interface,
+        'Inter',
+      );
     });
 
     test('decorative motion runs only when opted in, and never under Reduce '
         'motion or low effects', () {
       SonusDecorativeMotion motion(SonusAppearanceSpec spec) =>
-          SonusThemeFactory.treatmentFor(_moving, spec, SonusTypeRoles.none)
-              .decorativeMotion;
+          SonusThemeFactory.treatmentFor(
+            _moving,
+            spec,
+            SonusTypeRoles.none,
+          ).decorativeMotion;
       expect(motion(const SonusAppearanceSpec()), SonusDecorativeMotion.none);
-      expect(motion(const SonusAppearanceSpec(decorativeMotion: true)),
-          SonusDecorativeMotion.beatPulse);
       expect(
-          motion(const SonusAppearanceSpec(
-              decorativeMotion: true, reduceMotion: true)),
-          SonusDecorativeMotion.none);
+        motion(const SonusAppearanceSpec(decorativeMotion: true)),
+        SonusDecorativeMotion.beatPulse,
+      );
       expect(
-          motion(const SonusAppearanceSpec(
-              decorativeMotion: true, lowEffects: true)),
-          SonusDecorativeMotion.none);
+        motion(
+          const SonusAppearanceSpec(decorativeMotion: true, reduceMotion: true),
+        ),
+        SonusDecorativeMotion.none,
+      );
+      expect(
+        motion(
+          const SonusAppearanceSpec(decorativeMotion: true, lowEffects: true),
+        ),
+        SonusDecorativeMotion.none,
+      );
     });
 
     test('lighting and texture follow decoration level and low effects', () {
@@ -156,9 +204,11 @@ void main() {
 
     test('lerp switches discrete tokens at the midpoint', () {
       final a = _treatment(
-          const SonusAppearanceSpec(themeId: SonusThemeId.concreteSpray));
+        const SonusAppearanceSpec(themeId: SonusThemeId.concreteSpray),
+      );
       final b = _treatment(
-          const SonusAppearanceSpec(themeId: SonusThemeId.sonusSignal));
+        const SonusAppearanceSpec(themeId: SonusThemeId.sonusSignal),
+      );
       expect(a.lerp(b, 0.25).family, a.family);
       expect(a.lerp(b, 0.75).family, b.family);
       expect(a.lerp(null, 0.5), a);

@@ -121,6 +121,30 @@ Four themes join Sonus Signal, appended after it with permanent keys (B3-D3). Va
 - **Schedule:** the day and night pickers still list every theme.
 - **Review board:** `test/visual_lab/expression_b3/gallery_lab_test.dart` (G01: gallery, search, preview, samples, customise, font picker at 1.0× and 2.0×).
 
+## Modernized historical themes (B3 S6, awaiting EXPR-B3-LEGACY-THEMES)
+
+The nine historical themes are rebuilt from the reviewed B1 lab library (plan section 2.1). Storage keys are unchanged, so saved choices, schedules, favourites and recents carry over without migration.
+
+| Theme | Surface | Texture | Lighting | Atmosphere | Motion (opt-in) | Display / Editorial / Interface / Accent |
+|---|---|---|---|---|---|---|
+| Concrete & Spray | matte | grain | – | – | – | Permanent Marker / Archivo / system / Bebas Neue |
+| Kickflip | flat | grain | – | – | – | Bungee / Archivo / Plus Jakarta Sans / Rubik Mono One |
+| After Hours | glass | starfield | neon bloom | teal and ember | drift | Sora / Instrument Serif / Sora / Oxanium |
+| Y2K Replay | satin | – | top glow | violet | shimmer | Tilt Warp / Sora / Sora / Silkscreen |
+| Neon Mixtape | glass | scanlines | neon bloom | violet and teal | beat pulse | Syne / Space Grotesk / DM Sans / Big Shoulders |
+| 2017 Haze | glass | grain | vignette | lilac and rose | drift | Instrument Serif / Instrument Serif / Manrope / Space Mono |
+| Monochrome | flat | – | – | – | – | Montserrat / Newsreader / Inter / Bebas Neue (capitals) |
+| Daylight | paper | paper fibre | sunset | – | – | Instrument Serif / Newsreader / Figtree / Space Mono |
+| Evergreen | matte | paper fibre | top glow | moss | drift | Cormorant / Literata / Figtree / Caveat |
+
+- **Kept exactly:** storage keys, motifs, progress styles, card, artwork and control radii, motion curves, families and reactivity defaults (a test compares each with the frozen pre-S6 definition). Layout does not move.
+- **Palettes:** the lab's refined core colours (background, surfaces, text, divider, accents); neutral, tertiary, error and chart colours are kept. **Concrete & Spray keeps Revision 9 exactly:** the logo shares its blue and rose.
+- **Y2K Replay keeps its chrome motif** (the lab proposed stickers). Kickflip and Tape Deck already use stickers, and the historical ten keep distinct decoration marks. Open for review.
+- **Identity lines** are the lab's stories (Y2K Replay's adapted to its chrome motif).
+- **Typography presets** now size and weigh headings only: every theme names its own faces, and a face is drawn only at weights it has (S2). The per-role font picker (S5) chooses families.
+- **Engine paths kept under test:** the non-expressive and role-less paths still exist. Tests check them against the frozen pre-S6 definitions (`test/core/design/support/pre_s6_historical_themes.dart`, via `SonusThemeFactory.buildDefinition`). The artwork-resolver parity fingerprints are unchanged on those inputs.
+- **Protected screens:** see the S6 report (`_internal/expression/06_checkpoint_b3/s6_legacy_themes/`). Geometry is unchanged. Re-recording the changed goldens and retiring the pre-B2 equivalence fixture wait for named approval `EXPR-B3-LEGACY-THEMES`.
+
 ## Homecoming editorial inks (B3 S7, EXPR-B3-CONSOLIDATED)
 
 - **Inks:** the live magazine covers on Home use `SonusEditorialInks` through `MagazineCoverColors`: Artist red `#E8333C` (was pink `#FF4FC8`), Song and Welcome blue `#3D7BFF` (was cyan `#3EF0F0`), Album and Library gold `#E9B949` (unchanged). The cover field stays `#0B0B0F`.

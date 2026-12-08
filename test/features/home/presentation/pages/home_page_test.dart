@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
+import 'package:sonus_next/core/design/sonus_theme_definition.dart';
+import 'package:sonus_next/core/design/sonus_theme_treatment.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/features/home/application/models/home_popular_track.dart';
@@ -987,9 +989,8 @@ void _themeTests() {
     expect(find.text('Popular This Week'), findsOneWidget);
   });
 
-  testWidgets('Concrete & Spray marks headings and textures the lead section', (
-    tester,
-  ) async {
+  testWidgets('Concrete & Spray marks headings; its grain is the page '
+      "backdrop's (B3 S6)", (tester) async {
     final controller = await _loadedController(_snapshot());
 
     await _pumpHome(
@@ -1003,10 +1004,17 @@ void _themeTests() {
       find.byKey(const ValueKey<String>('sonus-motif-mark')),
       findsNWidgets(3),
     );
+    // Expressive since B3 S6: the grain is painted once, behind the page
+    // (SonusThemeBackdrop), so the lead section adds none of its own.
     expect(
       find.byKey(const ValueKey<String>('sonus-surface-texture')),
-      findsOneWidget,
+      findsNothing,
     );
+    final treatment = Theme.of(
+      tester.element(find.byKey(const ValueKey<String>('home-popular-heading'))),
+    ).extension<SonusThemeTreatment>()!;
+    expect(treatment.expressive, isTrue);
+    expect(treatment.texture, SonusTextureKind.grain);
   });
 }
 

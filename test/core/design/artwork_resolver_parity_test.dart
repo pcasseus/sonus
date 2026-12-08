@@ -13,6 +13,8 @@ import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
 
+import 'support/pre_s6_historical_themes.dart';
+
 const recording = bool.fromEnvironment('RECORD_PARITY');
 
 /// Artwork as SonusArtworkPalette extracts it (real library values and
@@ -128,9 +130,15 @@ String atmosphere(SonusColors colors, SonusDecorationTokens decoration) => [
 Map<String, String> fingerprints() {
   final result = <String, String>{};
   for (final spec in specs()) {
-    final theme = SonusThemeFactory.build(spec);
-    final colors = theme.extension<SonusColors>()!;
-    final decoration = theme.extension<SonusDecorationTokens>()!;
+    // The inputs the fingerprints were recorded with: the historical
+    // definitions as they were before B3 S6 modernized their values. This
+    // test is about the resolvers' code, not the themes' colours.
+    final definition = preS6HistoricalDefinitions[spec.themeId]!;
+    final colors = SonusThemeFactory.colorsFor(
+      definition,
+      highContrast: spec.highContrast,
+    );
+    final decoration = SonusThemeFactory.decorationFor(definition, spec);
     final key =
         '${spec.themeId.name}/${spec.decoration.name}'
         '${spec.highContrast ? '/hc' : ''}${spec.lowEffects ? '/le' : ''}';
@@ -207,8 +215,15 @@ const expected = <String, String>{
 void main() {
   test('the recorded themes are the nine historical themes', () {
     expect(_recordedThemes.map((id) => id.storageKey), [
-      'concrete_spray', 'kickflip', 'after_hours', 'y2k_replay',
-      'neon_mixtape', 'haze_2017', 'monochrome', 'daylight', 'evergreen',
+      'concrete_spray',
+      'kickflip',
+      'after_hours',
+      'y2k_replay',
+      'neon_mixtape',
+      'haze_2017',
+      'monochrome',
+      'daylight',
+      'evergreen',
     ]);
   });
 

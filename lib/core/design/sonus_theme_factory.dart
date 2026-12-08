@@ -117,8 +117,17 @@ abstract final class SonusThemeFactory {
     return _cache.putIfAbsent(spec, () => _build(spec));
   }
 
-  static ThemeData _build(SonusAppearanceSpec spec) {
-    final definition = SonusThemeCatalog.of(spec.themeId);
+  static ThemeData _build(SonusAppearanceSpec spec) =>
+      buildDefinition(SonusThemeCatalog.of(spec.themeId), spec);
+
+  /// The theme for [definition] under [spec] (uncached). Tests use it to
+  /// keep checking engine behaviour for definitions the catalog no longer
+  /// holds, such as a theme without type roles or expressive treatment.
+  @visibleForTesting
+  static ThemeData buildDefinition(
+    SonusThemeDefinition definition,
+    SonusAppearanceSpec spec,
+  ) {
     final colors = colorsFor(definition, highContrast: spec.highContrast);
     final scheme = _colorScheme(definition.palette, colors);
 
