@@ -458,9 +458,10 @@ Items 1, 3 and 5 of the B7 list were closed by the release hardening (§5).
 
 ### 5.6 Remaining
 
-- **Deployment.** Migration 20261208000001 needs separate authorisation
-  and a staging run. Its SQL has not been executed (Docker was not running
-  on 2026-12-08).
+- **Deployment.** Migration 20261208000001 needs separate authorisation.
+  Its SQL was verified in a throwaway local container at the final
+  regression gate (see the runbook). The app-against-stack staging run is
+  still to be done.
 - **Concurrent adjustments.** If two devices each remove streams from the
   same song at once, both removals apply; both stay in the history and can
   be undone. Resets are exact.
