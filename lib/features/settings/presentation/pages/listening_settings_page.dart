@@ -110,8 +110,12 @@ class ListeningSettingsPage extends StatelessWidget {
                 icon: Icons.save_outlined,
                 title: 'Where it is kept',
                 body:
-                    'On this device and in your Sonus backups. Listening '
-                    'history and charts are not synced to the cloud.',
+                    'Listening history and qualified streams are in your '
+                    'Sonus backups and, when you are signed in, sync to '
+                    'your account, so every device counts the same streams. '
+                    'Weekly charts, the Sonus 100\'s recorded weeks and the '
+                    'Cover Archive stay on this device and in its backups. '
+                    'Chart corrections sync once your cloud supports them.',
               ),
             ],
           ),

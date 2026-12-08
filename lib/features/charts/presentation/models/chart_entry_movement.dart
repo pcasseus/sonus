@@ -241,25 +241,22 @@ class ChartEntryMovement {
     _ => null,
   };
 
-  /// What a screen reader hears.
+  /// What a screen reader hears: "Up 1 position", "Down 2 positions",
+  /// "Unchanged", "New entry", "Re-entry". Rank movement is never spoken
+  /// as a percentage (EXPR-1.5-FINAL-POLISH).
   String spokenLabel(int rank) {
     final n = positions?.abs() ?? 0;
-    final places = n == 1 ? 'place' : 'places';
+    final places = n == 1 ? 'position' : 'positions';
     final move = switch (kind) {
       ChartMoveKind.up => 'Up $n $places',
       ChartMoveKind.down => 'Down $n $places',
-      ChartMoveKind.same => 'No change',
+      ChartMoveKind.same => 'Unchanged',
       ChartMoveKind.promoted => 'Up $n $places from Bubbling Under',
       ChartMoveKind.demoted => 'Down $n $places to Bubbling Under',
       ChartMoveKind.debut => rank == 1 ? 'New entry at number 1' : 'New entry',
       ChartMoveKind.reentry => 'Re-entry',
       ChartMoveKind.unknown => 'No earlier position',
     };
-    final p = positionPercent;
-    final percent = p == null || p == 0
-        ? ''
-        : ', ${p.abs() < 0.5 ? 'under 1' : p.abs().round()} percent position '
-              'movement';
     final peak = achievement == ChartAchievement.newPeak
         ? (provisional ? ', provisional new peak' : ', new peak')
         : '';
@@ -269,6 +266,6 @@ class ChartEntryMovement {
             (kind == ChartMoveKind.debut || kind == ChartMoveKind.reentry)
         ? ', provisional'
         : '';
-    return '$move$live$percent$peak';
+    return '$move$live$peak';
   }
 }

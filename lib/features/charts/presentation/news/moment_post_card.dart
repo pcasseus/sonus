@@ -545,7 +545,7 @@ class _ClimbBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = SonusTheme.of(context).colors;
-    final spoken = places == 1 ? 'Up 1 place' : 'Up $places places';
+    final spoken = places == 1 ? 'Up 1 position' : 'Up $places positions';
 
     return Semantics(
       label: spoken,

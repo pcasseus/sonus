@@ -70,7 +70,8 @@ void main() {
       expect(m.positionPercent, closeTo(4 / 99 * 100, 1e-9));
       expect(m.shortLabel, '+4');
       expect(m.percentLabel, '+4% position');
-      expect(m.spokenLabel(6), 'Up 4 places, 4 percent position movement');
+      expect(m.spokenLabel(6), 'Up 4 positions');
+      expect(m.spokenLabel(6), isNot(contains('percent')));
     });
 
     test('a fall from #1 to #100 is exactly −100%; = has no percentage', () {
@@ -352,9 +353,14 @@ void main() {
         movement: ChartMovement.up,
         previousFinalRank: 10,
       );
+      final semantics = tester.ensureSemantics();
       await pump(tester, live(e), e);
       expect(find.text('+4'), findsOneWidget);
       expect(find.text('+4% position'), findsOneWidget);
+      // EXPR-1.5-FINAL-POLISH: shown, but spoken as positions only.
+      expect(find.bySemanticsLabel('Up 4 positions'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('percent|%')), findsNothing);
+      semantics.dispose();
     });
 
     testWidgets('NEW lit within 24 h, plain afterwards', (tester) async {

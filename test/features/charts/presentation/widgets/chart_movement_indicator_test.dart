@@ -29,9 +29,9 @@ void main() {
       tester.widget<Icon>(find.byType(Icon)).color!;
 
   for (final (movement, previous, text, icon, spoken) in [
-    (ChartMovement.up, 5, '3', Icons.arrow_upward_rounded, 'Up 3 places'),
-    (ChartMovement.down, 1, '1', Icons.arrow_downward_rounded, 'Down 1 place'),
-    (ChartMovement.same, 2, null, Icons.remove_rounded, 'No change'),
+    (ChartMovement.up, 5, '3', Icons.arrow_upward_rounded, 'Up 3 positions'),
+    (ChartMovement.down, 1, '1', Icons.arrow_downward_rounded, 'Down 1 position'),
+    (ChartMovement.same, 2, null, Icons.remove_rounded, 'Unchanged'),
     (ChartMovement.newEntry, null, 'NEW', Icons.star_rounded, 'New entry'),
     (ChartMovement.reentry, null, 'RE-ENTRY', Icons.replay_rounded, 'Re-entry'),
   ]) {

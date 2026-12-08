@@ -71,7 +71,7 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
   Future<List<ChartAdministrationSong>> songDirectory() async {
     final db = await _database.database;
     final rows = await db.rawQuery(
-      'SELECT q.song_id, COUNT(*) AS plays, '
+      'SELECT q.song_id, COUNT(*) AS plays, MAX(q.qualified_at) AS last, '
       'COALESCE((SELECT so.title FROM ${DatabaseTables.songs} so '
       'WHERE so.id = q.song_id), (SELECT s.song_title FROM '
       '${DatabaseTables.playbackSessions} s WHERE s.song_id = q.song_id '
@@ -88,8 +88,10 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
       for (final correction in await _countCorrections(db)) correction.songId,
     };
     final songs = <ChartAdministrationSong>[];
+    final last = <String, DateTime>{};
     for (final row in rows) {
       final songId = row['song_id']! as String;
+      last[songId] = DateTime.parse(row['last']! as String).toUtc();
       songs.add(
         ChartAdministrationSong(
           songId: songId,
@@ -102,11 +104,15 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
         ),
       );
     }
+    // The Sonus 100's own order (ChartRankingEngine): streams, then the
+    // most recent counted play, then the song id (EXPR-1.5-FINAL-POLISH;
+    // ties used to go by title).
     songs.sort((a, b) {
       final byTotal = b.total.compareTo(a.total);
-      return byTotal != 0
-          ? byTotal
-          : a.title.toLowerCase().compareTo(b.title.toLowerCase());
+      if (byTotal != 0) return byTotal;
+      final byRecent = last[b.songId]!.compareTo(last[a.songId]!);
+      if (byRecent != 0) return byRecent;
+      return a.songId.compareTo(b.songId);
     });
     return songs;
   }

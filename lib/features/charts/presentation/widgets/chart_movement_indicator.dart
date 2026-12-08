@@ -161,7 +161,7 @@ class ChartMovementIndicator extends StatelessWidget {
     );
   }
 
-  /// What a screen reader announces, e.g. "Up 2 places".
+  /// What a screen reader announces, e.g. "Up 2 positions".
   static String semanticLabelFor(ChartEntry entry) {
     final distance = _distance(entry);
 
@@ -170,7 +170,7 @@ class ChartMovementIndicator extends StatelessWidget {
       ChartMovement.down => 'Down $distance ${_places(distance)}',
       ChartMovement.newEntry => 'New entry',
       ChartMovement.reentry => 'Re-entry',
-      ChartMovement.same => 'No change',
+      ChartMovement.same => 'Unchanged',
     };
   }
 
@@ -180,7 +180,8 @@ class ChartMovementIndicator extends StatelessWidget {
     return previous == null ? 0 : (previous - entry.rank).abs();
   }
 
-  static String _places(int distance) => distance == 1 ? 'place' : 'places';
+  static String _places(int distance) =>
+      distance == 1 ? 'position' : 'positions';
 
   static bool _isBadge(ChartMovement movement) =>
       movement == ChartMovement.newEntry || movement == ChartMovement.reentry;

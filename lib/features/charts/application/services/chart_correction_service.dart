@@ -12,13 +12,28 @@ class ChartCorrectionService {
     required this._store,
     LibraryChangeSignal? changes,
     this._positions,
+    this._artwork,
   }) : _changes = changes ?? LibraryChangeSignal.shared;
 
   final SqliteChartCorrectionStore _store;
   final LibraryChangeSignal _changes;
   final Future<Map<String, int>> Function()? _positions;
+  final Future<Map<String, String?>> Function()? _artwork;
 
-  /// Every song with a counted stream, most streamed first.
+  /// Each song's cover artwork path (the library's own resolution), by
+  /// song id; empty when unknown (EXPR-1.5-FINAL-POLISH).
+  Future<Map<String, String?>> artworkPaths() async {
+    final read = _artwork;
+    if (read == null) return const {};
+    try {
+      return await read();
+    } on Object {
+      return const {};
+    }
+  }
+
+  /// Every song with a counted stream, in the Sonus 100's order (most
+  /// streamed first; ties by the most recent play, then the song id).
   Future<List<ChartAdministrationSong>> songs() => _store.songDirectory();
 
   /// Sonus 100 positions (#1-200, Bubbling Under included) by song id, as

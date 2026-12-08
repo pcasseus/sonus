@@ -160,7 +160,7 @@ class MomentBadge {
           '$climb',
           MomentBadgeTone.up,
           icon: Icons.arrow_upward_rounded,
-          semantics: 'Up $climb ${climb == 1 ? 'place' : 'places'}',
+          semantics: 'Up $climb ${climb == 1 ? 'position' : 'positions'}',
         ),
       );
     }

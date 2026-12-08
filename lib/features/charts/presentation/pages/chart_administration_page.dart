@@ -5,12 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
+import '../../../../core/design/widgets/sonus_artwork_image.dart';
 import '../../../../core/identity/entity_id.dart';
 import '../../../account/application/controllers/account_controller.dart';
 import '../../../sync/application/services/cloud_correction_readiness.dart';
 import '../../application/services/chart_correction_service.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_correction_request.dart';
+import '../../domain/services/chart_correction_play_window.dart';
 import '../models/chart_week_label.dart';
 
 /// Settings → Advanced → Chart Administration (App Update 1.5 Expression,
@@ -34,6 +36,7 @@ class _ChartAdministrationPageState extends State<ChartAdministrationPage> {
   ChartCorrectionService? _service;
   List<ChartAdministrationSong>? _songs;
   Map<String, int> _positions = const {};
+  Map<String, String?> _artwork = const {};
   List<ChartCorrection> _history = const [];
   Object? _error;
   String _query = '';
@@ -57,17 +60,37 @@ class _ChartAdministrationPageState extends State<ChartAdministrationPage> {
       final songs = await service.songs();
       final history = await service.history();
       final positions = await service.positions();
+      final artwork = await service.artworkPaths();
       if (!mounted) return;
       setState(() {
-        _songs = songs;
+        _songs = _inChartOrder(songs, positions);
         _history = history;
         _positions = positions;
+        _artwork = artwork;
         _error = null;
       });
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = error);
     }
+  }
+
+  /// EXPR-1.5-FINAL-POLISH: the songs as the Sonus 100 ranks them (its
+  /// positions, Bubbling Under included), then the rest in the store's
+  /// order, which follows the same rule.
+  static List<ChartAdministrationSong> _inChartOrder(
+    List<ChartAdministrationSong> songs,
+    Map<String, int> positions,
+  ) {
+    final ranked = [
+      for (final song in songs)
+        if (positions[song.songId] != null) song,
+    ]..sort((a, b) => positions[a.songId]!.compareTo(positions[b.songId]!));
+    return [
+      ...ranked,
+      for (final song in songs)
+        if (positions[song.songId] == null) song,
+    ];
   }
 
   @override
@@ -140,6 +163,13 @@ class _ChartAdministrationPageState extends State<ChartAdministrationPage> {
                           'chart-admin-song-${song.songId}',
                         ),
                         contentPadding: EdgeInsets.zero,
+                        leading: SonusArtworkImage(
+                          key: ValueKey<String>(
+                            'chart-admin-artwork-${song.songId}',
+                          ),
+                          path: _artwork[song.songId],
+                          size: 48,
+                        ),
                         title: Text(song.title),
                         subtitle: Text(
                           [
@@ -207,8 +237,11 @@ class _ChartAdministrationPageState extends State<ChartAdministrationPage> {
   ) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            ChartAdministrationSongPage(service: service, song: song),
+        builder: (_) => ChartAdministrationSongPage(
+          service: service,
+          song: song,
+          artworkPath: _artwork[song.songId],
+        ),
       ),
     );
     await _load();
@@ -221,10 +254,14 @@ class ChartAdministrationSongPage extends StatefulWidget {
     super.key,
     required this.service,
     required this.song,
+    this.artworkPath,
   });
 
   final ChartCorrectionService service;
   final ChartAdministrationSong song;
+
+  /// The song's cover, when the library has one.
+  final String? artworkPath;
 
   @override
   State<ChartAdministrationSongPage> createState() =>
@@ -387,6 +424,54 @@ class _ChartAdministrationSongPageState
     }
   }
 
+  /// EXPR-1.5-FINAL-POLISH: choose every session heard on one day after a
+  /// time, by this device's clock (the qualifying instant; exactly at the
+  /// time is not included). The choice replaces any ticked sessions and
+  /// can still be changed one by one.
+  Future<void> _chooseByTime() async {
+    final counted = [
+      for (final play in _plays)
+        if (play.counted) play.qualifiedAtUtc.toLocal(),
+    ]..sort();
+    if (counted.isEmpty) return;
+    DateTime dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+    final days = {for (final t in counted) dayOf(t)};
+    final date = await showDatePicker(
+      context: context,
+      helpText: 'Sessions heard on',
+      initialDate: dayOf(counted.last),
+      firstDate: dayOf(counted.first),
+      lastDate: dayOf(counted.last),
+      selectableDayPredicate: (day) => days.contains(dayOf(day)),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      helpText: 'Heard after',
+      initialTime: const TimeOfDay(hour: 0, minute: 0),
+    );
+    if (time == null || !mounted) return;
+    final chosen = ChartCorrectionPlayWindow.afterLocalTime(
+      _plays,
+      date: date,
+      hour: time.hour,
+      minute: time.minute,
+    );
+    setState(() {
+      _chosen
+        ..clear()
+        ..addAll([for (final play in chosen) play.playId]);
+    });
+    final at = MaterialLocalizations.of(context).formatTimeOfDay(time);
+    _say(
+      chosen.isEmpty
+          ? 'No session on ${chartShortDate(date.toUtc())} after $at.'
+          : 'Chose ${chosen.length} '
+                '${chosen.length == 1 ? 'session' : 'sessions'} heard on '
+                '${chartShortDate(date.toUtc())} after $at.',
+    );
+  }
+
   void _say(String message) {
     if (!mounted) return;
     ScaffoldMessenger.maybeOf(context)
@@ -411,11 +496,23 @@ class _ChartAdministrationSongPageState
         key: const ValueKey<String>('chart-admin-song'),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          Text(
-            widget.song.artistName,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colors.textSecondary,
-            ),
+          Row(
+            children: [
+              SonusArtworkImage(
+                key: const ValueKey<String>('chart-admin-song-artwork'),
+                path: widget.artworkPath,
+                size: 72,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  widget.song.artistName,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
           ),
           if (_access == _Access.unavailable) const _DeviceNotice(),
           const SizedBox(height: 12),
@@ -515,6 +612,7 @@ class _ChartAdministrationSongPageState
               chosen: _chosen,
               onChanged: (id, chosen) =>
                   setState(() => chosen ? _chosen.add(id) : _chosen.remove(id)),
+              onChooseByTime: () => unawaited(_chooseByTime()),
             ),
           const SizedBox(height: 12),
           TextField(
@@ -572,11 +670,13 @@ class _Sessions extends StatelessWidget {
     required this.plays,
     required this.chosen,
     required this.onChanged,
+    required this.onChooseByTime,
   });
 
   final List<ChartCorrectionPlay> plays;
   final Set<String> chosen;
   final void Function(String playId, bool chosen) onChanged;
+  final VoidCallback onChooseByTime;
 
   @override
   Widget build(BuildContext context) {
@@ -585,7 +685,15 @@ class _Sessions extends StatelessWidget {
     }
     return Column(
       key: const ValueKey<String>('chart-admin-sessions'),
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (plays.any((play) => play.counted))
+          TextButton.icon(
+            key: const ValueKey<String>('chart-admin-choose-by-time'),
+            onPressed: onChooseByTime,
+            icon: const Icon(Icons.schedule_rounded),
+            label: const Text('Choose by date and time'),
+          ),
         for (final play in plays)
           CheckboxListTile(
             key: ValueKey<String>('chart-admin-play-${play.playId}'),
@@ -975,6 +1083,7 @@ String _moment(DateTime utc) {
   final local = utc.toLocal();
   final time =
       '${local.hour.toString().padLeft(2, '0')}:'
-      '${local.minute.toString().padLeft(2, '0')}';
+      '${local.minute.toString().padLeft(2, '0')}:'
+      '${local.second.toString().padLeft(2, '0')}';
   return '${chartShortDate(utc)}, $time';
 }

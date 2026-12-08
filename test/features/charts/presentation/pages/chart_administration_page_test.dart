@@ -12,6 +12,7 @@ import 'package:sonus_next/features/sync/application/services/cloud_correction_r
 
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
+import 'package:sonus_next/core/design/widgets/sonus_artwork_image.dart';
 import 'package:sonus_next/core/events/library_change_signal.dart';
 import 'package:sonus_next/features/account/application/controllers/account_controller.dart';
 import 'package:sonus_next/features/account/domain/entities/account_user.dart';
@@ -378,5 +379,145 @@ void main() {
     await tap(tester, 'chart-admin-review');
     expect(_text('chart-admin-preview'), 'Lifetime streams: 3 → 0');
     expect(tester.takeException(), isNull);
+  });
+
+  group('EXPR-1.5-FINAL-POLISH', () {
+    Future<void> seedPlays(
+      WidgetTester tester,
+      List<(String, String, DateTime)> rows,
+    ) => tester.runAsync(() async {
+      final db = await database.database;
+      for (final (song, title, at) in rows) {
+        await insertQualifiedPlay(
+          db,
+          songId: song,
+          at: at,
+          number: ++plays,
+          songTitle: title,
+          artistName: 'Artist $title',
+        );
+      }
+    });
+
+    testWidgets('songs follow the Sonus 100: its positions first, and equal '
+        'totals by the most recent play, not by title', (tester) async {
+      // Equal totals; Zulu was heard last, so it ranks above Alpha.
+      await seedPlays(tester, [
+        ('song-a', 'Alpha', DateTime.utc(2026, 11, 2)),
+        ('song-z', 'Zulu', DateTime.utc(2026, 11, 3)),
+        ('song-m', 'Mike', DateTime.utc(2026, 11, 1)),
+      ]);
+      service = ChartCorrectionService(
+        store: SqliteChartCorrectionStore(database),
+        changes: LibraryChangeSignal(),
+      );
+      final stored = await tester.runAsync(() => service.songs());
+      expect(
+        [for (final s in stored!) s.songId],
+        ['song-z', 'song-a', 'song-m'],
+      );
+
+      // The chart's own positions win where it gives them.
+      service = ChartCorrectionService(
+        store: SqliteChartCorrectionStore(database),
+        changes: LibraryChangeSignal(),
+        positions: () async => {'song-m': 1, 'song-a': 2},
+      );
+      await pump(tester);
+      double top(String id) => tester.getTopLeft(_key(id)).dy;
+      expect(
+        top('chart-admin-song-song-m'),
+        lessThan(top('chart-admin-song-song-a')),
+      );
+      expect(
+        top('chart-admin-song-song-a'),
+        lessThan(top('chart-admin-song-song-z')),
+      );
+    });
+
+    testWidgets('cover artwork in the list and on the song page; a missing '
+        'cover shows the placeholder', (tester) async {
+      await seed(tester);
+      service = ChartCorrectionService(
+        store: SqliteChartCorrectionStore(database),
+        changes: LibraryChangeSignal(),
+        positions: () async => {'song-a': 1, 'song-b': 2},
+        artwork: () async => {'song-a': '/art/alpha.jpg', 'song-b': null},
+      );
+      await pump(tester);
+      SonusArtworkImage art(String key) =>
+          tester.widget<SonusArtworkImage>(_key(key));
+      expect(art('chart-admin-artwork-song-a').path, '/art/alpha.jpg');
+      expect(art('chart-admin-artwork-song-b').path, isNull);
+      expect(tester.takeException(), isNull);
+
+      await tap(tester, 'chart-admin-song-song-a');
+      expect(art('chart-admin-song-artwork').path, '/art/alpha.jpg');
+    });
+
+    testWidgets('large text: artwork rows stay readable without overflow', (
+      tester,
+    ) async {
+      await seed(tester);
+      service = ChartCorrectionService(
+        store: SqliteChartCorrectionStore(database),
+        changes: LibraryChangeSignal(),
+        positions: () async => {'song-a': 1, 'song-b': 2},
+        artwork: () async => {'song-a': null, 'song-b': null},
+      );
+      await pump(tester, textScale: 2);
+      expect(tester.takeException(), isNull);
+      await tap(tester, 'chart-admin-song-song-a');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'remove sessions: choose by date and time picks the sessions of that day '
+      'sessions after the time',
+      (tester) async {
+        // Local wall-clock times; the last day is the picker's first choice.
+        await seedPlays(tester, [
+          ('song-a', 'Alpha', DateTime(2026, 11, 14, 9).toUtc()),
+          ('song-a', 'Alpha', DateTime(2026, 11, 15, 7, 30).toUtc()),
+          ('song-a', 'Alpha', DateTime(2026, 11, 15, 8, 0).toUtc()),
+          ('song-a', 'Alpha', DateTime(2026, 11, 15, 22, 15).toUtc()),
+        ]);
+        await pump(tester);
+        await tap(tester, 'chart-admin-song-song-a');
+        await tester.tap(find.text('Remove sessions'));
+        await settle(tester);
+
+        await tap(tester, 'chart-admin-choose-by-time');
+        // The date picker opens on the most recent day: Nov 15.
+        await tester.tap(find.text('OK'));
+        await settle(tester);
+        // The time picker: switch to typing, then 07:45.
+        await tester.tap(find.byIcon(Icons.keyboard_outlined));
+        await settle(tester);
+        final fields = find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextFormField),
+        );
+        await tester.enterText(fields.at(0), '7');
+        await tester.enterText(fields.at(1), '45');
+        await settle(tester);
+        await tester.tap(find.text('OK'));
+        await settle(tester);
+
+        expect(
+          find.textContaining('Chose 2 sessions heard on Nov 15, 2026 after'),
+          findsOneWidget,
+        );
+        final boxes = tester
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .map((box) => box.value)
+            .toList();
+        expect(boxes.where((value) => value == true), hasLength(2));
+        expect(
+          tester.widget<FilledButton>(_key('chart-admin-review')).onPressed,
+          isNotNull,
+        );
+      },
+    );
   });
 }

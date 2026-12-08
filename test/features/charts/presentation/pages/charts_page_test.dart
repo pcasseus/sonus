@@ -2686,7 +2686,7 @@ void main() {
       find.byKey(ValueKey<String>('moment-post-badges-${story.id}')),
       findsOneWidget,
     );
-    expect(find.bySemanticsLabel(RegExp('Up 12 places')), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp('Up 12 positions')), findsWidgets);
     semantics.dispose();
   });
 

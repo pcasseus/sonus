@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/features/recovery/application/models/backup_table_coverage.dart';
 import 'package:sonus_next/features/settings/domain/models/settings_data_coverage.dart';
+import 'package:sonus_next/features/sync/domain/models/cloud_archive_record.dart';
 import 'package:sonus_next/features/sync/domain/models/sync_data_contract.dart';
 
 void main() {
@@ -54,18 +55,28 @@ void main() {
     expect(SettingsDataCoverage.notInBackups, contains('Audio files'));
   });
 
-  test('cloud sync is described exactly as the sync contract defines it', () {
-    expect(
-      SettingsDataCoverage.cloudSynced,
-      hasLength(SyncDataContract.cloudEntities.length),
-    );
+  test('cloud sync is described exactly as the sync contracts define it: '
+      'the library and the cloud archive', () {
     expect(SettingsDataCoverage.cloudSynced, [
       'Artists',
       'Albums',
       'Album editions',
       'Songs',
       'Artwork',
+      'Playlists',
+      'Listening history and qualified streams',
+      'Lyrics',
+      'How covers and artist photos are cropped',
+      'Soundtrack and collaborator organization',
+      'Sonus 100 Moments',
+      'What you permanently deleted, so it never comes back',
     ]);
+    // Every archive kind is described somewhere: synced, or synced once
+    // the cloud supports it.
+    expect(SettingsDataCoverage.syncedWhenCloudSupports, ['Chart corrections']);
+    expect(SettingsDataCoverage.needsCloudSupport, {
+      CloudArchiveKind.chartCorrection,
+    });
     expect(
       SettingsDataCoverage.syncKeepsOnDevice,
       hasLength(SyncDataContract.deviceLocalEntities.length),
@@ -79,10 +90,22 @@ void main() {
       ),
       isEmpty,
     );
-    expect(SettingsDataCoverage.neverSynced, contains('Playlists'));
     expect(
-      SettingsDataCoverage.neverSynced,
-      contains('Listening history and qualified streams'),
+      SettingsDataCoverage.syncedWhenCloudSupports.toSet().intersection({
+        ...SettingsDataCoverage.cloudSynced,
+        ...SettingsDataCoverage.neverSynced,
+      }),
+      isEmpty,
     );
+    // EXPR-1.5-FINAL-POLISH: history, playlists and lyrics sync; Settings
+    // must never call them device-only again.
+    for (final synced in [
+      'Playlists',
+      'Listening history and qualified streams',
+      'Lyrics',
+    ]) {
+      expect(SettingsDataCoverage.neverSynced, isNot(contains(synced)));
+      expect(SettingsDataCoverage.cloudSynced, contains(synced));
+    }
   });
 }

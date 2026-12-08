@@ -589,6 +589,17 @@ void main() {
         find.textContaining('can only remove accidental streams'),
         findsOneWidget,
       );
+      // EXPR-1.5-FINAL-POLISH: history syncs; only the weekly records,
+      // recorded weeks and covers stay on the device.
+      expect(find.textContaining('not synced to the cloud'), findsNothing);
+      expect(
+        find.textContaining('sync to your account, so every device counts'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Chart corrections sync once your cloud supports'),
+        findsOneWidget,
+      );
     });
   });
 

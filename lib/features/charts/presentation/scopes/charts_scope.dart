@@ -246,6 +246,10 @@ class _ChartsScopeState extends State<ChartsScope> {
         )).entries)
           entry.entity.entityId: entry.rank,
       },
+      artwork: () async => {
+        for (final track in await library.getTracks())
+          track.songId: track.artworkPath,
+      },
     );
     final deletionJournal = SqliteDeletionJournalReader(
       () async => database.database,

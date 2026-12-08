@@ -367,6 +367,13 @@ class ChartEntryDetails extends StatelessWidget {
             Text(
               data.facts.join(' · '),
               key: ValueKey<String>('charts-details-facts-$entityId'),
+              // Rank movement is never spoken as a percentage (EXPR-1.5):
+              // the "+4% position" note is shown, not read; the movement
+              // itself is spoken by the row and by "Last week".
+              semanticsLabel: [
+                for (final fact in data.facts)
+                  if (!_percentNote.hasMatch(fact)) fact,
+              ].join('. '),
               style: factStyle,
             ),
           ],
@@ -581,6 +588,9 @@ class _StatCell extends StatelessWidget {
     );
   }
 }
+
+/// ChartEntryMovement.percentLabel: "+4% position", "−<1% position".
+final RegExp _percentNote = RegExp(r'^[+−](<1|\d+)% position$');
 
 /// A small line of finalized weekly positions, #1 at the top. Weeks off the
 /// chart are gaps: no line is drawn across them.
