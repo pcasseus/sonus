@@ -414,23 +414,44 @@ class _ChartAdministrationSongPageState
             ],
           ),
           const SizedBox(height: 20),
-          SegmentedButton<_Method>(
-            key: const ValueKey<String>('chart-admin-method'),
-            segments: const [
-              ButtonSegment(
-                value: _Method.adjust,
-                label: Text('Remove streams'),
-              ),
-              ButtonSegment(
-                value: _Method.sessions,
-                label: Text('Remove sessions'),
-              ),
-              ButtonSegment(value: _Method.reset, label: Text('Reset')),
-            ],
-            selected: {_method},
-            onSelectionChanged: (value) =>
-                setState(() => _method = value.single),
-          ),
+          // Large text: the three choices as chips that wrap whole, never
+          // a segmented bar that breaks its labels mid-word.
+          if (MediaQuery.textScalerOf(context).scale(1) >= 1.3)
+            Wrap(
+              key: const ValueKey<String>('chart-admin-method'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (method, label) in const [
+                  (_Method.adjust, 'Remove streams'),
+                  (_Method.sessions, 'Remove sessions'),
+                  (_Method.reset, 'Reset'),
+                ])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: _method == method,
+                    onSelected: (_) => setState(() => _method = method),
+                  ),
+              ],
+            )
+          else
+            SegmentedButton<_Method>(
+              key: const ValueKey<String>('chart-admin-method'),
+              segments: const [
+                ButtonSegment(
+                  value: _Method.adjust,
+                  label: Text('Remove streams'),
+                ),
+                ButtonSegment(
+                  value: _Method.sessions,
+                  label: Text('Remove sessions'),
+                ),
+                ButtonSegment(value: _Method.reset, label: Text('Reset')),
+              ],
+              selected: {_method},
+              onSelectionChanged: (value) =>
+                  setState(() => _method = value.single),
+            ),
           const SizedBox(height: 12),
           Text(
             switch (_method) {
@@ -607,6 +628,14 @@ class _CorrectionHistory extends StatelessWidget {
                 if (correction.reason case final reason?) '“$reason”',
                 if (correction.isUndone) 'Undone',
               ].join(' · '),
+              // Screen readers hear "from 17 to 13", not an arrow.
+              semanticsLabel: [
+                'From ${correction.previousTotal} to '
+                    '${correction.resultingTotal} streams',
+                _moment(correction.createdAtUtc),
+                if (correction.reason case final reason?) 'reason: $reason',
+                if (correction.isUndone) 'Undone',
+              ].join(', '),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.textSecondary,
               ),
@@ -684,6 +713,9 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
               'Lifetime streams: ${preview.previousTotal} → '
               '${preview.resultingTotal}',
               key: const ValueKey<String>('chart-admin-preview'),
+              semanticsLabel:
+                  'Lifetime streams: from ${preview.previousTotal} to '
+                  '${preview.resultingTotal}',
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),

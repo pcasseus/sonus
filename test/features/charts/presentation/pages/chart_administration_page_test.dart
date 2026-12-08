@@ -274,6 +274,28 @@ void main() {
     expect(find.bySemanticsLabel('Lifetime streams: 10'), findsOneWidget);
     expect(find.bySemanticsLabel('Sonus 100: #1'), findsOneWidget);
     expect(find.text('Remove streams'), findsOneWidget);
+    await tester.enterText(_key('chart-admin-amount'), '2');
+    await settle(tester);
+    await tap(tester, 'chart-admin-review');
+    expect(
+      find.bySemanticsLabel('Lifetime streams: from 10 to 8'),
+      findsOneWidget,
+    );
     semantics.dispose();
+  });
+
+  testWidgets('large text: the methods are chips that wrap whole', (
+    tester,
+  ) async {
+    await seed(tester);
+    await pump(tester, textScale: 2);
+    await tap(tester, 'chart-admin-song-song-b');
+    expect(find.byType(SegmentedButton<Object>), findsNothing);
+    expect(find.byType(ChoiceChip), findsNWidgets(3));
+    await tester.tap(find.text('Reset'));
+    await settle(tester);
+    await tap(tester, 'chart-admin-review');
+    expect(_text('chart-admin-preview'), 'Lifetime streams: 3 → 0');
+    expect(tester.takeException(), isNull);
   });
 }
