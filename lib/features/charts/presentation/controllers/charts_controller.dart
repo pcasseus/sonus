@@ -221,6 +221,13 @@ class ChartsController extends ChangeNotifier {
   /// later correction touched is shown instead of the record.
   bool get isShowingCorrectedView => _lifetimeCorrectedView;
 
+  /// The current view of a recorded week that late listening revised (no
+  /// correction involved): told as the current view, not a corrected one
+  /// (B7 release hardening).
+  bool get isShowingRevisedView =>
+      _lifetimeCorrectedView && _lifetimeViewIsRevision;
+  bool _lifetimeViewIsRevision = false;
+
   final ChartFinalizationService _finalization;
   final ChartRepository _charts;
   final LibraryQueryRepository _library;
@@ -1762,6 +1769,13 @@ class ChartsController extends ChangeNotifier {
   Future<void> showCorrectedView(bool corrected) async {
     final start = _lifetimeWeekStart;
     if (start == null || corrected == _lifetimeCorrectedView) return;
+    if (corrected) {
+      final week = _lifetimeWeek;
+      _lifetimeViewIsRevision =
+          week != null &&
+          week.revisedSinceRecorded &&
+          !week.correctedSinceRecorded;
+    }
     await _showLifetimeWeek(start, corrected: corrected);
   }
 
@@ -1772,6 +1786,7 @@ class ChartsController extends ChangeNotifier {
     _lifetimeWeek = null;
     _lifetimeEntries = const [];
     _lifetimeCorrectedView = false;
+    _lifetimeViewIsRevision = false;
     return true;
   }
 

@@ -55,6 +55,7 @@ class Sonus100Week {
     required this.entries,
     this.recordedAtUtc,
     this.correctedSinceRecorded = false,
+    this.revisedSinceRecorded = false,
   });
 
   final ChartType chartType;
@@ -73,6 +74,18 @@ class Sonus100Week {
   /// kept as it was; the corrected standings are a separate, reconstructed
   /// view.
   final bool correctedSinceRecorded;
+
+  /// A recorded week whose standings, rebuilt now from the listening
+  /// record, differ from the record for another reason: listening heard
+  /// before the close that reached this device afterwards (synced from
+  /// another device, or after an offline spell), or a later merge. A
+  /// historical-data revision: the record is kept as it was, and the
+  /// current standings are the separate view (B7 release hardening).
+  final bool revisedSinceRecorded;
+
+  /// Either note applies: the record and today's view of that week differ.
+  bool get changedSinceRecorded =>
+      correctedSinceRecorded || revisedSinceRecorded;
 
   bool get isRecorded => source == Sonus100WeekSource.recorded;
 }

@@ -198,6 +198,58 @@ void main() {
       );
     });
 
+    // B7 release hardening: a reset is zero at its instant, by when plays
+    // qualified, not by when they reached this device.
+    test('a play heard before the reset that arrives later stays inside it; '
+        'a duplicate delivery changes nothing; new plays count', () async {
+      await plays('song-a', 6, DateTime.utc(2026, 11, 1));
+      final resetAt = now;
+      await apply(const ResetSongRequest(id: 'r1', song: _song));
+      expect(await service.effectiveTotal('song-a'), 0);
+
+      // Heard on Nov 20 on another device, synced after the reset.
+      final late = await play('song-a', DateTime.utc(2026, 11, 20));
+      expect(await service.effectiveTotal('song-a'), 0);
+      final reset = (await store.countCorrections()).single;
+      expect(reset.countDelta, -7, reason: 'worked out from the plays now');
+      expect(reset.atUtc, resetAt);
+
+      // The same play delivered again (insert-or-ignore, as sync applies).
+      final db = await database.database;
+      final row = (await db.query(
+        DatabaseTables.qualifiedPlays,
+        where: 'id = ?',
+        whereArgs: [late],
+      )).single;
+      await db.insert(
+        DatabaseTables.qualifiedPlays,
+        row,
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+      expect(await service.effectiveTotal('song-a'), 0);
+
+      // Heard after the reset: counts, whenever it arrives.
+      await play('song-a', resetAt.add(const Duration(minutes: 1)));
+      expect(await service.effectiveTotal('song-a'), 1);
+
+      await apply(const UndoCorrectionRequest(id: 'u1', correctionId: 'r1'));
+      expect(await service.effectiveTotal('song-a'), 8);
+    });
+
+    test('a removal after a reset, and an adjustment before it, replay in '
+        'time order', () async {
+      await plays('song-a', 5, DateTime.utc(2026, 11, 1));
+      await apply(const AdjustStreamsRequest(id: 'a1', song: _song, amount: 2));
+      await apply(const ResetSongRequest(id: 'r1', song: _song));
+      await plays('song-a', 4, now);
+      now = now.add(const Duration(hours: 1));
+      await apply(const AdjustStreamsRequest(id: 'a2', song: _song, amount: 1));
+      expect(await service.effectiveTotal('song-a'), 3);
+      // A late play from before the first adjustment changes nothing.
+      await play('song-a', DateTime.utc(2026, 11, 2));
+      expect(await service.effectiveTotal('song-a'), 3);
+    });
+
     test('undo after new streams adds back what the reset removed and keeps '
         'the new streams', () async {
       await plays('song-a', 10, DateTime.utc(2026, 11, 1));

@@ -140,6 +140,49 @@ void main() {
     },
   );
 
+  // B7 release hardening: late listening is a historical-data revision.
+  test('a late play heard before the close marks the recorded week as '
+      'revised and leaves its record as it was', () async {
+    now = day(17);
+    await service().recordDueWeeks();
+    now = day(23);
+    await service().recordDueWeeks();
+    final start = DateTime(2026, 11, 15).toUtc();
+
+    final unchanged = (await service().week(ChartType.songs, start))!;
+    expect(unchanged.revisedSinceRecorded, isFalse);
+    expect(unchanged.changedSinceRecorded, isFalse);
+
+    // Heard on Nov 20 on another device; synced on Nov 24.
+    events.add(play('b', day(20)));
+    final revised = (await service().week(ChartType.songs, start))!;
+    expect(revised.isRecorded, isTrue);
+    expect(revised.revisedSinceRecorded, isTrue);
+    expect(revised.correctedSinceRecorded, isFalse);
+    expect(revised.entries.map((e) => (e.entity.entityId, e.lifetimeStreams)), [
+      ('a', 3),
+      ('b', 1),
+    ], reason: 'the record is kept as it was');
+    final current = (await service().week(
+      ChartType.songs,
+      start,
+      corrected: true,
+    ))!;
+    expect(current.source, Sonus100WeekSource.reconstructed);
+    expect(current.entries.map((e) => (e.entity.entityId, e.lifetimeStreams)), [
+      ('a', 3),
+      ('b', 2),
+    ]);
+
+    // A play heard after the close revises nothing.
+    events.removeLast();
+    events.add(play('b', day(24)));
+    expect(
+      (await service().week(ChartType.songs, start))!.revisedSinceRecorded,
+      isFalse,
+    );
+  });
+
   test('the calendar runs from the week of the first stream; weeks before '
       'the history began are reconstructions', () async {
     now = day(17);

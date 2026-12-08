@@ -233,30 +233,48 @@ class Sonus100HistoryService {
               recordedAtUtc: recorded.recordedAtUtc,
             ) ??
             false;
+        final entries = await _store.entries(chartType, recorded.weekStartUtc);
+        // Not corrected: is the week, rebuilt now, still what was recorded?
+        // (Late listening heard before the close; B7 release hardening.)
+        final revised =
+            !changed &&
+            !_sameStandings(
+              entries,
+              (await _rebuilt(chartType, chartWeek.endUtc))?.entries,
+            );
         return Sonus100Week(
           chartType: chartType,
           weekStartUtc: recorded.weekStartUtc,
           weekEndUtc: recorded.weekEndUtc,
           source: Sonus100WeekSource.recorded,
-          entries: List.unmodifiable(
-            await _store.entries(chartType, recorded.weekStartUtc),
-          ),
+          entries: List.unmodifiable(entries),
           recordedAtUtc: recorded.recordedAtUtc,
           correctedSinceRecorded: changed,
+          revisedSinceRecorded: revised,
         );
       }
     }
 
+    final rebuilt = await _rebuilt(chartType, chartWeek.endUtc);
+    if (rebuilt == null || rebuilt.weekStartUtc != start) return null;
+    return rebuilt;
+  }
+
+  /// The standings at the close [weekEndUtc], replayed now from the
+  /// listening record and the corrections in force.
+  Future<Sonus100Week?> _rebuilt(
+    ChartType chartType,
+    DateTime weekEndUtc,
+  ) async {
     final input = await _inputs(chartType);
     final closes = _replay.run(
       events: input.events,
-      throughUtc: chartWeek.endUtc,
+      throughUtc: weekEndUtc,
       eligibleEntityIds: input.entities.keys.toSet(),
     );
-    if (closes.isEmpty || closes.first.week.startUtc.isAfter(start)) {
-      return null;
-    }
+    if (closes.isEmpty) return null;
     final close = closes.last;
+    if (close.week.endUtc != weekEndUtc) return null;
     return Sonus100Week(
       chartType: chartType,
       weekStartUtc: close.week.startUtc,
@@ -264,5 +282,23 @@ class Sonus100HistoryService {
       source: Sonus100WeekSource.reconstructed,
       entries: List.unmodifiable(_entries(close, input)),
     );
+  }
+
+  /// Same songs (or releases) at the same places with the same lifetime
+  /// totals.
+  static bool _sameStandings(
+    List<Sonus100WeekEntry> recorded,
+    List<Sonus100WeekEntry>? rebuilt,
+  ) {
+    if (rebuilt == null || rebuilt.length != recorded.length) return false;
+    for (var i = 0; i < recorded.length; i++) {
+      final (a, b) = (recorded[i], rebuilt[i]);
+      if (a.rank != b.rank ||
+          a.entity.entityId != b.entity.entityId ||
+          a.lifetimeStreams != b.lifetimeStreams) {
+        return false;
+      }
+    }
+    return true;
   }
 }

@@ -3323,6 +3323,30 @@ void main() {
       expect(controller.entries.first.qualifiedStreamCount, 9);
     });
 
+    testWidgets('B7 hardening: a week revised by late listening keeps its '
+        'record and offers the current view, not a corrected one', (
+      tester,
+    ) async {
+      final history = _FakeLifetimeHistory(revisedSinceRecorded: true);
+      final controller = await _controller(lifetimeHistory: history);
+      await _pumpPage(tester, controller);
+      await tester.tap(key('charts-older-week'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('RECORDED'), findsOneWidget);
+      expect(
+        _text('charts-week-note'),
+        contains('reached Sonus after it was recorded'),
+      );
+      await tester.tap(find.text('Show current view'));
+      await tester.pumpAndSettle();
+      expect(find.text('RECONSTRUCTED'), findsOneWidget);
+      expect(_text('charts-week-note'), startsWith('Current view'));
+      await tester.tap(find.text('Show as recorded'));
+      await tester.pumpAndSettle();
+      expect(find.text('RECORDED'), findsOneWidget);
+    });
+
     testWidgets('the calendar lists each week with how it is known and '
         'where listening began', (tester) async {
       final controller = await _controller(
@@ -3491,9 +3515,13 @@ Future<ChartsController> _controller({
 /// Sep 20 was recorded at its close; the week of Sep 13 can only be
 /// reconstructed.
 class _FakeLifetimeHistory implements Sonus100HistoryService {
-  _FakeLifetimeHistory({this.correctedSinceRecorded = false});
+  _FakeLifetimeHistory({
+    this.correctedSinceRecorded = false,
+    this.revisedSinceRecorded = false,
+  });
 
   final bool correctedSinceRecorded;
+  final bool revisedSinceRecorded;
   final requests = <(DateTime, bool)>[];
 
   static final recordedStart = DateTime(2026, 9, 20).toUtc();
@@ -3546,6 +3574,7 @@ class _FakeLifetimeHistory implements Sonus100HistoryService {
           : Sonus100WeekSource.reconstructed,
       recordedAtUtc: recorded ? DateTime.utc(2026, 9, 27, 6) : null,
       correctedSinceRecorded: recorded && correctedSinceRecorded,
+      revisedSinceRecorded: recorded && revisedSinceRecorded,
       entries: [
         Sonus100WeekEntry(
           rank: 1,

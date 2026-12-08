@@ -1499,6 +1499,11 @@ class _LifetimeWeekNavigator extends StatelessWidget {
     final recordRemoved =
         start != null && historyStart != null && !start.isBefore(historyStart);
     final note = switch (status) {
+      // B7 release hardening: listening that arrived late, not a correction.
+      _ChartStatus.reconstructed when controller.isShowingRevisedView =>
+        'Current view: rebuilt from your listening record as it is now, '
+            'with listening that arrived after the week was recorded. The '
+            'recorded week is kept as it was.',
       _ChartStatus.reconstructed when controller.isShowingCorrectedView =>
         'Corrected view: rebuilt from your listening record with every '
             'correction made since. The recorded week is kept as it was.',
@@ -1513,13 +1518,22 @@ class _LifetimeWeekNavigator extends StatelessWidget {
       _ChartStatus.recorded when week?.correctedSinceRecorded ?? false =>
         'A chart correction has changed this week\'s listening since it '
             'was recorded. The record is kept as it was.',
+      _ChartStatus.recorded when week?.revisedSinceRecorded ?? false =>
+        'Listening from before this week closed reached Sonus after it was '
+            'recorded, for example from another device. The record is kept '
+            'as it was.',
       _ChartStatus.recorded => 'Recorded when the week closed.',
       _ => 'Updates as you listen.',
     };
     final showToggle =
         start != null &&
         (controller.isShowingCorrectedView ||
-            (week?.correctedSinceRecorded ?? false));
+            (week?.changedSinceRecorded ?? false));
+    final revision =
+        controller.isShowingRevisedView ||
+        (!controller.isShowingCorrectedView &&
+            (week?.revisedSinceRecorded ?? false) &&
+            !(week?.correctedSinceRecorded ?? false));
 
     return Row(
       key: const ValueKey<String>('charts-week-navigation'),
@@ -1567,6 +1581,8 @@ class _LifetimeWeekNavigator extends StatelessWidget {
                   child: Text(
                     controller.isShowingCorrectedView
                         ? 'Show as recorded'
+                        : revision
+                        ? 'Show current view'
                         : 'Show corrected view',
                   ),
                 ),

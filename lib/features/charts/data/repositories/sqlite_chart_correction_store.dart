@@ -413,12 +413,19 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
   /// it now belongs to: a correction of a duplicate later merged into
   /// another song follows its plays to the song that stayed (the ledger
   /// itself is never rewritten).
+  ///
+  /// A reset brings the song to zero *at its instant* (B7 release
+  /// hardening): its change is worked out here, every time, from the plays
+  /// by when they qualified, not from the total stored when it was made.
+  /// A play heard before the reset that reaches this device later (synced
+  /// from another device, or after an offline spell) is therefore inside
+  /// the reset, and a play heard after it still counts.
   static Future<List<ChartCountCorrection>> _countCorrections(
     DatabaseExecutor db, {
     String? songId,
   }) async {
     final rows = await db.rawQuery(
-      'SELECT c.id, c.song_id, c.created_at_utc, c.count_delta '
+      'SELECT c.id, c.song_id, c.created_at_utc, c.count_delta, c.kind '
       'FROM $_corrections c '
       "WHERE c.kind IN ('adjust', 'reset') "
       'AND NOT EXISTS (SELECT 1 FROM $_corrections u '
@@ -426,19 +433,90 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
       'ORDER BY c.created_at_utc, c.id',
     );
     if (rows.isEmpty) return const [];
-    final current = await _currentSongIds(db, {
-      for (final row in rows) row['song_id']! as String,
-    });
+    final remap = await MergeHistoryRemap.load(db);
+    final corrections = <ChartCountCorrection>[];
+    final resets = <String>{};
+    for (final row in rows) {
+      final resolved = _resolve(remap, row['song_id']! as String);
+      if (songId != null && resolved != songId) continue;
+      final correction = ChartCountCorrection(
+        id: row['id']! as String,
+        songId: resolved,
+        atUtc: DateTime.parse(row['created_at_utc']! as String).toUtc(),
+        countDelta: row['count_delta']! as int,
+      );
+      corrections.add(correction);
+      if (row['kind'] == ChartCorrectionKind.reset.wireName) {
+        resets.add(correction.id);
+      }
+    }
+    if (resets.isEmpty) return corrections;
+    return _withResetsAtTheirInstant(db, remap, corrections, resets);
+  }
+
+  /// [corrections] with each reset's change replaced by what brings its
+  /// song to zero at the reset's instant, replaying the song's counted
+  /// plays and earlier corrections as [LifetimeTotal] does.
+  static Future<List<ChartCountCorrection>> _withResetsAtTheirInstant(
+    DatabaseExecutor db,
+    MergeHistoryRemap remap,
+    List<ChartCountCorrection> corrections,
+    Set<String> resets,
+  ) async {
+    final songs = {
+      for (final c in corrections)
+        if (resets.contains(c.id)) c.songId,
+    };
+    // Plays stay on the song they were recorded for until a merge moves
+    // them; resolving each play's song keeps both cases right.
+    final plays = <String, List<DateTime>>{};
+    for (final row in await db.rawQuery(
+      'SELECT q.song_id, q.qualified_at FROM $_plays q '
+      'WHERE ${Sonus100Schema.countedPlay('q.id')}',
+    )) {
+      final song = _resolve(remap, row['song_id']! as String);
+      if (!songs.contains(song)) continue;
+      (plays[song] ??= []).add(
+        DateTime.parse(row['qualified_at']! as String).toUtc(),
+      );
+    }
+    final derived = <String, int>{};
+    for (final song in songs) {
+      final events =
+          <(DateTime, int, ChartCountCorrection?)>[
+            for (final at in plays[song] ?? const <DateTime>[]) (at, 0, null),
+            for (final (index, c) in corrections.indexed)
+              if (c.songId == song) (c.atUtc, index + 1, c),
+          ]..sort((a, b) {
+            final byTime = a.$1.compareTo(b.$1);
+            // A play before a correction at the very same instant, then
+            // corrections in ledger order.
+            return byTime != 0 ? byTime : a.$2.compareTo(b.$2);
+          });
+      var total = 0;
+      for (final (_, _, correction) in events) {
+        if (correction == null) {
+          total++;
+        } else if (resets.contains(correction.id)) {
+          derived[correction.id] = -total;
+          total = 0;
+        } else {
+          total += correction.countDelta;
+          if (total < 0) total = 0;
+        }
+      }
+    }
     return [
-      for (final row in rows)
-        if (current[row['song_id']]! case final resolved
-            when songId == null || resolved == songId)
+      for (final c in corrections)
+        if (derived[c.id] case final delta?)
           ChartCountCorrection(
-            id: row['id']! as String,
-            songId: resolved,
-            atUtc: DateTime.parse(row['created_at_utc']! as String).toUtc(),
-            countDelta: row['count_delta']! as int,
-          ),
+            id: c.id,
+            songId: c.songId,
+            atUtc: c.atUtc,
+            countDelta: delta,
+          )
+        else
+          c,
     ];
   }
 
