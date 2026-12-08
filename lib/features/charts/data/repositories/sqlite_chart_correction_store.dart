@@ -192,7 +192,9 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
   /// Whether a correction made after [recordedAtUtc] changed listening
   /// before [weekEndUtc]: a session removal (or its undo) of a play heard
   /// before the close, or the undo of an adjustment or reset made before
-  /// it. A recorded week stays as recorded; this only says so.
+  /// it. A recorded week stays as recorded; this only says so. A correction
+  /// stamped at the very instant the week was recorded counts: a note too
+  /// many is honest, a missed one is not.
   Future<bool> correctedSince({
     required DateTime weekEndUtc,
     required DateTime recordedAtUtc,
@@ -202,7 +204,7 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
     final rows = await db.rawQuery(
       'SELECT 1 FROM $_corrections c '
       'LEFT JOIN $_corrections t ON t.id = c.reverses_id '
-      'WHERE c.created_at_utc > ? AND ('
+      'WHERE c.created_at_utc >= ? AND ('
       "(c.kind = 'removeSessions' AND EXISTS (SELECT 1 FROM $_correctionPlays p "
       'WHERE p.correction_id = c.id AND p.qualified_at < ?)) OR '
       "(c.kind = 'undo' AND t.kind = 'removeSessions' AND EXISTS "
