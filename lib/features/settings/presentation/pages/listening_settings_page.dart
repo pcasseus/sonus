@@ -82,8 +82,10 @@ class ListeningSettingsPage extends StatelessWidget {
             title: 'How streams are counted',
             footer:
                 'History, streams and charts are recorded by Sonus as you '
-                'listen. They cannot be edited or backfilled, which keeps '
-                'your charts trustworthy.',
+                'listen and are never backfilled, which keeps your charts '
+                'trustworthy. Chart Administration (Settings, Advanced) can '
+                'only remove accidental streams, never add them, and every '
+                'correction can be undone.',
             children: [
               SettingsInfoTile(
                 icon: Icons.timer_outlined,

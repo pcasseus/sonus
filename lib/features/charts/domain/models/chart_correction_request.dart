@@ -190,3 +190,27 @@ class ChartCorrectionPlay {
   /// False when an active session removal excludes it.
   final bool counted;
 }
+
+/// A song Chart Administration can correct.
+class ChartAdministrationSong {
+  const ChartAdministrationSong({
+    required this.songId,
+    required this.title,
+    required this.artistName,
+    required this.total,
+    this.corrected = false,
+  });
+
+  final String songId;
+  final String title;
+  final String artistName;
+
+  /// Lifetime streams, as the Sonus 100 counts them.
+  final int total;
+
+  /// Whether an adjustment or reset in force changes [total].
+  final bool corrected;
+
+  ChartCorrectionSong get asCorrectionSong =>
+      ChartCorrectionSong(songId: songId, title: title, artistName: artistName);
+}

@@ -120,7 +120,7 @@ void main() {
       // A play from another device, heard before the close, arrives later.
       events.add(play('b', day(20)));
       events.add(play('b', day(20, 13)));
-    events.add(play('b', day(20, 14)));
+      events.add(play('b', day(20, 14)));
 
       final recorded = (await service(
         correctedSince: ({required weekEndUtc, required recordedAtUtc}) async =>

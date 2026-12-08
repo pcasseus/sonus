@@ -65,6 +65,52 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
     ];
   }
 
+  /// Every song with a counted stream, with its lifetime total as the
+  /// Sonus 100 counts it, most streamed first. Named as the library names
+  /// it now, or as it was when last played.
+  Future<List<ChartAdministrationSong>> songDirectory() async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT q.song_id, COUNT(*) AS plays, '
+      'COALESCE((SELECT so.title FROM ${DatabaseTables.songs} so '
+      'WHERE so.id = q.song_id), (SELECT s.song_title FROM '
+      '${DatabaseTables.playbackSessions} s WHERE s.song_id = q.song_id '
+      'ORDER BY s.started_at DESC LIMIT 1), q.song_id) AS title, '
+      'COALESCE((SELECT a.name FROM ${DatabaseTables.songs} so '
+      'JOIN ${DatabaseTables.artists} a ON a.id = so.artist_id '
+      'WHERE so.id = q.song_id), (SELECT s.artist_name FROM '
+      '${DatabaseTables.playbackSessions} s WHERE s.song_id = q.song_id '
+      "ORDER BY s.started_at DESC LIMIT 1), '') AS artist "
+      'FROM $_plays q WHERE ${Sonus100Schema.countedPlay('q.id')} '
+      'GROUP BY q.song_id',
+    );
+    final corrected = <String>{
+      for (final correction in await _countCorrections(db)) correction.songId,
+    };
+    final songs = <ChartAdministrationSong>[];
+    for (final row in rows) {
+      final songId = row['song_id']! as String;
+      songs.add(
+        ChartAdministrationSong(
+          songId: songId,
+          title: row['title']! as String,
+          artistName: row['artist']! as String,
+          total: corrected.contains(songId)
+              ? await _total(db, songId)
+              : row['plays']! as int,
+          corrected: corrected.contains(songId),
+        ),
+      );
+    }
+    songs.sort((a, b) {
+      final byTotal = b.total.compareTo(a.total);
+      return byTotal != 0
+          ? byTotal
+          : a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    });
+    return songs;
+  }
+
   /// The ledger, newest first; only [songId]'s entries when given.
   Future<List<ChartCorrection>> history({String? songId}) async {
     final db = await _database.database;

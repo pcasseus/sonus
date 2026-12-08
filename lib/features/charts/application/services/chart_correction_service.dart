@@ -8,11 +8,30 @@ import '../../domain/models/chart_correction_request.dart';
 /// (the same notice a new qualified play sends), so no screen keeps an
 /// uncorrected total.
 class ChartCorrectionService {
-  ChartCorrectionService({required this._store, LibraryChangeSignal? changes})
-    : _changes = changes ?? LibraryChangeSignal.shared;
+  ChartCorrectionService({
+    required this._store,
+    LibraryChangeSignal? changes,
+    this._positions,
+  }) : _changes = changes ?? LibraryChangeSignal.shared;
 
   final SqliteChartCorrectionStore _store;
   final LibraryChangeSignal _changes;
+  final Future<Map<String, int>> Function()? _positions;
+
+  /// Every song with a counted stream, most streamed first.
+  Future<List<ChartAdministrationSong>> songs() => _store.songDirectory();
+
+  /// Sonus 100 positions (#1-200, Bubbling Under included) by song id, as
+  /// the Sonus 100 page ranks them; empty when unknown.
+  Future<Map<String, int>> positions() async {
+    final read = _positions;
+    if (read == null) return const {};
+    try {
+      return await read();
+    } on Object {
+      return const {};
+    }
+  }
 
   ChartCorrectionReader get reader => _store;
 

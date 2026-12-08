@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_page_header.dart';
 import '../../../account/application/controllers/account_controller.dart';
+import '../../../charts/application/services/chart_correction_service.dart';
+import '../../../charts/presentation/pages/chart_administration_page.dart';
 import '../../../homecoming/presentation/pages/home_settings_page.dart';
 import '../../../player/application/controllers/playback_preferences_controller.dart';
 import '../../../recovery/application/controllers/backup_restore_controller.dart';
@@ -102,6 +104,23 @@ class SettingsPage extends StatelessWidget {
               ),
             ],
           ),
+          // App Update 1.5 Expression (B7): only where the Sonus 100 is.
+          if (context.watch<ChartCorrectionService?>() != null)
+            SettingsSection(
+              title: 'Advanced',
+              children: [
+                SettingsNavTile(
+                  key: const ValueKey<String>('settings-chart-administration'),
+                  icon: Icons.tune_rounded,
+                  title: 'Chart Administration',
+                  subtitle: 'Correct accidental streams on your Sonus 100.',
+                  onTap: () => pushSettingsPage(
+                    context,
+                    const ChartAdministrationPage(),
+                  ),
+                ),
+              ],
+            ),
           SettingsSection(
             title: 'About',
             children: [

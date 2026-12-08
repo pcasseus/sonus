@@ -1,3 +1,4 @@
+import '../../application/services/chart_correction_service.dart';
 import '../../data/repositories/sqlite_chart_correction_store.dart';
 import '../../../library/data/repositories/sqlite_deletion_journal_reader.dart';
 import 'dart:async';
@@ -105,6 +106,7 @@ class _ChartsScopeState extends State<ChartsScope> {
   ChartsController? _controller;
   SongStatsLoader? _songStats;
   MomentJourneyLoader? _journeys;
+  ChartCorrectionService? _corrections;
   LibraryChangeRefresher? _refresher;
 
   /// One per process, so its instant is recorded once however often
@@ -232,6 +234,18 @@ class _ChartsScopeState extends State<ChartsScope> {
       playbackSessions: playbackSessions,
       releaseEligibility: releaseEligibility,
       corrections: corrections,
+    );
+    _corrections = ChartCorrectionService(
+      store: corrections,
+      changes: widget.changes,
+      positions: () async => {
+        for (final entry in (await allTimeCharts.load(
+          chartType: ChartType.songs,
+          referenceLocal: (widget.now ?? DateTime.now)(),
+          viewSize: ChartViewSize.top200,
+        )).entries)
+          entry.entity.entityId: entry.rank,
+      },
     );
     final deletionJournal = SqliteDeletionJournalReader(
       () async => database.database,
@@ -391,6 +405,15 @@ class _ChartsScopeState extends State<ChartsScope> {
 
   @override
   Widget build(BuildContext context) {
+    // App Update 1.5 Expression (B7): Settings → Advanced → Chart
+    // Administration reads it.
+    return Provider<ChartCorrectionService?>.value(
+      value: _corrections,
+      child: _providers(),
+    );
+  }
+
+  Widget _providers() {
     return Provider<MomentJourneyLoader?>.value(
       value: _journeys,
       child: Provider<SongStatsLoader?>.value(
