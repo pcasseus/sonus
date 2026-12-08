@@ -56,14 +56,17 @@ void main() {
     expect(find.text('Standard Song'), findsNothing);
     expect(find.text('Deluxe Song'), findsOneWidget);
     expect(find.text('Bonus Song'), findsOneWidget);
-    expect(find.text('3 tracks • 9 min'), findsOneWidget);
+    // B5: the metadata line's items are separate words.
+    expect(find.text('3 tracks'), findsOneWidget);
+    expect(find.text('9 min'), findsOneWidget);
     expect(find.text('June 20, 2025'), findsOneWidget);
   }
 
   void expectStandardShown() {
     expect(find.text('Standard Song'), findsOneWidget);
     expect(find.text('Bonus Song'), findsNothing);
-    expect(find.text('1 track • 3 min'), findsOneWidget);
+    expect(find.text('1 track'), findsOneWidget);
+    expect(find.text('3 min'), findsOneWidget);
     expect(find.text('May 17, 2024'), findsOneWidget);
   }
 

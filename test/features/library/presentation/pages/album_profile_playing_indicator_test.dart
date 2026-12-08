@@ -181,7 +181,7 @@ void main() {
     tester,
   ) async {
     await pumpAlbum(tester);
-    final play = tester.widget<FilledButton>(
+    final play = tester.widget<IconButton>(
       find.byKey(const ValueKey<String>('album-profile-play-all-button')),
     );
     final accent = play.style!.backgroundColor!.resolve(const {})!;

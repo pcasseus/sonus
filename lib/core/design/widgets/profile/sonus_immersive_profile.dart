@@ -41,34 +41,38 @@ class SonusArtworkBleed extends StatelessWidget {
     final restrained = mode == SonusProfileBackdropMode.restrained;
     return ExcludeSemantics(
       child: RepaintBoundary(
-        child: ShaderMask(
-          key: const ValueKey<String>('sonus-artwork-bleed'),
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFFFFFFFF), Color(0xCCFFFFFF), Color(0x00FFFFFF)],
-            stops: [0, 0.5, 1],
-          ).createShader(rect),
-          child: ColorFiltered(
-            colorFilter: SonusArtworkEnvironment.toneMap(
-              restrained: restrained,
-            ),
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: blurSigma,
-                sigmaY: blurSigma,
-                tileMode: TileMode.mirror,
+        // The blur spreads past its box; clipped, so nothing shows below
+        // the faded edge.
+        child: ClipRect(
+          child: ShaderMask(
+            key: const ValueKey<String>('sonus-artwork-bleed'),
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFFFFFFF), Color(0xCCFFFFFF), Color(0x00FFFFFF)],
+              stops: [0, 0.5, 1],
+            ).createShader(rect),
+            child: ColorFiltered(
+              colorFilter: SonusArtworkEnvironment.toneMap(
+                restrained: restrained,
               ),
-              child: Image.file(
-                File(path),
-                fit: BoxFit.cover,
-                cacheWidth: decodeWidth,
-                filterQuality: FilterQuality.medium,
-                gaplessPlayback: true,
-                excludeFromSemantics: true,
-                errorBuilder: (context, error, stackTrace) =>
-                    const SizedBox.shrink(),
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                  sigmaX: blurSigma,
+                  sigmaY: blurSigma,
+                  tileMode: TileMode.mirror,
+                ),
+                child: Image.file(
+                  File(path),
+                  fit: BoxFit.cover,
+                  cacheWidth: decodeWidth,
+                  filterQuality: FilterQuality.medium,
+                  gaplessPlayback: true,
+                  excludeFromSemantics: true,
+                  errorBuilder: (context, error, stackTrace) =>
+                      const SizedBox.shrink(),
+                ),
               ),
             ),
           ),

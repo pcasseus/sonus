@@ -1,3 +1,4 @@
+import '../../../../support/profile_meta.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -122,13 +123,17 @@ void main() {
         find.byKey(const ValueKey<String>('album-profile-summary')),
         findsOneWidget,
       );
-      expect(find.text('2 tracks \u2022 7 min'), findsOneWidget);
+      expect(profileMeta(tester, 'album-profile-summary'), '2 tracks · 7 min');
 
       expect(
         find.byKey(const ValueKey<String>('album-profile-metadata')),
         findsOneWidget,
       );
-      expect(find.text('April 12, 2026 \u2022 Pop'), findsOneWidget);
+      // B5 (spec 11.2): genre, then date.
+      expect(
+        profileMeta(tester, 'album-profile-metadata'),
+        'Pop · April 12, 2026',
+      );
 
       expect(
         find.byKey(const ValueKey<String>('album-profile-availability-notice')),
@@ -201,10 +206,12 @@ void main() {
       await tester.pumpWidget(buildSubject(repository: repository));
       await tester.pumpAndSettle();
 
+      // B5: the edition count leads the summary; genre and date follow.
       expect(
-        find.text('May 17, 2024 \u2022 Pop \u2022 2 editions'),
-        findsOneWidget,
+        profileMeta(tester, 'album-profile-summary'),
+        startsWith('2 editions · '),
       );
+      expect(find.text('Pop'), findsOneWidget);
     });
 
     testWidgets('edition selector switches the full album presentation', (
@@ -281,7 +288,10 @@ void main() {
       expect(find.text('Standard Song'), findsOneWidget);
       expect(find.text('Deluxe Song'), findsNothing);
 
-      expect(find.text('May 17, 2024 • Pop'), findsOneWidget);
+      expect(
+        profileMeta(tester, 'album-profile-metadata'),
+        'Pop · May 17, 2024',
+      );
 
       final segmentedButton = find.byKey(
         const ValueKey<String>('album-profile-edition-segmented-button'),
@@ -297,11 +307,13 @@ void main() {
 
       expect(find.text('Concept Album Deluxe'), findsWidgets);
 
+      // B5 (spec 11.3): the selector names the chosen edition; the
+      // metadata does not repeat it.
       expect(
         find.byKey(
           const ValueKey<String>('album-profile-selected-edition-label'),
         ),
-        findsOneWidget,
+        findsNothing,
       );
 
       expect(find.text('Deluxe'), findsWidgets);
@@ -310,9 +322,12 @@ void main() {
       expect(find.text('Bonus Song'), findsOneWidget);
 
       // The Deluxe date is its own; genre is the release's (SN-50 A1).
-      expect(find.text('June 20, 2025 • Pop'), findsOneWidget);
+      expect(
+        profileMeta(tester, 'album-profile-metadata'),
+        'Pop · June 20, 2025',
+      );
 
-      expect(find.text('2 tracks • 6 min'), findsOneWidget);
+      expect(profileMeta(tester, 'album-profile-summary'), '2 tracks · 6 min');
     });
 
     // Regression (SN-48J J1, revised in J6): the edition selector's
@@ -493,7 +508,13 @@ void main() {
         findsNothing,
       );
 
-      expect(find.text('Standard'), findsOneWidget);
+      // B5: one plain Standard edition has nothing to tell apart, so it
+      // is not labelled.
+      expect(find.text('Standard'), findsNothing);
+      expect(
+        profileMeta(tester, 'album-profile-summary'),
+        startsWith('1 track'),
+      );
       expect(find.text('only-song'), findsNothing);
     });
     testWidgets('ghosts unavailable tracks from album count and summary', (
@@ -521,7 +542,10 @@ void main() {
         findsNothing,
       );
 
-      expect(find.textContaining('1 track •'), findsWidgets);
+      expect(
+        profileMeta(tester, 'album-profile-summary'),
+        startsWith('1 track'),
+      );
       expect(find.textContaining('2 tracks'), findsNothing);
     });
 
@@ -746,26 +770,30 @@ void main() {
             },
           );
 
-      Finder summary() =>
-          find.byKey(const ValueKey<String>('album-profile-edition-summary'));
-
+      // B5: one info area. The selector names the edition; the metadata
+      // gives its own count and its own date, or no date at all.
       testWidgets('each edition shows its own date (or none) and its own '
           'track count', (tester) async {
         await tester.pumpWidget(buildSubject(repository: repository()));
         await tester.pumpAndSettle();
 
-        // Year-only precision is kept.
         expect(
-          tester.widget<Text>(summary()).data,
-          'Standard · 2015 · 2 tracks',
+          find.byKey(const ValueKey<String>('album-profile-edition-summary')),
+          findsNothing,
         );
+        expect(
+          profileMeta(tester, 'album-profile-summary'),
+          startsWith('2 tracks'),
+        );
+        // Year-only precision is kept.
+        expect(profileMeta(tester, 'album-profile-metadata'), endsWith('2015'));
 
         await tester.tap(find.text('Deluxe').first);
         await tester.pumpAndSettle();
 
         expect(
-          tester.widget<Text>(summary()).data,
-          'Deluxe · Date not set · 3 tracks',
+          profileMeta(tester, 'album-profile-summary'),
+          startsWith('3 tracks'),
         );
         // Deluxe never borrows Standard's date.
         expect(find.textContaining('2015'), findsNothing);
@@ -1706,7 +1734,7 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      final playButton = tester.widget<FilledButton>(
+      final playButton = tester.widget<IconButton>(
         find.byKey(const ValueKey<String>('album-profile-play-all-button')),
       );
 

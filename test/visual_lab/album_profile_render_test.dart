@@ -1,7 +1,8 @@
-// The real Album Profile with the approved Profile Lab rendering (artwork
-// environment, frosted track glass, cover glow, quiet edition chips,
-// translucent collapsed bar): measured on generated covers, and rendered
-// to boards for review.
+// The real Album Profile as App Update 1.5 Expression (B5) renders it: the
+// artwork environment, the cover at its own shape over a bleed of itself,
+// one info area, tracks directly on the page, and a clear untitled toolbar
+// whose scrim deepens once content scrolls under it. Measured on generated
+// covers, and rendered to boards for review.
 //
 // Boards are written only with --dart-define=SONUS_LAB_OUT=<folder>
 // (outside the repository); real covers only with SONUS_LAB_REAL_ART, to
@@ -17,6 +18,7 @@ import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/core/design/widgets/sonus_artwork_environment.dart';
 import 'package:sonus_next/features/library/domain/entities/album_edition.dart';
 
+import 'package:sonus_next/core/design/widgets/profile/sonus_immersive_profile.dart';
 import '../features/library/presentation/pages/album_profile_page_test.dart'
     as base;
 import '../support/device_layout.dart';
@@ -294,12 +296,7 @@ void main() {
         await _pump(tester, standard: s, deluxe: d, device: device, spec: spec);
         final cover = _key('album-profile-artwork-album-1');
         // Top: the full cover inside the hero, below the toolbar.
-        final bar = tester.getRect(
-          find.descendant(
-            of: _key('album-profile-app-bar'),
-            matching: find.byType(AppBar),
-          ),
-        );
+        final bar = tester.getRect(_key('album-profile-app-bar'));
         expect(
           find.descendant(of: _key('album-profile-hero'), matching: cover),
           findsOneWidget,
@@ -312,12 +309,7 @@ void main() {
           await _scroll(tester, to);
           expect(tester.takeException(), isNull);
           // The bar never grows.
-          final now = tester.getRect(
-            find.descendant(
-              of: _key('album-profile-app-bar'),
-              matching: find.byType(AppBar),
-            ),
-          );
+          final now = tester.getRect(_key('album-profile-app-bar'));
           expect(now.height, lessThanOrEqualTo(_barLimit(tester)));
           expect(_key('album-profile-collapsing-hero'), findsNothing);
           // Natural scroll: the cover keeps its full size and moves exactly
@@ -330,18 +322,19 @@ void main() {
             expect(rect.top, closeTo(start.top - moved, 0.5), reason: '$to');
           }
         }
-        // Once the hero has gone the toolbar is filled (glass or solid).
-        expect(
-          tester.widget<ColoredBox>(_key('album-profile-toolbar-fill')).color.a,
-          greaterThan(0.6),
-        );
-        // Fully scrolled: the title names the release in the toolbar.
+        // B5 (spec 11.5): once the hero has gone the toolbar's scrim
+        // deepens; it never pins a title.
         expect(
           tester
-              .widget<AnimatedOpacity>(_key('album-profile-toolbar-title'))
-              .opacity,
-          1,
+              .widget<SonusProfileTopScrim>(find.byType(SonusProfileTopScrim))
+              .scrolledUnder,
+          isTrue,
         );
+        expect(
+          tester.widget<AppBar>(_key('album-profile-app-bar')).title,
+          isNull,
+        );
+        expect(_key('album-profile-toolbar-title'), findsNothing);
       });
     }
   });
@@ -362,19 +355,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a long title stays on one line in the toolbar', (tester) async {
+  // B5: the title lives in the hero only, wrapping by word within the
+  // page; the toolbar names nothing.
+  testWidgets('a long title wraps in the hero, never in the toolbar', (
+    tester,
+  ) async {
     final (s, d) = _covers(LabVariant.cool);
     await _pump(tester, standard: s, deluxe: d, device: LabDevice.small);
     await _selectDeluxe(tester);
+    final title = tester.getRect(_key('album-profile-title-album-1'));
+    expect(title.left, greaterThanOrEqualTo(0));
+    expect(title.right, lessThanOrEqualTo(LabDevice.small.size.width));
     await _scroll(tester, 900);
-    final title = tester.widget<Text>(
-      find.descendant(
-        of: _key('album-profile-toolbar-title'),
-        matching: find.byType(Text),
-      ),
-    );
-    expect(title.maxLines, 1);
-    expect(title.overflow, TextOverflow.ellipsis);
+    expect(_key('album-profile-toolbar-title'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -397,20 +390,34 @@ void main() {
     );
   });
 
-  testWidgets('the header collapses into translucent glass', (tester) async {
+  // B5 (spec 11.5): no glass bar. A light veil over the hero for the
+  // status bar and controls, deepening once tracks pass under it; no blur.
+  testWidgets('the toolbar scrim deepens once scrolled, without blur', (
+    tester,
+  ) async {
     final (s, d) = _covers(LabVariant.cool);
     await _pump(tester, standard: s, deluxe: d);
-    Color fill() =>
-        tester.widget<ColoredBox>(_key('album-profile-toolbar-fill')).color;
-    expect(fill().a, lessThan(0.05));
+    double topAlpha() =>
+        ((tester
+                            .widget<AnimatedContainer>(
+                              _key('sonus-profile-top-scrim'),
+                            )
+                            .decoration!
+                        as BoxDecoration)
+                    .gradient!
+                as LinearGradient)
+            .colors
+            .first
+            .a;
+    expect(topAlpha(), lessThan(0.5));
     await _scroll(tester, 900);
-    expect(fill().a, closeTo(0.72, 0.01));
+    expect(topAlpha(), greaterThan(0.9));
     expect(
-      find.ancestor(
-        of: _key('album-profile-toolbar-fill'),
+      find.descendant(
+        of: _key('album-profile-app-bar'),
         matching: find.byType(BackdropFilter),
       ),
-      findsOneWidget,
+      findsNothing,
     );
   });
 
