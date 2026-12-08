@@ -9,6 +9,7 @@ Expression is the visual redesign of Sonus: a permanent brand identity, a token-
 | `design/THEME_SYSTEM.md` | The approved theme architecture and its ownership contracts |
 | `design/TYPOGRAPHY.md` | The approved typography roles, catalog rules and licence rules |
 | `design/NAVIGATION.md` | The approved navigation direction and the Library contract |
+| `design/PROFILES.md` | The immersive Artist and Album Profiles (B5): map, contracts and limits |
 | `design/CHART_HISTORY.md` | The approved chart-history direction, and what is still under review |
 
 **Rules for this folder:**
@@ -17,6 +18,6 @@ Expression is the visual redesign of Sonus: a permanent brand identity, a token-
 - No real artwork or personal data goes here; the repository is public.
 - A design contract changes in the same commit as the decision that changes it.
 
-**Status (2026-12-07):**
-- Checkpoint A (audit) and B1 (brand-core proposal and refinement) are reviewed.
-- Checkpoint B2 (brand tokens, theme-engine foundation, appearance preference compatibility) is planned and awaiting approval.
+**Status (2026-12-08):**
+- Checkpoints A, B1 and B2 are reviewed and closed.
+- B3 (themes and typography), B4 (shell) and B5 (immersive profiles) are implemented locally, pending the full regression at the pre-merge gate and device QA. See `DECISION_REGISTER.md`.

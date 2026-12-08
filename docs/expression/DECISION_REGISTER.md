@@ -174,7 +174,24 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B4-4 | Library: the outer featured-stat container removed (NV-06); roster allowance = the mini-player row height; playing roster stays 570 dp on the S26, not hardcoded (NV-05) | DONE |
 | B4-5 | Protected references: 25 of 33 re-recorded after review (roster parts moved −52 dp with sizes unchanged; space adaptations of 3–11 dp documented); Now Playing unchanged; recorded in `design/B4_SHELL_PROTECTED_REFERENCES.md` | APPROVED, DONE |
 | B4-6 | Focused verification only; the complete Flutter suite stays deferred to the pre-merge gate (B3-F4) | APPROVED |
-| B4-STATUS | **B4 implementation complete, pending full regression and device QA.** Not pushed, not merged; B5 not started | CURRENT |
+| B4-STATUS | **B4 implementation complete, pending full regression and device QA.** Not pushed, not merged | CURRENT |
+
+## Checkpoint B5: immersive profiles (2026-12-08)
+
+| ID | Decision | Status |
+|---|---|---|
+| B5-1 | **EXPR-B5-PROFILES**: immersive Artist and Album Profiles, presentation only (no schema change, migration, analytics, artwork-record, edition-persistence, track-identity, ordering or playback change). Contract: `design/PROFILES.md` | APPROVED, DONE |
+| B5-2 | Artist hero: the 4:3 header photo full-bleed under the status bar and toolbar (the Studio crop unchanged), a large Display-role name; no portrait circle, "Your #1 artist" pill or streams plate. The standing is still computed by the controller (and tested there) | DONE |
+| B5-3 | Without a header photo the portrait fills the artist hero (spec 9.4, recognisable artist). Presentation only; supersedes SN-45 "neither stands in" for the hero | DONE |
+| B5-4 | Top Tracks kept and improved (editorial heading, See All as its action, rows on the page with hairlines), following the newer B5 brief over spec 9.1; its subtitle drops "not the one above" | DONE |
+| B5-5 | Large Play all / Shuffle controls replaced by a compact Play (filled, artwork accent) and Shuffle toggle on both profiles; keys, tooltips and behaviour kept | DONE |
+| B5-6 | No pinned title on either profile (spec 11.5): a clear toolbar with control scrims and a top scrim that deepens once scrolled | DONE |
+| B5-7 | Album info area: `[edition] · tracks · runtime`, then `genre · date`; missing values left out. The edition is named once (by the selector when shown, else in the summary; a lone Standard edition is not labelled). The REF-15 "Date not set" summary is superseded by omitting a missing date; REF-12a (no borrowed dates) kept | DONE |
+| B5-8 | Album cover at its own shape (aspect 0.66–1.78) with a clipped artwork bleed; tracks directly on the page, numbering, disc grouping, credits, menus and selection kept | DONE |
+| B5-9 | Hero titles cap scaled text at 72 dp | DONE |
+| B5-10 | Protected references: none re-recorded; the protected manifest check reports no change | DONE |
+| B5-11 | Focused verification only; the complete Flutter suite stays deferred to the pre-merge gate (B3-F4) | APPROVED |
+| B5-STATUS | **B5 implementation complete, pending full regression and device QA.** Not pushed, not merged; B6 not started | CURRENT |
 
 ## Standing rules
 
