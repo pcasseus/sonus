@@ -52,7 +52,7 @@ Decisions TH-01 to TH-11 and BR-01 to BR-04 in `../DECISION_REGISTER.md`.
 - **Engine:** `SonusThemeDefinition` carries the Expression token groups as optional fields (family, surface treatment, texture kind, lighting, atmosphere, per-role fonts, decorative motion). Their defaults reproduce the historical themes exactly. The factory exposes them as the `SonusThemeTreatment` theme extension; no screen reads it yet.
 - **Equivalence guard:** `test/core/design/sonus_theme_equivalence_test.dart` checks the nine historical themes across the full appearance matrix (1,755 specs) against a snapshot taken before B2. It is regenerated only with a named approval, for example when a historical theme is modernized.
 - **Sonus Signal** (`sonus_signal`) is in the catalog, appended after the nine historical keys. `SonusThemeId.defaultTheme` stays Concrete & Spray; `SonusThemeId.newInstallTheme` is Sonus Signal.
-- **Brand:** `SonusBrand` (logo colours, Signal palette) and `SonusEditorialInks`. The inks are defined but **not applied yet**: the Homecoming covers move to them in a later named visual checkpoint (B2-D2).
+- **Brand:** `SonusBrand` (logo colours, Signal palette) and `SonusEditorialInks`. The Homecoming covers use the inks since B3 S7 (see "Homecoming editorial inks").
 - **New-install default (B2-D3):** `AppearanceInstallClassifier` runs at startup before anything creates Sonus data. It persists `appearance.install` once, as `fresh` or `existing`, from explicit evidence:
   1. appearance preferences;
   2. any other Sonus setting, in either SharedPreferences API;
@@ -120,6 +120,14 @@ Four themes join Sonus Signal, appended after it with permanent keys (B3-D3). Va
   - Older builds ignore both keys. No storage migration.
 - **Schedule:** the day and night pickers still list every theme.
 - **Review board:** `test/visual_lab/expression_b3/gallery_lab_test.dart` (G01: gallery, search, preview, samples, customise, font picker at 1.0× and 2.0×).
+
+## Homecoming editorial inks (B3 S7, EXPR-B3-CONSOLIDATED)
+
+- **Inks:** the live magazine covers on Home use `SonusEditorialInks` through `MagazineCoverColors`: Artist red `#E8333C` (was pink `#FF4FC8`), Song and Welcome blue `#3D7BFF` (was cyan `#3EF0F0`), Album and Library gold `#E9B949` (unchanged). The cover field stays `#0B0B0F`.
+- **Contrast:** every ink meets WCAG AA as text on the cover field (red 4.6:1). Labels on an ink use `SonusEditorialInks.onInk`: dark on all three for normal text (white fails AA on the red and the blue).
+- **Layout:** unchanged; the lab layout reports before and after are identical (stand-in and real artwork, 1.0× and 2.0× text).
+- **Archive:** finalized issues in the Sonus Cover Archive are drawn in the theme's colours, never the cover inks, so they are not recoloured. Their wording is unchanged. A test guards it.
+- **Statistics, headlines and archived wording:** untouched.
 
 ## Pending
 

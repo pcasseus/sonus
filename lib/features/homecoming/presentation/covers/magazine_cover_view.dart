@@ -5,18 +5,30 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
+import '../../../../core/design/sonus_brand.dart';
 import '../editorial/magazine_cover_copy.dart';
 import '../typography/homecoming_typography.dart';
 import 'cover_artwork_analysis.dart';
 
 /// Template accents from the approved concept board.
+///
+/// App Update 1.5 Expression (B3 S7, B2-D2): the category inks are the
+/// brand's editorial inks, [SonusEditorialInks]: Artist red, Song blue,
+/// Album gold (unchanged). Text drawn on an ink uses
+/// [SonusEditorialInks.onInk]. Only the live covers on Home use these
+/// inks; archived issues (the Sonus Cover Archive) are drawn in the theme's
+/// colours and never change with them.
 abstract final class MagazineCoverColors {
-  static const Color artist = Color(0xFFFF4FC8);
-  static const Color song = Color(0xFF3EF0F0);
-  static const Color album = Color(0xFFE9B949);
+  static const Color artist = SonusEditorialInks.artist;
+  static const Color song = SonusEditorialInks.song;
+  static const Color album = SonusEditorialInks.album;
 
   /// The dark field behind text and around artwork.
-  static const Color ink = Color(0xFF0B0B0F);
+  static const Color ink = SonusEditorialInks.coverInk;
+
+  /// A contrast-safe label colour for text on [accent] (WCAG AA).
+  static Color onAccent(Color accent, {bool large = false}) =>
+      SonusEditorialInks.onInk(accent, large: large);
 
   static Color accentFor(MagazineCoverKind kind) => switch (kind) {
     MagazineCoverKind.artist => artist,
@@ -817,7 +829,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
             onPressed: widget.onAction,
             style: FilledButton.styleFrom(
               backgroundColor: _accent,
-              foregroundColor: Colors.black,
+              foregroundColor: MagazineCoverColors.onAccent(_accent),
               minimumSize: const Size(64, 48),
               textStyle:
                   (Theme.of(context).textTheme.labelLarge ?? const TextStyle())

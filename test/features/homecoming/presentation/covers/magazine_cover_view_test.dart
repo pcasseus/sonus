@@ -10,6 +10,8 @@ import 'package:sonus_next/features/homecoming/presentation/covers/cover_artwork
 import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_view.dart';
 import 'package:sonus_next/features/homecoming/presentation/editorial/magazine_cover_copy.dart';
 import 'package:sonus_next/features/homecoming/presentation/editorial/magazine_headline_catalog.dart';
+import 'package:sonus_next/core/design/sonus_brand.dart';
+import 'package:sonus_next/core/design/sonus_contrast.dart';
 
 import '../../support/homecoming_cover_fixtures.dart';
 import '../../../../support/device_layout.dart' show realRobotoFamily;
@@ -1654,6 +1656,62 @@ void main() {
       await _pump(tester, copy);
       expect(find.byType(FilledButton), findsNothing);
       semantics.dispose();
+    });
+
+    testWidgets('the action label takes the contrast-safe colour on its '
+        'ink (B3 S7)', (tester) async {
+      final copy = _copy(const WelcomeMagazineCover());
+      await _pump(tester, copy, onAction: () {});
+      final button = tester.widget<FilledButton>(find.byType(FilledButton));
+      final states = <WidgetState>{};
+      final ink = MagazineCoverColors.accentFor(copy.kind);
+      expect(button.style!.backgroundColor!.resolve(states), ink);
+      final label = button.style!.foregroundColor!.resolve(states)!;
+      expect(label, MagazineCoverColors.onAccent(ink));
+      expect(SonusContrast.ratio(label, ink), greaterThanOrEqualTo(4.5));
+    });
+  });
+
+  // App Update 1.5 Expression, B3 S7 (B2-D2): the category inks.
+  group('editorial inks', () {
+    test('each kind takes its brand ink', () {
+      expect(MagazineCoverColors.accentFor(MagazineCoverKind.artist),
+          const Color(0xFFE8333C));
+      expect(MagazineCoverColors.accentFor(MagazineCoverKind.song),
+          const Color(0xFF3D7BFF));
+      expect(MagazineCoverColors.accentFor(MagazineCoverKind.album),
+          const Color(0xFFE9B949));
+      expect(MagazineCoverColors.accentFor(MagazineCoverKind.library),
+          const Color(0xFFE9B949));
+      expect(MagazineCoverColors.accentFor(MagazineCoverKind.welcome),
+          const Color(0xFF3D7BFF));
+      expect(MagazineCoverColors.ink, SonusEditorialInks.coverInk);
+    });
+
+    test('every kind meets AA as text on the cover and under its labels, at '
+        'every text size', () {
+      for (final kind in MagazineCoverKind.values) {
+        final ink = MagazineCoverColors.accentFor(kind);
+        // Kicker, masthead and outlines: the ink drawn on the dark field.
+        expect(
+          SonusContrast.ratio(ink, MagazineCoverColors.ink),
+          greaterThanOrEqualTo(4.5),
+          reason: kind.name,
+        );
+        for (final large in [false, true]) {
+          final label = MagazineCoverColors.onAccent(ink, large: large);
+          expect(
+            SonusContrast.ratio(label, ink),
+            greaterThanOrEqualTo(large ? 3 : 4.5),
+            reason: '${kind.name} large=$large',
+          );
+        }
+        // The red and the blue take dark labels for normal text.
+        if (kind != MagazineCoverKind.album &&
+            kind != MagazineCoverKind.library) {
+          expect(MagazineCoverColors.onAccent(ink), SonusEditorialInks.coverInk);
+        }
+      }
     });
   });
 }
