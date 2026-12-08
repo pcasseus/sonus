@@ -127,8 +127,10 @@ the code did at 943438d, and what B7 keeps, changes and adds.
 - The weekly-reset This Week and finalized weeks leave the Sonus 100
   navigation. They are still finalized and stored, as the weekly listening
   record behind Moments, Song Stats and Wrapped. Nothing is deleted.
-- Home's bulletin shows the lifetime Sonus 100 top 5 instead of a
-  weekly-reset week. Its layout is unchanged.
+- Home's bulletin shows the lifetime Sonus 100 at its latest week close
+  (recorded, or labelled "Reconstructed") instead of a weekly-reset week.
+  Its layout is unchanged. The magazine covers still cite the finalized
+  weekly charts.
 
 ### 2.2 Historical calendar
 
@@ -196,8 +198,8 @@ the code did at 943438d, and what B7 keeps, changes and adds.
     count deltas are applied on top of whatever plays exist.
   - Other devices on the same account keep their uncorrected totals.
 - **Safety gate:** on a signed-in device, Chart Administration says plainly
-  that corrections stay on this device and in its backups, and requires that
-  to be acknowledged before the first correction.
+  that corrections stay on this device and in its backups, and every
+  correction's confirmation asks for that to be acknowledged.
 - **Blocker:** cross-device corrections need a server migration adding a
   `chart_correction` archive kind (not authorized).
 
@@ -216,7 +218,9 @@ the code did at 943438d, and what B7 keeps, changes and adds.
   chart movement, attribution and timestamps.
 - Sonus Daily and PulsePop keep their identities.
 - Headline wording is unchanged: the catalogs are pinned.
-- The Moments archive opens from Settings, as well as from the feed.
+- The Moments archive opens from Settings (Listening & Charts → Moments
+  archive). The feed's Recent / Archive switch is removed; its empty state
+  says where the archive is.
 
 ### 2.7 Wording
 
@@ -243,3 +247,113 @@ the code did at 943438d, and what B7 keeps, changes and adds.
 - Tests: fresh install equals upgrade, idempotent re-run, constraints,
   triggers, exclusion SQL, backup coverage, and the fresh-reinstall
   restore.
+
+## 4. As built (B7, 2026-12-08)
+
+Commits b760cc0 (this audit) to ebc9add on `app-update-1.5`, local only.
+
+### 4.1 Corrections
+
+- **Undo is deactivation, not a counter-write.** An undo row references the
+  correction it reverses (UNIQUE `reverses_id`). Totals are replayed from
+  the plays and the *active* corrections:
+  - an adjustment or reset that has been undone stops applying;
+  - a session removal that has been undone stops excluding its plays.
+
+  The plays made since are therefore always kept. Reset, two new plays, then
+  undo gives 12, not the stale 10.
+- **One shared rule.** `LifetimeTotal.of` replays plays and count
+  corrections in time order (`ChartRankingEvent.chronological`: time, then
+  entity, then a play before a correction), clamped at zero. The Sonus 100
+  ranking engine, its weekly replay, Song Stats and lifetime Moments all use
+  it, so their totals agree (integration test
+  `test/features/charts/integration/b7_correction_consistency_test.dart`).
+- **Milestones.** A lifetime milestone is told only when a song reaches a new
+  highest count. Streams that come back after a correction never repeat a
+  milestone.
+- **Merges.** Corrections follow the song through merges when read
+  (`MergeHistoryRemap`). The ledger itself is never rewritten.
+- **Permanent deletion.** Deleting a song removes its corrections and every
+  recorded Sonus 100 week that contained the song or its release. Those
+  weeks then show as reconstructions, with the note "This week's record was
+  removed with permanently deleted music."
+- **Restore.** Restoring a backup without the ledger (made before v50)
+  clears the ledger, because its plays predate every correction.
+- **"Corrected since recorded".** This is shown when a correction made at or
+  after the moment a week was recorded changes listening before that week's
+  close. A note too many is honest; a missed one is not.
+
+### 4.2 Interface
+
+- **Sonus 100 tab.** The masthead is "THE LIFETIME CHART / Sonus 100".
+  Navigation runs from the current standings back through each closed week.
+  A calendar sheet marks every week Recorded or Reconstructed and says where
+  the history began; weeks before the first stream are unavailable.
+  - Rows show last week and peak.
+  - A recorded week that was corrected keeps its record, and offers "Show
+    corrected view".
+- **Chart Administration** (`chart_administration_page.dart`).
+  - Song search, with each song's lifetime total and Sonus 100 position.
+  - Three methods: remove streams (validated), remove sessions (event level;
+    removed sessions are shown and disabled), and reset.
+  - Every correction has a preview and a confirmation. A reset needs the
+    title typed, and a signed-in device needs the acknowledgement.
+  - History and Undo, per song and for every correction.
+  - Large text: the methods become chips. Screen readers hear "from X to
+    Y".
+- **Moments.**
+  - A dateline under the masthead.
+  - The newest story leads as a TOP STORY feature, and stories sit under day
+    sections (Today, Yesterday, then dates).
+  - The story page gives the exact local date and time.
+  - Headlines, publishers, badges and movement are unchanged.
+- **Moments archive.** Opened from Settings → Listening & Charts →
+  `MomentsArchivePage`, with the same stored stories, search, week menu and
+  filters.
+- **Wording.**
+  - Interface chrome says "Sonus 100", "Weekly Top 100" and "Lifetime Albums
+    & EPs".
+  - Home says "Sonus 100 Bulletin" and "View Full Sonus 100".
+  - Headline catalogs, archived covers and identifiers are unchanged.
+
+### 4.3 Limitations (open)
+
+1. **Cross-device corrections.** These need a server migration adding a
+   `chart_correction` archive kind; that is not authorized. Corrections stay
+   on the device and in its backups, and the gate above says so.
+2. **Count corrections** (adjust, reset) change song totals only.
+   - Artist rankings, listening minutes and album totals are unaffected.
+   - Session removals apply everywhere streams are counted.
+3. **Late plays.**
+   - A play recorded before a reset but delivered by sync after it counts
+     on top of the reset. A reset is a count delta, not a cutoff.
+   - A late play that lands in an already recorded week leaves the record
+     unchanged and unflagged. Only corrections set the note.
+4. **Cover teaser wording.** The cover teaser "Inside: Hot 100 Bulletin" is
+   left as it is, because it belongs to the cover headline catalog, whose
+   issued text is archived.
+5. **Deletion preview.** The permanent-deletion impact preview does not list
+   the corrections or recorded weeks it will remove.
+6. **Legacy navigation code.** The weekly-history navigation code remains,
+   for configurations without a lifetime history. The app always provides
+   one.
+7. **Reconstructed weeks.** These are shown, labelled and never stored, for
+   weeks before the history began. This is a product decision for the
+   owner: hiding them instead would leave those weeks "unavailable".
+8. **Relation to CH-01 to CH-05.**
+   - B7 records **weekly** lifetime snapshots for songs and albums, as the
+     B7 brief asks. It does not record the packed **daily** snapshots or
+     the **artists** chart of the earlier approved direction (CH-01,
+     CH-02).
+   - Existing weekly records stay intact (CH-03).
+   - The pending CH-04 semantics are decided here: deletion (4.1), late
+     plays (above) and recorded versus reconstructed (2.2).
+   - Daily snapshots and an artists history remain open future work.
+
+### 4.4 Evidence
+
+- Boards are in `_internal/expression/10_checkpoint_b7/renders/`:
+  - `before/`: 943438d's Chart Studio and Moments labs;
+  - `after/`: `test/visual_lab/expression_b7`, plus before/after boards.
+- No protected reference was re-recorded. `test/visual_baselines` passes
+  unchanged (99).

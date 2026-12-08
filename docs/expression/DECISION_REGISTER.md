@@ -211,7 +211,27 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B6-12 | Studios keep Sonus colours; only their previews show the artist's or release's own artwork. Profiles and Now Playing remain artwork-driven | DONE |
 | B6-13 | Two roster tests failing since B5 (they read the artist's name from the profile's former bar title) now check the opened profile's own artist | DONE |
 | B6-14 | Focused verification only; the complete Flutter suite stays deferred to the pre-merge gate (B3-F4) | APPROVED |
-| B6-STATUS | **B6 implementation complete, pending full regression and device QA.** Not pushed, not merged; B7 not started | CURRENT |
+| B6-STATUS | **B6 implementation complete, pending full regression and device QA.** Not pushed, not merged; B7 not started | DONE (superseded by B7-STATUS) |
+
+## Checkpoint B7: Sonus 100, historical charts, Moments and Chart Administration (2026-12-08)
+
+| ID | Decision | Status |
+|---|---|---|
+| B7-1 | **EXPR-B7-CHARTS-EDITORIAL**: the Sonus 100 as the lifetime chart with a weekly history, Chart Administration, the Moments editorial redesign and the archive in Settings. Contract: `design/CHARTS_EDITORIAL.md` | APPROVED, DONE |
+| B7-2 | The Sonus 100 never resets. Ranking unchanged (count, then who reached it first, then id); a corrected song reaches its new count at the correction | DONE |
+| B7-3 | Local schema v50, additive only: lifetime week snapshots (songs and albums, recorded once at Sunday 00:00 local close, idempotent, immutable) and the correction ledger. No existing row rewritten; no cloud migration | DONE |
+| B7-4 | Weeks before the history began are offered only as labelled reconstructions, never stored; weeks before the first stream are unavailable. A recorded week is never replaced: a later correction adds a "corrected since recorded" note and a separate corrected view | DONE (owner to confirm showing reconstructions) |
+| B7-5 | Corrections: remove streams, remove sessions (event level), reset; append-only ledger, atomic, idempotent by request id; undo deactivates the original, so plays made since are kept | DONE |
+| B7-6 | One effective total everywhere (Sonus 100, its weeks, Song Stats, lifetime Moments); session removals also leave every other statistic. Finalized weekly charts, published Moments and issued covers are never rewritten | DONE |
+| B7-7 | **Sync blocker**: the server's archive kinds cannot carry a correction without a server migration (not authorized). Corrections stay on the device and in its backups; signed-in devices are told so and acknowledge it per correction. A synced play cannot resurrect a corrected total | BLOCKER, GATED |
+| B7-8 | Chart Administration in Settings → Advanced, shown only where the Sonus 100 is. No new authentication: it edits only this device's data, as permanent deletion does; every mutation has a preview and a confirmation (a reset by typing the title) | DONE |
+| B7-9 | Moments: dateline, a TOP STORY lead, day sections, exact story timestamps. Headlines, publishers (Sonus Daily, PulsePop), badges and stored text unchanged. The archive moves to Settings → Listening & Charts | DONE |
+| B7-10 | Wording: interface chrome says "Sonus 100" (Weekly Top 100 and Lifetime Albums & EPs where they differ). Headline catalogs, archived covers, identifiers and DB keys unchanged; the cover teaser "Inside: Hot 100 Bulletin" stays (catalog text) | DONE |
+| B7-11 | Homecoming not redesigned: its bulletin reads the lifetime Sonus 100's latest week close; covers and the weekly featured artist unchanged | DONE |
+| B7-12 | Weekly lifetime snapshots per the B7 brief, not the packed daily snapshots or artists chart of CH-01/CH-02; CH-04's pending semantics decided in `design/CHARTS_EDITORIAL.md` §4 | DONE (owner to confirm against CH-01/CH-02) |
+| B7-13 | Protected references: none re-recorded; `test/visual_baselines` unchanged | DONE |
+| B7-14 | Focused verification only; the complete Flutter suite stays deferred to the pre-merge gate (B3-F4) | APPROVED |
+| B7-STATUS | **B7 implementation complete, pending full regression and device QA.** Not pushed, not merged | CURRENT |
 
 ## Standing rules
 

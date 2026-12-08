@@ -17,4 +17,6 @@ The following must be decided before any schema implementation:
 - **late-arriving plays**;
 - **recorded versus reconstructed** semantics and wording.
 
+B7 (EXPR-B7-CHARTS-EDITORIAL) settled these for the weekly lifetime Sonus 100 and added schema v50; see `CHARTS_EDITORIAL.md` §2.2 and §4 (B7-12). Daily snapshots and an artists history remain open.
+
 The measured comparison of storage shapes and the working design live in `_internal/expression/03_chart_history/`.
