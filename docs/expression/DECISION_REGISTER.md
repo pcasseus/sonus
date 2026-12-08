@@ -78,7 +78,7 @@ Newest entries are last within each section. Working proposals, renders and meas
 | NV-04 | Accessibility and reduced-motion safeguards are kept (no auto-hide with a screen reader; no animation with Reduce motion) | APPROVED |
 | NV-05 | **Do not hardcode the Library roster to 570 dp across devices.** Preserve its current composition with responsive sizing and visual regression checks. *Rejects the B1R "pin at 570 dp" proposal.* | APPROVED |
 | NV-06 | **The only authorized Library content change is removing the outer featured-stat container** | APPROVED |
-| NV-07 | Dock text capped at 1.3× with labels giving way to icons | PENDING |
+| NV-07 | Dock text capped at 1.3× with labels giving way to icons | SUPERSEDED by B4-2 (no cap) |
 | NV-08 | Navigation is not part of B2 | APPROVED |
 
 ### Chart history
@@ -163,6 +163,18 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B3-F3 | Typography defect found in the S6 review (named faces flattened Material's medium titles and labels) fixed before any re-recording | DONE (2141f45) |
 | B3-F4 | Accelerated closeout: focused verification for local closeout; the complete Flutter suite deferred to the pre-merge gate and must pass before `app-update-1.5` merges into `main` | APPROVED |
 | B3-STATUS | **B3 implementation complete, pending full regression.** Not pushed, not merged; no next checkpoint started | CURRENT |
+
+## Checkpoint B4: shell (2026-12-08)
+
+| ID | Decision | Status |
+|---|---|---|
+| B4-1 | **EXPR-B4-SHELL**: floating, scroll-aware dock in the playback host (mini-player row + navigation row: Home, Sonus 100, Library, Insights, More); slim 52 dp header without the tab strip; Model B swipes among the four primary destinations; Tracks, Playlists and Settings open from More as pushed pages; route names, page storage keys, playback and `requestDestination` contracts kept | APPROVED, DONE |
+| B4-2 | **No dock text cap**: labels follow the system text size; when they no longer fit only the selected label stays (wrapping if needed), others keep tooltips and semantics; 48 dp targets; the row grows with the text. Supersedes NV-07 | APPROVED, DONE |
+| B4-3 | Auto-hide off on the Library (its roster sizes from the height left), with a screen reader, with animations disabled and under Reduce motion; the mini-player row never tucks | DONE |
+| B4-4 | Library: the outer featured-stat container removed (NV-06); roster allowance = the mini-player row height; playing roster stays 570 dp on the S26, not hardcoded (NV-05) | DONE |
+| B4-5 | Protected references: 25 of 33 re-recorded after review (roster parts moved −52 dp with sizes unchanged; space adaptations of 3–11 dp documented); Now Playing unchanged; recorded in `design/B4_SHELL_PROTECTED_REFERENCES.md` | APPROVED, DONE |
+| B4-6 | Focused verification only; the complete Flutter suite stays deferred to the pre-merge gate (B3-F4) | APPROVED |
+| B4-STATUS | **B4 implementation complete, pending full regression and device QA.** Not pushed, not merged; B5 not started | CURRENT |
 
 ## Standing rules
 
