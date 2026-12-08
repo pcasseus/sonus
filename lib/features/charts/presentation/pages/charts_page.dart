@@ -19,6 +19,7 @@ import '../../../player/application/controllers/playback_coordinator.dart';
 import '../../../playlists/presentation/widgets/add_to_playlist_sheet.dart';
 
 import '../../application/models/chart_moment_feed_item.dart';
+import '../../domain/models/sonus100_week.dart';
 import '../../domain/entities/chart_entry.dart';
 import '../../domain/models/chart_type.dart';
 import '../../domain/models/chart_view_size.dart';
@@ -51,7 +52,7 @@ class ChartsPage extends StatelessWidget {
       return const _ChartsMessage(
         key: ValueKey<String>('charts-initializing'),
         icon: Icons.bar_chart_rounded,
-        title: 'Sonus Hot 100 is getting ready',
+        title: 'Sonus 100 is getting ready',
         message: 'Your chart data is still initializing.',
       );
     }
@@ -87,6 +88,8 @@ class ChartsPage extends StatelessWidget {
       if (controller.isViewingThisWeek) 'this-week',
       if (controller.selectedHistoricalSnapshot case final week?)
         week.weekStartUtc.toIso8601String(),
+      if (controller.lifetimeWeekStartUtc case final start?)
+        'lifetime-${start.toIso8601String()}',
     ].join('/');
 
     return ChartRowExpansionHost(
@@ -106,7 +109,10 @@ class ChartsPage extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
                   sliver: SliverList.list(
                     children: [
-                      _ChartsHeader(moments: controller.isShowingMoments),
+                      _ChartsHeader(
+                        moments: controller.isShowingMoments,
+                        controller: controller,
+                      ),
                       const SizedBox(height: 18),
                       _ChartsPresentationSelector(controller: controller),
                       const SizedBox(height: 20),
@@ -129,7 +135,13 @@ class ChartsPage extends StatelessWidget {
                           const SizedBox(height: 16),
                         ],
 
-                        if (entries.isEmpty &&
+                        if (controller.isLoadingLifetimeWeek)
+                          const Padding(
+                            key: ValueKey<String>('charts-week-loading'),
+                            padding: EdgeInsets.symmetric(vertical: 32),
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        else if (entries.isEmpty &&
                             controller.board == ChartBoard.extended)
                           _ChartsMessage(
                             key: const ValueKey<String>('charts-board-empty'),
@@ -155,7 +167,7 @@ class ChartsPage extends StatelessWidget {
                                   icon: Icons.leaderboard_outlined,
                                   title: 'No chart entries yet',
                                   message:
-                                      'Every qualified listen counts toward your Sonus Hot 100 career standings.',
+                                      'Every qualified listen counts toward your lifetime Sonus 100.',
                                 )
                         else ...[
                           _ChartSummary(
@@ -168,7 +180,9 @@ class ChartsPage extends StatelessWidget {
                               rows: rows,
                               entries: entries,
                             ),
-                            isWeeklyHistory: controller.isViewingHistory,
+                            isWeeklyHistory:
+                                controller.isViewingHistory &&
+                                !controller.isViewingLifetimeWeek,
                             isThisWeek: controller.isViewingThisWeek,
                           ),
                           const SizedBox(height: 14),
@@ -247,7 +261,9 @@ class _ScrollToTopHostState extends State<_ScrollToTopHost> {
 }
 
 class _ChartsHeader extends StatelessWidget {
-  const _ChartsHeader({this.moments = false});
+  const _ChartsHeader({this.moments = false, this.controller});
+
+  final ChartsController? controller;
 
   /// App Update 1.1: the Moments masthead ("SONUS HOT 100 / Moments / Your
   /// chart story, in real time.") while Moments is shown.
@@ -259,7 +275,13 @@ class _ChartsHeader extends StatelessWidget {
     final theme = Theme.of(context);
     if (moments) return _MomentsMasthead(tokens: tokens, theme: theme);
 
-    // The page's featured header carries the theme's texture and motif.
+    final colors = tokens.colors;
+    final dateline = _dateline(controller);
+    final since = controller?.lifetimeCalendar.firstListeningWeekStartUtc;
+
+    // App Update 1.5 Expression (B7): the chart's masthead. The official
+    // name, the date the standings stand at, and what they count. The
+    // page's featured header carries the theme's texture and motif.
     return Stack(
       children: [
         const Positioned.fill(child: SonusSurfaceTexture()),
@@ -268,26 +290,48 @@ class _ChartsHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'SONUS',
+              'THE LIFETIME CHART',
+              key: const ValueKey<String>('charts-eyebrow'),
               style: theme.textTheme.labelLarge?.copyWith(
                 letterSpacing: 2.4,
                 fontWeight: FontWeight.w800,
-                color: tokens.colors.textSecondary,
+                color: colors.textSecondary,
               ),
             ),
             const SizedBox(height: 3),
             Semantics(
               header: true,
               child: SonusDisplayText(
-                'Hot 100',
+                'Sonus 100',
                 key: const ValueKey<String>('charts-title'),
                 style: tokens.text.pageTitle.copyWith(
-                  color: tokens.colors.textPrimary,
+                  color: colors.textPrimary,
                   fontWeight: FontWeight.w900,
                   height: 1,
                 ),
               ),
             ),
+            if (dateline != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                dateline,
+                key: const ValueKey<String>('charts-dateline'),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                since == null
+                    ? 'Every qualified stream, never reset.'
+                    : 'Every qualified stream since '
+                          '${_monthYear(since)}, never reset.',
+                key: const ValueKey<String>('charts-lifetime-context'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
             if (tokens.decoration.showMarks) ...[
               SizedBox(height: tokens.metrics.spaceSm),
               const SonusMotifMark(),
@@ -319,7 +363,7 @@ class _MomentsMasthead extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'SONUS HOT 100',
+              'SONUS 100',
               key: const ValueKey<String>('charts-moments-eyebrow'),
               style: theme.textTheme.labelLarge?.copyWith(
                 letterSpacing: 2.2,
@@ -487,7 +531,7 @@ class _MomentsFeedHeader extends StatelessWidget {
         icon: Icons.auto_awesome_outlined,
         title: 'No Moments yet',
         message:
-            'Debuts, new peaks and number ones on your Sonus Hot 100 will appear here as they happen.',
+            'Debuts, new peaks and number ones on your Sonus 100 will appear here as they happen.',
       );
     }
 
@@ -1197,6 +1241,10 @@ class _WeekNavigator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (controller.hasLifetimeHistory) {
+      return _LifetimeWeekNavigator(controller: controller);
+    }
+
     final snapshot = controller.snapshot;
     final thisWeek = controller.thisWeekSnapshot;
 
@@ -1228,7 +1276,9 @@ class _WeekNavigator extends StatelessWidget {
                 switch (status) {
                   _ChartStatus.current => 'Career standings',
                   _ChartStatus.inProgress => 'This week',
-                  _ChartStatus.finalized => chartWeekLabel(
+                  _ChartStatus.finalized ||
+                  _ChartStatus.recorded ||
+                  _ChartStatus.reconstructed => chartWeekLabel(
                     snapshot!.weekStartUtc,
                     snapshot.weekEndUtc,
                   ),
@@ -1290,6 +1340,275 @@ class _WeekNavigator extends StatelessWidget {
   }
 }
 
+/// The Sonus 100's weeks (App Update 1.5 Expression, B7): the current
+/// standings, or the lifetime chart at an earlier week's close, recorded
+/// then or reconstructed now (and labelled so).
+class _LifetimeWeekNavigator extends StatelessWidget {
+  const _LifetimeWeekNavigator({required this.controller});
+
+  final ChartsController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = SonusTheme.of(context).colors;
+    final start = controller.lifetimeWeekStartUtc;
+    final week = controller.lifetimeWeek;
+    final calendarWeek = start == null
+        ? null
+        : controller.lifetimeCalendar.weekStarting(start);
+    final reconstructed =
+        controller.isShowingCorrectedView ||
+        (week?.source ?? calendarWeek?.source) ==
+            Sonus100WeekSource.reconstructed;
+    final status = start == null
+        ? _ChartStatus.current
+        : reconstructed
+        ? _ChartStatus.reconstructed
+        : _ChartStatus.recorded;
+    final note = switch (status) {
+      _ChartStatus.reconstructed when controller.isShowingCorrectedView =>
+        'Corrected view: rebuilt from your listening record with every '
+            'correction made since. The recorded week is kept as it was.',
+      _ChartStatus.reconstructed =>
+        'Reconstructed from your listening record. The Sonus 100 began '
+            'recording weeks after this one.',
+      _ChartStatus.recorded when week?.correctedSinceRecorded ?? false =>
+        'A chart correction has changed this week\'s listening since it '
+            'was recorded. The record is kept as it was.',
+      _ChartStatus.recorded => 'Recorded when the week closed.',
+      _ => 'Updates as you listen.',
+    };
+    final showToggle =
+        start != null &&
+        (controller.isShowingCorrectedView ||
+            (week?.correctedSinceRecorded ?? false));
+
+    return Row(
+      key: const ValueKey<String>('charts-week-navigation'),
+      children: [
+        IconButton(
+          key: const ValueKey<String>('charts-older-week'),
+          tooltip: 'Earlier week',
+          onPressed: controller.canGoToOlderWeek
+              ? controller.showOlderWeek
+              : null,
+          icon: const Icon(Icons.chevron_left_rounded),
+        ),
+        Expanded(
+          child: Column(
+            children: [
+              Text(
+                start == null
+                    ? 'Current standings'
+                    : 'Week ending ${_weekEndingLabel(start, calendarWeek?.weekEndUtc ?? week?.weekEndUtc)}',
+                key: const ValueKey<String>('charts-week-label'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              _ChartStatusBadge(status: status),
+              const SizedBox(height: 6),
+              Text(
+                note,
+                key: const ValueKey<String>('charts-week-note'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+              if (showToggle)
+                TextButton(
+                  key: const ValueKey<String>('charts-corrected-toggle'),
+                  onPressed: () => unawaited(
+                    controller.showCorrectedView(
+                      !controller.isShowingCorrectedView,
+                    ),
+                  ),
+                  child: Text(
+                    controller.isShowingCorrectedView
+                        ? 'Show as recorded'
+                        : 'Show corrected view',
+                  ),
+                ),
+            ],
+          ),
+        ),
+        IconButton(
+          key: const ValueKey<String>('charts-calendar'),
+          tooltip: 'Choose a week',
+          onPressed: controller.lifetimeCalendar.weeks.isEmpty
+              ? null
+              : () => unawaited(_showLifetimeCalendar(context, controller)),
+          icon: const Icon(Icons.calendar_month_rounded),
+        ),
+        IconButton(
+          key: const ValueKey<String>('charts-newer-week'),
+          tooltip: 'Later week',
+          onPressed: start == null ? null : controller.showNewerWeek,
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Nov 21, 2026": the last local day of the week that closed at
+/// [weekEndUtc] (Sunday 00:00 local).
+String _weekEndingLabel(DateTime weekStartUtc, DateTime? weekEndUtc) {
+  final end = (weekEndUtc ?? weekStartUtc.add(const Duration(days: 7)))
+      .toLocal();
+  return chartShortDate(DateTime(end.year, end.month, end.day - 1));
+}
+
+String _monthYear(DateTime instant) {
+  final local = instant.toLocal();
+  final month = chartShortDate(local).split(' ').first;
+  return '$month ${local.year}';
+}
+
+/// The masthead's date: today for the current standings, or the week's
+/// close.
+String? _dateline(ChartsController? controller) {
+  if (controller == null || !controller.hasLifetimeHistory) return null;
+  final start = controller.lifetimeWeekStartUtc;
+  if (start == null) return 'As of ${chartShortDate(DateTime.now())}';
+  final week = controller.lifetimeCalendar.weekStarting(start);
+  return 'Week ending ${_weekEndingLabel(start, week?.weekEndUtc)}';
+}
+
+/// Every completed week, newest first, with how each is known.
+Future<void> _showLifetimeCalendar(
+  BuildContext context,
+  ChartsController controller,
+) async {
+  final calendar = controller.lifetimeCalendar;
+  final selected = controller.lifetimeWeekStartUtc;
+  final chosen = await showModalBottomSheet<DateTime?>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      final colors = SonusTheme.of(sheetContext).colors;
+      final began = calendar.historyStartUtc;
+      return SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+          ),
+          child: Column(
+            key: const ValueKey<String>('charts-lifetime-calendar'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Choose a Sonus 100 week',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      began == null
+                          ? 'The lifetime chart as it stood when each week '
+                                'closed.'
+                          : 'Recorded weeks were stored when they closed, '
+                                'from the week of '
+                                '${chartShortDate(began)}. Earlier weeks are '
+                                'reconstructed from your listening record.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    ListTile(
+                      key: const ValueKey<String>('charts-calendar-current'),
+                      title: const Text('Current standings'),
+                      subtitle: const Text('Updates as you listen'),
+                      selected: selected == null,
+                      trailing: selected == null
+                          ? const Icon(Icons.check_rounded)
+                          : null,
+                      onTap: () => Navigator.of(sheetContext).pop(_current),
+                    ),
+                    for (final week in calendar.weeks)
+                      ListTile(
+                        key: ValueKey<String>(
+                          'charts-calendar-week-'
+                          '${week.weekStartUtc.toIso8601String()}',
+                        ),
+                        title: Text(
+                          'Week ending '
+                          '${_weekEndingLabel(week.weekStartUtc, week.weekEndUtc)}',
+                        ),
+                        subtitle: Text(
+                          week.source == Sonus100WeekSource.recorded
+                              ? 'Recorded'
+                              : 'Reconstructed',
+                        ),
+                        selected: selected == week.weekStartUtc,
+                        trailing: selected == week.weekStartUtc
+                            ? const Icon(Icons.check_rounded)
+                            : null,
+                        onTap: () =>
+                            Navigator.of(sheetContext).pop(week.weekStartUtc),
+                      ),
+                    if (calendar.firstListeningWeekStartUtc != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                        child: Text(
+                          'Nothing before the week of '
+                          '${chartShortDate(calendar.firstListeningWeekStartUtc!)}: '
+                          'your first qualified stream.',
+                          key: const ValueKey<String>(
+                            'charts-calendar-unavailable',
+                          ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  if (!context.mounted) return;
+  // Dismissed without a choice: nothing changes.
+  if (chosen == null) {
+    return;
+  }
+  if (chosen == _current) {
+    controller.showAllTime();
+    return;
+  }
+  controller.selectHistoricalWeek(chosen);
+}
+
+/// The calendar's "Current standings" choice.
+final DateTime _current = DateTime.utc(1970);
+
 /// "Updates as you listen. Final after Oct 31, 2026.": the week's last
 /// local day, as the week label reads it.
 String _provisionalNote(DateTime weekEndUtc) {
@@ -1299,7 +1618,7 @@ String _provisionalNote(DateTime weekEndUtc) {
   return 'Updates as you listen. Final after ${chartShortDate(lastDay)}.';
 }
 
-enum _ChartStatus { current, inProgress, finalized }
+enum _ChartStatus { current, inProgress, finalized, recorded, reconstructed }
 
 /// CURRENT for the career standings, IN PROGRESS for This Week, FINAL for
 /// a finalized weekly chart.
@@ -1312,7 +1631,9 @@ class _ChartStatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = SonusTheme.of(context).colors;
     final isCurrent = status == _ChartStatus.current;
-    final isInProgress = status == _ChartStatus.inProgress;
+    final isInProgress =
+        status == _ChartStatus.inProgress ||
+        status == _ChartStatus.reconstructed;
     final foreground = isCurrent
         ? colors.onAccentPrimary
         : isInProgress
@@ -1339,7 +1660,13 @@ class _ChartStatusBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (isInProgress) ...[
-            Icon(Icons.schedule_rounded, size: 14, color: foreground),
+            Icon(
+              status == _ChartStatus.reconstructed
+                  ? Icons.history_rounded
+                  : Icons.schedule_rounded,
+              size: 14,
+              color: foreground,
+            ),
             const SizedBox(width: 4),
           ],
           Flexible(
@@ -1348,6 +1675,8 @@ class _ChartStatusBadge extends StatelessWidget {
                 _ChartStatus.current => 'CURRENT',
                 _ChartStatus.inProgress => 'IN PROGRESS',
                 _ChartStatus.finalized => 'FINAL',
+                _ChartStatus.recorded => 'RECORDED',
+                _ChartStatus.reconstructed => 'RECONSTRUCTED',
               },
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 fontWeight: FontWeight.w900,
@@ -1599,7 +1928,16 @@ class _ChartEntryItem extends StatelessWidget {
     Widget details(BuildContext context) {
       final trend = controller.weeklyRankTrendFor(entry);
       final title = presentation?.title ?? song?.title ?? entry.entity.title;
-      final data = isCareer
+      final lifetimeWeek = controller.lifetimeWeek;
+      final data = lifetimeWeek != null
+          ? ChartDetailsData.lifetimeWeek(
+              entry: entry,
+              chartType: chartType,
+              isSingle: track?.isSingle ?? false,
+              status: status,
+              movementNote: movement.crossChartNote ?? movement.percentLabel,
+            )
+          : isCareer
           ? ChartDetailsData.career(
               entry: entry,
               chartType: chartType,
@@ -1676,7 +2014,7 @@ class _ChartsError extends StatelessWidget {
   Widget build(BuildContext context) {
     return _ChartsMessage(
       icon: Icons.error_outline_rounded,
-      title: 'Sonus Hot 100 could not be loaded',
+      title: 'Sonus 100 could not be loaded',
       message: 'Try loading your chart again.',
       action: FilledButton.icon(
         onPressed: onRetry,
@@ -1782,7 +2120,7 @@ Future<void> _showWeekCalendar(
 
   final selected = await showDatePicker(
     context: context,
-    helpText: 'Choose a Sonus Hot 100 week',
+    helpText: 'Choose a Sonus 100 week',
     initialDate:
         controller.selectedHistoricalSnapshot?.weekStartUtc.toLocal() ?? latest,
     firstDate: DateUtils.dateOnly(earliest),
@@ -1970,7 +2308,7 @@ String _boardName(ChartType type, ChartBoard board, {required bool allTime}) =>
       allTime: allTime,
     );
 
-/// Hot 100 | Bubbling Under (Albums & EPs: Top 100 | #101–200).
+/// Sonus 100 | Bubbling Under (Albums & EPs: Top 100 | #101–200).
 class _ChartBoardSelector extends StatelessWidget {
   const _ChartBoardSelector({required this.controller});
 
@@ -1985,7 +2323,7 @@ class _ChartBoardSelector extends StatelessWidget {
         SonusSegment(
           value: ChartBoard.top100,
           icon: Icons.local_fire_department_rounded,
-          label: songs ? 'Hot 100' : 'Top 100',
+          label: songs ? 'Sonus 100' : 'Top 100',
         ),
         SonusSegment(
           value: ChartBoard.extended,

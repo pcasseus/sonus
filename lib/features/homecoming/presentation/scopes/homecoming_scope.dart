@@ -9,6 +9,10 @@ import '../../../analytics/domain/repositories/playback_listening_segment_reposi
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
 import '../../../analytics/presentation/scopes/listening_artist_attribution_lookup.dart';
+import '../../../charts/domain/models/chart_type.dart';
+import '../../../charts/application/services/sonus100_history_service.dart';
+import '../../../charts/data/repositories/sqlite_sonus100_history_store.dart';
+import '../../../charts/domain/models/sonus100_week.dart';
 import '../../../charts/application/services/all_time_chart_service.dart';
 import '../../../charts/application/services/library_release_chart_eligibility.dart';
 import '../../../charts/data/repositories/sqlite_chart_repository.dart';
@@ -212,6 +216,19 @@ class _HomecomingScopeState extends State<HomecomingScope> {
         SqliteChartRepository(database),
         // The Bulletin's song artwork, read-only.
         library: library,
+        // App Update 1.5 Expression (B7): the lifetime Sonus 100 at its
+        // latest week close, read-only (weeks are recorded by the Charts
+        // page's load).
+        lifetimeBulletin: () async => (await Sonus100HistoryService(
+          inputs: AllTimeChartService(
+            qualifiedPlays: qualifiedPlays,
+            library: library,
+            playbackSessions: playbackSessions,
+            releaseEligibility: LibraryReleaseChartEligibility(organization),
+          ).inputs,
+          store: SqliteSonus100HistoryStore(database),
+          nowLocal: widget.now,
+        ).latestWeek(ChartType.songs))?.toChartSnapshot(),
       ),
       moments: moments,
       layoutStore: widget.layoutStore ?? HomeLayoutPreferencesStore(),

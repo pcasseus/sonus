@@ -6,17 +6,14 @@ import 'package:sonus_next/features/charts/presentation/widgets/chart_extended_d
 /// share zone names, so labels name the chart as well.
 void main() {
   test('each chart has its own name', () {
-    expect(
-      ChartZoneNames.chartOf(ChartType.songs, allTime: true),
-      'Career Top 200',
-    );
+    expect(ChartZoneNames.chartOf(ChartType.songs, allTime: true), 'Sonus 100');
     expect(
       ChartZoneNames.chartOf(ChartType.songs, allTime: false),
-      'Weekly Hot 100',
+      'Weekly Top 100',
     );
     expect(
       ChartZoneNames.chartOf(ChartType.albums, allTime: true),
-      'Career Albums & EPs',
+      'Lifetime Albums & EPs',
     );
     expect(
       ChartZoneNames.chartOf(ChartType.albums, allTime: false),
@@ -27,11 +24,13 @@ void main() {
   test('zones are named with their chart, at the #100/#101 boundary', () {
     String song(int rank, {required bool allTime}) =>
         ChartZoneNames.zoneOf(ChartType.songs, rank, allTime: allTime);
-    expect(song(1, allTime: true), 'Career Hot 100');
-    expect(song(100, allTime: true), 'Career Hot 100');
-    expect(song(101, allTime: true), 'Career Bubbling Under');
-    expect(song(114, allTime: true), 'Career Bubbling Under');
-    expect(song(14, allTime: false), 'Weekly Hot 100');
+    // App Update 1.5 Expression (B7): the lifetime chart is the Sonus 100;
+    // the weekly charts are the weekly listening record.
+    expect(song(1, allTime: true), 'Sonus 100');
+    expect(song(100, allTime: true), 'Sonus 100');
+    expect(song(101, allTime: true), 'Sonus 100 · Bubbling Under');
+    expect(song(114, allTime: true), 'Sonus 100 · Bubbling Under');
+    expect(song(14, allTime: false), 'Weekly Top 100');
     expect(song(101, allTime: false), 'Weekly Bubbling Under');
     expect(
       ChartZoneNames.zoneOf(ChartType.albums, 150, allTime: false),
@@ -55,9 +54,10 @@ void main() {
     }
   });
 
-  test('the headline names are unchanged', () {
+  test('the headline names are unchanged; the chart is the Sonus 100', () {
     expect(ChartZoneNames.hot100, 'Sonus Hot 100');
     expect(ChartZoneNames.bubblingUnder, 'Sonus Bubbling Under');
-    expect(ChartZoneNames.chart(ChartType.songs), 'Sonus Hot 100');
+    // B7: interface labels use the official name.
+    expect(ChartZoneNames.chart(ChartType.songs), 'Sonus 100');
   });
 }

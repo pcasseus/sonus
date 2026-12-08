@@ -52,20 +52,27 @@ abstract final class HomecomingSectionCopy {
       '$title removed from Continue Listening';
 
   // ---------------------------------------------------- Hot 100 Bulletin
-  static const String bulletinTitle = 'Hot 100 Bulletin';
+  // App Update 1.5 Expression (B7): the lifetime Sonus 100 at its latest
+  // week close.
+  static const String bulletinTitle = 'Sonus 100 Bulletin';
   static const String bulletinFinal = 'Final';
+  static const String bulletinReconstructed = 'Reconstructed';
   static const String showTopTen = 'Show the Top 10';
   static const String showTopFive = 'Show the Top 5';
   static const String bulletinEmpty =
-      'The Sonus Hot 100 appears here once a chart week is final.';
-  static const String bulletinFailed = 'The Hot 100 Bulletin could not load.';
+      'The Sonus 100 appears here once a chart week has closed.';
+  static const String bulletinFailed = 'The Sonus 100 Bulletin could not load.';
 
   /// "Week of November 22–28, 2026 · Final".
   /// Opens the Hot 100 tab on its default Songs chart (Phase 4, D-4).
-  static const String viewFullHot100 = 'View Full Hot 100';
+  static const String viewFullHot100 = 'View Full Sonus 100';
 
-  static String bulletinCaption(String weekLabel) =>
-      'Week of $weekLabel · $bulletinFinal';
+  static String bulletinCaption(
+    String weekLabel, {
+    bool reconstructed = false,
+  }) =>
+      'Week of $weekLabel · '
+      '${reconstructed ? bulletinReconstructed : bulletinFinal}';
 
   /// The row's movement, as the Hot 100 shows it.
   static String movement(ChartMovement movement, {int? previous, int? rank}) =>

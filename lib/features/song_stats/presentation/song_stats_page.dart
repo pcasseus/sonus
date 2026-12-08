@@ -406,7 +406,7 @@ class _ChartHistorySectionState extends State<_ChartHistorySection> {
         icon: Icons.leaderboard_outlined,
         title: 'No chart stats available',
         message:
-            'This song has not held a Hot 100 or Bubbling Under position '
+            'This song has not held a weekly Top 100 or Bubbling Under position '
             'in a recorded chart week.',
       );
     }
@@ -704,7 +704,7 @@ class _FinalizedTiles extends StatelessWidget {
         ),
         _Tile(
           key: const ValueKey<String>('song-stats-hot100-weeks'),
-          label: 'Weeks on Hot 100',
+          label: 'Weeks in weekly Top 100',
           value: '${history.hot100Weeks}',
         ),
         _Tile(
@@ -723,7 +723,7 @@ class _FinalizedTiles extends StatelessWidget {
         if (hot100Debut != null && !identical(hot100Debut, debut))
           _Tile(
             key: const ValueKey<String>('song-stats-hot100-debut'),
-            label: 'Hot 100 debut',
+            label: 'Weekly Top 100 debut',
             value: '#${hot100Debut.rank}',
             caption: 'Week of ${chartShortDate(hot100Debut.weekStartUtc)}',
           ),
@@ -752,9 +752,9 @@ class _WeekRow extends StatelessWidget {
     SongChartWeekEvent.down => 'Down ${-week.positions!}',
     SongChartWeekEvent.same => 'No change',
     SongChartWeekEvent.promoted =>
-      'Into the Hot 100 from Bubbling Under (#${week.previousRank})',
+      'Into the weekly Top 100 from Bubbling Under (#${week.previousRank})',
     SongChartWeekEvent.demoted =>
-      'To Bubbling Under from the Hot 100 (#${week.previousRank})',
+      'To Bubbling Under from the weekly Top 100 (#${week.previousRank})',
   };
 
   @override
@@ -770,12 +770,12 @@ class _WeekRow extends StatelessWidget {
       SongChartWeekEvent.reentry => colors.chartReentry,
       SongChartWeekEvent.same => colors.textSecondary,
     };
-    final zone = week.isHot100 ? 'Weekly Hot 100' : 'Weekly Bubbling Under';
+    final zone = week.isHot100 ? 'Weekly Top 100' : 'Weekly Bubbling Under';
     final label = chartWeekLabel(week.weekStartUtc, week.weekEndUtc);
     final badges = [
       if (week.newPeak) 'NEW PEAK',
       if (week.hot100Debut && week.event != SongChartWeekEvent.debut)
-        'HOT 100 DEBUT',
+        'TOP 100 DEBUT',
     ];
 
     return Semantics(

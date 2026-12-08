@@ -203,6 +203,8 @@ class _ChartCompactRowState extends State<ChartCompactRow>
         if (widget.versionBadge case final version?) 'version $version',
         widget.subtitle,
         widget.movement.spokenLabel(entry.rank),
+        if (entry.previousFinalRank case final last?) 'last week $last',
+        'peak ${entry.peakRank}',
         ?status?.toLowerCase(),
       ].join(', '),
       excludeSemantics: true,
@@ -313,6 +315,12 @@ class _ChartCompactRowState extends State<ChartCompactRow>
                   ),
                 );
 
+                // App Update 1.5 Expression (B7): last week and peak, as a
+                // chart prints them, where there is room at ordinary text
+                // sizes; the details always carry both.
+                final showFigures =
+                    MediaQuery.sizeOf(context).width >= 360 &&
+                    scaler.scale(14) <= 16.5;
                 return Row(
                   children: [
                     rank,
@@ -353,6 +361,21 @@ class _ChartCompactRowState extends State<ChartCompactRow>
                         ],
                       ),
                     ),
+                    if (showFigures) ...[
+                      const SizedBox(width: 6),
+                      _RowFigure(
+                        key: ValueKey<String>('charts-row-last-week-$id'),
+                        label: 'LW',
+                        value: entry.previousFinalRank == null
+                            ? '–'
+                            : '${entry.previousFinalRank}',
+                      ),
+                      _RowFigure(
+                        key: ValueKey<String>('charts-row-peak-$id'),
+                        label: 'PEAK',
+                        value: '${entry.peakRank}',
+                      ),
+                    ],
                   ],
                 );
               },
@@ -386,22 +409,35 @@ class _ChartCompactRowState extends State<ChartCompactRow>
       ),
     );
 
+    // App Update 1.5 Expression (B7): rows sit flat on the page with a
+    // hairline under each, as a printed chart; only the open row is a
+    // tile. Same padding either way, so opening never moves a row.
     return Container(
       key: ValueKey<String>('charts-tile-$id'),
       padding: const EdgeInsets.all(_TileStyle.outlineWidth),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(
-          tokens.metrics.cardRadius + _TileStyle.outlineWidth,
-        ),
-        gradient: style.outlineGradient,
-        color: style.outlineGradient == null ? style.outline : null,
-        boxShadow: style.glow,
-      ),
+      decoration: open
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(
+                tokens.metrics.cardRadius + _TileStyle.outlineWidth,
+              ),
+              gradient: style.outlineGradient,
+              color: style.outlineGradient == null ? style.outline : null,
+              boxShadow: style.glow,
+            )
+          : BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: tokens.decoration.highContrast
+                      ? colors.border
+                      : colors.divider,
+                ),
+              ),
+            ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: style.background,
+            color: open ? style.background : null,
             gradient: style.backgroundGradient,
           ),
           child: CustomPaint(
@@ -602,4 +638,45 @@ class _FlowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FlowPainter old) => old.a != a || old.b != b;
+}
+
+/// One printed figure beside a row: "LW 4", "PEAK 1".
+class _RowFigure extends StatelessWidget {
+  const _RowFigure({super.key, required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = SonusTheme.of(context).colors;
+    return SizedBox(
+      width: 38,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value,
+            maxLines: 1,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          Text(
+            label,
+            maxLines: 1,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.textSecondary,
+              fontSize: 9,
+              letterSpacing: 0.8,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

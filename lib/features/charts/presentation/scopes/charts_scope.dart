@@ -267,7 +267,18 @@ class _ChartsScopeState extends State<ChartsScope> {
       momentsCutoff: deletionJournal.momentsCutoff,
     );
 
+    // App Update 1.5 Expression (B7): each closed week's lifetime Sonus 100
+    // is recorded once, from the week the history began on this device;
+    // earlier weeks are the lifetime chart at their close. The weekly-reset
+    // views are no longer navigated to (no This Week service here).
+    final history = Sonus100HistoryService(
+      inputs: allTimeCharts.inputs,
+      store: SqliteSonus100HistoryStore(database),
+      nowLocal: widget.now,
+    );
+
     final controller = ChartsController(
+      lifetimeHistory: history,
       recalculatedWeeks: deletionJournal.recalculatedWeeks,
       allTimeCharts: allTimeCharts,
       finalization: finalization,
@@ -282,10 +293,6 @@ class _ChartsScopeState extends State<ChartsScope> {
           editions.getReleaseEditions,
         _ => null,
       },
-      thisWeekCharts: ThisWeekChartService(
-        builder: builder,
-        releaseEligibility: releaseEligibility,
-      ),
       momentsLastSeen:
           widget.momentsLastSeen ?? SharedPreferencesMomentsLastSeenStore(),
       playEdition: (playId) async =>
@@ -314,14 +321,6 @@ class _ChartsScopeState extends State<ChartsScope> {
     );
 
     _controller = controller;
-
-    // App Update 1.5 Expression (B7): each closed week's lifetime Sonus 100
-    // is recorded once, from the week the history began on this device.
-    final history = Sonus100HistoryService(
-      inputs: allTimeCharts.inputs,
-      store: SqliteSonus100HistoryStore(database),
-      nowLocal: widget.now,
-    );
 
     // App Update 1.1: a Moment's chart journey, replayed read-only from the
     // same qualified plays as the all-time chart.
@@ -380,7 +379,6 @@ class _ChartsScopeState extends State<ChartsScope> {
     );
 
     unawaited(controller.load());
-    unawaited(history.recordDueWeeks());
   }
 
   @override

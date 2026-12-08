@@ -140,7 +140,7 @@ class _ChartPreview extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SonusDisplayText(
-          'Hot 100',
+          'Sonus 100',
           style: tokens.text.pageTitle.copyWith(color: colors.textPrimary),
         ),
         SizedBox(height: tokens.metrics.spaceMd),

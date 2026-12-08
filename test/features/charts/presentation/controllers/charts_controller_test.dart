@@ -1226,6 +1226,11 @@ LibraryAlbum _libraryAlbum({required String albumId, String? artworkPath}) {
 
 /// Serves each given snapshot's entries as the all-time chart.
 class _FakeAllTimeChartService implements AllTimeChartService {
+  // B7: the lifetime history's inputs; unused by these fakes.
+  @override
+  Future<LifetimeChartInputs> inputs(ChartType chartType) =>
+      throw UnimplementedError();
+
   _FakeAllTimeChartService({
     required this.snapshot,
     this.snapshotsByType = const {},

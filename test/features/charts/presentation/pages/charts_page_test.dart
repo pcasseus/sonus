@@ -15,6 +15,8 @@ import 'package:sonus_next/features/library/application/repositories/library_que
 import 'package:sonus_next/features/library/domain/entities/album_edition.dart';
 import 'package:sonus_next/features/library/presentation/pages/album_profile_page.dart';
 import 'package:provider/provider.dart';
+import 'package:sonus_next/features/charts/application/services/sonus100_history_service.dart';
+import 'package:sonus_next/features/charts/domain/models/sonus100_week.dart';
 import 'package:sonus_next/features/charts/application/services/chart_finalization_service.dart';
 import 'package:sonus_next/features/charts/application/services/all_time_chart_service.dart';
 import 'package:sonus_next/features/charts/application/services/this_week_chart_service.dart';
@@ -88,18 +90,19 @@ Future<void> _reveal(WidgetTester tester, Finder target) async {
 String? _facts(String id) => _text('charts-details-facts-$id');
 
 void main() {
-  testWidgets('renders branded Hot 100 controls and the career standings', (
+  testWidgets('renders branded Sonus 100 controls and the career standings', (
     tester,
   ) async {
     final controller = await _controller();
 
     await _pumpPage(tester, controller);
 
-    expect(find.text('SONUS'), findsOneWidget);
+    // App Update 1.5 Expression (B7): the official name and masthead.
+    expect(find.text('THE LIFETIME CHART'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('charts-title')),
-        matching: find.text('Hot 100'),
+        matching: find.text('Sonus 100'),
         matchRoot: true,
       ),
       findsOneWidget,
@@ -502,17 +505,17 @@ void main() {
     // The chart has no notice above it.
     expect(find.textContaining('are Sonus Bubbling Under'), findsNothing);
 
-    expect(find.byTooltip('About the Sonus Hot 100'), findsOneWidget);
+    expect(find.byTooltip('About the Sonus 100'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('charts-info-button')));
     await tester.pumpAndSettle();
 
     final sheet = find.byKey(const ValueKey<String>('charts-info-sheet'));
     expect(sheet, findsOneWidget);
     for (final heading in [
-      'About the Sonus Hot 100',
+      'About the Sonus 100',
       'Positions',
       'Streams',
-      'Career standings and weekly charts',
+      'A lifetime chart, week by week',
       'NEW and RE-ENTRY',
       'Movement',
       'Ties',
@@ -1090,7 +1093,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the Hot 100 and Bubbling Under are separate boards', (
+    testWidgets('the Sonus 100 and Bubbling Under are separate boards', (
       tester,
     ) async {
       final controller = await _controller(
@@ -1117,12 +1120,16 @@ void main() {
       expect(row(101), findsOneWidget);
       // App Update 1.3 (REF-1.3-06): the default view's zone is named with
       // its chart.
-      expect(find.text('Career Bubbling Under'), findsOneWidget);
+      expect(find.text('Sonus 100 · Bubbling Under'), findsOneWidget);
       // Bubbling Under keeps the real Top 200 position: #101, never #1.
       expect(
-        find.descendant(of: row(101), matching: find.text('101')),
+        find.descendant(
+          of: row(101),
+          matching: find.byKey(const ValueKey<String>('charts-rank-songs_101')),
+        ),
         findsOneWidget,
       );
+      expect(_text('charts-rank-songs_101'), '101');
       expect(
         find.descendant(of: row(101), matching: find.text('1')),
         findsNothing,
@@ -1580,7 +1587,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey<String>('charts-title')),
-            matching: findDisplayTitle('Hot 100'),
+            matching: findDisplayTitle('Sonus 100'),
             matchRoot: true,
           ),
           findsOneWidget,
@@ -1705,7 +1712,7 @@ void main() {
         const ValueKey<String>('charts-snapshot-summary'),
       );
       expect(
-        find.descendant(of: summary, matching: find.text('Career Hot 100')),
+        find.descendant(of: summary, matching: find.text('Sonus 100')),
         findsOneWidget,
       );
 
@@ -1713,7 +1720,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.isViewingThisWeek, isTrue);
       expect(
-        find.descendant(of: summary, matching: find.text('Weekly Hot 100')),
+        find.descendant(of: summary, matching: find.text('Weekly Top 100')),
         findsOneWidget,
       );
 
@@ -1721,10 +1728,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.isViewingHistory, isTrue);
       expect(
-        find.descendant(of: summary, matching: find.text('Weekly Hot 100')),
+        find.descendant(of: summary, matching: find.text('Weekly Top 100')),
         findsOneWidget,
       );
-      expect(find.byTooltip('About the Sonus Hot 100'), findsOneWidget);
+      expect(find.byTooltip('About the Sonus 100'), findsOneWidget);
     });
 
     testWidgets('is clearly provisional, with its best so far apart from the '
@@ -1739,7 +1746,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey<String>('charts-title')),
-          matching: find.text('Hot 100'),
+          matching: find.text('Sonus 100'),
           matchRoot: true,
         ),
         findsOneWidget,
@@ -1878,7 +1885,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(DatePickerDialog), findsOneWidget);
-    expect(find.text('Choose a Sonus Hot 100 week'), findsOneWidget);
+    expect(find.text('Choose a Sonus 100 week'), findsOneWidget);
   });
   testWidgets('switches from Charts to populated Moments feed', (tester) async {
     final controller = await _controller(
@@ -2278,7 +2285,7 @@ void main() {
     );
   });
 
-  testWidgets('a #1 on the permanent chart says #1 and names the Hot 100', (
+  testWidgets('a #1 on the permanent chart says #1 and names the Sonus 100', (
     tester,
   ) async {
     final controller = await _controller(
@@ -2307,7 +2314,7 @@ void main() {
       expect(story.headline.toLowerCase(), isNot(contains(banned)));
       expect((story.body ?? '').toLowerCase(), isNot(contains(banned)));
     }
-    expect(find.text('SONUS HOT 100'), findsOneWidget);
+    expect(find.text('SONUS 100'), findsOneWidget);
     expect(find.text('#1'), findsOneWidget);
     expect(find.text('NUMBER ONE'), findsOneWidget);
     expect(find.text('${story.publisher.label} · 3h'), findsOneWidget);
@@ -3156,6 +3163,236 @@ void main() {
       });
     }
   });
+
+  // App Update 1.5 Expression (B7): the Sonus 100 is the lifetime chart;
+  // its history is the lifetime standings at each week's close.
+  group('lifetime Sonus 100', () {
+    Finder key(String value) => find.byKey(ValueKey<String>(value));
+    final recordedKey =
+        'charts-calendar-week-'
+        '${_FakeLifetimeHistory.recordedStart.toIso8601String()}';
+    final reconstructedKey =
+        'charts-calendar-week-'
+        '${_FakeLifetimeHistory.reconstructedStart.toIso8601String()}';
+
+    testWidgets('opens on the current lifetime standings with its masthead', (
+      tester,
+    ) async {
+      final controller = await _controller(
+        lifetimeHistory: _FakeLifetimeHistory(),
+      );
+      await _pumpPage(tester, controller);
+
+      expect(_text('charts-week-label'), 'Current standings');
+      expect(find.text('CURRENT'), findsOneWidget);
+      expect(_text('charts-dateline'), startsWith('As of '));
+      expect(
+        _text('charts-lifetime-context'),
+        'Every qualified stream since Sep 2026, never reset.',
+      );
+      // No weekly-reset chart is offered in the Sonus 100.
+      expect(find.text('This week'), findsNothing);
+      expect(find.text('IN PROGRESS'), findsNothing);
+      expect(controller.lifetimeCalendar.weeks, hasLength(2));
+    });
+
+    testWidgets('an earlier week is the recorded lifetime chart at its close, '
+        'with last week and peak', (tester) async {
+      final history = _FakeLifetimeHistory();
+      final controller = await _controller(lifetimeHistory: history);
+      await _pumpPage(tester, controller);
+
+      await tester.tap(key('charts-older-week'));
+      await tester.pumpAndSettle();
+
+      expect(_text('charts-week-label'), 'Week ending Sep 26, 2026');
+      expect(_text('charts-dateline'), 'Week ending Sep 26, 2026');
+      expect(find.text('RECORDED'), findsOneWidget);
+      expect(_text('charts-week-note'), 'Recorded when the week closed.');
+      expect(key('charts-corrected-toggle'), findsNothing);
+      expect(controller.isViewingLifetimeWeek, isTrue);
+      expect(controller.isViewingAllTime, isFalse);
+      expect(controller.entries.map((e) => e.entity.entityId), [
+        'songs_1',
+        'songs_2',
+      ]);
+      expect(controller.entries.first.qualifiedStreamCount, 9);
+      expect(
+        find.descendant(
+          of: key('charts-row-last-week-songs_1'),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: key('charts-row-peak-songs_1'),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      await _showDetails(tester, 'songs_1');
+      expect(find.text('Lifetime streams'), findsOneWidget);
+      expect(_facts('songs_1'), contains('Previous week #2'));
+
+      // Back to the current standings.
+      await tester.tap(key('charts-newer-week'));
+      await tester.pumpAndSettle();
+      expect(_text('charts-week-label'), 'Current standings');
+      expect(controller.isViewingAllTime, isTrue);
+    });
+
+    testWidgets('a week before the history began says it is reconstructed', (
+      tester,
+    ) async {
+      final controller = await _controller(
+        lifetimeHistory: _FakeLifetimeHistory(),
+      );
+      await _pumpPage(tester, controller);
+
+      await tester.tap(key('charts-older-week'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('charts-older-week'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('RECONSTRUCTED'), findsOneWidget);
+      expect(_text('charts-week-note'), startsWith('Reconstructed from your'));
+      expect(controller.canGoToOlderWeek, isFalse);
+      expect(controller.entries.single.movement, ChartMovement.newEntry);
+    });
+
+    testWidgets('a corrected recorded week keeps its record; the corrected '
+        'view is separate and labelled', (tester) async {
+      final history = _FakeLifetimeHistory(correctedSinceRecorded: true);
+      final controller = await _controller(lifetimeHistory: history);
+      await _pumpPage(tester, controller);
+      await tester.tap(key('charts-older-week'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('RECORDED'), findsOneWidget);
+      expect(_text('charts-week-note'), contains('kept as it was'));
+      expect(controller.entries.first.qualifiedStreamCount, 9);
+
+      await tester.tap(key('charts-corrected-toggle'));
+      await tester.pumpAndSettle();
+      expect(find.text('RECONSTRUCTED'), findsOneWidget);
+      expect(_text('charts-week-note'), startsWith('Corrected view'));
+      expect(controller.entries.first.qualifiedStreamCount, 7);
+      expect(history.requests.last, (_FakeLifetimeHistory.recordedStart, true));
+
+      await tester.tap(find.text('Show as recorded'));
+      await tester.pumpAndSettle();
+      expect(controller.entries.first.qualifiedStreamCount, 9);
+    });
+
+    testWidgets('the calendar lists each week with how it is known and '
+        'where listening began', (tester) async {
+      final controller = await _controller(
+        lifetimeHistory: _FakeLifetimeHistory(),
+      );
+      await _pumpPage(tester, controller);
+
+      await tester.tap(key('charts-calendar'));
+      await tester.pumpAndSettle();
+      expect(key('charts-lifetime-calendar'), findsOneWidget);
+      expect(key('charts-calendar-current'), findsOneWidget);
+      expect(
+        find.descendant(of: key(recordedKey), matching: find.text('Recorded')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: key(reconstructedKey),
+          matching: find.text('Reconstructed'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        _text('charts-calendar-unavailable'),
+        'Nothing before the week of Sep 13, 2026: your first qualified '
+        'stream.',
+      );
+
+      await tester.tap(key(reconstructedKey));
+      await tester.pumpAndSettle();
+      expect(key('charts-lifetime-calendar'), findsNothing);
+      expect(
+        controller.lifetimeWeekStartUtc,
+        _FakeLifetimeHistory.reconstructedStart,
+      );
+      expect(find.text('RECONSTRUCTED'), findsOneWidget);
+    });
+
+    testWidgets('Home opens the Bulletin\'s week in the Sonus 100', (
+      tester,
+    ) async {
+      final controller = await _controller(
+        lifetimeHistory: _FakeLifetimeHistory(),
+      );
+      expect(
+        controller.selectHistoricalWeek(_FakeLifetimeHistory.recordedStart),
+        isTrue,
+      );
+      await _pumpPage(tester, controller);
+      expect(find.text('RECORDED'), findsOneWidget);
+      // A week the calendar does not have is refused.
+      expect(
+        controller.selectHistoricalWeek(DateTime.utc(2025, 1, 5)),
+        isFalse,
+      );
+    });
+
+    for (final (name, spec, textScale, width) in const [
+      ('2x text at 320px', SonusAppearanceSpec(), 2.0, 320.0),
+      ('High contrast', SonusAppearanceSpec(highContrast: true), 1.0, 400.0),
+      ('Low effects', SonusAppearanceSpec(lowEffects: true), 1.0, 400.0),
+    ]) {
+      testWidgets('$name: a recorded week renders without overflow', (
+        tester,
+      ) async {
+        final controller = await _controller(
+          lifetimeHistory: _FakeLifetimeHistory(correctedSinceRecorded: true),
+        );
+        await _pumpPage(
+          tester,
+          controller,
+          theme: SonusThemeFactory.build(spec),
+          size: Size(width, 1400),
+          textScale: textScale,
+        );
+        await tester.tap(key('charts-older-week'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('RECORDED'), findsOneWidget);
+        // The LW and PEAK columns give way to large text.
+        expect(
+          key('charts-row-last-week-songs_1'),
+          textScale > 1 ? findsNothing : findsOneWidget,
+        );
+        await tester.tap(key('charts-calendar'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('screen readers hear last week and peak on a row', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final controller = await _controller(
+        lifetimeHistory: _FakeLifetimeHistory(),
+      );
+      await _pumpPage(tester, controller);
+      await tester.tap(key('charts-older-week'));
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel(RegExp(r'Song 1.*last week 2.*peak 1')),
+        findsWidgets,
+      );
+      semantics.dispose();
+    });
+  });
 }
 
 Future<ChartsController> _controller({
@@ -3172,6 +3409,7 @@ Future<ChartsController> _controller({
   int momentPageSize = ChartMomentFeedPager.defaultPageSize,
   DateTime? devicePolishFromUtc,
   SinglePresentationsLoader? singlePresentations,
+  Sonus100HistoryService? lifetimeHistory,
 }) async {
   final resolvedLive =
       live ?? _snapshot(id: 'live', start: DateTime.utc(2026, 9, 27));
@@ -3200,6 +3438,7 @@ Future<ChartsController> _controller({
     momentsLastSeen: momentsLastSeen,
     momentPageSize: momentPageSize,
     singlePresentations: singlePresentations,
+    lifetimeHistory: lifetimeHistory,
     momentRules: () async => ChartMomentRules(
       activatedAtUtc: DateTime.utc(2026, 11, 1),
       devicePolishFromUtc: devicePolishFromUtc,
@@ -3209,6 +3448,100 @@ Future<ChartsController> _controller({
   await controller.load();
 
   return controller;
+}
+
+/// App Update 1.5 Expression (B7): a fixed lifetime history. The week of
+/// Sep 20 was recorded at its close; the week of Sep 13 can only be
+/// reconstructed.
+class _FakeLifetimeHistory implements Sonus100HistoryService {
+  _FakeLifetimeHistory({this.correctedSinceRecorded = false});
+
+  final bool correctedSinceRecorded;
+  final requests = <(DateTime, bool)>[];
+
+  static final recordedStart = DateTime(2026, 9, 20).toUtc();
+  static final reconstructedStart = DateTime(2026, 9, 13).toUtc();
+
+  @override
+  int get maxWeeksPerRun => 26;
+
+  @override
+  Future<int> recordDueWeeks() async => 0;
+
+  @override
+  Future<Sonus100Calendar> calendar(ChartType chartType) async =>
+      Sonus100Calendar(
+        weeks: [
+          Sonus100CalendarWeek(
+            weekStartUtc: recordedStart,
+            weekEndUtc: DateTime(2026, 9, 27).toUtc(),
+            source: Sonus100WeekSource.recorded,
+          ),
+          Sonus100CalendarWeek(
+            weekStartUtc: reconstructedStart,
+            weekEndUtc: DateTime(2026, 9, 20).toUtc(),
+            source: Sonus100WeekSource.reconstructed,
+          ),
+        ],
+        historyStartUtc: recordedStart,
+        firstListeningWeekStartUtc: reconstructedStart,
+      );
+
+  @override
+  Future<Sonus100Week?> latestWeek(ChartType chartType) =>
+      week(chartType, recordedStart);
+
+  @override
+  Future<Sonus100Week?> week(
+    ChartType chartType,
+    DateTime weekStartUtc, {
+    bool corrected = false,
+  }) async {
+    requests.add((weekStartUtc, corrected));
+    final recorded = weekStartUtc == recordedStart && !corrected;
+    final early = weekStartUtc == reconstructedStart;
+    return Sonus100Week(
+      chartType: chartType,
+      weekStartUtc: weekStartUtc,
+      weekEndUtc: weekStartUtc.add(const Duration(days: 7)),
+      source: recorded
+          ? Sonus100WeekSource.recorded
+          : Sonus100WeekSource.reconstructed,
+      recordedAtUtc: recorded ? DateTime.utc(2026, 9, 27, 6) : null,
+      correctedSinceRecorded: recorded && correctedSinceRecorded,
+      entries: [
+        Sonus100WeekEntry(
+          rank: 1,
+          entity: const ChartEntitySnapshot(
+            entityId: 'songs_1',
+            title: 'Song 1',
+            artistName: 'Artist 1',
+            albumTitle: 'Album 1',
+          ),
+          lifetimeStreams: early ? 4 : (corrected ? 7 : 9),
+          previousRank: early ? null : 2,
+          movement: early ? ChartMovement.newEntry : ChartMovement.up,
+          peakRank: 1,
+          weeksOnChart: early ? 1 : 2,
+        ),
+        if (!early)
+          const Sonus100WeekEntry(
+            rank: 2,
+            entity: ChartEntitySnapshot(
+              entityId: 'songs_2',
+              title: 'Song 2',
+              artistName: 'Artist 2',
+              albumTitle: 'Album 2',
+            ),
+            lifetimeStreams: 6,
+            previousRank: 1,
+            movement: ChartMovement.down,
+            peakRank: 1,
+            weeksOnChart: 2,
+          ),
+      ],
+    );
+  }
 }
 
 Future<void> _pumpPage(
@@ -3558,6 +3891,11 @@ class _FakeChartMomentRepository implements ChartMomentRepository {
 
 /// Serves the given snapshots' entries as the all-time charts.
 class _FakeAllTimeChartService implements AllTimeChartService {
+  // B7: the lifetime history's inputs; unused by these fakes.
+  @override
+  Future<LifetimeChartInputs> inputs(ChartType chartType) =>
+      throw UnimplementedError();
+
   _FakeAllTimeChartService({required this.songs, required this.albums});
 
   final ChartSnapshot songs;

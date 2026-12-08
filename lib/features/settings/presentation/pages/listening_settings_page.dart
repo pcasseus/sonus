@@ -70,10 +70,10 @@ class ListeningSettingsPage extends StatelessWidget {
                 key: const ValueKey<String>('settings-personal-charts'),
                 icon: Icons.leaderboard_outlined,
                 title: 'Personal charts',
-                subtitle: 'Your Sonus Hot 100, extended standings and Moments.',
+                subtitle: 'Your Sonus 100, its weekly history and Moments.',
                 onTap: () => pushSettingsPage(
                   context,
-                  const _TitledPage(title: 'Hot 100', child: ChartsPage()),
+                  const _TitledPage(title: 'Sonus 100', child: ChartsPage()),
                 ),
               ),
             ],

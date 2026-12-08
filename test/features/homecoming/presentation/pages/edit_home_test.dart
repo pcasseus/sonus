@@ -302,7 +302,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       final (_, controller) = await pumpEditor(tester);
       final up = tester.getSemantics(_key('edit-home-up-${_id(_bulletin)}'));
-      expect(up.label, 'Move Hot 100 Bulletin up');
+      expect(up.label, 'Move Sonus 100 Bulletin up');
       expect(up.flagsCollection.isButton, isTrue);
       final first = tester.getSemantics(_key('edit-home-up-${_id(_continue)}'));
       expect(first.flagsCollection.isEnabled.toString(), contains('isFalse'));
@@ -321,7 +321,9 @@ void main() {
       );
 
       // Activating the move button through semantics moves the section.
-      tester.semantics.tap(find.semantics.byLabel('Move Hot 100 Bulletin up'));
+      tester.semantics.tap(
+        find.semantics.byLabel('Move Sonus 100 Bulletin up'),
+      );
       await tester.pumpAndSettle();
       expect(controller.layout.order.first, _bulletin);
       semantics.dispose();

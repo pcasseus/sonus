@@ -145,6 +145,11 @@ List<ChartSnapshot> _history() {
 }
 
 class _AllTime implements AllTimeChartService {
+  // B7: the lifetime history's inputs; unused by these fakes.
+  @override
+  Future<LifetimeChartInputs> inputs(ChartType chartType) =>
+      throw UnimplementedError();
+
   @override
   Future<AllTimeChart> load({
     required ChartType chartType,

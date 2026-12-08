@@ -1,3 +1,5 @@
+import '../entities/chart_entry.dart';
+import '../entities/chart_snapshot.dart';
 import 'chart_entity_snapshot.dart';
 import 'chart_movement.dart';
 import 'chart_type.dart';
@@ -114,4 +116,36 @@ class Sonus100Calendar {
     }
     return null;
   }
+}
+
+/// A Sonus 100 week as a chart snapshot, for readers built on snapshots
+/// (Home's Bulletin). Recorded weeks are [ChartSnapshotProvenance.original];
+/// reconstructed ones [ChartSnapshotProvenance.unverified].
+extension Sonus100WeekSnapshot on Sonus100Week {
+  ChartSnapshot toChartSnapshot() => ChartSnapshot(
+    id: 'sonus100:${chartType.name}:${weekStartUtc.toUtc().toIso8601String()}',
+    chartType: chartType,
+    weekStartUtc: weekStartUtc,
+    weekEndUtc: weekEndUtc,
+    finalizedAt: recordedAtUtc ?? weekEndUtc,
+    revision: 1,
+    provenance: isRecorded
+        ? ChartSnapshotProvenance.original
+        : ChartSnapshotProvenance.unverified,
+    entries: List.unmodifiable([
+      for (final entry in entries)
+        ChartEntry(
+          entity: entry.entity,
+          rank: entry.rank,
+          qualifiedStreamCount: entry.lifetimeStreams,
+          lastQualifiedAt: weekEndUtc,
+          peakRank: entry.peakRank,
+          peakAchievedAt: weekEndUtc,
+          weeksOnChart: entry.weeksOnChart,
+          movement: entry.movement,
+          previousFinalRank: entry.previousRank,
+          previousExtendedRank: entry.previousRank,
+        ),
+    ]),
+  );
 }

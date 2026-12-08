@@ -562,7 +562,7 @@ void main() {
       await pumpShell(tester);
       await _jumpTo(tester, 'homecoming-bulletin-full-chart');
       final node = tester.getSemantics(_key('homecoming-bulletin-full-chart'));
-      expect(node.label, 'View Full Hot 100');
+      expect(node.label, 'View Full Sonus 100');
       expect(node.flagsCollection.isButton, isTrue);
       expect(
         tester.getSize(_key('homecoming-bulletin-full-chart')).height,

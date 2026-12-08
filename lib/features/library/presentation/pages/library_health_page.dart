@@ -503,7 +503,7 @@ class _ReleaseReviewList extends StatelessWidget {
             'These releases have no stated format and only a few songs, so '
             'they might be Singles. Sonus does not guess: open one and set '
             'its format in Edit Release. Until then it stays off the Sonus '
-            'Albums & EPs chart; its songs still chart on the Sonus Hot 100, '
+            'Albums & EPs chart; its songs still chart on the Sonus 100, '
             'and nothing about them changes.',
         releases: [
           for (final r in finding.formatReviews)

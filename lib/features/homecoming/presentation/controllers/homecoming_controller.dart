@@ -457,7 +457,7 @@ class HomecomingController extends ChangeNotifier {
     FinalizedChartWeeks weeks,
   ) {
     final bulletin = Hot100BulletinAdapter.latest(
-      weeks.hot100,
+      weeks.bulletinSource,
       artwork: weeks.bulletinArtwork,
     );
     if (bulletin == null || bulletin.rows.isEmpty) {

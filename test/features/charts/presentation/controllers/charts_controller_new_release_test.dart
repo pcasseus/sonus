@@ -739,6 +739,11 @@ class _Moments implements ChartMomentRepository {
 }
 
 class _EmptyAllTimeCharts implements AllTimeChartService {
+  // B7: the lifetime history's inputs; unused by these fakes.
+  @override
+  Future<LifetimeChartInputs> inputs(ChartType chartType) =>
+      throw UnimplementedError();
+
   @override
   Future<AllTimeChart> load({
     required ChartType chartType,

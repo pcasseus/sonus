@@ -202,7 +202,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, HomeSectionState.ready(_bulletin()));
-      expect(find.text('Hot 100 Bulletin'), findsOneWidget);
+      expect(find.text('Sonus 100 Bulletin'), findsOneWidget);
       expect(find.text('Week of November 22–28, 2026 · Final'), findsOneWidget);
       for (var rank = 1; rank <= 5; rank++) {
         expect(
@@ -303,7 +303,7 @@ void main() {
       await pump(tester, const HomeSectionState.failed());
       expect(find.text(HomecomingSectionCopy.bulletinFailed), findsOneWidget);
       await pump(tester, const HomeSectionState.loading());
-      expect(find.text('Hot 100 Bulletin'), findsOneWidget);
+      expect(find.text('Sonus 100 Bulletin'), findsOneWidget);
     });
 
     testWidgets('small screens and large text, expanded: no overflow', (

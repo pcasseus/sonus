@@ -249,7 +249,7 @@ void main() {
 
     testWidgets('every chart fact is kept', (tester) async {
       final actions = await pump(tester);
-      expect(find.text('Hot 100 Bulletin'), findsOneWidget);
+      expect(find.text('Sonus 100 Bulletin'), findsOneWidget);
       expect(find.text('Week of November 22–28, 2026 · Final'), findsOneWidget);
       for (var rank = 1; rank <= 5; rank++) {
         final (title, artist, _, _, _) = _fixture[rank - 1];

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/design/sonus_greyscale_theme.dart';
 import '../../../../core/design/sonus_theme.dart';
+import '../../domain/models/chart_movement.dart';
 import '../../domain/entities/chart_entry.dart';
 import '../../domain/models/all_time_entry_stats.dart';
 import '../../domain/models/chart_type.dart';
@@ -241,6 +242,44 @@ class ChartDetailsData {
           fact.text,
       ],
       trend: trend,
+    );
+  }
+
+  /// The lifetime Sonus 100 at an earlier week's close (App Update 1.5
+  /// Expression, B7): the lifetime total then, the best position at a week
+  /// close, and the week closes inside the Top 100, to date.
+  factory ChartDetailsData.lifetimeWeek({
+    required ChartEntry entry,
+    required ChartType chartType,
+    required bool isSingle,
+    required ChartEntryStatus? status,
+    required String? movementNote,
+  }) {
+    return ChartDetailsData(
+      chips: _chips(entry, chartType, isSingle: isSingle, status: status),
+      stats: [
+        ChartDetailStat(
+          id: 'streams',
+          label: 'Lifetime streams',
+          value: chartGroupedCount(entry.qualifiedStreamCount),
+          detail: "At the week's close",
+        ),
+        ChartDetailStat(id: 'peak', label: 'Peak', value: '#${entry.peakRank}'),
+        ChartDetailStat(
+          id: 'weeks',
+          label: 'Weeks on chart',
+          value: '${entry.weeksOnChart}',
+        ),
+      ],
+      facts: [
+        entry.previousFinalRank == null
+            ? (entry.movement == ChartMovement.reentry
+                  ? 'Back on the Sonus 100 this week'
+                  : 'New on the Sonus 100 this week')
+            : 'Previous week #${entry.previousFinalRank}',
+        ?_capitalised(movementNote),
+      ],
+      trend: null,
     );
   }
 

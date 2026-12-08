@@ -165,7 +165,7 @@ void main() {
     expect(find.text('Saved as a Single.'), findsOneWidget);
     expect(
       find.text(
-        'Singles chart through their songs on the Sonus Hot 100, not as a '
+        'Singles chart through their songs on the Sonus 100, not as a '
         'release.',
       ),
       findsOneWidget,

@@ -19,6 +19,7 @@ class FinalizedChartWeeks {
     this.hot100 = const [],
     this.albums = const [],
     this.bulletinArtwork = const {},
+    this.bulletin,
   });
 
   static const FinalizedChartWeeks none = FinalizedChartWeeks();
@@ -34,6 +35,14 @@ class FinalizedChartWeeks {
   /// library, or whose lookup failed is simply absent: its row shows the
   /// standard placeholder. Display only; never part of a chart.
   final Map<String, String> bulletinArtwork;
+
+  /// App Update 1.5 Expression (B7): the weeks the Bulletin shows, when
+  /// they are not the finalized weekly charts: the lifetime Sonus 100 at
+  /// its latest week close. Covers still cite the finalized weeks.
+  final List<ChartSnapshot>? bulletin;
+
+  /// What the Bulletin shows.
+  List<ChartSnapshot> get bulletinSource => bulletin ?? hot100;
 
   /// The chart history the cover rules read (D1: only finalized weeks).
   MagazineChartHistory get forCovers =>
@@ -60,7 +69,14 @@ class RepositoryFinalizedChartWeeksReader implements FinalizedChartWeeksReader {
     this._charts, {
     this.weeks = defaultWeeks,
     this.library,
+    this.lifetimeBulletin,
   });
+
+  /// App Update 1.5 Expression (B7): the lifetime Sonus 100 at its latest
+  /// week close, for the Bulletin (never a weekly-reset chart). Without it
+  /// the Bulletin shows the latest finalized week, as before. A failed read
+  /// leaves the Bulletin empty rather than show a weekly-reset chart.
+  final Future<ChartSnapshot?> Function()? lifetimeBulletin;
 
   /// Enough weeks for the latest Bulletin and for cover chart facts, which
   /// come only from weeks ending in the current or the previous month (D1).
@@ -92,12 +108,23 @@ class RepositoryFinalizedChartWeeksReader implements FinalizedChartWeeksReader {
     // thrown below when the Hot 100 succeeded, as before.
     unawaited(albumsRead.then<void>((_) {}, onError: (Object _) {}));
     final hot100 = _finalized(await hot100Read, ChartType.songs);
-    final artwork = _bulletinArtwork(hot100);
+    final lifetime = lifetimeBulletin;
+    List<ChartSnapshot>? bulletin;
+    if (lifetime != null) {
+      try {
+        bulletin = [?await lifetime()];
+      } catch (error, stackTrace) {
+        _log(error, stackTrace);
+        bulletin = const [];
+      }
+    }
+    final artwork = _bulletinArtwork(bulletin ?? hot100);
     final albums = await albumsRead;
     return FinalizedChartWeeks(
       hot100: hot100,
       albums: _finalized(albums, ChartType.albums),
       bulletinArtwork: await artwork,
+      bulletin: bulletin,
     );
   }
 

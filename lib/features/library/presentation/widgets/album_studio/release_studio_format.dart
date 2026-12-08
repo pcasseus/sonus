@@ -167,7 +167,7 @@ class _ReleaseStudioFormatState extends State<ReleaseStudioFormat> {
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  'Singles chart through their songs on the Sonus Hot 100, '
+                  'Singles chart through their songs on the Sonus 100, '
                   'not as a release.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.textSecondary,

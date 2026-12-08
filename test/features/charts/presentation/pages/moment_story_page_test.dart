@@ -158,7 +158,7 @@ void main() {
     expect(chart(story), findsOneWidget);
     expect(unavailable(story), findsNothing);
     // App Update 1.3 (REF-1.3-06): the chart the journey is on.
-    expect(find.textContaining('on the Career Top 200'), findsOneWidget);
+    expect(find.textContaining('on the Sonus 100'), findsOneWidget);
   });
 
   testWidgets('a weekly story never borrows the all-time journey', (
@@ -182,8 +182,8 @@ void main() {
       find.descendant(
         of: unavailable(story),
         matching: find.textContaining(
-          'from the Weekly Hot 100. Day-by-day ranks are kept only for the '
-          'Career Top 200',
+          'from the Weekly Top 100. Day-by-day ranks are kept only for the '
+          'Sonus 100',
         ),
       ),
       findsOneWidget,
@@ -209,7 +209,7 @@ void main() {
       matching: find.textContaining('from the Weekly Bubbling Under.'),
     );
     expect(reason, findsOneWidget);
-    expect(find.textContaining('Weekly Hot 100'), findsNothing);
+    expect(find.textContaining('Weekly Top 100'), findsNothing);
   });
 
   testWidgets('the facts name the career Top 200 and LIVE says it is '
@@ -223,7 +223,7 @@ void main() {
       ),
     ]);
     await pump(tester, story);
-    expect(find.text('Career Top 200'), findsOneWidget);
+    expect(find.text('Sonus 100'), findsOneWidget);
     expect(
       find.textContaining(
         "LIVE is today's position so far: provisional, and never added to "

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_artwork_image.dart';
+import '../../../charts/domain/entities/chart_snapshot.dart';
 import '../../../charts/domain/models/chart_movement.dart';
 import '../../../charts/presentation/models/chart_week_label.dart';
 import '../../application/models/home_section_state.dart';
@@ -56,6 +57,8 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
                 bulletin.weekEndUtc,
                 toLocal: widget.toLocal,
               ),
+              reconstructed:
+                  bulletin.provenance == ChartSnapshotProvenance.unverified,
             )
           : null,
       child: !ready

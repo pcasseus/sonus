@@ -87,7 +87,7 @@ void main() {
       await pumpHomecomingPage(tester, controller: controller);
       final titles = [
         'Continue Listening',
-        'Hot 100 Bulletin',
+        'Sonus 100 Bulletin',
         'Heavy Rotation',
         'Music Headlines',
       ];

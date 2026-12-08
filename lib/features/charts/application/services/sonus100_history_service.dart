@@ -160,6 +160,14 @@ class Sonus100HistoryService {
       ),
   ];
 
+  /// The latest completed week, as recorded (or reconstructed when it was
+  /// not), or null before any week has closed with listening.
+  Future<Sonus100Week?> latestWeek(ChartType chartType) async {
+    final weeks = (await calendar(chartType)).weeks;
+    if (weeks.isEmpty) return null;
+    return week(chartType, weeks.first.weekStartUtc);
+  }
+
   /// Every completed week since the first qualified stream, newest first.
   Future<Sonus100Calendar> calendar(ChartType chartType) async {
     final input = await _inputs(chartType);

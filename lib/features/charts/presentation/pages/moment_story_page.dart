@@ -1101,7 +1101,7 @@ class _FactsCard extends StatelessWidget {
       if (songs && totals.hot100Days > 0)
         (
           Icons.local_fire_department_rounded,
-          'Days on Hot 100',
+          'Days in the Sonus 100',
           '${totals.hot100Days}',
         ),
       if (totals.numberOneDays > 0)
