@@ -5,7 +5,6 @@ import 'package:sonus_next/core/design/sonus_theme_catalog.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
-import 'package:sonus_next/core/design/sonus_font_catalog.dart';
 import 'package:sonus_next/core/design/sonus_typography.dart';
 import 'package:sonus_next/core/design/widgets/sonus_theme_backdrop.dart';
 
