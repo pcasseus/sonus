@@ -16,6 +16,7 @@ import 'package:provider/provider.dart';
 import 'package:sonus_next/core/design/sonus_theme.dart';
 import 'package:sonus_next/features/charts/presentation/news/moment_feed_cards.dart';
 import 'package:sonus_next/features/charts/presentation/pages/moment_story_page.dart';
+import 'package:sonus_next/features/charts/presentation/pages/moments_archive_page.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
@@ -421,12 +422,30 @@ Future<ChartsController> _controller(_Fixture f) async {
   return controller;
 }
 
+/// The lab's Moments feed (or, App Update 1.5 B7, the Moments archive
+/// opened from Settings), for other labs.
+Future<ChartsController> pumpMomentsLab(
+  WidgetTester tester, {
+  SonusAppearanceSpec spec = const SonusAppearanceSpec(),
+  LabDevice device = LabDevice.s26,
+  Size? surface,
+  bool archive = false,
+}) => _pump(
+  tester,
+  _Fixture(),
+  spec: spec,
+  device: device,
+  surface: surface,
+  archive: archive,
+);
+
 Future<ChartsController> _pump(
   WidgetTester tester,
   _Fixture f, {
   SonusAppearanceSpec spec = const SonusAppearanceSpec(),
   LabDevice device = LabDevice.s26,
   Size? surface,
+  bool archive = false,
 }) async {
   setDevice(tester, size: surface ?? device.size, ratio: device.ratio);
   final controller = await _controller(f);
@@ -455,7 +474,9 @@ Future<ChartsController> _pump(
               child: child!,
             ),
           ),
-          home: const Scaffold(body: ChartsPage()),
+          home: archive
+              ? const MomentsArchivePage()
+              : const Scaffold(body: ChartsPage()),
         ),
       ),
     ),
