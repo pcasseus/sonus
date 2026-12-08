@@ -1,8 +1,10 @@
 // Chart correction preview (App Update 1.5, EXPR-1.5-FINAL-POLISH): shows
 // exactly which plays a session removal would take out, and what it would
 // change, using the app's own correction store, on a COPY of a device
-// database. Nothing is ever written to the database given, and no
-// correction is made: the store's preview plans without writing.
+// database. Nothing is ever written to the database given. To read the
+// real ranking engine's answer, the correction is applied to the temporary
+// copy alone, which is then discarded; the source's hash is checked
+// unchanged at the end.
 //
 // Runs only with
 //   --dart-define=SONUS_CORRECTION_DB=<database file>
@@ -20,6 +22,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/database/schema/sonus100_schema.dart';
+import 'package:sonus_next/features/analytics/data/daos/playback_session_dao.dart';
+import 'package:sonus_next/features/analytics/data/daos/qualified_play_dao.dart';
+import 'package:sonus_next/features/analytics/data/repositories/sqlite_playback_session_repository.dart';
+import 'package:sonus_next/features/analytics/data/repositories/sqlite_qualified_play_repository.dart';
+import 'package:sonus_next/features/charts/application/services/all_time_chart_service.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_view_size.dart';
+import 'package:sonus_next/features/library/data/daos/library_query_dao.dart';
+import 'package:sonus_next/features/library/data/repositories/sqlite_library_query_repository.dart';
 import 'package:sonus_next/features/charts/data/repositories/sqlite_chart_correction_store.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_correction_request.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_correction_play_window.dart';
@@ -114,8 +125,9 @@ void main() {
         ),
       );
 
-      // The Sonus 100 order (streams, then the most recent counted play,
-      // then id), now and with the removal.
+      // The Sonus 100 order (AllTimeChartRankingEngine: streams, then the
+      // song that reached its count first, i.e. the earlier last counted
+      // play, then id), now and with the removal.
       final standings = await db.rawQuery(
         'SELECT song_id, COUNT(*) AS n, MAX(qualified_at) AS last '
         'FROM qualified_plays WHERE ${Sonus100Schema.countedPlay('id')} '
@@ -146,7 +158,7 @@ void main() {
             ]..sort((a, b) {
               final t = b.total.compareTo(a.total);
               if (t != 0) return t;
-              final l = b.last.compareTo(a.last);
+              final l = a.last.compareTo(b.last);
               return l != 0 ? l : a.id.compareTo(b.id);
             });
         return rows.indexWhere((r) => r.id == songId) + 1;
@@ -164,6 +176,44 @@ void main() {
               p.qualifiedAtUtc.toLocal().isBefore(to))
             p,
       ].length;
+
+      // The real Sonus 100 (AllTimeChartService, as ChartsScope builds it),
+      // before and after the correction, on the copy only.
+      final engine = AllTimeChartService(
+        qualifiedPlays: SqliteQualifiedPlayRepository(QualifiedPlayDao(db)),
+        library: SqliteLibraryQueryRepository(LibraryQueryDao(db)),
+        playbackSessions: SqlitePlaybackSessionRepository(
+          PlaybackSessionDao(db),
+          appDatabase: app,
+        ),
+        corrections: store,
+      );
+      Future<int?> engineRank() async {
+        final chart = await engine.load(
+          chartType: ChartType.songs,
+          referenceLocal: DateTime.now(),
+          viewSize: ChartViewSize.top200,
+          includeStats: false,
+        );
+        for (final entry in chart.entries) {
+          if (entry.entity.entityId == _song) return entry.rank;
+        }
+        return null;
+      }
+
+      final engineNow = await engineRank();
+      await store.apply(
+        RemoveSessionsRequest(
+          id: 'preview-on-copy',
+          song: ChartCorrectionSong(
+            songId: _song,
+            title: song['title']! as String,
+            artistName: song['artist']! as String,
+          ),
+          playIds: chosenIds,
+        ),
+      );
+      final engineAfter = await engineRank();
 
       final report = <String, Object?>{
         'source': _source,
@@ -206,6 +256,8 @@ void main() {
         },
         'sonus100_rank_now': rankOf(_song, corrected: false),
         'sonus100_rank_after': rankOf(_song, corrected: true),
+        'engine_rank_now': engineNow,
+        'engine_rank_after': engineAfter,
         'chart_week_local': week.toIso8601String(),
         'song_streams_that_chart_week': {
           'now': countIn(week, weekEnd, corrected: false),
@@ -225,6 +277,9 @@ void main() {
       // ignore: avoid_print
       print(json);
       expect(preview.playCount, chosen.length);
+      // The hand-computed order must agree with the engine.
+      expect(engineNow, rankOf(_song, corrected: false));
+      expect(engineAfter, rankOf(_song, corrected: true));
     },
     skip: _source.isEmpty ? 'set --dart-define=SONUS_CORRECTION_DB' : false,
   );

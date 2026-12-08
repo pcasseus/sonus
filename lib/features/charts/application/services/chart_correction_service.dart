@@ -33,7 +33,7 @@ class ChartCorrectionService {
   }
 
   /// Every song with a counted stream, in the Sonus 100's order (most
-  /// streamed first; ties by the most recent play, then the song id).
+  /// streamed first; ties by who reached the count first, then the id).
   Future<List<ChartAdministrationSong>> songs() => _store.songDirectory();
 
   /// Sonus 100 positions (#1-200, Bubbling Under included) by song id, as

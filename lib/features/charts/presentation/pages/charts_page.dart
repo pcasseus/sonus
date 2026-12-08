@@ -625,13 +625,14 @@ class _MomentsFeedHeader extends StatelessWidget {
             icon: archive
                 ? Icons.inventory_2_outlined
                 : Icons.auto_awesome_outlined,
-            title: archive
-                ? 'No archived Moments yet'
-                : 'No Moments this chart week yet',
+            // EXPR-1.5-FINAL-POLISH: the Sonus 100 does not reset weekly,
+            // so nothing here speaks of a new chart week.
+            title: archive ? 'No archived Moments yet' : 'No new Moments yet',
             message: archive
-                ? 'Stories move here when their chart week is finalized.'
-                : 'Earlier stories are in the Moments archive, in Settings '
-                      'under Listening & Charts.',
+                ? 'Stories move here once the week they happened is over.'
+                : 'New Moments appear when a song reaches a Sonus 100 '
+                      'milestone. Earlier stories are in the Moments archive, '
+                      'in Settings under Listening & Charts.',
           ),
         if (controller.sectionMomentStories.isEmpty && complete && narrowed)
           _ChartsMessage(

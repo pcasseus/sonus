@@ -400,8 +400,9 @@ void main() {
     });
 
     testWidgets('songs follow the Sonus 100: its positions first, and equal '
-        'totals by the most recent play, not by title', (tester) async {
-      // Equal totals; Zulu was heard last, so it ranks above Alpha.
+        'totals by who reached the count first, not by title', (tester) async {
+      // Equal totals (AllTimeChartRankingEngine): Mike reached one stream
+      // first, then Alpha, then Zulu.
       await seedPlays(tester, [
         ('song-a', 'Alpha', DateTime.utc(2026, 11, 2)),
         ('song-z', 'Zulu', DateTime.utc(2026, 11, 3)),
@@ -414,24 +415,24 @@ void main() {
       final stored = await tester.runAsync(() => service.songs());
       expect(
         [for (final s in stored!) s.songId],
-        ['song-z', 'song-a', 'song-m'],
+        ['song-m', 'song-a', 'song-z'],
       );
 
       // The chart's own positions win where it gives them.
       service = ChartCorrectionService(
         store: SqliteChartCorrectionStore(database),
         changes: LibraryChangeSignal(),
-        positions: () async => {'song-m': 1, 'song-a': 2},
+        positions: () async => {'song-z': 1, 'song-a': 2},
       );
       await pump(tester);
       double top(String id) => tester.getTopLeft(_key(id)).dy;
       expect(
-        top('chart-admin-song-song-m'),
+        top('chart-admin-song-song-z'),
         lessThan(top('chart-admin-song-song-a')),
       );
       expect(
         top('chart-admin-song-song-a'),
-        lessThan(top('chart-admin-song-song-z')),
+        lessThan(top('chart-admin-song-song-m')),
       );
     });
 

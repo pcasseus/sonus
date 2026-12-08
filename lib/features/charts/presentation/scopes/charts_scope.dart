@@ -46,6 +46,11 @@ import '../../domain/moments/new_release_eligibility.dart';
 import '../editorial/new_release_debut_headlines.dart';
 
 class ChartsScope extends StatefulWidget {
+  /// The first chart week with no weekly-chart Moments
+  /// (EXPR-1.5-FINAL-POLISH): Expression's release week, by this device's
+  /// calendar.
+  static final DateTime weeklyMomentsRetiredFromLocal = DateTime(2026, 12, 6);
+
   const ChartsScope({
     super.key,
     required this.child,
@@ -260,6 +265,11 @@ class _ChartsScopeState extends State<ChartsScope> {
       qualifiedPlays: qualifiedPlays,
       moments: moments,
       momentsActivationWeekStartUtc: DateTime(2026, 9, 27).toUtc(),
+      // EXPR-1.5-FINAL-POLISH: no weekly-chart Moments from the week of
+      // Expression's release (Sunday 6 Dec 2026, local) onwards.
+      weeklyMomentsRetiredFromWeekStartUtc: ChartsScope
+          .weeklyMomentsRetiredFromLocal
+          .toUtc(),
       // A pass that spans a restore must not write what it read before it.
       restoreGeneration: () => database.mutationCoordinator.restoreGeneration,
       releaseEligibility: releaseEligibility,

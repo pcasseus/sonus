@@ -1888,6 +1888,36 @@ void main() {
     expect(find.byType(DatePickerDialog), findsOneWidget);
     expect(find.text('Choose a Sonus 100 week'), findsOneWidget);
   });
+  testWidgets('EXPR-1.5: an empty Moments feed never speaks of a new chart '
+      'week', (tester) async {
+    // One story from a week that has ended: archived, so the recent
+    // section is empty.
+    final controller = await _controller(
+      moments: [
+        _momentEvent(
+          id: 'archived-peak',
+          scope: ChartMomentScope.finalized,
+          type: ChartMomentEventType.newPeak,
+          currentRank: 3,
+          currentPeakRank: 3,
+          weekStartUtc: DateTime.utc(2026, 9, 13),
+          occurredAt: DateTime.utc(2026, 9, 20, 1),
+        ),
+      ],
+    );
+    await _pumpPage(tester, controller);
+    await tester.tap(find.text('Moments'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('charts-moments-recent-empty')),
+      findsOneWidget,
+    );
+    expect(find.text('No new Moments yet'), findsOneWidget);
+    expect(find.textContaining('Sonus 100 milestone'), findsOneWidget);
+    expect(find.textContaining('chart week'), findsNothing);
+  });
+
   testWidgets('switches from Charts to populated Moments feed', (tester) async {
     final controller = await _controller(
       moments: [

@@ -246,6 +246,20 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B7H-7 | Pre-existing: archive reads were newest first (postgrest default), so pulls longer than one page skipped older records. Fixed, with a one-time catch-up per kind | DONE |
 | B7H-STATUS | **Hardening complete; the full Expression regression suite can begin.** Not pushed, not merged. Then device QA; production use of cross-device corrections waits for the migration's deployment | CURRENT |
 
+## Final acceptance polish (EXPR-1.5-FINAL-POLISH, 2026-12-08)
+
+| ID | Decision | Status |
+|---|---|---|
+| FP-1 | More route stacking fixed: More opens one sheet; a More entry, Search and Imports each push once; a primary destination closes the sheet (`app_shell_route_dedup_test.dart`) | DONE |
+| FP-2 | **Weekly-chart Moments retired** (supersedes `design/CHARTS_EDITORIAL.md` §2.1, which kept weekly Moments generating). Chart weeks starting on or after Sunday 6 Dec 2026 (local) make no weekly-chart Moments (`ChartFinalizationService.weeklyMomentsRetiredFromWeekStartUtc`, `ChartsScope.weeklyMomentsRetiredFromLocal`). Weekly snapshots are still finalized and stored. Earlier weeks keep their rules even when finalized late. Stored and published Moments, covers and listening are untouched; the catalogs, editorial desk and legacy goldens are unchanged. The lifetime Sonus 100 Moments (`AllTimeMomentService`) continue. New-release debut stories now come only from lifetime debuts | DONE |
+| FP-3 | Moments empty states no longer speak of a "chart week" (a resetting chart) | DONE |
+| FP-4 | Chart Administration: Sonus 100 order (its positions, then the engine rule: streams, then the song that reached its count first, then id); cover artwork; "Choose by date and time" for session removal. Nothing is applied without preview and confirmation | DONE |
+| FP-5 | Rank movement is spoken in positions ("Up 1 position", "Unchanged"), never as a percentage; the visible "+4% position" note is not read | DONE |
+| FP-6 | Settings describes sync from the real contracts: history, playlists, lyrics and organization sync; chart corrections once the cloud supports them; weekly charts, recorded Sonus 100 weeks and the Cover Archive stay on the device | DONE |
+| FP-7 | New Song covers read "SONUS 100 NOW" (Artist: "on the Sonus 100 now"); archived issues keep their stored weekly wording | DONE |
+| FP-8 | Version name 1.5.0 (pubspec only); versionCode still from `tool/build-release.ps1` | DONE |
+| FP-9 | FLO "Small Doses" correction (15 Nov, after 07:42 local): 29 sessions, 32 → 3, Sonus 100 #3 → #95 (real engine, on a copy). **Not executed**: it needs the owner's confirmation, and a signed-in device waits for the `chart_corrections_v1` deployment (or the owner corrects while signed out) | AWAITING OWNER |
+
 ## Standing rules
 
 - No push, merge, pull request, deployment, phone installation or cloud change without the owner's authorization. Silence is not authorization.

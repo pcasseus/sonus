@@ -84,14 +84,25 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
       'FROM $_plays q WHERE ${Sonus100Schema.countedPlay('q.id')} '
       'GROUP BY q.song_id',
     );
-    final corrected = <String>{
-      for (final correction in await _countCorrections(db)) correction.songId,
-    };
+    // When each song reached its count: its last counted play, or a later
+    // count correction (a corrected song reaches its new count then).
+    final reached = <String, DateTime>{};
+    for (final correction in await _countCorrections(db)) {
+      final at = reached[correction.songId];
+      if (at == null || correction.atUtc.isAfter(at)) {
+        reached[correction.songId] = correction.atUtc;
+      }
+    }
+    final corrected = reached.keys.toSet();
     final songs = <ChartAdministrationSong>[];
     final last = <String, DateTime>{};
     for (final row in rows) {
       final songId = row['song_id']! as String;
-      last[songId] = DateTime.parse(row['last']! as String).toUtc();
+      final played = DateTime.parse(row['last']! as String).toUtc();
+      final correctedAt = reached[songId];
+      last[songId] = correctedAt != null && correctedAt.isAfter(played)
+          ? correctedAt
+          : played;
       songs.add(
         ChartAdministrationSong(
           songId: songId,
@@ -104,14 +115,14 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
         ),
       );
     }
-    // The Sonus 100's own order (ChartRankingEngine): streams, then the
-    // most recent counted play, then the song id (EXPR-1.5-FINAL-POLISH;
-    // ties used to go by title).
+    // The Sonus 100's own order (AllTimeChartRankingEngine): streams,
+    // then the song that reached its count first, then the song id
+    // (EXPR-1.5-FINAL-POLISH; ties used to go by title).
     songs.sort((a, b) {
       final byTotal = b.total.compareTo(a.total);
       if (byTotal != 0) return byTotal;
-      final byRecent = last[b.songId]!.compareTo(last[a.songId]!);
-      if (byRecent != 0) return byRecent;
+      final byReached = last[a.songId]!.compareTo(last[b.songId]!);
+      if (byReached != 0) return byReached;
       return a.songId.compareTo(b.songId);
     });
     return songs;

@@ -127,6 +127,9 @@ the code did at 943438d, and what B7 keeps, changes and adds.
 - The weekly-reset This Week and finalized weeks leave the Sonus 100
   navigation. They are still finalized and stored, as the weekly listening
   record behind Moments, Song Stats and Wrapped. Nothing is deleted.
+  *(Superseded in part by DECISION_REGISTER FP-2, 2026-12-08: from the week
+  of 6 Dec 2026, finalized weeks no longer make weekly-chart Moments; the
+  snapshots are still recorded.)*
 - Home's bulletin shows the lifetime Sonus 100 at its latest week close
   (recorded, or labelled "Reconstructed") instead of a weekly-reset week.
   Its layout is unchanged. The magazine covers still cite the finalized
