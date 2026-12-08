@@ -23,9 +23,17 @@ import '../sonus_word_fit_text.dart';
 /// draws no backdrop (Decoration Off and Low effects); High contrast draws
 /// it restrained (darker, less colour). Never read by screen readers.
 class SonusArtworkBleed extends StatelessWidget {
-  const SonusArtworkBleed({super.key, required this.artworkPath});
+  const SonusArtworkBleed({
+    super.key,
+    required this.artworkPath,
+    this.vivid = false,
+  });
 
   final String? artworkPath;
+
+  /// Keeps more of the artwork's colour and light (Now Playing); never
+  /// under High contrast, which stays restrained.
+  final bool vivid;
 
   /// Decoded this wide: enough for soft shapes, never the full image.
   static const int decodeWidth = 96;
@@ -54,9 +62,9 @@ class SonusArtworkBleed extends StatelessWidget {
               stops: [0, 0.5, 1],
             ).createShader(rect),
             child: ColorFiltered(
-              colorFilter: SonusArtworkEnvironment.toneMap(
-                restrained: restrained,
-              ),
+              colorFilter: vivid && !restrained
+                  ? SonusArtworkEnvironment.vividToneMap()
+                  : SonusArtworkEnvironment.toneMap(restrained: restrained),
               child: ImageFiltered(
                 imageFilter: ImageFilter.blur(
                   sigmaX: blurSigma,
@@ -335,8 +343,9 @@ class _SonusShapedArtworkState extends State<SonusShapedArtwork> {
     final path = widget.path?.trim();
     if (path == null || path.isEmpty) return null;
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    // Decoded at its display width, never at full resolution.
-    final width = (widget.maxWidth * ratio).round().clamp(64, 2048);
+    // Decoded at its display width (in 64 px steps, so small layout
+    // changes reuse the decoded picture), never at full resolution.
+    final width = ((widget.maxWidth * ratio / 64).floor() * 64).clamp(64, 2048);
     return ResizeImage(FileImage(File(path)), width: width);
   }
 

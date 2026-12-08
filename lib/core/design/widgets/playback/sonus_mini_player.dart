@@ -114,6 +114,9 @@ class SonusMiniPlayer extends StatelessWidget {
   /// Playing.
   static const double swipeUpVelocity = 300;
 
+  /// How far (dp) a slower upward pull must go to open Now Playing.
+  static const double swipeUpDistance = 40;
+
   /// The bar's height at the current text size: two lines of text plus
   /// padding, never less than [height]. In the floating dock (B4) this is
   /// exactly how much taller the dock is while something is queued, which
@@ -368,6 +371,9 @@ class _SwipeSurfaceState extends State<_SwipeSurface>
   double _width = 1;
   bool _dismissed = false;
 
+  /// How far the current vertical drag has gone (negative is up).
+  double _rise = 0;
+
   @override
   void dispose() {
     _offset.dispose();
@@ -436,13 +442,21 @@ class _SwipeSurfaceState extends State<_SwipeSurface>
           behavior: HitTestBehavior.deferToChild,
           onHorizontalDragUpdate: _dragUpdate,
           onHorizontalDragEnd: _dragEnd,
+          onVerticalDragStart: onSwipeUp == null ? null : (_) => _rise = 0,
+          onVerticalDragUpdate: onSwipeUp == null
+              ? null
+              : (details) => _rise += details.delta.dy,
           onVerticalDragEnd: onSwipeUp == null
               ? null
               : (details) {
+                  // A quick fling, or a deliberate upward pull (App Update
+                  // 1.5 Expression, B6).
                   if ((details.primaryVelocity ?? 0) <
-                      -SonusMiniPlayer.swipeUpVelocity) {
+                          -SonusMiniPlayer.swipeUpVelocity ||
+                      _rise <= -SonusMiniPlayer.swipeUpDistance) {
                     onSwipeUp();
                   }
+                  _rise = 0;
                 },
           child: AnimatedBuilder(
             animation: _offset,

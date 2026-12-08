@@ -4,16 +4,22 @@ import 'package:flutter/rendering.dart';
 import '../../sonus_artwork_palette.dart';
 import '../../sonus_atmosphere_colors.dart';
 import '../../sonus_theme.dart';
+import '../profile/sonus_immersive_profile.dart';
 import '../sonus_artwork_frame.dart';
-import '../sonus_artwork_image.dart';
 import '../sonus_artwork_atmosphere_builder.dart';
 import '../sonus_word_fit_text.dart';
 import 'sonus_playback_controls.dart';
 import 'sonus_playback_progress.dart';
 
-/// The Sonus Now Playing layout (SN-48E): large artwork over the artwork's
-/// atmosphere, title and artist, the theme's progress treatment, playback
-/// controls, and Queue and Lyrics actions.
+/// The Sonus Now Playing layout: an artwork-owned environment (App Update
+/// 1.5 Expression, B6). A soft, tone-mapped extension of the cover fills
+/// the upper screen behind the status bar and fades into the artwork's
+/// atmosphere; the cover itself sits at its own shape (square, portrait or
+/// wide) above the title and artist, the theme's progress treatment, the
+/// playback controls, and Queue and Lyrics on light glass.
+///
+/// Low effects and Decoration Off draw no extension (no blur); High
+/// contrast draws it restrained and gives the glass a solid ground.
 ///
 /// Presentation only. The player page supplies the values and callbacks;
 /// nothing here talks to the playback engine, so integrating it is a small
@@ -110,92 +116,126 @@ class SonusNowPlayingView extends StatelessWidget {
           color: atmosphere.isTinted ? null : atmosphere.background,
         ),
         child: LayoutBuilder(
-          builder: (context, constraints) {
-            final gutter = SonusTheme.of(context).metrics.pageGutter;
-            final wide = constraints.maxWidth >= wideLayoutWidth;
-            // System bars, or an app bar drawn over the atmosphere.
-            final insets = MediaQuery.paddingOf(context);
-
-            if (wide) {
-              final artSize =
-                  (constraints.maxHeight -
-                          gutter * 2 -
-                          insets.top -
-                          insets.bottom)
-                      .clamp(160.0, constraints.maxWidth * 0.42);
-              return Padding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter + insets.left,
-                  gutter + insets.top,
-                  gutter + insets.right,
-                  gutter + insets.bottom,
-                ),
-                child: Row(
-                  children: [
-                    _Artwork(
-                      key: _key('artwork'),
-                      path: artworkPath,
-                      size: artSize,
-                      atmosphere: atmosphere,
-                    ),
-                    SizedBox(width: gutter * 2),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: _details(context, atmosphere),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            // The artwork's preferred size. [_ArtworkOverDetails] shrinks it
-            // (never below [minNarrowArtworkSize]) when the details below it
-            // would otherwise push the page a few pixels past the screen.
-            final preferredArtSize =
-                [
-                      constraints.maxWidth - gutter * 2,
-                      (constraints.maxHeight - insets.top) * 0.46,
-                      420.0,
-                    ]
-                    .reduce((a, b) => a < b ? a : b)
-                    .clamp(minNarrowArtworkSize, 420.0);
-            final topPadding = 12 + insets.top;
-            final bottomPadding = 24 + insets.bottom;
-
-            // Scrolls only when the content cannot fit at the smallest
-            // artwork size (large text, short screens). Content fades out as
-            // it scrolls under the app bar, instead of meeting a solid slab
-            // there.
-            return _TopFade(
-              key: _key('top-fade'),
-              fadeStart: insets.top,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  topPadding,
-                  gutter,
-                  bottomPadding,
-                ),
-                child: _ArtworkOverDetails(
-                  preferredArtworkSize: preferredArtSize,
-                  minArtworkSize: minNarrowArtworkSize,
-                  availableHeight:
-                      constraints.maxHeight - topPadding - bottomPadding,
-                  gap: _artworkGap,
-                  artwork: LayoutBuilder(
-                    builder: (context, artworkConstraints) => _Artwork(
-                      key: _key('artwork'),
-                      path: artworkPath,
-                      size: artworkConstraints.maxWidth,
-                      atmosphere: atmosphere,
-                    ),
-                  ),
-                  details: _details(context, atmosphere),
+          builder: (context, constraints) => Stack(
+            fit: StackFit.expand,
+            children: [
+              // The cover's extension, behind the status bar and the
+              // controls above it: decoded small, blurred once, still while
+              // playback moves (its own layer).
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: constraints.maxHeight * 0.74,
+                child: SonusArtworkBleed(
+                  key: const ValueKey<String>('sonus-now-playing-backdrop'),
+                  artworkPath: artworkPath,
+                  vivid: true,
                 ),
               ),
-            );
-          },
+              // Keeps the status bar and the toolbar controls legible over
+              // a bright extension.
+              if (atmosphere.isTinted)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: MediaQuery.paddingOf(context).top + 96,
+                  child: const IgnorePointer(
+                    child: DecoratedBox(
+                      key: ValueKey<String>('sonus-now-playing-top-scrim'),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x52000000), Color(0x00000000)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              _layout(context, constraints, atmosphere),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _layout(
+    BuildContext context,
+    BoxConstraints constraints,
+    SonusAtmosphereColors atmosphere,
+  ) {
+    final gutter = SonusTheme.of(context).metrics.pageGutter;
+    final wide = constraints.maxWidth >= wideLayoutWidth;
+    // System bars, or an app bar drawn over the atmosphere.
+    final insets = MediaQuery.paddingOf(context);
+
+    if (wide) {
+      final artSize =
+          (constraints.maxHeight - gutter * 2 - insets.top - insets.bottom)
+              .clamp(160.0, constraints.maxWidth * 0.42);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          gutter + insets.left,
+          gutter + insets.top,
+          gutter + insets.right,
+          gutter + insets.bottom,
+        ),
+        child: Row(
+          children: [
+            _Artwork(
+              artworkKey: _key('artwork'),
+              path: artworkPath,
+              size: artSize,
+              atmosphere: atmosphere,
+            ),
+            SizedBox(width: gutter * 2),
+            Expanded(
+              child: SingleChildScrollView(
+                child: _details(context, atmosphere),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // The artwork's preferred size. [_ArtworkOverDetails] shrinks it
+    // (never below [minNarrowArtworkSize]) when the details below it
+    // would otherwise push the page a few pixels past the screen.
+    final preferredArtSize = [
+      constraints.maxWidth - gutter * 2,
+      (constraints.maxHeight - insets.top) * 0.46,
+      420.0,
+    ].reduce((a, b) => a < b ? a : b).clamp(minNarrowArtworkSize, 420.0);
+    final topPadding = 12 + insets.top;
+    final bottomPadding = 24 + insets.bottom;
+
+    // Scrolls only when the content cannot fit at the smallest
+    // artwork size (large text, short screens). Content fades out as
+    // it scrolls under the app bar, instead of meeting a solid slab
+    // there.
+    return _TopFade(
+      key: _key('top-fade'),
+      fadeStart: insets.top,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(gutter, topPadding, gutter, bottomPadding),
+        child: _ArtworkOverDetails(
+          preferredArtworkSize: preferredArtSize,
+          minArtworkSize: minNarrowArtworkSize,
+          availableHeight: constraints.maxHeight - topPadding - bottomPadding,
+          gap: _artworkGap,
+          artwork: LayoutBuilder(
+            builder: (context, artworkConstraints) => _Artwork(
+              artworkKey: _key('artwork'),
+              path: artworkPath,
+              size: artworkConstraints.maxWidth,
+              atmosphere: atmosphere,
+            ),
+          ),
+          details: _details(context, atmosphere),
         ),
       ),
     );
@@ -289,23 +329,25 @@ class SonusNowPlayingView extends StatelessWidget {
           onAccentColor: atmosphere.isTinted ? atmosphere.onAccent : null,
           keyPrefix: keyPrefix,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         Wrap(
-          alignment: WrapAlignment.spaceEvenly,
+          alignment: WrapAlignment.center,
           spacing: 12,
           runSpacing: 8,
           children: [
-            TextButton.icon(
-              key: _key('queue'),
+            _GlassAction(
+              buttonKey: _key('queue'),
               onPressed: onOpenQueue,
-              icon: const Icon(Icons.queue_music_rounded),
-              label: const Text('Queue'),
+              icon: Icons.queue_music_rounded,
+              label: 'Queue',
+              atmosphere: atmosphere,
             ),
-            TextButton.icon(
-              key: _key('lyrics'),
+            _GlassAction(
+              buttonKey: _key('lyrics'),
               onPressed: onOpenLyrics,
-              icon: const Icon(Icons.lyrics_outlined),
-              label: const Text('Lyrics'),
+              icon: Icons.lyrics_outlined,
+              label: 'Lyrics',
+              atmosphere: atmosphere,
             ),
           ],
         ),
@@ -314,14 +356,18 @@ class SonusNowPlayingView extends StatelessWidget {
   }
 }
 
+/// The cover at its own shape within a [size] square (the layout's slot),
+/// with a soft depth under it where glow is allowed. Keyed on the visible
+/// picture, so its rect is the cover's own.
 class _Artwork extends StatelessWidget {
   const _Artwork({
-    super.key,
+    required this.artworkKey,
     required this.path,
     required this.size,
     required this.atmosphere,
   });
 
+  final Key artworkKey;
   final String? path;
   final double size;
   final SonusAtmosphereColors atmosphere;
@@ -329,34 +375,94 @@ class _Artwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = SonusTheme.of(context);
-    final glow = atmosphere.isTinted && tokens.decoration.allowGlow;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(tokens.metrics.artworkRadius),
-        boxShadow: glow
-            ? [
-                BoxShadow(
-                  color: atmosphere.accent.withValues(alpha: 0.32),
-                  blurRadius: 40,
-                  spreadRadius: 2,
-                ),
-              ]
-            : null,
+    final depth = atmosphere.isTinted && tokens.decoration.allowGlow;
+    final fallback = ColoredBox(
+      color: tokens.colors.artworkPlaceholder,
+      child: Center(
+        child: Icon(
+          Icons.music_note_rounded,
+          size: size * 0.4,
+          color: tokens.colors.onArtworkPlaceholder,
+        ),
       ),
-      child: path == null || path!.trim().isEmpty
-          ? SonusArtworkFrame(
-              size: size,
-              child: ColoredBox(
-                color: tokens.colors.artworkPlaceholder,
-                child: Icon(
-                  Icons.music_note_rounded,
-                  size: size * 0.4,
-                  color: tokens.colors.onArtworkPlaceholder,
-                ),
-              ),
-            )
-          : SonusArtworkImage(path: path, size: size),
+    );
+    final path = this.path?.trim();
+
+    // A wide cover sits at the foot of its square, against the song's
+    // details; the space goes above it, under the toolbar.
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: path == null || path.isEmpty
+          ? SonusArtworkFrame(key: artworkKey, size: size, child: fallback)
+          : SonusShapedArtwork(
+              key: artworkKey,
+              path: path,
+              maxWidth: size,
+              maxHeight: size,
+              fallback: fallback,
+              borderRadius: tokens.metrics.artworkRadius,
+              border: tokens.decoration.highContrast
+                  ? Border.all(color: tokens.colors.border)
+                  : null,
+              shadows: depth
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x66000000),
+                        blurRadius: 44,
+                        offset: Offset(0, 20),
+                      ),
+                    ]
+                  : null,
+            ),
+    );
+  }
+}
+
+/// Queue or Lyrics on light glass: a translucent, rounded capsule of the
+/// artwork's surface with a faint rim, no box or heavy outline (spec 12.2).
+/// Solid with a border under High contrast; plain where effects are low.
+class _GlassAction extends StatelessWidget {
+  const _GlassAction({
+    required this.buttonKey,
+    required this.onPressed,
+    required this.icon,
+    required this.label,
+    required this.atmosphere,
+  });
+
+  final Key buttonKey;
+  final VoidCallback? onPressed;
+  final IconData icon;
+  final String label;
+  final SonusAtmosphereColors atmosphere;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final colors = tokens.colors;
+    final decoration = tokens.decoration;
+    final solid = decoration.highContrast || !atmosphere.isTinted;
+    final fill = solid
+        ? colors.surface
+        : atmosphere.surface.withValues(
+            alpha: decoration.lowEffects ? 0.72 : 0.42,
+          );
+    final rim = decoration.highContrast
+        ? colors.border
+        : colors.textPrimary.withValues(alpha: solid ? 0.14 : 0.1);
+
+    return TextButton.icon(
+      key: buttonKey,
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: colors.textPrimary,
+        backgroundColor: fill,
+        minimumSize: const Size(112, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        shape: StadiumBorder(side: BorderSide(color: rim)),
+      ),
+      icon: Icon(icon, size: 20),
+      label: Text(label),
     );
   }
 }

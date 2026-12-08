@@ -227,6 +227,7 @@
         "lib/core/design/sonus_contrast.dart",
         "lib/core/design/sonus_font_catalog.dart",
         "lib/core/design/sonus_font_catalog_data.dart",
+        "lib/core/design/sonus_profile_effects.dart",
         "lib/core/design/sonus_reactivity.dart",
         "lib/core/design/sonus_theme.dart",
         "lib/core/design/sonus_theme_catalog.dart",
@@ -238,11 +239,14 @@
         "lib/core/design/sonus_type_roles.dart",
         "lib/core/design/sonus_typography.dart",
         "lib/core/design/widgets/playback/sonus_mini_player.dart",
+        "lib/core/design/widgets/profile/sonus_immersive_profile.dart",
         "lib/core/design/widgets/sonus_artwork_atmosphere_builder.dart",
         "lib/core/design/widgets/sonus_artwork_colors_request.dart",
+        "lib/core/design/widgets/sonus_artwork_environment.dart",
         "lib/core/design/widgets/sonus_artwork_frame.dart",
         "lib/core/design/widgets/sonus_artwork_image.dart",
         "lib/core/design/widgets/sonus_decorations.dart",
+        "lib/core/design/widgets/sonus_display_text.dart",
         "lib/core/design/widgets/sonus_state_view.dart",
         "lib/core/design/widgets/sonus_word_fit_text.dart",
         "lib/features/settings/presentation/scopes/appearance_scope.dart",
@@ -267,6 +271,7 @@
     "lib/core/design/sonus_count_label.dart": "742f8b57c0d5c5a85a557fa2074dcc7ce4ad9a0036017f79d24d36ad20e83595",
     "lib/core/design/sonus_font_catalog.dart": "8ebfa381f1a4258ab72a5e1b790377cda381e74c1a32daae975805f96128b80e",
     "lib/core/design/sonus_font_catalog_data.dart": "2df3d87ffe62239b992938f48cfae915c668681b2e1d1a2767659d345230104a",
+    "lib/core/design/sonus_profile_effects.dart": "3ea2d95b0ba0a0941785c4b293c1a675a9d03197355388715007ae0648c871c1",
     "lib/core/design/sonus_reactivity.dart": "1cbfac1a33f8d057c854c682008bd42bd58ab8bfdd139650b37ec9800aa3a629",
     "lib/core/design/sonus_theme.dart": "8f6ffe59d1d801585072df381bca7872121b4ac6ccf36f4af8f01a7cbd45c9cd",
     "lib/core/design/sonus_theme_catalog.dart": "6cf4185979f30572a6accd963d62bed174bd7847051ef9277aa4e776dd28a0f0",
@@ -277,18 +282,21 @@
     "lib/core/design/sonus_tokens.dart": "7ea664bb8f3e5c20fad2f63370da76a641ce478bf48715feffa09dd8b46e40c3",
     "lib/core/design/sonus_type_roles.dart": "3753d57d0a82cc8b44df2daede89a886b29018cadb0ebba47ac33a87c1fe36fd",
     "lib/core/design/sonus_typography.dart": "888369f2812f5d37345db96e41f79b2e639b6f2c86a9e380d841c4aaa5338315",
-    "lib/core/design/widgets/playback/sonus_mini_player.dart": "fab8bbb5256668078ff15abf6bc186d022fbc66e76c7015207d5e3ab50e28aea",
-    "lib/core/design/widgets/playback/sonus_now_playing_view.dart": "0afc10de4ceb5afe997532043d229bccdc99e9b5eecb7ecdd17888da519d8ad5",
+    "lib/core/design/widgets/playback/sonus_mini_player.dart": "bc7d8aad6bba72797ceaad352f4e903e4b72213a09bd68c043718af4f7729576",
+    "lib/core/design/widgets/playback/sonus_now_playing_view.dart": "9bfdbd007bd8185477da54b82a3b9c456a2400846473ffc4aba98717d99e5277",
     "lib/core/design/widgets/playback/sonus_playback_controls.dart": "24782519fe7ed9dc302b4a5a96c8954759ad9c29def285aebb29cd533408674b",
     "lib/core/design/widgets/playback/sonus_playback_progress.dart": "292d8bc6dc2ddfabde5f622694e87669502ca4139d5bf7122fe67643eb0b0098",
+    "lib/core/design/widgets/profile/sonus_immersive_profile.dart": "635f00c58f96061f0466a7142ea7480ea7b959cdf667a73fa4ec79a9e2f3e11a",
     "lib/core/design/widgets/sonus_artwork_atmosphere_builder.dart": "9fb6f86a2cb4dafdffd117eb189172b6ede0c9292cb0f75212482f08cd8e5a66",
     "lib/core/design/widgets/sonus_artwork_backdrop.dart": "59cb158e7acf324a22fa8d355b627c5dbe954ec66a15fa9c4cab2719a1019120",
     "lib/core/design/widgets/sonus_artwork_colors_request.dart": "005be467320ec983301c58e3c6776f4b9fab2bc02b51153bb2034684638d0255",
+    "lib/core/design/widgets/sonus_artwork_environment.dart": "8fe97f7f5f7e835491a318281f1c769193f2694455337ad19b4c080a54804342",
     "lib/core/design/widgets/sonus_artwork_frame.dart": "0496af2fcb687d33709aa47d8a71cf2f8391be08c87c6bde73825acf2b6a0f4b",
     "lib/core/design/widgets/sonus_artwork_image.dart": "aae964e0178dcb501936db59ade888ab0529db43a7763d679d1affa0e3670e60",
     "lib/core/design/widgets/sonus_brand_mark.dart": "b29d9d56ddf0aca354ee6ba371048fcdc1ac5e7f6492070b3bf8aa07d6258ebc",
     "lib/core/design/widgets/sonus_cinematic_atmosphere_builder.dart": "6498c6b5db412a9c5a23dd1ba7129a7781413b54e1fd790c855fa4fa6f432644",
     "lib/core/design/widgets/sonus_decorations.dart": "5fb85e02993f9f27b9d4062123bfa087e50c1f4dd5285a9c36402daef83a0762",
+    "lib/core/design/widgets/sonus_display_text.dart": "39f7042ff0355e6ff8b83059116d3ed269eee5942d070aa31503c3becac68574",
     "lib/core/design/widgets/sonus_framed_artwork.dart": "736794a04b7872860fa790e8cda63079b0d77b65ce1f0cb3ef346ef457677038",
     "lib/core/design/widgets/sonus_glass_panel.dart": "a7a8ea60ba0ee9c730f516789924931a6abec60e73c1a60edf05f8c0f2138ae8",
     "lib/core/design/widgets/sonus_horizontal_rail.dart": "e63f6a7950356d84d8e32a9468d0b1c7377ce912c1d8fbc516970cbb7208325f",
@@ -304,7 +312,7 @@
     "lib/features/home/presentation/scopes/home_scope.dart": "2a132edb4959462dc6b172c31b2efdcec11211d4772ba2ad2981f11e0f8efa53",
     "lib/features/library/presentation/pages/library_page.dart": "e2046cc758fe1e72382548cc949dbae8f4aed19210d68686f8befdbc48cdcf35",
     "lib/features/library/presentation/widgets/roster/artist_roster.dart": "af16120eb2938bd0103276e49ce5ab9df42ee5385ee344bb3f1378e3573985eb",
-    "lib/features/player/presentation/pages/now_playing_page.dart": "9dcb6f190d3360f100f2ec2ade2aedfc4612ac42381299e823ce4f0d36775145",
+    "lib/features/player/presentation/pages/now_playing_page.dart": "512ce2f5f7f4d0ccab431e6f92dddc0d7f262ecd9ef4b41483808957641c061b",
     "lib/features/settings/presentation/scopes/appearance_scope.dart": "f39d676979c07c14c3c918a4aab4b7be417b8c0d0e28532d735e5cda66bdbf04",
     "lib/features/shell/application/controllers/app_shell_controller.dart": "e044eeeb9cd3189c7a8b383cafe155b9dbab64fe8368b08161492c6a2878252b",
     "lib/features/shell/application/controllers/shell_dock_controller.dart": "e939e520ce760c94a41898522d37a22879cb81df0eac6a73bf42231f1f870780",
@@ -974,6 +982,40 @@
         "now_playing: shared now includes lib/features/shell/application/controllers/shell_dock_controller.dart",
         "now_playing: shared now includes lib/features/shell/domain/models/app_destination.dart",
         "now_playing: shared now includes lib/features/shell/presentation/widgets/sonus_dock.dart"
+      ]
+    },
+    {
+      "date": "2026-12-08",
+      "approval": "EXPR-B6-PLAYER-STUDIOS: App Update 1.5 Expression B6 immersive Now Playing (artwork backdrop, untitled toolbar with scrimmed controls, cover at its own shape with depth, glass Queue/Lyrics, swipe-down collapse); approved by the owner 2026-12-08; Now Playing references only, 8 goldens + geometry re-recorded after review; roster, home and navigation identical",
+      "protectedChanges": {
+        "navigation": [
+          "lib/core/design/widgets/playback/sonus_mini_player.dart"
+        ],
+        "now_playing": [
+          "lib/core/design/widgets/playback/sonus_now_playing_view.dart",
+          "lib/features/player/presentation/pages/now_playing_page.dart"
+        ]
+      },
+      "sharedChanges": {
+        "roster": [
+          "lib/core/design/widgets/playback/sonus_mini_player.dart"
+        ],
+        "home": [
+          "lib/core/design/widgets/playback/sonus_mini_player.dart"
+        ],
+        "now_playing": [
+          "lib/core/design/sonus_profile_effects.dart",
+          "lib/core/design/widgets/playback/sonus_mini_player.dart",
+          "lib/core/design/widgets/profile/sonus_immersive_profile.dart",
+          "lib/core/design/widgets/sonus_artwork_environment.dart",
+          "lib/core/design/widgets/sonus_display_text.dart"
+        ]
+      },
+      "dependencyListChanges": [
+        "now_playing: shared now includes lib/core/design/sonus_profile_effects.dart",
+        "now_playing: shared now includes lib/core/design/widgets/profile/sonus_immersive_profile.dart",
+        "now_playing: shared now includes lib/core/design/widgets/sonus_artwork_environment.dart",
+        "now_playing: shared now includes lib/core/design/widgets/sonus_display_text.dart"
       ]
     }
   ]

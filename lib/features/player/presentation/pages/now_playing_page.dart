@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
+import '../../../../core/design/widgets/profile/sonus_immersive_profile.dart';
 import '../../../../core/design/widgets/playback/sonus_now_playing_view.dart';
 import '../../../../core/design/widgets/playback/sonus_playback_controls.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
@@ -28,7 +30,15 @@ class NowPlayingPage extends StatelessWidget {
     final coordinator = context.read<PlaybackCoordinator>();
     final track = state.queue.currentTrack;
 
-    return Scaffold(
+    final ground = SonusTheme.of(context).colors.background;
+    final close = IconButton(
+      key: const ValueKey<String>('now-playing-close'),
+      tooltip: 'Close',
+      onPressed: () => Navigator.of(context).pop(),
+      icon: const Icon(Icons.keyboard_arrow_down_rounded),
+    );
+
+    final page = Scaffold(
       key: const ValueKey<String>('now-playing-page'),
       // Opaque: this route draws no theme backdrop (B3 S3), and the
       // artwork atmosphere covers it whenever a song is loaded.
@@ -37,20 +47,27 @@ class NowPlayingPage extends StatelessWidget {
       extendBodyBehindAppBar: track != null,
       appBar: AppBar(
         // Always clear over the atmosphere (SN-45: no solid slab). Content
-        // scrolled up fades out before it reaches the title and Close, so
-        // they never sit on the artwork (SonusNowPlayingView).
+        // scrolled up fades out before it reaches Close and the menu, so
+        // they never sit on the artwork (SonusNowPlayingView). B6: no
+        // title (the screen is the song); the controls sit on small scrims
+        // so they read over any cover. The route is still named "Now
+        // Playing" for screen readers.
         backgroundColor: track == null ? null : Colors.transparent,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
-        leading: IconButton(
-          key: const ValueKey<String>('now-playing-close'),
-          tooltip: 'Close',
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.keyboard_arrow_down_rounded),
-        ),
-        title: const Text('Now Playing'),
+        leading: track == null
+            ? close
+            : SonusProfileNavScrim(background: ground, child: close),
+        title: track == null ? const Text('Now Playing') : null,
         centerTitle: true,
-        actions: [if (track != null) _NowPlayingMenu(coordinator: coordinator)],
+        actions: [
+          if (track != null)
+            SonusProfileNavScrim(
+              background: ground,
+              child: _NowPlayingMenu(coordinator: coordinator),
+            ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: track == null
           ? const SonusStateView(
@@ -64,6 +81,167 @@ class NowPlayingPage extends StatelessWidget {
               track: track,
               coordinator: coordinator,
             ),
+    );
+
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: 'Now Playing',
+      child: NowPlayingCollapse(child: page),
+    );
+  }
+}
+
+/// Swipe down to collapse Now Playing into the mini-player (App Update 1.5
+/// Expression, B6; spec 12.5). The player follows the finger down and
+/// either closes (far or fast enough) or springs back. Where the page
+/// scrolls (large text, short screens) the pull starts once the content is
+/// at its top, so scrolling is never taken over.
+///
+/// Only vertical drags take part: seeking (horizontal) and taps keep
+/// working, and nothing here touches playback. Drags that begin in the
+/// system's bottom gesture area are left to the system. Close stays the
+/// accessible way out. With reduced motion the release closes or returns
+/// at once.
+class NowPlayingCollapse extends StatefulWidget {
+  const NowPlayingCollapse({super.key, required this.child});
+
+  final Widget child;
+
+  /// How far (dp) or how fast (dp/s) a release must be to close.
+  static const double closeDistance = 140;
+  static const double closeVelocity = 900;
+
+  @override
+  State<NowPlayingCollapse> createState() => _NowPlayingCollapseState();
+}
+
+class _NowPlayingCollapseState extends State<NowPlayingCollapse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _offset = AnimationController.unbounded(
+    vsync: this,
+  );
+  double _height = 800;
+  bool _ignored = false;
+  bool _closing = false;
+
+  bool get _reduced =>
+      SonusTheme.of(context).motion.reduced ||
+      MediaQuery.disableAnimationsOf(context);
+
+  @override
+  void dispose() {
+    _offset.dispose();
+    super.dispose();
+  }
+
+  void _start(Offset globalPosition) {
+    final gestureArea = MediaQuery.systemGestureInsetsOf(context).bottom;
+    _ignored =
+        gestureArea > 0 &&
+        globalPosition.dy > MediaQuery.sizeOf(context).height - gestureArea;
+    _offset.stop();
+  }
+
+  void _move(double delta) {
+    if (_ignored || _closing) return;
+    _offset.value = math.max(0, _offset.value + delta);
+  }
+
+  Future<void> _release(double velocity) async {
+    if (_ignored || _closing) {
+      _ignored = false;
+      return;
+    }
+    final close =
+        _offset.value >= NowPlayingCollapse.closeDistance ||
+        (velocity >= NowPlayingCollapse.closeVelocity && _offset.value > 0);
+    if (close) {
+      _closing = true;
+      if (!_reduced) {
+        await _offset.animateTo(
+          _height,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInCubic,
+        );
+      }
+      if (mounted) await Navigator.of(context).maybePop();
+      return;
+    }
+    if (_reduced) {
+      _offset.value = 0;
+    } else {
+      await _offset.animateTo(
+        0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    if (notification is ScrollStartNotification) {
+      final start = notification.dragDetails?.globalPosition;
+      if (start != null) _start(start);
+    } else if (notification is OverscrollNotification &&
+        notification.dragDetails != null &&
+        notification.overscroll < 0) {
+      // Pulled down past the top: the player follows.
+      _move(-notification.overscroll);
+    } else if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null &&
+        _offset.value > 0 &&
+        (notification.scrollDelta ?? 0) > 0) {
+      // Pushed back up while pulled down: the player returns first.
+      _move(-(notification.scrollDelta ?? 0));
+    } else if (notification is ScrollEndNotification && _offset.value > 0) {
+      unawaited(_release(notification.dragDetails?.primaryVelocity ?? 0));
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxHeight.isFinite) _height = constraints.maxHeight;
+        return NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: GestureDetector(
+            key: const ValueKey<String>('now-playing-collapse'),
+            behavior: HitTestBehavior.translucent,
+            onVerticalDragStart: (details) => _start(details.globalPosition),
+            onVerticalDragUpdate: (details) => _move(details.delta.dy),
+            onVerticalDragEnd: (details) =>
+                unawaited(_release(details.primaryVelocity ?? 0)),
+            onVerticalDragCancel: () => unawaited(_release(0)),
+            child: AnimatedBuilder(
+              animation: _offset,
+              builder: (context, child) {
+                final offset = _offset.value;
+                if (offset <= 0) return child!;
+                // A sheet being let go of: it moves with the finger and
+                // its top corners round as it leaves.
+                final radius = math.min(28.0, offset / 4);
+                return Transform.translate(
+                  offset: Offset(0, offset),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(radius),
+                    ),
+                    child: child,
+                  ),
+                );
+              },
+              child: widget.child,
+            ),
+          ),
+        );
+      },
     );
   }
 }

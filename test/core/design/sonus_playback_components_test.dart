@@ -405,7 +405,10 @@ void main() {
       await pump(tester, view(), size: const Size(1000, 600));
       await tester.pumpAndSettle();
 
-      final art = tester.getRect(find.byType(Image).first);
+      // The cover itself (B6: the backdrop behind it is an image too).
+      final art = tester.getRect(
+        find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
+      );
       final title = tester.getRect(
         find.byKey(const ValueKey<String>('sonus-now-playing-title')),
       );
