@@ -223,7 +223,7 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B7-4 | Weeks before the history began are offered only as labelled reconstructions, never stored; weeks before the first stream are unavailable. A recorded week is never replaced: a later correction adds a "corrected since recorded" note and a separate corrected view | DONE (owner to confirm showing reconstructions) |
 | B7-5 | Corrections: remove streams, remove sessions (event level), reset; append-only ledger, atomic, idempotent by request id; undo deactivates the original, so plays made since are kept | DONE |
 | B7-6 | One effective total everywhere (Sonus 100, its weeks, Song Stats, lifetime Moments); session removals also leave every other statistic. Finalized weekly charts, published Moments and issued covers are never rewritten | DONE |
-| B7-7 | **Sync blocker**: the server's archive kinds cannot carry a correction without a server migration (not authorized). Corrections stay on the device and in its backups; signed-in devices are told so and acknowledge it per correction. A synced play cannot resurrect a corrected total | BLOCKER, GATED |
+| B7-7 | (Closed in code by B7H-1.) **Sync blocker**: the server's archive kinds cannot carry a correction without a server migration (not authorized). Corrections stay on the device and in its backups; signed-in devices are told so and acknowledge it per correction. A synced play cannot resurrect a corrected total | BLOCKER, GATED |
 | B7-8 | Chart Administration in Settings → Advanced, shown only where the Sonus 100 is. No new authentication: it edits only this device's data, as permanent deletion does; every mutation has a preview and a confirmation (a reset by typing the title) | DONE |
 | B7-9 | Moments: dateline, a TOP STORY lead, day sections, exact story timestamps. Headlines, publishers (Sonus Daily, PulsePop), badges and stored text unchanged. The archive moves to Settings → Listening & Charts | DONE |
 | B7-10 | Wording: interface chrome says "Sonus 100" (Weekly Top 100 and Lifetime Albums & EPs where they differ). Headline catalogs, archived covers, identifiers and DB keys unchanged; the cover teaser "Inside: Hot 100 Bulletin" stays (catalog text) | DONE |
@@ -231,7 +231,20 @@ Newest entries are last within each section. Working proposals, renders and meas
 | B7-12 | Weekly lifetime snapshots per the B7 brief, not the packed daily snapshots or artists chart of CH-01/CH-02; CH-04's pending semantics decided in `design/CHARTS_EDITORIAL.md` §4 | DONE (owner to confirm against CH-01/CH-02) |
 | B7-13 | Protected references: none re-recorded; `test/visual_baselines` unchanged | DONE |
 | B7-14 | Focused verification only; the complete Flutter suite stays deferred to the pre-merge gate (B3-F4) | APPROVED |
-| B7-STATUS | **B7 implementation complete, pending full regression and device QA.** Not pushed, not merged | CURRENT |
+| B7-STATUS | **B7 implementation complete, pending full regression and device QA.** Not pushed, not merged | SUPERSEDED by B7H-STATUS |
+
+## B7 release hardening (EXPR-B7-RELEASE-HARDENING, 2026-12-08)
+
+| ID | Decision | Status |
+|---|---|---|
+| B7H-1 | Corrections sync as archive kind `chart_correction`. Server migration 20261208000001 is written, **not deployed**; capability `chart_corrections_v1`. Contract `design/CHARTS_EDITORIAL.md` §5.1. Closes B7-7 in code | DONE (deployment needs authorisation) |
+| B7H-2 | A signed-in device changes nothing in Chart Administration until the capability is confirmed (remembered once confirmed). The acknowledgement checkbox is removed. Viewing, playback, library and charts are never blocked | DONE |
+| B7H-3 | A reset is zero at its instant, by qualification time. Late or duplicate plays never escape it; later plays count | DONE |
+| B7H-4 | Late listening before a recorded week's close marks it `revisedSinceRecorded`. The record is never replaced; a separate "current view" is offered | DONE |
+| B7H-5 | The Homecoming Bulletin names lifetime totals as lifetime. "Weekly Top 100" is only for the weekly-streams charts | DONE |
+| B7H-6 | The permanent-deletion preview lists the chart corrections and recorded Sonus 100 weeks it removes | DONE |
+| B7H-7 | Pre-existing: archive reads were newest first (postgrest default), so pulls longer than one page skipped older records. Fixed, with a one-time catch-up per kind | DONE |
+| B7H-STATUS | **Hardening complete; the full Expression regression suite can begin.** Not pushed, not merged. Then device QA; production use of cross-device corrections waits for the migration's deployment | CURRENT |
 
 ## Standing rules
 

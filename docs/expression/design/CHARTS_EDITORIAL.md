@@ -190,6 +190,11 @@ the code did at 943438d, and what B7 keeps, changes and adds.
 
 ### 2.4 Sync and backup
 
+> Superseded by the release hardening (§5.1): corrections now sync through
+> the `chart_correction` archive kind once migration 20261208000001 is
+> deployed, and a signed-in device makes no changes until then. The text
+> below records the B7 state.
+
 - Corrections are portable in backups (all three new tables).
 - Corrections are **not sent to the cloud**: the server cannot store a new
   record kind without a migration.
@@ -297,7 +302,8 @@ Commits b760cc0 (this audit) to ebc9add on `app-update-1.5`, local only.
   - Three methods: remove streams (validated), remove sessions (event level;
     removed sessions are shown and disabled), and reset.
   - Every correction has a preview and a confirmation. A reset needs the
-    title typed, and a signed-in device needs the acknowledgement.
+    title typed. (The B7 acknowledgement on signed-in devices was replaced
+    by the sync gate in §5.1.)
   - History and Undo, per song and for every correction.
   - Large text: the methods become chips. Screen readers hear "from X to
     Y".
@@ -318,22 +324,20 @@ Commits b760cc0 (this audit) to ebc9add on `app-update-1.5`, local only.
 
 ### 4.3 Limitations (open)
 
-1. **Cross-device corrections.** These need a server migration adding a
-   `chart_correction` archive kind; that is not authorized. Corrections stay
-   on the device and in its backups, and the gate above says so.
+Items 1, 3 and 5 of the B7 list were closed by the release hardening (§5).
+
+1. **Cross-device corrections.** Closed in code (§5.1). They need cloud
+   migration 20261208000001 deployed; until then a signed-in device makes
+   no changes.
 2. **Count corrections** (adjust, reset) change song totals only.
-   - Artist rankings, listening minutes and album totals are unaffected.
+   - Artist rankings, listening minutes, album totals and every week's own
+     listening are unaffected.
    - Session removals apply everywhere streams are counted.
-3. **Late plays.**
-   - A play recorded before a reset but delivered by sync after it counts
-     on top of the reset. A reset is a count delta, not a cutoff.
-   - A late play that lands in an already recorded week leaves the record
-     unchanged and unflagged. Only corrections set the note.
+3. **Late plays.** Closed (§5.2).
 4. **Cover teaser wording.** The cover teaser "Inside: Hot 100 Bulletin" is
    left as it is, because it belongs to the cover headline catalog, whose
    issued text is archived.
-5. **Deletion preview.** The permanent-deletion impact preview does not list
-   the corrections or recorded weeks it will remove.
+5. **Deletion preview.** Closed (§5.4).
 6. **Legacy navigation code.** The weekly-history navigation code remains,
    for configurations without a lifetime history. The app always provides
    one.
@@ -347,8 +351,8 @@ Commits b760cc0 (this audit) to ebc9add on `app-update-1.5`, local only.
      CH-02).
    - Existing weekly records stay intact (CH-03).
    - The pending CH-04 semantics are decided here: deletion (4.1), late
-     plays (above) and recorded versus reconstructed (2.2).
-   - Daily snapshots and an artists history remain open future work.
+     plays (§5.2) and recorded versus reconstructed (2.2).
+   - Daily snapshots and an artists history remain deferred.
 
 ### 4.4 Evidence
 
@@ -357,3 +361,109 @@ Commits b760cc0 (this audit) to ebc9add on `app-update-1.5`, local only.
   - `after/`: `test/visual_lab/expression_b7`, plus before/after boards.
 - No protected reference was re-recorded. `test/visual_baselines` passes
   unchanged (99).
+
+## 5. Release hardening (EXPR-B7-RELEASE-HARDENING, 2026-12-08)
+
+### 5.1 Corrections across devices
+
+- **Kind.** A new cloud archive kind, `chart_correction`: one record per
+  ledger entry, keyed by the correction id. The payload is the ledger row,
+  plus the excluded plays for a session removal.
+- **Written once.** A record is never rewritten. An Undo is its own record
+  naming its target.
+- **Server.** Migration `supabase/migrations/20261208000001_chart_corrections.sql`
+  is **not deployed**. It:
+  - adds the kind;
+  - keeps a live correction unchangeable;
+  - lets a removed correction only be emptied (`'{}'`), and keeps it removed;
+  - adds `chart_corrections_v1` to `sonus_capabilities()`.
+
+  Runbook, verify, rollback and SQL tests are under `supabase/deploy/` and
+  `supabase/tests/`.
+- **Sending.** A correction is sent only when the server reports the
+  capability. Otherwise nothing is sent and the sync still succeeds.
+- **Applying.** The id is kept, so a retry or a second delivery changes
+  nothing.
+  - An Undo waits until its target is on the device.
+  - Two devices undoing the same correction reach one outcome.
+  - A correction of a song permanently deleted on this device is never
+    applied, and its cloud copy is emptied.
+  - Content this version cannot read waits, and nothing of it is written.
+- **Restore.** If an older backup is restored without a correction that is
+  still in the cloud, the correction is applied again. Only Undo takes a
+  correction back.
+- **Gate.** On a signed-in device, Chart Administration makes changes only
+  after `CloudCorrectionReadiness` confirms the capability.
+  - A confirmed answer is remembered, so changes still work offline.
+  - Otherwise changes are paused, and the page says so. Totals and history
+    can still be viewed.
+  - A device that is not signed in keeps its corrections locally. They are
+    sent once it is signed in and the server carries them.
+- **Older clients.** Sonus 1.4 reads only the archive kinds it knows, so it
+  never sees corrections. It shows totals without them until it is updated.
+- **Catch-up.** Every device reads each kind once, in full, by key, to pick
+  up records its cursor has already passed. This covers a device updated
+  from a version without corrections, and the pre-1.5 pull-order defect
+  (§5.5).
+
+### 5.2 Late listening
+
+- **Resets.** A reset brings its song to zero *at its instant*. The amount
+  it removes is worked out whenever totals are read, from the song's plays
+  ordered by when they qualified.
+  - A play heard before the reset that reaches the device later (from
+    another device, or after time offline) stays inside the reset.
+  - A play heard after the reset counts.
+  - Undo still ends the reset.
+- **Revised weeks.** A recorded week can differ from the same week rebuilt
+  now, without any correction: listening heard before the close arrived
+  afterwards, or a merge happened later. That week is
+  `revisedSinceRecorded`.
+  - The record is kept as it was.
+  - The page says the listening reached Sonus after the week was recorded,
+    and offers "Show current view". That view is labelled as rebuilt from
+    the record as it is now.
+  - A correction keeps its own note and its "corrected view".
+
+### 5.3 Wording
+
+- "Weekly Top 100" names only the weekly-streams charts.
+- The Sonus 100 history says "Sonus 100" and "Week ending".
+- Homecoming's Bulletin, when it shows the lifetime chart, reads "Lifetime
+  streams as of the week of …", and screen readers hear "N lifetime
+  streams".
+- Homecoming's weekly featured artist is unchanged.
+
+### 5.4 Deletion and analytics
+
+- **Deletion preview.** The preview lists the deleted song's chart
+  corrections (along its merge chain, Undo entries included) and the
+  recorded Sonus 100 weeks that will be removed. It says those weeks are
+  then shown reconstructed, and that other weeks and corrections stay.
+- **Analytics.** Song Stats, Pulse, Wrapped, weekly charts and the
+  new-release evidence read counted plays (session removals only).
+  Adjustments and resets reach only lifetime totals. A test pins this.
+
+### 5.5 Pre-existing defect fixed
+
+- **Cause.** Since the cloud archive was added, `SupabaseCloudArchiveGateway`
+  called postgrest's `order()` without `ascending: true`. That call defaults
+  to descending order.
+- **Effect.** Archive pages came back newest first. Any pull longer than one
+  page (200 records) left older records behind: listening, Moments,
+  deletions and playlists from other devices. This happens on a new
+  device, or after time offline.
+- **Fix.** Reads are now oldest first. The one-time catch-up in §5.1
+  recovers any records that were skipped.
+
+### 5.6 Remaining
+
+- **Deployment.** Migration 20261208000001 needs separate authorisation
+  and a staging run. Its SQL has not been executed (Docker was not running
+  on 2026-12-08).
+- **Concurrent adjustments.** If two devices each remove streams from the
+  same song at once, both removals apply; both stay in the history and can
+  be undone. Resets are exact.
+- **Duplicate Undo.** When two devices undo the same correction, the second
+  Undo stays in the cloud and is shown only on the device that made it.
+  The outcome is the same on every device.
