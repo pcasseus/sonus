@@ -179,6 +179,8 @@ Future<void> _pumpArtistStudio(
   final controller = ArtistProfileController(
     repository: repository,
     artistId: 'artist-1',
+    // Editing available, as in the app (renaming and removal enabled).
+    artistProfileEditingService: artist_base.FakeArtistProfileEditingService(),
   );
   addTearDown(controller.dispose);
   await tester.runAsync(controller.load);

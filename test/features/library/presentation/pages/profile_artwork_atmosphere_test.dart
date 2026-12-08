@@ -130,9 +130,12 @@ void main() {
           child: artist.buildSubject(
             repository: repo,
             theme: theme(),
-            // Editing offers the artwork menu.
             artistProfileEditingService:
                 artist.FakeArtistProfileEditingService(),
+            // A play puts a song, with its menu, on the page.
+            qualifiedPlays: artist.FakeQualifiedPlayRepository([
+              artist.qualifiedPlay('a'),
+            ]),
             home: const ArtistProfilePage(
               artistId: 'artist-1',
               initialArtistName: 'Probe Artist',
@@ -149,12 +152,16 @@ void main() {
       expectHue(await sample(tester, edgePoints), cool: cool, at: 'scrolled');
 
       // A menu opened from the page takes the page's colours, not the
-      // theme's charcoal.
+      // theme's charcoal. (B6: the profile's own edits moved to Artist
+      // Studio; a song's menu is the page's menu.)
+      final songMenu = find.byKey(
+        const ValueKey<String>('artist-top-track-menu-a'),
+      );
       await tester.drag(find.byType(Scrollable).first, const Offset(0, 1600));
       await settle(tester);
-      await tester.tap(
-        find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
-      );
+      await tester.ensureVisible(songMenu);
+      await settle(tester);
+      await tester.tap(songMenu);
       await settle(tester);
       final menu = tester
           .widgetList<Material>(

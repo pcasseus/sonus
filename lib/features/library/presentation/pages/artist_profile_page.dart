@@ -1,6 +1,4 @@
 import '../../application/services/song_single_presentation_service.dart';
-import '../../../artwork/presentation/pages/artwork_crop_editor_page.dart';
-import '../../../artwork/domain/entities/artwork_crop.dart';
 import '../../../artwork/application/services/artwork_crop_service.dart';
 import '../../../song_stats/presentation/song_stats_navigation.dart';
 import 'dart:async';
@@ -43,7 +41,6 @@ import 'package:sonus_next/features/library/application/services/track_profile_e
 import '../controllers/artist_profile_controller.dart';
 import '../controllers/track_selection_controller.dart';
 import '../models/artist_profile_sections.dart';
-import '../models/artist_removal_message.dart';
 import '../models/track_profile_edit_draft.dart';
 import '../widgets/permanent_deletion/permanent_deletion_sheet.dart';
 import '../../domain/deletion/permanent_deletion_impact.dart';
@@ -54,7 +51,6 @@ import '../widgets/artist_profile/artist_profile_tracks_list.dart';
 import '../widgets/artist_profile/artist_profile_playback_controls.dart';
 import '../widgets/artist_profile/artist_profile_section_heading.dart';
 import '../widgets/artist_profile/artist_profile_section_tabs.dart';
-import '../widgets/artist_profile/artist_library_placement_sheet.dart';
 import '../widgets/track_selection_bar.dart';
 import '../widgets/track_studio_launcher.dart';
 import 'album_profile_page.dart';
@@ -274,164 +270,19 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
           ),
         ),
         actions: [
+          // B6: every artist edit lives in Artist Studio (artwork,
+          // identity, placement, MusicBrainz, removal and deletion).
           if (controller != null)
-            AnimatedBuilder(
-              animation: controller,
-              builder: (context, _) {
-                return SonusProfileNavScrim(
-                  background: atmosphere.background,
-                  child: PopupMenuButton<_ArtistMenuAction>(
-                    key: const ValueKey<String>('artist-profile-artwork-menu'),
-                    enabled:
-                        controller.canEditArtwork ||
-                        controller.canEditArtist(userId) ||
-                        controller.canRemoveArtist(userId) ||
-                        artistMergeService != null ||
-                        context.read<LibraryOrganizationService?>() != null,
-                    tooltip: 'Artist actions',
-                    onSelected: (action) {
-                      unawaited(
-                        _handleArtistAction(
-                          controller,
-                          action,
-                          userId,
-                          artistMergeService,
-                        ),
-                      );
-                    },
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        key: const ValueKey<String>(
-                          'artist-profile-open-studio-menu-item',
-                        ),
-                        value: _ArtistMenuAction.studio,
-                        child: const ListTile(
-                          leading: Icon(Icons.tune_rounded),
-                          title: Text('Artist Studio'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      PopupMenuItem(
-                        key: const ValueKey<String>(
-                          'artist-profile-library-placement-menu-item',
-                        ),
-                        value: _ArtistMenuAction.libraryPlacement,
-                        enabled:
-                            context.read<LibraryOrganizationService?>() != null,
-                        child: const ListTile(
-                          leading: Icon(Icons.account_tree_outlined),
-                          title: Text('Library placement'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem(
-                        value: _ArtistMenuAction.editName,
-                        enabled: controller.canEditArtist(userId),
-                        child: const ListTile(
-                          leading: Icon(Icons.edit_outlined),
-                          title: Text('Edit artist name'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem(
-                        value: _ArtistMenuAction.changeHeader,
-                        enabled: controller.canEditArtwork,
-                        child: const ListTile(
-                          leading: Icon(Icons.image_outlined),
-                          title: Text('Change banner photo'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      if (controller.canCropArtwork &&
-                          controller.bannerPath != null)
-                        PopupMenuItem(
-                          key: const ValueKey<String>(
-                            'artist-profile-reposition-banner',
-                          ),
-                          value: _ArtistMenuAction.repositionBanner,
-                          child: const ListTile(
-                            leading: Icon(Icons.crop_rounded),
-                            title: Text('Reposition banner'),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                      PopupMenuItem(
-                        value: _ArtistMenuAction.clearHeader,
-                        enabled: controller.canEditArtwork,
-                        child: const ListTile(
-                          leading: Icon(Icons.hide_image_outlined),
-                          title: Text('Clear banner photo'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem(
-                        value: _ArtistMenuAction.changeTopArtists,
-                        enabled: controller.canEditArtwork,
-                        child: const ListTile(
-                          leading: Icon(Icons.account_circle_outlined),
-                          title: Text('Change portrait'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      if (controller.canCropArtwork &&
-                          controller.portraitPath != null)
-                        PopupMenuItem(
-                          key: const ValueKey<String>(
-                            'artist-profile-reposition-portrait',
-                          ),
-                          value: _ArtistMenuAction.repositionPortrait,
-                          child: const ListTile(
-                            leading: Icon(Icons.crop_rounded),
-                            title: Text('Reposition portrait'),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                      PopupMenuItem(
-                        value: _ArtistMenuAction.clearTopArtists,
-                        enabled: controller.canEditArtwork,
-                        child: const ListTile(
-                          leading: Icon(Icons.person_off_outlined),
-                          title: Text('Clear portrait'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem(
-                        key: const ValueKey<String>(
-                          'artist-profile-remove-artist-menu-item',
-                        ),
-                        value: _ArtistMenuAction.removeArtist,
-                        enabled: controller.canRemoveArtist(userId),
-                        child: const ListTile(
-                          leading: Icon(Icons.delete_outline),
-                          title: Text('Remove artist from library'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      // App Update 1.2: distinct from removing an empty
-                      // entry; deletes the artist and their history.
-                      PopupMenuItem(
-                        key: const ValueKey<String>(
-                          'artist-profile-delete-permanently-menu-item',
-                        ),
-                        value: _ArtistMenuAction.deletePermanently,
-                        enabled: controller.artist != null,
-                        child: ListTile(
-                          leading: Icon(
-                            Icons.delete_forever_outlined,
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                          title: const Text('Delete artist permanently…'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+            SonusProfileNavScrim(
+              background: atmosphere.background,
+              child: IconButton(
+                key: const ValueKey<String>('artist-profile-open-studio'),
+                tooltip: 'Artist Studio',
+                icon: const Icon(Icons.tune_rounded),
+                onPressed: () => unawaited(
+                  _openArtistStudio(controller, userId, artistMergeService),
+                ),
+              ),
             ),
           const SizedBox(width: 8),
         ],
@@ -1209,72 +1060,6 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
         track.filePath!.trim().isNotEmpty;
   }
 
-  Future<void> _handleArtistAction(
-    ArtistProfileController controller,
-    _ArtistMenuAction action,
-    String? userId,
-    ArtistMergeService? artistMergeService,
-  ) async {
-    if (action == _ArtistMenuAction.studio) {
-      await _openArtistStudio(controller, userId, artistMergeService);
-      return;
-    }
-    if (action == _ArtistMenuAction.libraryPlacement) {
-      await _openLibraryPlacement(controller);
-      return;
-    }
-    if (action == _ArtistMenuAction.editName) {
-      await _editArtistName(controller, userId);
-      return;
-    }
-
-    if (action == _ArtistMenuAction.removeArtist) {
-      await _removeArtist(controller, userId);
-      return;
-    }
-
-    if (action == _ArtistMenuAction.deletePermanently) {
-      await _deletePermanently(
-        PermanentDeletionTarget.artist(controller.artistId),
-        controller.artist?.name,
-        artworkPath: controller.portraitPath ?? controller.headerArtworkPath,
-        leaveProfile: true,
-      );
-      return;
-    }
-
-    if (action == _ArtistMenuAction.repositionBanner ||
-        action == _ArtistMenuAction.repositionPortrait) {
-      await _repositionArtwork(
-        controller,
-        action == _ArtistMenuAction.repositionBanner
-            ? ArtworkCropTarget.artistBanner
-            : ArtworkCropTarget.artistPortrait,
-        userId,
-      );
-      return;
-    }
-
-    await _handleArtworkAction(controller, action, userId);
-  }
-
-  /// "Assign to Project", "Show as its own artist" and "Undo my choice".
-  Future<void> _openLibraryPlacement(ArtistProfileController controller) async {
-    final service = context.read<LibraryOrganizationService?>();
-    final repository = _repository;
-    final artist = controller.artist;
-
-    if (service == null || repository == null || artist == null) return;
-
-    await showArtistLibraryPlacement(
-      context,
-      artistId: artist.artistId,
-      artistName: artist.name,
-      service: service,
-      library: repository,
-    );
-  }
-
   Future<void> _openArtistStudio(
     ArtistProfileController controller,
     String? userId,
@@ -1292,8 +1077,8 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
     final externalMetadataProposalService = context
         .read<ExternalMetadataProposalService?>();
 
-    final result = await Navigator.of(context).push<ArtistStudioMergeResult>(
-      MaterialPageRoute<ArtistStudioMergeResult>(
+    final result = await Navigator.of(context).push<ArtistStudioResult>(
+      MaterialPageRoute<ArtistStudioResult>(
         builder: (_) => ArtistStudioPage(
           controller: controller,
           repository: repository,
@@ -1310,6 +1095,13 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
     if (!mounted || result == null) {
       return;
     }
+
+    if (result is ArtistStudioRemovedResult) {
+      // Removed from the library or deleted permanently in the Studio.
+      Navigator.of(context).pop();
+      return;
+    }
+    if (result is! ArtistStudioMergeResult) return;
 
     await Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
@@ -1345,274 +1137,6 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
         content: Text('$name was permanently deleted.'),
       ),
     );
-  }
-
-  Future<void> _removeArtist(
-    ArtistProfileController controller,
-    String? userId,
-  ) async {
-    final artist = controller.artist;
-
-    if (artist == null || !controller.canRemoveArtist(userId)) {
-      return;
-    }
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          key: const ValueKey<String>('artist-remove-confirmation-dialog'),
-          title: Text('Remove ${artist.name}?'),
-          content: const Text(
-            'This removes the artist entry from Sonus. '
-            'Your music and audio files will not be deleted.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              key: const ValueKey<String>('artist-remove-confirm-button'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Remove'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (!mounted || confirmed != true) {
-      return;
-    }
-
-    try {
-      final removed = await controller.removeArtist(userId: userId);
-
-      if (!mounted || !removed) {
-        return;
-      }
-
-      Navigator.of(context).pop();
-    } on ArtistStillReferencedException catch (error) {
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          key: const ValueKey<String>('artist-remove-referenced-message'),
-          content: Text(artistRemovalBlockedMessage(error.references)),
-        ),
-      );
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          key: ValueKey<String>('artist-remove-error-message'),
-          content: Text('Could not remove artist.'),
-        ),
-      );
-    }
-  }
-
-  Future<void> _editArtistName(
-    ArtistProfileController controller,
-    String? userId,
-  ) async {
-    final artist = controller.artist;
-
-    if (artist == null || !controller.canEditArtist(userId)) {
-      return;
-    }
-
-    try {
-      final name = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) {
-          return _ArtistNameEditDialog(initialName: artist.name);
-        },
-      );
-
-      if (!mounted || name == null) {
-        return;
-      }
-
-      final changed = await controller.renameArtist(userId: userId, name: name);
-
-      if (!mounted || !changed) {
-        return;
-      }
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Artist name updated.')));
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not update artist name.')),
-      );
-    }
-  }
-
-  Future<void> _handleArtworkAction(
-    ArtistProfileController controller,
-    _ArtistMenuAction action,
-    String? userId,
-  ) async {
-    try {
-      final changed = switch (action) {
-        _ArtistMenuAction.studio => false,
-        _ArtistMenuAction.libraryPlacement => false,
-        _ArtistMenuAction.editName => false,
-        _ArtistMenuAction.removeArtist ||
-        _ArtistMenuAction.deletePermanently => false,
-        _ArtistMenuAction.repositionBanner ||
-        _ArtistMenuAction.repositionPortrait => false,
-        _ArtistMenuAction.changeHeader =>
-          controller.canCropArtwork
-              ? await _pickAndCrop(
-                  controller,
-                  ArtworkCropTarget.artistBanner,
-                  userId,
-                )
-              : await controller.changeHeaderArtwork(userId: userId),
-        _ArtistMenuAction.clearHeader => await controller.clearHeaderArtwork(
-          userId: userId,
-        ),
-        _ArtistMenuAction.changeTopArtists =>
-          controller.canCropArtwork
-              ? await _pickAndCrop(
-                  controller,
-                  ArtworkCropTarget.artistPortrait,
-                  userId,
-                )
-              : await controller.changeTopArtistsArtwork(userId: userId),
-        _ArtistMenuAction.clearTopArtists =>
-          await controller.clearTopArtistsArtwork(userId: userId),
-      };
-
-      if (!mounted || !changed) {
-        return;
-      }
-
-      final message = switch (action) {
-        _ArtistMenuAction.studio => '',
-        _ArtistMenuAction.libraryPlacement => '',
-        _ArtistMenuAction.editName => '',
-        _ArtistMenuAction.removeArtist ||
-        _ArtistMenuAction.deletePermanently => '',
-        _ArtistMenuAction.repositionBanner ||
-        _ArtistMenuAction.repositionPortrait => '',
-        _ArtistMenuAction.changeHeader => 'Banner photo updated.',
-        _ArtistMenuAction.clearHeader => 'Banner photo cleared.',
-        _ArtistMenuAction.changeTopArtists => 'Portrait updated.',
-        _ArtistMenuAction.clearTopArtists => 'Portrait cleared.',
-      };
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not update artist artwork.')),
-      );
-    }
-  }
-
-  Future<bool> _pickAndCrop(
-    ArtistProfileController controller,
-    ArtworkCropTarget target,
-    String? userId,
-  ) async {
-    final path = await controller.pickArtworkFile();
-
-    if (path == null || !mounted) {
-      return false;
-    }
-
-    final decision = await showArtworkCropEditor(
-      context,
-      imagePath: path,
-      target: target,
-      previewName: controller.artist?.name,
-    );
-
-    if (decision is! ArtworkCropSave) {
-      return false;
-    }
-
-    return controller.applyArtworkCrop(
-      target: target,
-      sourcePath: path,
-      rect: decision.rect,
-      userId: userId,
-    );
-  }
-
-  Future<void> _repositionArtwork(
-    ArtistProfileController controller,
-    ArtworkCropTarget target,
-    String? userId,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final name = target == ArtworkCropTarget.artistBanner
-        ? 'banner'
-        : 'portrait';
-
-    try {
-      final source = await controller.artworkRepositionSource(target);
-
-      if (source == null || !mounted) {
-        return;
-      }
-
-      final decision = await showArtworkCropEditor(
-        context,
-        imagePath: source.filePath,
-        target: target,
-        initialRect: source.rect,
-        canReset: source.isRecropping,
-        previewName: controller.artist?.name,
-      );
-
-      final String? message = switch (decision) {
-        ArtworkCropSave(:final rect) =>
-          await controller.applyArtworkCrop(
-                target: target,
-                sourcePath: source.filePath,
-                rect: rect,
-                userId: userId,
-              )
-              ? 'The $name was repositioned.'
-              : null,
-        ArtworkCropReset() =>
-          await controller.resetArtworkCrop(target, userId: userId)
-              ? 'The full original $name is back.'
-              : null,
-        null => null,
-      };
-
-      if (message != null && mounted) {
-        messenger.showSnackBar(SnackBar(content: Text(message)));
-      }
-    } catch (_) {
-      if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(content: Text('Could not reposition the $name.')),
-        );
-      }
-    }
   }
 
   Future<void> _setTrackBlocked(
@@ -1835,72 +1359,6 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
   }
 }
 
-class _ArtistNameEditDialog extends StatefulWidget {
-  const _ArtistNameEditDialog({required this.initialName});
-
-  final String initialName;
-
-  @override
-  State<_ArtistNameEditDialog> createState() => _ArtistNameEditDialogState();
-}
-
-class _ArtistNameEditDialogState extends State<_ArtistNameEditDialog> {
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  late final TextEditingController _textController;
-
-  @override
-  void initState() {
-    super.initState();
-    _textController = TextEditingController(text: widget.initialName);
-  }
-
-  @override
-  void dispose() {
-    _textController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!(_formKey.currentState?.validate() ?? false)) {
-      return;
-    }
-
-    Navigator.of(context).pop(_textController.text);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Edit artist name'),
-      content: Form(
-        key: _formKey,
-        child: TextFormField(
-          key: const ValueKey<String>('artist-name-field'),
-          controller: _textController,
-          autofocus: true,
-          textInputAction: TextInputAction.done,
-          decoration: const InputDecoration(labelText: 'Artist name'),
-          validator: (value) {
-            if (value == null || value.trim().isEmpty) {
-              return 'Artist name cannot be blank.';
-            }
-
-            return null;
-          },
-          onFieldSubmitted: (_) => _submit(),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('Save')),
-      ],
-    );
-  }
-}
-
 /// Every streamed song of the artist, most streamed first (B-Q29/B-Q35).
 class _ArtistRankedTracksPage extends StatelessWidget {
   const _ArtistRankedTracksPage({
@@ -1936,20 +1394,6 @@ class _ArtistRankedTracksPage extends StatelessWidget {
       ),
     );
   }
-}
-
-enum _ArtistMenuAction {
-  studio,
-  libraryPlacement,
-  editName,
-  changeHeader,
-  clearHeader,
-  repositionBanner,
-  changeTopArtists,
-  repositionPortrait,
-  clearTopArtists,
-  removeArtist,
-  deletePermanently,
 }
 
 class _ArtistProfileLoadError extends StatelessWidget {
