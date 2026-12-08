@@ -1050,6 +1050,31 @@ void main() {
       });
     }
 
+    // B5: the immersive hero stays readable aloud. The title is a
+    // heading, each metadata line is read as one phrase, and every compact
+    // control has a name.
+    testWidgets('screen readers: a heading, joined metadata, named controls', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester);
+
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel(RegExp(r'^Concept Album$')).first,
+        ),
+        matchesSemantics(label: 'Concept Album', isHeader: true),
+      );
+      expect(find.bySemanticsLabel('2 tracks, 6 min'), findsOneWidget);
+      // The root route has nowhere to go back to; pushed, Back shows
+      // (test/visual_lab/expression_b5).
+      expect(find.byTooltip('Back'), findsNothing);
+      expect(find.byTooltip('Release actions'), findsOneWidget);
+      expect(find.byTooltip('Play'), findsOneWidget);
+      expect(find.byTooltip('Shuffle off'), findsOneWidget);
+      handle.dispose();
+    });
+
     testWidgets('wide screens put the artwork beside the details', (
       tester,
     ) async {

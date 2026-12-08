@@ -723,8 +723,15 @@ void main() {
   group('B5 profiles lab', () {
     for (final (name, caption, run) in cases) {
       testWidgets(name, (tester) async {
-        await run(tester);
-        await _record(tester, name, caption);
+        // Real soft shadows, as on a device: flutter_test draws them
+        // unblurred by default, which reads as a hard slab under covers.
+        debugDisableShadows = false;
+        try {
+          await run(tester);
+          await _record(tester, name, caption);
+        } finally {
+          debugDisableShadows = true;
+        }
       });
     }
   });
