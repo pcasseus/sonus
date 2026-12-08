@@ -70,8 +70,12 @@ abstract final class HomecomingSectionCopy {
   static String bulletinCaption(
     String weekLabel, {
     bool reconstructed = false,
+    bool lifetime = false,
   }) =>
-      'Week of $weekLabel · '
+      // B7 release hardening: lifetime totals are said to be lifetime, so
+      // they never read as one week's streams.
+      '${lifetime ? 'Lifetime streams as of the week of' : 'Week of'} '
+      '$weekLabel · '
       '${reconstructed ? bulletinReconstructed : bulletinFinal}';
 
   /// The row's movement, as the Hot 100 shows it.
@@ -106,6 +110,10 @@ abstract final class HomecomingSectionCopy {
 
   static String streams(int count) =>
       '$count ${count == 1 ? 'stream' : 'streams'}';
+
+  /// What a screen reader hears for a lifetime total.
+  static String lifetimeStreamsSpoken(int count) =>
+      '$count lifetime ${count == 1 ? 'stream' : 'streams'}';
 
   // ------------------------------------------------------ Heavy Rotation
   static const String heavyTitle = 'Heavy Rotation';

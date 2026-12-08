@@ -4,6 +4,7 @@ import '../../../../core/database/database_tables.dart';
 import '../../../charts/domain/moments/chart_moment_artist_dominance.dart';
 import '../../../charts/domain/moments/chart_moment_artist_joint_control.dart';
 import '../../domain/deletion/permanent_deletion_impact.dart';
+import 'merge_history_remap.dart';
 
 /// Computes [PermanentDeletionImpact] for a song, edition, album or artist.
 ///
@@ -603,6 +604,36 @@ class SqlitePermanentDeletionImpactRepository {
         if (!artistIds.contains(row['artist_id'])) row['artist_id'] as String,
     };
 
+    // B7 release hardening: the Sonus 100 history the deletion removes, as
+    // PermanentDeletionService._deleteSonus100History removes it.
+    final correctionIds = <String>{};
+    if (songIds.isNotEmpty) {
+      final remap = await MergeHistoryRemap.load(_db);
+      for (final row in await _db.query(
+        DatabaseTables.chartCorrections,
+        columns: ['id', 'song_id'],
+      )) {
+        if (remap.chains.chainHitsAny(
+          'songs',
+          row['song_id']! as String,
+          songIds,
+        )) {
+          correctionIds.add(row['id']! as String);
+        }
+      }
+    }
+    final recordedWeeks = <String>{
+      for (final (chartType, ids) in [('songs', songIds), ('albums', albumIds)])
+        for (final row in await _selectIn(
+          'SELECT DISTINCT week_start_utc FROM '
+          '${DatabaseTables.sonus100WeekEntries} '
+          'WHERE chart_type = ? AND entity_id',
+          ids,
+          leadingArgs: [chartType],
+        ))
+          '$chartType:${row['week_start_utc']}',
+    };
+
     return PermanentDeletionImpact(
       target: target,
       targetName: targetName,
@@ -633,6 +664,8 @@ class SqlitePermanentDeletionImpactRepository {
       pendingCloudWriteCount: pendingWrites,
       artworkAssetIds: artworkAssetIds,
       targetArtworkId: targetArtworkId,
+      chartCorrectionIds: correctionIds,
+      recordedSonus100Weeks: recordedWeeks,
     );
   }
 

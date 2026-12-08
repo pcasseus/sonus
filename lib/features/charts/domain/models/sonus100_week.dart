@@ -135,8 +135,15 @@ class Sonus100Calendar {
 /// (Home's Bulletin). Recorded weeks are [ChartSnapshotProvenance.original];
 /// reconstructed ones [ChartSnapshotProvenance.unverified].
 extension Sonus100WeekSnapshot on Sonus100Week {
+  /// Marks a snapshot made here: its stream counts are lifetime totals at
+  /// the week's close, not the week's own streams.
+  static const String idPrefix = 'sonus100:';
+
+  static bool isLifetime(ChartSnapshot snapshot) =>
+      snapshot.id.startsWith(idPrefix);
+
   ChartSnapshot toChartSnapshot() => ChartSnapshot(
-    id: 'sonus100:${chartType.name}:${weekStartUtc.toUtc().toIso8601String()}',
+    id: '$idPrefix${chartType.name}:${weekStartUtc.toUtc().toIso8601String()}',
     chartType: chartType,
     weekStartUtc: weekStartUtc,
     weekEndUtc: weekEndUtc,

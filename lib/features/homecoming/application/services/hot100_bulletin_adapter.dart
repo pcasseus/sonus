@@ -1,6 +1,7 @@
 import '../../../charts/domain/entities/chart_entry.dart';
 import '../../../charts/domain/entities/chart_snapshot.dart';
 import '../../../charts/domain/models/chart_type.dart';
+import '../../../charts/domain/models/sonus100_week.dart';
 import '../models/hot100_bulletin.dart';
 
 /// Maps stored chart history to the Hot 100 Bulletin. Pure: it reads the
@@ -26,6 +27,7 @@ abstract final class Hot100BulletinAdapter {
       weekEndUtc: latest.weekEndUtc,
       finalizedAt: latest.finalizedAt!,
       provenance: latest.provenance,
+      lifetime: Sonus100WeekSnapshot.isLifetime(latest),
       rows: List.unmodifiable([
         for (final entry in _shown(latest))
           Hot100BulletinRow(

@@ -50,6 +50,7 @@ class Hot100Bulletin {
     required this.finalizedAt,
     required this.provenance,
     required this.rows,
+    this.lifetime = false,
   });
 
   static const int collapsedLength = 5;
@@ -60,6 +61,10 @@ class Hot100Bulletin {
   final DateTime weekEndUtc;
   final DateTime finalizedAt;
   final ChartSnapshotProvenance? provenance;
+
+  /// The lifetime Sonus 100 at the week's close (App Update 1.5): stream
+  /// counts are lifetime totals then, not the week's own streams.
+  final bool lifetime;
 
   /// Official entries in rank order, at most [expandedLength].
   final List<Hot100BulletinRow> rows;

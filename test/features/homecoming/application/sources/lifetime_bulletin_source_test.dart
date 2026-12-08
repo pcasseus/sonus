@@ -60,6 +60,9 @@ void main() {
     expect(bulletin.rows.first.songId, 'lifetime-1');
     expect(bulletin.rows.first.qualifiedStreams, 499);
     expect(bulletin.rows.last.movement, ChartMovement.newEntry);
+    // B7 hardening: told as lifetime totals; the weekly chart is not.
+    expect(bulletin.lifetime, isTrue);
+    expect(Hot100BulletinAdapter.latest(weeks.hot100)!.lifetime, isFalse);
   });
 
   test('a reconstructed week is marked so', () async {

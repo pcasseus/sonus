@@ -59,6 +59,7 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
               ),
               reconstructed:
                   bulletin.provenance == ChartSnapshotProvenance.unverified,
+              lifetime: bulletin.lifetime,
             )
           : null,
       child: !ready
@@ -83,7 +84,11 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
       children: [
         for (final (i, row) in rows.indexed) ...[
           if (i > 0) Divider(height: 1, color: colors.divider),
-          _BulletinRow(row: row, actions: widget.actions),
+          _BulletinRow(
+            row: row,
+            actions: widget.actions,
+            lifetime: bulletin.lifetime,
+          ),
         ],
       ],
     );
@@ -158,10 +163,17 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
 }
 
 class _BulletinRow extends StatelessWidget {
-  const _BulletinRow({required this.row, required this.actions});
+  const _BulletinRow({
+    required this.row,
+    required this.actions,
+    this.lifetime = false,
+  });
 
   final Hot100BulletinRow row;
   final HomecomingActions actions;
+
+  /// The figure is a lifetime total (the Sonus 100), said so aloud.
+  final bool lifetime;
 
   /// The square artwork thumbnail: small enough that a row stays a chart
   /// line (its 60 dp minimum height is unchanged), never a card.
@@ -191,7 +203,7 @@ class _BulletinRow extends StatelessWidget {
     final spoken =
         'Number ${row.rank}, ${row.title} by ${row.artistName}, '
         '${HomecomingSectionCopy.movementSpoken(row.movement, previous: row.previousRank, rank: row.rank)}, '
-        '${HomecomingSectionCopy.streams(row.qualifiedStreams)}';
+        '${lifetime ? HomecomingSectionCopy.lifetimeStreamsSpoken(row.qualifiedStreams) : HomecomingSectionCopy.streams(row.qualifiedStreams)}';
     // Room for "10" in the rank face, which grows with the text to 1.4x.
     final rankWidth = display.scale(38).ceilToDouble();
 

@@ -140,6 +140,43 @@ void main() {
     await expectAgreement({'bravo': (1, 8), 'alpha': (2, 6)});
   });
 
+  // B7 release hardening: adjustments and resets change lifetime totals
+  // only (no play is named, so no week's listening changes); a session
+  // removal takes those plays out of every per-play reading too.
+  test('aggregate corrections never change weekly listening; removed '
+      'sessions do', () async {
+    final alpha = await listen('alpha', 10, DateTime(2026, 11, 2, 9));
+    Future<(int, int)> read() async {
+      final db = await database.database;
+      final stats = await SongStatsService(
+        charts: SqliteChartRepository(database),
+        records: () async => SqliteSongListeningRecords(db),
+        library: SqliteLibraryQueryRepository(LibraryQueryDao(db)),
+        careerSongs: sonus100,
+        nowLocal: () => now,
+        corrections: store,
+      ).load('alpha');
+      final week = stats.listening.weeks.singleWhere(
+        (w) => w.weekStartLocal == DateTime(2026, 11, 1),
+      );
+      return (stats.listening.streams, week.streams);
+    }
+
+    expect(await read(), (10, 10));
+    await correct(
+      (id) => AdjustStreamsRequest(id: id, song: _song('alpha'), amount: 4),
+    );
+    expect(await read(), (6, 10), reason: 'lifetime only');
+    await correct(
+      (id) => RemoveSessionsRequest(
+        id: id,
+        song: _song('alpha'),
+        playIds: alpha.take(2),
+      ),
+    );
+    expect(await read(), (4, 8), reason: 'both');
+  });
+
   test('removed sessions stay removed when sync delivers the same plays '
       'again; a new play from another device counts', () async {
     final bravo = await listen('bravo', 5, DateTime(2026, 11, 3, 9));

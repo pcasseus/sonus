@@ -940,9 +940,14 @@ void main() {
       await week('2026-11-01T00:00:00.000Z', ['other-song']);
       await week('2026-11-08T00:00:00.000Z', ['other-song', 'echo']);
 
-      await service.delete(
-        await service.preview(const PermanentDeletionTarget.song('echo')),
+      // B7 hardening: the preview names exactly what goes.
+      final preview = await service.preview(
+        const PermanentDeletionTarget.song('echo'),
       );
+      expect(preview.chartCorrectionIds, {'c-echo', 'u-echo'});
+      expect(preview.recordedSonus100Weeks, {'songs:2026-11-08T00:00:00.000Z'});
+
+      await service.delete(preview);
       expect(
         [
           for (final r in await db.query(DatabaseTables.chartCorrections))

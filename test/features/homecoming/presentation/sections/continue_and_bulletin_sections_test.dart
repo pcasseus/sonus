@@ -34,6 +34,20 @@ Hot100Bulletin _bulletin({int ranks = 12}) => Hot100BulletinAdapter.latest([
   ),
 ])!;
 
+/// The same week as the lifetime Sonus 100 shows it (App Update 1.5).
+Hot100Bulletin _lifetime() {
+  final weekly = _bulletin();
+  return Hot100Bulletin(
+    snapshotId: 'sonus100:songs:2026-11-22T00:00:00.000Z',
+    weekStartUtc: weekly.weekStartUtc,
+    weekEndUtc: weekly.weekEndUtc,
+    finalizedAt: weekly.finalizedAt,
+    provenance: weekly.provenance,
+    rows: weekly.rows,
+    lifetime: true,
+  );
+}
+
 const _sizes = [Size(320, 693), Size(393, 600), Size(393, 852)];
 const _scales = [1.0, 1.3, 2.0];
 
@@ -197,6 +211,32 @@ void main() {
       );
       return actions;
     }
+
+    testWidgets('B7 hardening: the lifetime Sonus 100 says its totals are '
+        'lifetime, as of that week', (tester) async {
+      await pump(tester, HomeSectionState.ready(_lifetime()));
+      expect(
+        find.text(
+          'Lifetime streams as of the week of November 22–28, 2026 · Final',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('57 streams'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('57 lifetime streams')),
+        findsOneWidget,
+      );
+
+      for (final size in _sizes) {
+        await pump(
+          tester,
+          HomeSectionState.ready(_lifetime()),
+          size: size,
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull, reason: '$size');
+      }
+    });
 
     testWidgets('the Top 5 of the latest final week, with its dateline', (
       tester,
