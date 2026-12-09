@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,12 +9,12 @@ import '../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../core/design/sonus_font_catalog.dart';
 import '../../../../core/design/sonus_font_coverage.dart';
 import '../../../../core/design/sonus_profile_colors.dart';
+import '../../../../core/design/sonus_text_scale.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/sonus_tokens.dart';
 import '../../../../core/design/sonus_type_roles.dart';
 import '../../../../core/design/widgets/sonus_artwork_colors_request.dart';
 import '../../../../core/design/widgets/sonus_artwork_image.dart';
-import '../../../../core/design/widgets/sonus_form_section.dart';
 import '../../application/models/library_artist.dart';
 import '../../application/profile_title/profile_title_style_repository.dart';
 import '../../application/profile_title/typography_asset_library.dart';
@@ -23,6 +24,9 @@ import '../../domain/profile_title/typography_asset.dart';
 import '../services/file_picker_typography_file_picker.dart';
 import '../widgets/artist_profile/artist_profile_header.dart';
 import '../widgets/profile_title/sonus_styled_profile_title.dart';
+
+part '../widgets/profile_title/title_style_adjust.dart';
+part '../widgets/profile_title/title_style_typeface.dart';
 
 /// The title a Title style editor works on, and what its preview draws.
 @immutable
@@ -139,15 +143,25 @@ String profileTitleStyleSummary(
   if (style == null) {
     return follows == null ? 'Sonus default' : 'Same as release';
   }
-  final mark = repository.assets.asset(style.wordmarkAssetId);
+  return profileTitleStyleDescription(style, repository.assets, title: title);
+}
+
+/// A short description of [style]: its face (or "Wordmark"), and whether
+/// it is adjusted. With the entity's current [title], a wordmark made for
+/// another title says so.
+String profileTitleStyleDescription(
+  ProfileTitleStyle style,
+  TypographyAssetLibrary assets, {
+  String? title,
+}) {
+  final mark = assets.asset(style.wordmarkAssetId);
   if (mark != null && title != null && mark.titleSnapshot != title) {
     return profileTitleOutdatedWordmarkNotice(mark.titleSnapshot);
   }
   final face = switch (style.source) {
     ProfileTitleSource.bundledFamily => style.family ?? 'Sonus default',
     ProfileTitleSource.importedFont =>
-      repository.assets.asset(style.fontAssetId)?.displayName ??
-          'Sonus default',
+      assets.asset(style.fontAssetId)?.displayName ?? 'Sonus default',
     ProfileTitleSource.sonusDefault => 'Sonus default',
   };
   final adjusted =
@@ -238,6 +252,13 @@ enum ProfileTitlePreviewMode {
 /// draws the real hero over the real artwork, at normal, 1.3× and 2× text
 /// and under High contrast, with the fallbacks those users will see.
 ///
+/// Layout (EXPR-1.5-REFINEMENT): the preview stays in view on top, with
+/// the preview mode on its corner; under it, any note on what it shows,
+/// then Typeface (the Sonus default row, and a switch between the bundled
+/// fonts, with search and category filters, the imported fonts and the
+/// lettering); then Adjust, closed until opened; then "Your style", with
+/// Reset. Save is in the header at every text size.
+///
 /// Imported fonts and PNG wordmarks are added here too: each file is
 /// checked, then the listener confirms they may use it before it is kept
 /// (on this device and in local backups only; never uploaded).
@@ -286,6 +307,18 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
   /// A picked file is being checked: the import controls show progress.
   bool _importing = false;
 
+  /// The Typeface list shown: bundled fonts, imported fonts or lettering.
+  late _TypefaceSource _source;
+
+  /// The search and category filter over the bundled fonts.
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+  SonusFontCategory? _category;
+
+  /// Whether Adjust is open (closed at first, its header says what is
+  /// changed).
+  bool _adjustOpen = false;
+
   @override
   SonusArtworkPalette? get artworkPalette => widget.artworkPalette;
 
@@ -318,6 +351,13 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
     super.initState();
     _saved = _current();
     _draft = _saved;
+    // Opens where the current choice is, so an imported font or wordmark
+    // in use is in view without searching.
+    _source = _assets.asset(_draft.wordmarkAssetId) != null
+        ? _TypefaceSource.lettering
+        : _draft.source == ProfileTitleSource.importedFont
+        ? _TypefaceSource.imported
+        : _TypefaceSource.fonts;
     _repository.addListener(_assetsChanged);
     for (final id in _draft.assetIds) {
       unawaited(_assets.prepare(id));
@@ -327,6 +367,8 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
   @override
   void dispose() {
     _repository.removeListener(_assetsChanged);
+    _search.dispose();
+    _list.dispose();
     super.dispose();
   }
 
@@ -474,21 +516,11 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
         confirmedAt: _now(),
       );
       if (!mounted) return;
-      _update(_withFont(asset));
+      _update(_withImportedFont(_draft, asset));
     } finally {
       _importBusy = false;
       if (mounted && _importing) setState(() => _importing = false);
     }
-  }
-
-  ProfileTitleStyle _withFont(TypographyAsset asset) {
-    return _draft.copyWith(
-      source: ProfileTitleSource.importedFont,
-      family: () => null,
-      fontAssetId: () => asset.id,
-      // An imported file's weights are unknown: its own (Default).
-      weight: () => null,
-    );
   }
 
   Future<void> _importWordmark() async {
@@ -576,38 +608,27 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
     });
   }
 
-  /// Whether the page is laid out for large text or a short screen: the
-  /// preview scrolls away with the controls, Save sits in the app bar and
-  /// Reset at the end, so a whole control group shows on the first screen
-  /// (with the mini-player below).
-  bool _compact(BuildContext context, double height) =>
-      MediaQuery.textScalerOf(context).scale(1) >= 1.3 ||
-      height < _ScaledPreview.pinnedMinimumHeight;
+  /// From this screen height the preview stays in view above the list, at
+  /// every text size; on a shorter screen (landscape) it scrolls with it.
+  static const double _pinnedMinimumHeight = 600;
 
   @override
   Widget build(BuildContext context) {
     requestArtworkColors(Theme.of(context).brightness);
     final subject = _subject;
     final edition = subject is ReleaseTitleSubject && subject.isEdition;
-    final canReset = _hasOwnStyle || _dirty;
-    final save = TextButton(
-      key: const ValueKey<String>('title-style-save'),
-      onPressed: _dirty ? () => unawaited(_save()) : null,
-      child: const Text('Save'),
-    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = _compact(context, constraints.maxHeight - 160);
-        final reset = OutlinedButton(
-          key: const ValueKey<String>('title-style-reset'),
-          onPressed: canReset ? () => unawaited(_reset()) : null,
-          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-          child: Text(
-            edition ? "Use the release's style" : 'Reset to default',
-            textAlign: TextAlign.center,
-          ),
-        );
+        final pinned = constraints.maxHeight >= _pinnedMinimumHeight;
+        // An edition's editor says so, and that it follows its release
+        // until it has a style of its own (device QA, 2026-12-09: this
+        // replaces the longer title, which was cut short).
+        final subtitle = !edition
+            ? null
+            : _hasOwnStyle
+            ? _HeaderTitle.editionSubtitle
+            : _HeaderTitle.followingSubtitle;
         return PopScope(
           canPop: !_dirty,
           onPopInvokedWithResult: (didPop, _) async {
@@ -620,43 +641,37 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
           },
           child: Scaffold(
             key: const ValueKey<String>('title-style-page'),
-            appBar: AppBar(
-              title: Text(
-                edition ? 'Title style for this edition' : 'Title style',
-              ),
-              actions: compact ? [save, const SizedBox(width: 8)] : null,
-            ),
-            body: _body(
-              context,
-              edition: edition,
-              compact: compact,
-              reset: reset,
-            ),
-            bottomNavigationBar: compact
-                ? null
-                : SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                      child: Row(
-                        children: [
-                          Expanded(child: reset),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FilledButton(
-                              key: const ValueKey<String>('title-style-save'),
-                              onPressed: _dirty
-                                  ? () => unawaited(_save())
-                                  : null,
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 48),
-                              ),
-                              child: const Text('Save'),
-                            ),
-                          ),
-                        ],
-                      ),
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _EditorHeader(
+                  subtitle: subtitle,
+                  // One place for Save at every text size, never under the
+                  // mini-player or the keyboard.
+                  save: FilledButton(
+                    key: const ValueKey<String>('title-style-save'),
+                    onPressed: _dirty ? () => unawaited(_save()) : null,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(64, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                    ),
+                    child: const Text('Save'),
+                  ),
+                ),
+                Expanded(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    child: _body(
+                      context,
+                      edition: edition,
+                      pinned: pinned,
+                      pageHeight: constraints.maxHeight,
                     ),
                   ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -666,11 +681,13 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
   Widget _body(
     BuildContext context, {
     required bool edition,
-    required bool compact,
-    required Widget reset,
+    required bool pinned,
+    required double pageHeight,
   }) {
     final tokens = SonusTheme.of(context);
     final gutter = tokens.metrics.pageGutter;
+    final media = MediaQuery.of(context);
+    final largeText = media.textScaler.scale(1) >= sonusLargeTextScale;
     final profile = SonusProfileColors.resolve(
       colors: tokens.colors,
       decoration: tokens.decoration,
@@ -686,130 +703,294 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
       assets: _assets,
     );
     final followsRelease = edition && !_hasOwnStyle && !_dirty;
+    final swatches = _swatches(tokens.colors, profile);
 
-    final pinned = [
-      Padding(
-        padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
-        child: _PreviewModes(
-          compact: compact,
-          mode: _mode,
-          onChanged: (mode) => setState(() => _mode = mode),
-        ),
-      ),
-      const SizedBox(height: 10),
-      _ScaledPreview(
-        share: compact ? 0.2 : 0.36,
-        child: _ProfileTitlePreview(
-          subject: _subject,
-          style: _draft,
-          assets: _assets,
-          mode: _mode,
-          profile: profile,
-          artworkAccent: artworkColors?.accent,
-        ),
-      ),
-      Padding(
-        padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 4),
-        child: _FallbackNote(
-          rendering: rendering,
-          // Profiles draw the standard title while High contrast is on
-          // (the device setting, or the preview's High contrast mode).
-          highContrast:
-              !_draft.isDefault &&
-              (tokens.decoration.highContrast ||
-                  _mode == ProfileTitlePreviewMode.highContrast),
-          followsRelease: followsRelease,
-          wordmark: _assets.asset(_draft.wordmarkAssetId),
-        ),
-      ),
-    ];
-    final controls = [
-      SonusFormSection(
-        title: 'Typeface',
-        icon: Icons.font_download_outlined,
-        padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
-        children: [
-          _FaceGallery(
-            name: _subject.title,
-            surface: _subject.surface,
-            style: _draft,
-            ground: grounds.first,
-            assets: _assets,
-            importing: _importing,
-            onChanged: _update,
-            onImport: () => unawaited(_importFont()),
-            onRemove: (asset) => unawaited(_removeAsset(asset)),
-          ),
-        ],
-      ),
-      const SizedBox(height: 16),
-      SonusFormSection(
-        title: 'Wordmark',
-        icon: Icons.image_outlined,
-        children: [
-          _WordmarkControls(
-            title: _subject.title,
-            style: _draft,
-            assets: _assets,
-            ground: grounds.first,
-            importing: _importing,
-            onChanged: _update,
-            onImport: () => unawaited(_importWordmark()),
-            onRemove: (asset) => unawaited(_removeAsset(asset)),
-          ),
-        ],
-      ),
-      const SizedBox(height: 16),
-      SonusFormSection(
-        title: 'Adjust',
-        icon: Icons.tune_rounded,
-        children: [
-          _Controls(
-            style: _draft,
-            baseFamily: _subject.surface.baseStyle(context).fontFamily,
-            grounds: grounds,
-            swatches: _swatches(tokens.colors, profile),
-            onChanged: _update,
-          ),
-        ],
-      ),
-      if (compact) ...[const SizedBox(height: 20), reset],
-    ];
-    final scrollPadding = EdgeInsets.fromLTRB(gutter, 12, gutter, 24);
-
-    // With room, the preview stays in view while faces and controls scroll
-    // under it; with large text or on a short screen everything scrolls
-    // together, so the controls keep room.
-    if (compact) {
-      return ListView(
-        key: const ValueKey<String>('title-style-list'),
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          ...pinned,
-          Padding(
-            padding: scrollPadding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: controls,
-            ),
-          ),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    // Smaller with large text, and while the keyboard is up for a search,
+    // so the list keeps its room.
+    final share = media.viewInsets.bottom > 0
+        ? 0.12
+        : largeText
+        ? 0.18
+        : 0.26;
+    // The preview modes sit on the preview itself, so they take none of
+    // the list's room (device QA, 2026-12-09).
+    final preview = Stack(
       children: [
-        ...pinned,
-        const Divider(height: 1),
-        Expanded(
-          child: ListView(
-            key: const ValueKey<String>('title-style-list'),
-            padding: scrollPadding,
-            children: controls,
+        _ScaledPreview(
+          maxHeight: pageHeight * share,
+          child: _ProfileTitlePreview(
+            subject: _subject,
+            style: _draft,
+            assets: _assets,
+            mode: _mode,
+            profile: profile,
+            artworkAccent: artworkColors?.accent,
           ),
+        ),
+        PositionedDirectional(
+          top: 8,
+          end: gutter / 2,
+          child: _PreviewModeButton(mode: _mode, onChanged: _previewAs),
         ),
       ],
     );
+    final note = Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 4),
+      child: _FallbackNote(
+        rendering: rendering,
+        // Profiles draw the standard title while High contrast is on (the
+        // device setting, or the preview's High contrast mode).
+        highContrast:
+            !_draft.isDefault &&
+            (tokens.decoration.highContrast ||
+                _mode == ProfileTitlePreviewMode.highContrast),
+        wordmark: _assets.asset(_draft.wordmarkAssetId),
+      ),
+    );
+
+    Widget pad(Widget child, {double top = 0, double bottom = 0}) => Padding(
+      padding: EdgeInsets.fromLTRB(gutter, top, gutter, bottom),
+      child: child,
+    );
+
+    final ground = grounds.first;
+    final canReset = _hasOwnStyle || _dirty;
+    final children = <Widget>[
+      if (!pinned) preview,
+      // Fallback and High contrast notes lead the list, under the preview.
+      note,
+      pad(const _SectionHeading('Typeface'), top: 4, bottom: 10),
+      pad(
+        _FaceRow(
+          family: null,
+          imported: null,
+          assets: _assets,
+          name: _subject.title,
+          surface: _subject.surface,
+          ground: ground,
+          selected: _draft.source == ProfileTitleSource.sonusDefault,
+          onTap: () => _update(_withFamily(_draft, null)),
+        ),
+        bottom: 12,
+      ),
+      pad(
+        _SourceSwitch(
+          selected: _source,
+          onChanged: (source) => setState(() => _source = source),
+        ),
+        bottom: 14,
+      ),
+      for (final item in switch (_source) {
+        _TypefaceSource.fonts => _fontItems(ground),
+        _TypefaceSource.imported => _importedItems(ground),
+        _TypefaceSource.lettering => _letteringItems(ground),
+      })
+        pad(item, bottom: 8),
+      pad(
+        _AdjustSection(
+          open: _adjustOpen,
+          onToggle: () => setState(() => _adjustOpen = !_adjustOpen),
+          style: _draft,
+          baseFamily: _subject.surface.baseStyle(context).fontFamily,
+          grounds: grounds,
+          swatches: swatches,
+          onChanged: _update,
+        ),
+        top: 12,
+      ),
+      // The style as it stands, and Reset: last, after finding and
+      // adjusting, so the faces lead the list (device QA, 2026-12-09).
+      pad(
+        const _SectionHeading('Your style', icon: Icons.style_outlined),
+        top: 28,
+      ),
+      pad(
+        _CurrentStyle(
+          description: followsRelease
+              ? 'Same as release'
+              : profileTitleStyleDescription(
+                  _draft,
+                  _assets,
+                  title: _subject.title,
+                ),
+          detail: followsRelease ? _CurrentStyle.followsReleaseDetail : null,
+          dirty: _dirty,
+          reset: OutlinedButton(
+            key: const ValueKey<String>('title-style-reset'),
+            onPressed: canReset ? () => unawaited(_reset()) : null,
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+            child: Text(
+              edition ? "Use the release's style" : 'Reset to default',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+        top: 8,
+      ),
+    ];
+    final list = ListView(
+      key: const ValueKey<String>('title-style-list'),
+      controller: _list,
+      padding: EdgeInsets.only(top: 12, bottom: 24 + media.padding.bottom),
+      children: children,
+    );
+    if (!pinned) return list;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        preview,
+        const Divider(height: 1),
+        Expanded(child: list),
+      ],
+    );
+  }
+
+  /// The bundled faces: the search and category filters, then one row per
+  /// face that matches.
+  List<Widget> _fontItems(Color ground) {
+    final families = SonusFontCatalog.choicesFor(SonusTypeRole.display);
+    final categories = {for (final family in families) family.category}.toList()
+      ..sort((a, b) => a.index.compareTo(b.index));
+    final query = _query.trim().toLowerCase();
+    final shown = [
+      for (final family in families)
+        if ((_category == null || family.category == _category) &&
+            _matchesFontQuery(family, query))
+          family,
+    ];
+    final colors = SonusTheme.of(context).colors;
+    return [
+      _FontFilters(
+        controller: _search,
+        categories: categories,
+        category: _category,
+        onQueryChanged: (value) => setState(() => _query = value),
+        onCategoryChanged: (value) => setState(() => _category = value),
+      ),
+      const SizedBox(height: 2),
+      for (final family in shown)
+        _FaceRow(
+          family: family,
+          imported: null,
+          assets: _assets,
+          name: _subject.title,
+          surface: _subject.surface,
+          ground: ground,
+          selected:
+              _draft.source == ProfileTitleSource.bundledFamily &&
+              _draft.family == family.family,
+          onTap: () => _update(_withFamily(_draft, family)),
+        ),
+      if (shown.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(
+            'No font matches "${_query.trim()}".',
+            key: const ValueKey<String>('title-style-no-match'),
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: colors.textSecondary),
+          ),
+        ),
+    ];
+  }
+
+  /// The listener's imported fonts, each removable, after the button that
+  /// imports one.
+  List<Widget> _importedItems(Color ground) {
+    final fonts = [
+      for (final asset in _assets.assets)
+        if (asset.isFont) asset,
+    ];
+    final colors = SonusTheme.of(context).colors;
+    return [
+      _ImportButton(
+        buttonKey: const ValueKey<String>('title-style-import-font'),
+        label: 'Import font',
+        detail: 'TTF or OTF, up to 10 MB',
+        busy: _importing,
+        onPressed: () => unawaited(_importFont()),
+      ),
+      const SizedBox(height: 2),
+      for (final asset in fonts)
+        _FaceRow(
+          family: null,
+          imported: asset,
+          assets: _assets,
+          name: _subject.title,
+          surface: _subject.surface,
+          ground: ground,
+          selected:
+              _draft.source == ProfileTitleSource.importedFont &&
+              _draft.fontAssetId == asset.id,
+          onTap: () => _update(_withImportedFont(_draft, asset)),
+          onRemove: () => unawaited(_removeAsset(asset)),
+        ),
+      if (fonts.isEmpty)
+        Text(
+          'Fonts you import appear here.',
+          key: const ValueKey<String>('title-style-imported-empty'),
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: colors.textSecondary),
+        ),
+    ];
+  }
+
+  /// The title's lettering: the letters, or one of its wordmarks (each
+  /// removable), then the button that imports one.
+  List<Widget> _letteringItems(Color ground) {
+    final title = _subject.title;
+    final current = _assets.asset(_draft.wordmarkAssetId);
+    final outdated = current != null && current.titleSnapshot != title;
+    return [
+      _LetteringIntro(outdated: outdated ? current : null),
+      _WordmarkRow(
+        key: const ValueKey<String>('title-style-wordmark-none'),
+        label: 'Letters',
+        detail: 'Drawn in the typeface',
+        selected: current == null,
+        ground: ground,
+        onTap: () => _update(_draft.copyWith(wordmarkAssetId: () => null)),
+      ),
+      for (final asset in _wordmarkChoices(_assets, title, current))
+        _WordmarkRow(
+          key: ValueKey<String>('title-style-wordmark-${asset.id}'),
+          label: asset.titleSnapshot,
+          bytes: _assets.wordmarkBytes(asset.id),
+          selected: asset.id == current?.id,
+          ground: ground,
+          onTap: () =>
+              _update(_draft.copyWith(wordmarkAssetId: () => asset.id)),
+          onRemove: () => unawaited(_removeAsset(asset)),
+        ),
+      _ImportButton(
+        buttonKey: const ValueKey<String>('title-style-import-wordmark'),
+        label: current == null ? 'Import wordmark' : 'Import a new wordmark',
+        detail: null,
+        busy: _importing,
+        onPressed: () => unawaited(_importWordmark()),
+      ),
+    ];
+  }
+
+  /// The editor's list, scrolled back to its start (the notes) when the
+  /// preview mode changes.
+  final ScrollController _list = ScrollController();
+
+  /// Draws the preview in [mode], and brings the notes that explain it
+  /// (fallbacks, High contrast) into view at the top of the list.
+  void _previewAs(ProfileTitlePreviewMode mode) {
+    setState(() => _mode = mode);
+    if (_list.hasClients && _list.offset > 0) {
+      unawaited(
+        _list.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
   }
 
   /// The colours behind the title on its real surface.
@@ -854,22 +1035,18 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
 /// the profile), scaled down as a whole when taller than its share of the
 /// screen.
 class _ScaledPreview extends StatelessWidget {
-  const _ScaledPreview({required this.child, required this.share});
+  const _ScaledPreview({required this.child, required this.maxHeight});
 
   final Widget child;
 
-  /// The most of the screen's height the preview may take.
-  final double share;
-
-  /// From this body height the preview stays pinned above the controls.
-  static const double pinnedMinimumHeight = 520;
+  /// The most height the preview may take (its share of the page).
+  final double maxHeight;
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height;
     return LayoutBuilder(
       builder: (context, constraints) => ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: height * share),
+        constraints: BoxConstraints(maxHeight: maxHeight),
         child: ClipRect(
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -882,56 +1059,269 @@ class _ScaledPreview extends StatelessWidget {
   }
 }
 
-class _PreviewModes extends StatelessWidget {
-  const _PreviewModes({
-    required this.mode,
-    required this.onChanged,
-    required this.compact,
-  });
+/// How the preview is drawn (normal, 1.3×, 2× or High contrast): one
+/// compact button on the preview's corner, "Preview: Normal", opening the
+/// four modes. It changes only the preview, never the style.
+class _PreviewModeButton extends StatelessWidget {
+  const _PreviewModeButton({required this.mode, required this.onChanged});
 
   final ProfileTitlePreviewMode mode;
   final ValueChanged<ProfileTitlePreviewMode> onChanged;
 
-  /// Large text or a short screen: the modes are one row scrolled sideways
-  /// under no heading (screen readers still hear "Preview"), so the
-  /// preview and the controls keep their room.
-  final bool compact;
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final colors = tokens.colors;
+    final theme = Theme.of(context);
+    return PopupMenuButton<ProfileTitlePreviewMode>(
+      key: const ValueKey<String>('title-style-preview-mode'),
+      tooltip: 'Preview as',
+      initialValue: mode,
+      onSelected: onChanged,
+      itemBuilder: (context) => [
+        for (final value in ProfileTitlePreviewMode.values)
+          CheckedPopupMenuItem<ProfileTitlePreviewMode>(
+            key: ValueKey<String>('title-style-preview-${value.name}'),
+            value: value,
+            checked: value == mode,
+            child: Text(value.label),
+          ),
+      ],
+      child: Material(
+        color: colors.surface,
+        shape: StadiumBorder(side: BorderSide(color: colors.border)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 6, 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.visibility_outlined,
+                  size: 18,
+                  color: colors.textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Preview: ${mode.label}',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+                Icon(Icons.arrow_drop_down_rounded, color: colors.textPrimary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The page's header: back, the title with an edition's subtitle, and
+/// Save. Built here rather than as an [AppBar], whose toolbar has a fixed
+/// height, so the title wraps instead of being cut short and the header
+/// grows to fit it (device QA, 2026-12-09).
+class _EditorHeader extends StatelessWidget {
+  const _EditorHeader({required this.subtitle, required this.save});
+
+  final String? subtitle;
+  final Widget save;
 
   @override
   Widget build(BuildContext context) {
-    final chips = [
-      for (final value in ProfileTitlePreviewMode.values)
-        ChoiceChip(
-          key: ValueKey<String>('title-style-preview-${value.name}'),
-          label: Text(value.label),
-          selected: value == mode,
-          onSelected: (_) => onChanged(value),
+    final theme = Theme.of(context);
+    final appBar = theme.appBarTheme;
+    final foreground = appBar.foregroundColor ?? theme.colorScheme.onSurface;
+    final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    return Material(
+      key: const ValueKey<String>('title-style-header'),
+      color: appBar.backgroundColor ?? theme.colorScheme.surface,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(
+          top: MediaQuery.paddingOf(context).top,
+          start: canPop ? 4 : 16,
+          end: 12,
         ),
-    ];
-    if (compact) {
-      return Semantics(
-        container: true,
-        label: 'Preview',
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final chip in chips)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: chip,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: kToolbarHeight),
+          child: IconTheme.merge(
+            data: IconThemeData(color: foreground),
+            child: Row(
+              children: [
+                if (canPop) ...[const BackButton(), const SizedBox(width: 8)],
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: _HeaderTitle(subtitle: subtitle, color: foreground),
+                  ),
                 ),
-            ],
+                const SizedBox(width: 12),
+                save,
+              ],
+            ),
           ),
         ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      ),
+    );
+  }
+}
+
+/// The page title, wrapped rather than cut short; an edition's editor
+/// says so under it. Scaled with the text size up to 1.6×, as the Album
+/// Profile toolbar title is, so it never crowds out the page.
+class _HeaderTitle extends StatelessWidget {
+  const _HeaderTitle({required this.subtitle, required this.color});
+
+  final String? subtitle;
+  final Color color;
+
+  static const String title = 'Title style';
+  static const String editionSubtitle = 'For this edition';
+  static const String followingSubtitle =
+      'For this edition · follows the release';
+  static const double maxScaleFactor = 1.6;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: maxScaleFactor,
+      child: Semantics(
+        header: true,
+        namesRoute: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style:
+                  (theme.appBarTheme.titleTextStyle ??
+                          theme.textTheme.titleLarge)
+                      ?.copyWith(color: color),
+            ),
+            if (subtitle case final subtitle?)
+              Text(
+                subtitle,
+                key: const ValueKey<String>('title-style-subtitle'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: SonusTheme.of(context).colors.textSecondary,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What Save stores: the draft's face (or wordmark), whether it is not
+/// saved yet, and Reset beside it, in the same place at every text size.
+class _CurrentStyle extends StatelessWidget {
+  const _CurrentStyle({
+    required this.description,
+    required this.dirty,
+    required this.reset,
+    this.detail,
+  });
+
+  /// Under "Same as release" in an edition's editor.
+  static const String followsReleaseDetail =
+      'Saving gives this edition its own style.';
+
+  final String description;
+
+  /// A second line about the style (an edition following its release).
+  final String? detail;
+  final bool dirty;
+  final Widget reset;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    final theme = Theme.of(context);
+    return Wrap(
+      key: const ValueKey<String>('title-style-current'),
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
       children: [
-        Text('Preview', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 6),
-        Wrap(spacing: 8, runSpacing: 4, children: chips),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              description,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (detail case final detail?)
+              Text(
+                detail,
+                key: const ValueKey<String>('title-style-current-detail'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            if (dirty)
+              Semantics(
+                liveRegion: true,
+                child: Row(
+                  key: const ValueKey<String>('title-style-unsaved'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.circle, size: 10, color: colors.accentPrimary),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Not saved yet. Save to use it on the profile.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        reset,
+      ],
+    );
+  }
+}
+
+/// A section's heading in the editor's list.
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading(this.text, {this.icon = Icons.font_download_outlined});
+
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    return Row(
+      children: [
+        Icon(icon, color: colors.textSecondary),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              text,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -1186,12 +1576,12 @@ class _SongHeroPreview extends StatelessWidget {
 }
 
 /// Says why the preview shows the default title (or the letters instead
-/// of a wordmark), or that an edition follows its release.
+/// of a wordmark). An edition following its release says so in the
+/// current style line instead.
 class _FallbackNote extends StatelessWidget {
   const _FallbackNote({
     required this.rendering,
     required this.highContrast,
-    required this.followsRelease,
     required this.wordmark,
   });
 
@@ -1201,7 +1591,6 @@ class _FallbackNote extends StatelessWidget {
   /// [profileTitleHighContrastNotice] says profiles show the standard
   /// title.
   final bool highContrast;
-  final bool followsRelease;
 
   /// The draft's wordmark, if it has one.
   final TypographyAsset? wordmark;
@@ -1231,10 +1620,6 @@ class _FallbackNote extends StatelessWidget {
       ProfileTitleFallback.none when rendering.colourFallback =>
         'This colour is too faint on this artwork, so the theme colour is '
             'used.',
-      ProfileTitleFallback.none || ProfileTitleFallback.loading
-          when followsRelease =>
-        "This edition follows the release's title style until you save one "
-            'for it.',
       ProfileTitleFallback.none || ProfileTitleFallback.loading => null,
     };
     final messages = [
@@ -1259,931 +1644,6 @@ class _FallbackNote extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Cards of the faces a title can take, each drawing the real name,
-/// grouped by how small the face stays readable, then the fonts the
-/// listener imported and the card that imports one.
-class _FaceGallery extends StatelessWidget {
-  const _FaceGallery({
-    required this.name,
-    required this.surface,
-    required this.style,
-    required this.ground,
-    required this.assets,
-    required this.importing,
-    required this.onChanged,
-    required this.onImport,
-    required this.onRemove,
-  });
-
-  final String name;
-  final ProfileTitleSurface surface;
-  final ProfileTitleStyle style;
-  final Color ground;
-  final TypographyAssetLibrary assets;
-  final bool importing;
-  final ValueChanged<ProfileTitleStyle> onChanged;
-  final VoidCallback onImport;
-  final ValueChanged<TypographyAsset> onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final families = SonusFontCatalog.choicesFor(SonusTypeRole.display);
-    final selectedFamily = style.source == ProfileTitleSource.bundledFamily
-        ? style.family
-        : null;
-    final selectedImport = style.source == ProfileTitleSource.importedFont
-        ? style.fontAssetId
-        : null;
-    final groups = <(String, List<_Face>)>[
-      ('Sonus', [const _Face.bundled(null)]),
-      for (final readability in SonusFontReadability.values)
-        (
-          readability.label,
-          [
-            for (final family in families)
-              if (family.readability == readability) _Face.bundled(family),
-          ],
-        ),
-      (
-        'Imported',
-        [
-          for (final asset in assets.assets)
-            if (asset.isFont) _Face.imported(asset),
-          const _Face.importAction(),
-        ],
-      ),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (label, faces) in groups)
-          if (faces.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-              child: Text(label, style: Theme.of(context).textTheme.labelLarge),
-            ),
-            SizedBox(
-              height: _FaceCard.height(context),
-              child: ListView.separated(
-                key: ValueKey<String>('title-style-faces-$label'),
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: faces.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, index) {
-                  final face = faces[index];
-                  if (face.isImportAction) {
-                    return _ImportCard(
-                      key: const ValueKey<String>('title-style-import-font'),
-                      label: 'Import font',
-                      detail: 'TTF or OTF, up to 10 MB',
-                      icon: Icons.upload_file_rounded,
-                      busy: importing,
-                      onTap: onImport,
-                    );
-                  }
-                  final imported = face.imported;
-                  return _FaceCard(
-                    family: face.family,
-                    imported: imported,
-                    assets: assets,
-                    name: name,
-                    surface: surface,
-                    ground: ground,
-                    selected: imported != null
-                        ? imported.id == selectedImport
-                        : selectedImport == null &&
-                              face.family?.family == selectedFamily,
-                    onTap: () => onChanged(_choose(face)),
-                    onRemove: imported == null
-                        ? null
-                        : () => onRemove(imported),
-                  );
-                },
-              ),
-            ),
-          ],
-      ],
-    );
-  }
-
-  /// [style] in [face], keeping the other choices and dropping a weight
-  /// the new face does not have (an imported face keeps its own weight).
-  ProfileTitleStyle _choose(_Face face) {
-    final imported = face.imported;
-    if (imported != null) {
-      return style.copyWith(
-        source: ProfileTitleSource.importedFont,
-        family: () => null,
-        fontAssetId: () => imported.id,
-        weight: () => null,
-      );
-    }
-    final family = face.family;
-    final weights = profileTitleWeights(family?.family);
-    final weight = style.weight;
-    return style.copyWith(
-      source: family == null
-          ? ProfileTitleSource.sonusDefault
-          : ProfileTitleSource.bundledFamily,
-      family: () => family?.family,
-      fontAssetId: () => null,
-      weight: () => weight != null && weights.contains(weight) ? weight : null,
-    );
-  }
-}
-
-@immutable
-class _Face {
-  const _Face.bundled(this.family) : imported = null, isImportAction = false;
-  const _Face.imported(TypographyAsset this.imported)
-    : family = null,
-      isImportAction = false;
-  const _Face.importAction()
-    : family = null,
-      imported = null,
-      isImportAction = true;
-
-  final SonusFontFamily? family;
-  final TypographyAsset? imported;
-  final bool isImportAction;
-}
-
-/// A card that starts an import.
-class _ImportCard extends StatelessWidget {
-  const _ImportCard({
-    super.key,
-    required this.label,
-    required this.detail,
-    required this.icon,
-    required this.busy,
-    required this.onTap,
-  });
-
-  final String label;
-  final String detail;
-  final IconData icon;
-  final bool busy;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-    final colors = tokens.colors;
-    final theme = Theme.of(context);
-    return Semantics(
-      button: true,
-      enabled: !busy,
-      label: '$label, $detail',
-      excludeSemantics: true,
-      child: SizedBox(
-        width: _FaceCard.width,
-        child: Material(
-          color: colors.surface,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
-            side: BorderSide(color: colors.border),
-          ),
-          child: InkWell(
-            onTap: busy ? null : onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: busy
-                          ? const SizedBox.square(
-                              dimension: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                              ),
-                            )
-                          : Icon(icon, size: 30, color: colors.accentPrimary),
-                    ),
-                  ),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    detail,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FaceCard extends StatelessWidget {
-  const _FaceCard({
-    required this.family,
-    required this.imported,
-    required this.assets,
-    required this.name,
-    required this.surface,
-    required this.ground,
-    required this.selected,
-    required this.onTap,
-    required this.onRemove,
-  });
-
-  final SonusFontFamily? family;
-
-  /// An imported font (then [family] is null).
-  final TypographyAsset? imported;
-  final TypographyAssetLibrary assets;
-  final String name;
-  final ProfileTitleSurface surface;
-  final Color ground;
-  final bool selected;
-  final VoidCallback onTap;
-
-  /// Removes an imported font from Sonus.
-  final VoidCallback? onRemove;
-
-  static const double width = 176;
-
-  static double height(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(1) > 1.4 ? 156 : 124;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-    final colors = tokens.colors;
-    final theme = Theme.of(context);
-    final family = this.family;
-    final imported = this.imported;
-    final importedFamily = imported == null
-        ? null
-        : assets.fontFamily(imported.id);
-    final importedInfo = imported == null ? null : assets.fontInfo(imported.id);
-    final available = imported == null || importedFamily != null;
-    final covers = imported != null
-        ? importedInfo?.covers(name) ?? false
-        : family == null || SonusFontCoverage.covers(family.family, name);
-    final label = imported?.displayName ?? family?.family ?? 'Sonus default';
-    final drawn = covers && available;
-    final sample = SonusStyledProfileTitle.customTextStyle(
-      surface.baseStyle(context).copyWith(fontSize: 26, shadows: const []),
-      !drawn
-          ? ProfileTitleStyle.sonusDefault
-          : imported != null
-          ? ProfileTitleStyle(
-              source: ProfileTitleSource.importedFont,
-              fontAssetId: imported.id,
-            )
-          : family != null
-          ? ProfileTitleStyle(
-              source: ProfileTitleSource.bundledFamily,
-              family: family.family,
-            )
-          : ProfileTitleStyle.sonusDefault,
-      importedFamily: drawn ? importedFamily : null,
-    ).copyWith(fontSize: 26, color: colors.textPrimary, height: 1.05);
-    final detail = imported != null && !available
-        ? (assets.status(imported.id) == TypographyAssetStatus.loading
-              ? 'Loading'
-              : 'File missing')
-        : !covers
-        ? "Can't draw every character"
-        : imported != null
-        ? 'Imported'
-        : family == null
-        ? 'Theme face'
-        : family.category.label;
-
-    final card = Semantics(
-      button: true,
-      selected: selected,
-      label: '$label, $detail',
-      excludeSemantics: true,
-      child: Material(
-        key: ValueKey<String>('title-style-face-$label'),
-        color: ground,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
-          side: BorderSide(
-            color: selected ? colors.accentPrimary : colors.border,
-            width: selected ? 2.5 : 1,
-          ),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              12,
-              10,
-              onRemove == null ? 12 : 44,
-              10,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: MediaQuery.withNoTextScaling(
-                    child: Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: sample,
-                    ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (selected)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 18,
-                        color: colors.accentPrimary,
-                      ),
-                  ],
-                ),
-                Text(
-                  detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    final remove = onRemove;
-    return SizedBox(
-      width: width,
-      child: remove == null
-          ? card
-          : Stack(
-              children: [
-                Positioned.fill(child: card),
-                PositionedDirectional(
-                  top: 0,
-                  end: 0,
-                  child: IconButton(
-                    key: ValueKey<String>('title-style-remove-$label'),
-                    tooltip: 'Remove font',
-                    icon: const Icon(Icons.delete_outline_rounded),
-                    onPressed: remove,
-                  ),
-                ),
-              ],
-            ),
-    );
-  }
-}
-
-/// The style's PNG wordmark: drawn instead of the letters while the title
-/// is exactly the one it was made for. Shows the current one (with a
-/// notice when the title has changed since), this title's other wordmarks,
-/// and imports a new one.
-class _WordmarkControls extends StatelessWidget {
-  const _WordmarkControls({
-    required this.title,
-    required this.style,
-    required this.assets,
-    required this.ground,
-    required this.importing,
-    required this.onChanged,
-    required this.onImport,
-    required this.onRemove,
-  });
-
-  final String title;
-  final ProfileTitleStyle style;
-  final TypographyAssetLibrary assets;
-  final Color ground;
-  final bool importing;
-  final ValueChanged<ProfileTitleStyle> onChanged;
-  final VoidCallback onImport;
-  final ValueChanged<TypographyAsset> onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = SonusTheme.of(context).colors;
-    final current = assets.asset(style.wordmarkAssetId);
-    final outdated = current != null && current.titleSnapshot != title;
-    final choices = [
-      for (final asset in assets.assets)
-        if (asset.isWordmark && asset.titleSnapshot == title) asset,
-      if (outdated) current,
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'A PNG with a transparent background, shown instead of the letters '
-          'while the title is exactly as it was made for.',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.textSecondary,
-          ),
-        ),
-        if (outdated) ...[
-          const SizedBox(height: 10),
-          Row(
-            key: const ValueKey<String>('title-style-wordmark-outdated'),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                Icons.warning_amber_rounded,
-                size: 20,
-                color: colors.accentPrimary,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  profileTitleOutdatedWordmarkNotice(current.titleSnapshot),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            _WordmarkTile(
-              key: const ValueKey<String>('title-style-wordmark-none'),
-              label: 'Letters',
-              selected: current == null,
-              ground: ground,
-              onTap: () =>
-                  onChanged(style.copyWith(wordmarkAssetId: () => null)),
-            ),
-            for (final asset in choices)
-              _WordmarkTile(
-                key: ValueKey<String>('title-style-wordmark-${asset.id}'),
-                label: asset.titleSnapshot,
-                bytes: assets.wordmarkBytes(asset.id),
-                selected: asset.id == current?.id,
-                ground: ground,
-                onTap: () =>
-                    onChanged(style.copyWith(wordmarkAssetId: () => asset.id)),
-                onRemove: () => onRemove(asset),
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: OutlinedButton.icon(
-            key: const ValueKey<String>('title-style-import-wordmark'),
-            onPressed: importing ? null : onImport,
-            icon: const Icon(Icons.upload_file_rounded),
-            label: Text(
-              current == null ? 'Import wordmark' : 'Import a new wordmark',
-            ),
-            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _WordmarkTile extends StatelessWidget {
-  const _WordmarkTile({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.ground,
-    required this.onTap,
-    this.bytes,
-    this.onRemove,
-  });
-
-  final String label;
-  final Uint8List? bytes;
-  final bool selected;
-  final Color ground;
-  final VoidCallback onTap;
-  final VoidCallback? onRemove;
-
-  static const double width = 148;
-
-  /// The end column of a removable tile: the remove button's 48 dp target.
-  static const double removeColumn = 48;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-    final colors = tokens.colors;
-    final bytes = this.bytes;
-    final remove = onRemove;
-    final tile = Semantics(
-      button: true,
-      selected: selected,
-      label: bytes == null && remove == null ? label : 'Wordmark for $label',
-      excludeSemantics: true,
-      child: Material(
-        color: ground,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
-          side: BorderSide(
-            color: selected ? colors.accentPrimary : colors.border,
-            width: selected ? 2.5 : 1,
-          ),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: width,
-            height: 72,
-            child: Padding(
-              // A removable tile keeps its end column for the remove
-              // button, so the button never covers the picture.
-              padding: EdgeInsetsDirectional.fromSTEB(
-                10,
-                10,
-                remove == null ? 10 : removeColumn,
-                10,
-              ),
-              child: bytes != null
-                  ? Image.memory(
-                      bytes,
-                      fit: BoxFit.contain,
-                      excludeFromSemantics: true,
-                    )
-                  : Center(
-                      child: Text(
-                        remove == null ? label : 'File missing',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                    ),
-            ),
-          ),
-        ),
-      ),
-    );
-    if (remove == null) return tile;
-    return Stack(
-      children: [
-        tile,
-        PositionedDirectional(
-          top: 0,
-          bottom: 0,
-          end: 0,
-          width: removeColumn,
-          child: Center(
-            child: IconButton.filledTonal(
-              key: ValueKey<String>('title-style-remove-wordmark-$label'),
-              tooltip: 'Remove wordmark',
-              iconSize: 18,
-              icon: const Icon(Icons.close_rounded),
-              onPressed: remove,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-@immutable
-class _Swatch {
-  const _Swatch(this.label, this.color);
-  final String label;
-  final Color color;
-}
-
-/// Size, weight, alignment, spacing, case and colour.
-class _Controls extends StatelessWidget {
-  const _Controls({
-    required this.style,
-    required this.baseFamily,
-    required this.grounds,
-    required this.swatches,
-    required this.onChanged,
-  });
-
-  final ProfileTitleStyle style;
-
-  /// The surface's own face, whose weights apply to the default face.
-  final String? baseFamily;
-  final List<Color> grounds;
-  final List<_Swatch> swatches;
-  final ValueChanged<ProfileTitleStyle> onChanged;
-
-  static const Map<int, String> _weightNames = {
-    100: 'Thin',
-    200: 'Extra light',
-    300: 'Light',
-    400: 'Regular',
-    500: 'Medium',
-    600: 'Semibold',
-    700: 'Bold',
-    800: 'Extra bold',
-    900: 'Black',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final family = style.source == ProfileTitleSource.bundledFamily
-        ? style.family
-        : baseFamily;
-    final weights = profileTitleWeights(family);
-    final percent = (style.sizeScale * 100).round();
-    final spacing = style.letterSpacing;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _label(context, 'Size', '$percent%'),
-        Slider(
-          key: const ValueKey<String>('title-style-size'),
-          value: style.sizeScale,
-          min: ProfileTitleStyle.minSizeScale,
-          max: ProfileTitleStyle.maxSizeScale,
-          divisions: 10,
-          label: '$percent%',
-          semanticFormatterCallback: (value) => '${(value * 100).round()}%',
-          onChanged: (value) => onChanged(style.copyWith(sizeScale: value)),
-        ),
-        _label(context, 'Weight', null),
-        _chips<int?>(
-          keyPrefix: 'title-style-weight',
-          values: [null, ...weights],
-          selected: style.weight,
-          labelOf: (value) => value == null
-              ? 'Default'
-              : '$value ${_weightNames[value] ?? ''}'.trim(),
-          onSelected: (value) => onChanged(style.copyWith(weight: () => value)),
-        ),
-        const SizedBox(height: 12),
-        _label(context, 'Alignment', null),
-        _chips<ProfileTitleAlignment?>(
-          keyPrefix: 'title-style-align',
-          values: [null, ...ProfileTitleAlignment.values],
-          selected: style.alignment,
-          labelOf: (value) => switch (value) {
-            null => 'Default',
-            ProfileTitleAlignment.start => 'Start',
-            ProfileTitleAlignment.center => 'Centre',
-            ProfileTitleAlignment.end => 'End',
-          },
-          onSelected: (value) =>
-              onChanged(style.copyWith(alignment: () => value)),
-        ),
-        const SizedBox(height: 12),
-        _label(
-          context,
-          'Letter spacing',
-          spacing == null ? 'Default' : _em(spacing),
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: Slider(
-                key: const ValueKey<String>('title-style-spacing'),
-                value: spacing ?? 0,
-                min: ProfileTitleStyle.minLetterSpacing,
-                max: ProfileTitleStyle.maxLetterSpacing,
-                divisions: 35,
-                label: _em(spacing ?? 0),
-                semanticFormatterCallback: _em,
-                onChanged: (value) =>
-                    onChanged(style.copyWith(letterSpacing: () => value)),
-              ),
-            ),
-            TextButton(
-              key: const ValueKey<String>('title-style-spacing-default'),
-              onPressed: spacing == null
-                  ? null
-                  : () => onChanged(style.copyWith(letterSpacing: () => null)),
-              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-              child: const Text('Default'),
-            ),
-          ],
-        ),
-        _label(context, 'Case', null),
-        _chips<ProfileTitleCase?>(
-          keyPrefix: 'title-style-case',
-          values: [null, ...ProfileTitleCase.values],
-          selected: style.letterCase,
-          labelOf: (value) => switch (value) {
-            null => 'Default',
-            ProfileTitleCase.asTyped => 'As typed',
-            ProfileTitleCase.upper => 'UPPER',
-            ProfileTitleCase.lower => 'lower',
-            ProfileTitleCase.title => 'Title Case',
-          },
-          onSelected: (value) =>
-              onChanged(style.copyWith(letterCase: () => value)),
-        ),
-        const SizedBox(height: 12),
-        _label(context, 'Colour', null),
-        Wrap(
-          spacing: 4,
-          runSpacing: 4,
-          children: [
-            _SwatchButton(
-              label: 'Theme colour',
-              color: null,
-              grounds: grounds,
-              selected: style.colorValue == null,
-              onTap: () => onChanged(style.copyWith(colorValue: () => null)),
-            ),
-            for (final swatch in swatches)
-              _SwatchButton(
-                label: swatch.label,
-                color: swatch.color,
-                grounds: grounds,
-                selected:
-                    style.colorValue == (swatch.color.toARGB32() | 0xFF000000),
-                onTap: () => onChanged(
-                  style.copyWith(colorValue: () => swatch.color.toARGB32()),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Colours too faint on this artwork (under 4.5:1) cannot be chosen.',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: SonusTheme.of(context).colors.textSecondary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  static String _em(double value) {
-    final hundredths = (value * 100).round();
-    final sign = hundredths > 0 ? '+' : '';
-    return '$sign${(hundredths / 100).toStringAsFixed(2)} em';
-  }
-
-  Widget _label(BuildContext context, String text, String? value) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        children: [
-          Expanded(child: Text(text, style: theme.textTheme.titleSmall)),
-          if (value != null)
-            Text(
-              value,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: SonusTheme.of(context).colors.textSecondary,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _chips<T>({
-    required String keyPrefix,
-    required List<T> values,
-    required T selected,
-    required String Function(T value) labelOf,
-    required ValueChanged<T> onSelected,
-  }) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 4,
-      children: [
-        for (final value in values)
-          ChoiceChip(
-            key: ValueKey<String>('$keyPrefix-${_keyOf(value)}'),
-            label: Text(labelOf(value)),
-            selected: value == selected,
-            onSelected: (_) => onSelected(value),
-          ),
-      ],
-    );
-  }
-
-  static String _keyOf(Object? value) => switch (value) {
-    null => 'default',
-    final Enum e => e.name,
-    _ => '$value',
-  };
-}
-
-/// One colour choice: a 48 dp target, disabled (and said to be) when the
-/// colour is too faint on the title's ground.
-class _SwatchButton extends StatelessWidget {
-  const _SwatchButton({
-    required this.label,
-    required this.color,
-    required this.grounds,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-
-  /// Null for the theme's own title colour.
-  final Color? color;
-  final List<Color> grounds;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = SonusTheme.of(context).colors;
-    final shown = color ?? colors.textPrimary;
-    final ratio = ProfileTitleRendering.lowestContrast(shown, grounds);
-    final readable =
-        color == null || ratio >= ProfileTitleStyle.minimumContrast;
-    final contrast = '${ratio.toStringAsFixed(1)} to 1';
-    return Semantics(
-      button: true,
-      selected: selected,
-      enabled: readable,
-      label: readable ? '$label, contrast $contrast' : '$label, too faint here',
-      excludeSemantics: true,
-      child: Tooltip(
-        message: readable ? '$label · $contrast' : '$label · too faint here',
-        excludeFromSemantics: true,
-        child: InkResponse(
-          key: ValueKey<String>('title-style-colour-$label'),
-          onTap: readable ? onTap : null,
-          radius: 24,
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: Center(
-              child: Opacity(
-                opacity: readable ? 1 : 0.35,
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: shown,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: selected ? colors.accentPrimary : colors.border,
-                      width: selected ? 3 : 1,
-                    ),
-                  ),
-                  child: color == null
-                      ? Icon(
-                          Icons.format_color_reset_rounded,
-                          size: 18,
-                          color: colors.background,
-                        )
-                      : !readable
-                      ? Icon(
-                          Icons.block_rounded,
-                          size: 18,
-                          color: colors.textSecondary,
-                        )
-                      : null,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
