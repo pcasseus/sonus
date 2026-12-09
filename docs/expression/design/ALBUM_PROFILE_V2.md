@@ -44,6 +44,22 @@ palette's colours, as V2 did. The title sits where a bright edge would put
 it, then eases up (220 ms; at once under Reduce motion) once a dark edge
 is measured. After that, the measurement is cached per file.
 
+### 0.1 Owner decisions 2 and 3 (closure 2)
+
+Owner decision 2 (bright artwork, adaptive treatment) and decision 3
+(track titles, selective accents) replace two rows of the table above.
+
+| Area | Closure | Closure 2 |
+|---|---|---|
+| Page colour for a very bright cover | Toned down to a mid tone under light text (a near-white edge became a mid grey; sand became brown) | Where the lower edge's relative luminance is 0.45 or more, the page stays light in the edge's own hue (saturation capped at 0.6) under dark ink: an almost-black of the page's hue (HSL lightness 0.09). This holds also in a dark app theme. `AlbumPageTone.resolve` lifts the page by at most 12 equal 1% steps per channel until the secondary text reads. It keeps the light page only if every role keeps 4.5:1: primary, secondary, the accent, text on glass and on rows, and the label on a filled Play. Otherwise it falls back to the closure's mid or dark toning. A near-white stays near-neutral (warm white), pale sand stays sand, pale sky stays pale blue, and bright yellow becomes a calmer straw yellow. There is no universal grey |
+| Light page chrome | n/a | The status-bar icons and the toolbar's back and release-actions icons follow the page's text tone (dark on a light page). The glass discs, the scrolled toolbar fill and the status-bar shade use the page colour and ink; a dark icon over a bright top needs no shade. Text without its own colour, and list icons in menus and sheets, take the ink (`_InkedPage`). Menus and sheets float on the page's raised surface |
+| Track titles | Took the accent wherever Play was filled with it | Neutral (the page's text colour) by default. Only the playing song's title and bars take the accent: toned in lightness until it keeps 4.5:1 on its highlighted row, falling back to the text colour. Play, the selected edition and the selection states keep the accent |
+| Metadata line | The first line in the accent | Neutral (the page's text colour). It is not a meaningful highlight: it was in the accent only because Play was |
+
+High contrast, Low effects and Decoration Off are unchanged (no tone is
+applied). In Daylight the text is already dark, so a bright edge is toned
+lighter and gives a light page, as before.
+
 ## 1. What changed, and why
 
 | Area | B5 (before) | V2 (after) |
@@ -326,6 +342,18 @@ S26-only cases:
 - `21_daylight_bright_s26`: a bright cover in the light theme.
 - `22_wide_landscape_phone`: 800x400, the wide layout.
 
+### Closure 2 evidence
+
+`closure2_*` cases in `album_profile_v2_lab_test.dart` (412x915, run with
+`--name closure2_`) cover a bright photo, near-white, pale sand, pale sky,
+bright yellow, the dark photo (regression), the playing song on a dark and
+on a light page, a light page scrolled (toolbar), 2x text (top and
+scrolled), High contrast, Daylight, and the release actions and a song
+menu open on a light page. Renders and boards (Reference(s) | Current
+(8fcb368) | Revised) are under
+`test_runs/2026-12-09-closure-evidence/album/run_closure2/`, outside the
+repository.
+
 ## 9. For the owner
 
 - **Wording:** the release format (Single / EP / Album) now appears in the
@@ -356,6 +384,13 @@ S26-only cases:
 - **First view (closure):** on the first view of a cover, the page turns
   from the palette's colour to the lower edge's colour once the cover is
   measured. On a dark edge, the title also eases up into the dissolve.
+- **Light page threshold (closure 2):** the light page begins at a lower
+  edge of relative luminance 0.45. A cover just below it (a bright but
+  mid-grey edge, such as the bright photo's concrete) keeps the toned mid
+  page, so two similar covers either side of it look different.
+- **Playing row on a light page:** the highlight is the accent at 22% over
+  the page, as on dark pages; with a deep accent on sand it reads as a
+  muted grey-blue band.
 - **Short releases:** a release too short to scroll its title's middle
   under the toolbar keeps its hero title and never shows a toolbar title.
   This is deliberate.
