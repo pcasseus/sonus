@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
@@ -17,6 +18,7 @@ import '../controllers/lyrics_controller.dart';
 import '../controllers/playback_state_controller.dart';
 import 'lyrics_page.dart';
 import 'playback_queue_page.dart';
+import '../widgets/now_playing_artwork_tones.dart';
 import '../widgets/playback_error_notice.dart';
 
 class NowPlayingPage extends StatelessWidget {
@@ -55,6 +57,11 @@ class NowPlayingPage extends StatelessWidget {
         // Playing" for screen readers.
         backgroundColor: track == null ? null : Colors.transparent,
         surfaceTintColor: Colors.transparent,
+        // The status bar sits over the artwork (under a light scrim), so
+        // its icons are light whatever the theme.
+        systemOverlayStyle: _hasArtwork(track)
+            ? SystemUiOverlayStyle.light
+            : null,
         scrolledUnderElevation: 0,
         leading: track == null
             ? close
@@ -92,6 +99,11 @@ class NowPlayingPage extends StatelessWidget {
       child: NowPlayingCollapse(child: page),
     );
   }
+}
+
+bool _hasArtwork(PlaybackTrack? track) {
+  final path = track?.artworkPath?.trim();
+  return path != null && path.isNotEmpty;
 }
 
 /// Swipe down to collapse Now Playing into the mini-player (App Update 1.5
@@ -273,52 +285,56 @@ class _NowPlayingContent extends StatelessWidget {
     final lyrics = context.watch<LyricsController?>()?.state;
     final showLyrics = lyrics == null || lyrics.hasLyrics || lyrics.hasError;
 
-    return SonusNowPlayingView(
-      keyPrefix: 'now-playing',
-      title: track.displayTitle,
-      artist: track.displayArtist,
-      album: track.displayAlbum,
-      artworkPath: track.artworkPath,
-      position: state.position,
-      duration: knownDuration,
-      isPlaying: state.isPlaying,
-      isLoading: state.status == PlaybackStatus.loading,
-      shuffleEnabled: state.shuffleEnabled,
-      repeat: _repeatDisplay(state.repeatMode),
-      notice: state.hasError ? const _PlaybackError() : null,
-      onSeek: (position) {
-        unawaited(coordinator.seek(position));
-      },
-      onPlayPause: () {
-        unawaited(coordinator.togglePlayPause());
-      },
-      onPrevious: state.canSkipPrevious
-          ? () {
-              unawaited(coordinator.skipPrevious());
-            }
-          : null,
-      onNext: state.canSkipNext
-          ? () {
-              unawaited(coordinator.skipNext());
-            }
-          : null,
-      onToggleShuffle: () {
-        unawaited(coordinator.setShuffleEnabled(!state.shuffleEnabled));
-      },
-      onCycleRepeat: () {
-        unawaited(coordinator.setRepeatMode(state.repeatMode.next));
-      },
-      onOpenQueue: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const PlaybackQueuePage()),
-        );
-      },
-      showLyrics: showLyrics,
-      onOpenLyrics: () {
-        Navigator.of(
-          context,
-        ).push(MaterialPageRoute<void>(builder: (_) => const LyricsPage()));
-      },
+    return _ArtworkTones(
+      path: track.artworkPath,
+      builder: (context, tones) => SonusNowPlayingView(
+        keyPrefix: 'now-playing',
+        artworkTones: tones,
+        title: track.displayTitle,
+        artist: track.displayArtist,
+        album: track.displayAlbum,
+        artworkPath: track.artworkPath,
+        position: state.position,
+        duration: knownDuration,
+        isPlaying: state.isPlaying,
+        isLoading: state.status == PlaybackStatus.loading,
+        shuffleEnabled: state.shuffleEnabled,
+        repeat: _repeatDisplay(state.repeatMode),
+        notice: state.hasError ? const _PlaybackError() : null,
+        onSeek: (position) {
+          unawaited(coordinator.seek(position));
+        },
+        onPlayPause: () {
+          unawaited(coordinator.togglePlayPause());
+        },
+        onPrevious: state.canSkipPrevious
+            ? () {
+                unawaited(coordinator.skipPrevious());
+              }
+            : null,
+        onNext: state.canSkipNext
+            ? () {
+                unawaited(coordinator.skipNext());
+              }
+            : null,
+        onToggleShuffle: () {
+          unawaited(coordinator.setShuffleEnabled(!state.shuffleEnabled));
+        },
+        onCycleRepeat: () {
+          unawaited(coordinator.setRepeatMode(state.repeatMode.next));
+        },
+        onOpenQueue: () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const PlaybackQueuePage()),
+          );
+        },
+        showLyrics: showLyrics,
+        onOpenLyrics: () {
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const LyricsPage()));
+        },
+      ),
     );
   }
 
@@ -328,6 +344,63 @@ class _NowPlayingContent extends StatelessWidget {
         PlaybackRepeatMode.all => SonusRepeatDisplay.all,
         PlaybackRepeatMode.one => SonusRepeatDisplay.one,
       };
+}
+
+/// Reads the cover's shape and brightness for the stage
+/// ([NowPlayingArtworkToneSampler]), once per cover, and builds with them
+/// (null until read, or for no cover).
+class _ArtworkTones extends StatefulWidget {
+  const _ArtworkTones({required this.path, required this.builder});
+
+  final String? path;
+  final Widget Function(BuildContext context, SonusNowPlayingArtworkTones?)
+  builder;
+
+  @override
+  State<_ArtworkTones> createState() => _ArtworkTonesState();
+}
+
+class _ArtworkTonesState extends State<_ArtworkTones> {
+  String? _path;
+  SonusNowPlayingArtworkTones? _tones;
+
+  void _read() {
+    final path = widget.path?.trim();
+    if (path == _path) return;
+    _path = path;
+    final sampler = NowPlayingArtworkToneSampler.shared;
+    if (path == null || path.isEmpty) {
+      _tones = null;
+      return;
+    }
+    if (sampler.hasResult(path)) {
+      _tones = sampler.cached(path);
+      return;
+    }
+    // Until read, the stage assumes the brightest cover (safe for text).
+    _tones = null;
+    unawaited(
+      sampler.tonesFor(path).then((tones) {
+        if (!mounted || _path != path) return;
+        setState(() => _tones = tones);
+      }),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+  }
+
+  @override
+  void didUpdateWidget(_ArtworkTones oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _read();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _tones);
 }
 
 enum _NowPlayingAction { endSession }

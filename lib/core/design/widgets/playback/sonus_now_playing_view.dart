@@ -6,35 +6,47 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../artwork/sonus_artwork_tint.dart';
 import '../../sonus_artwork_palette.dart';
 import '../../sonus_atmosphere_colors.dart';
 import '../../sonus_contrast.dart';
 import '../../sonus_profile_effects.dart';
 import '../../sonus_theme.dart';
+import '../../sonus_tokens.dart';
 import '../profile/sonus_immersive_profile.dart';
 import '../sonus_artwork_environment.dart';
 import '../sonus_artwork_frame.dart';
 import '../sonus_artwork_atmosphere_builder.dart';
+import '../sonus_artwork_colors_request.dart';
 import '../sonus_word_fit_text.dart';
 import 'sonus_playback_controls.dart';
 import 'sonus_playback_progress.dart';
 
 /// The Sonus Now Playing layout (App Update 1.5 Expression; V2 from the
-/// acceptance review, item 12). The artwork is the environment: the cover,
-/// at its own shape and never distorted, sits within a soft extension of
-/// itself (its edges mirrored outward, blurred and tone-mapped) that runs
-/// behind the status bar and fades, without an edge or band, into the
-/// artwork's atmosphere under the controls. Below the cover sit the title
-/// and artist, the theme's progress treatment, the transport row (the
-/// visual anchor) and compact Queue and Lyrics controls.
+/// acceptance review, item 12; the artwork as the screen from the closure
+/// review).
 ///
-/// The extension's opacity where text sits over it is limited so that the
-/// title, artist and times keep at least 4.5:1 against the brightest (or,
-/// on light themes, darkest) colour it could show, whatever the cover.
+/// On a phone the artwork is the screen itself: it runs from the top edge
+/// (behind the status bar) across the full width, at its own shape, with
+/// no card, corner or border, and dissolves at its foot into a soft, blurred
+/// continuation of its own colours that fills the rest of the screen. The
+/// title and artist sit where the picture dissolves; the progress, the
+/// transport (the visual anchor, with a glass play button) and quiet
+/// Queue and Lyrics controls are spread over the continuation. Square
+/// covers take the full width from the top; tall ones the full width at a
+/// bounded height (cropping at most [maxStageCrop]); wide ones the full
+/// width at their own shape with the continuation above and below.
 ///
-/// High contrast, Low effects and Decoration Off draw no extension and no
-/// blur: the page is the flat theme ground, and High contrast borders the
-/// cover and the Queue and Lyrics controls.
+/// An adaptive scrim, only where text and controls sit, keeps the title,
+/// artist, album and times at [minTextContrast] or more against what is
+/// actually behind them (from [artworkTones], or for any cover when they
+/// are unknown), so dark covers get little or none and the picture itself
+/// is never washed over.
+///
+/// Low effects and Decoration Off draw the continuation as a static
+/// gradient of the cover's edge colours, with no blur. High contrast does
+/// the same under a solid ground for text and controls. Without artwork,
+/// and on wide screens, the cover sits in its frame as before.
 ///
 /// Presentation only. The player page supplies the values and callbacks;
 /// nothing here talks to the playback engine, so integrating it is a small
@@ -65,6 +77,7 @@ class SonusNowPlayingView extends StatelessWidget {
     this.onOpenArtist,
     this.notice,
     this.keyPrefix,
+    this.artworkTones,
   });
 
   final String title;
@@ -106,6 +119,12 @@ class SonusNowPlayingView extends StatelessWidget {
   /// `sonus-now-playing-*` keys.
   final String? keyPrefix;
 
+  /// What the player read from the cover (its shape and brightness), so
+  /// the layout fits the picture before it is decoded here and the scrim
+  /// is no stronger than this cover needs. Null: the shape is learnt from
+  /// the decoded picture and the scrim assumes the brightest cover.
+  final SonusNowPlayingArtworkTones? artworkTones;
+
   ValueKey<String> _key(String name) =>
       ValueKey<String>('${keyPrefix ?? 'sonus-now-playing'}-$name');
 
@@ -121,6 +140,13 @@ class SonusNowPlayingView extends StatelessWidget {
   static const double minTextContrast = 4.5;
 
   static const double _artworkGap = 20;
+
+  /// The blur (sigma, dp) of the artwork's continuation on a phone.
+  static const double stageBlurSigma = 36;
+
+  /// The most of a tall cover's height cropped to fit the screen; beyond
+  /// it the picture narrows instead, with its continuation at the sides.
+  static const double maxStageCrop = 0.1;
 
   @override
   Widget build(BuildContext context) {
@@ -162,38 +188,53 @@ class SonusNowPlayingView extends StatelessWidget {
             color: atmosphere.isTinted ? null : atmosphere.background,
           ),
           child: LayoutBuilder(
-            builder: (context, constraints) => Stack(
-              fit: StackFit.expand,
-              children: [
-                _layout(
-                  context,
-                  constraints,
-                  atmosphere,
-                  environment ? path : null,
-                  textOpacity,
-                ),
-                // Keeps the status bar legible over a bright extension.
-                if (environment)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    height: MediaQuery.paddingOf(context).top + 96,
-                    child: const IgnorePointer(
-                      child: DecoratedBox(
-                        key: ValueKey<String>('sonus-now-playing-top-scrim'),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0x47000000), Color(0x00000000)],
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= wideLayoutWidth;
+              final hasArtwork = path != null && path.isNotEmpty;
+              // The status bar sits over the artwork: over the stage on
+              // a phone in every mode, over the extension on wide screens.
+              final topScrim = wide ? environment : hasArtwork;
+              final strongTopScrim = tokens.decoration.highContrast;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  _layout(
+                    context,
+                    constraints,
+                    atmosphere,
+                    environment ? path : null,
+                    textOpacity,
+                  ),
+                  // Keeps the status bar legible over a bright picture.
+                  if (topScrim)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: MediaQuery.paddingOf(context).top + 96,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          key: const ValueKey<String>(
+                            'sonus-now-playing-top-scrim',
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                strongTopScrim
+                                    ? const Color(0x99000000)
+                                    : const Color(0x52000000),
+                                const Color(0x00000000),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              );
+            },
           ),
         );
       },
@@ -281,6 +322,19 @@ class SonusNowPlayingView extends StatelessWidget {
       );
     }
 
+    final path = artworkPath?.trim();
+    if (path != null && path.isNotEmpty) {
+      return _ImmersiveStage(
+        view: this,
+        path: path,
+        atmosphere: atmosphere,
+        insets: insets,
+        gutter: gutter + 6,
+        viewportHeight: constraints.maxHeight,
+      );
+    }
+
+    // No artwork: the placeholder in its frame, over the details.
     // The artwork's preferred size. [_ArtworkOverDetails] shrinks it
     // (never below [minNarrowArtworkSize]) when the details below it
     // would otherwise push the page a few pixels past the screen.
@@ -314,6 +368,28 @@ class SonusNowPlayingView extends StatelessWidget {
   }
 
   Widget _details(BuildContext context, SonusAtmosphereColors atmosphere) {
+    final accent = atmosphere.isTinted ? atmosphere.accent : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _titleBlock(context, linkColour: atmosphere.accent),
+        // The bar's 48dp touch area already holds air above and below the
+        // line, so the gaps around it are small.
+        const SizedBox(height: 8),
+        _progress(accent: accent),
+        const SizedBox(height: 8),
+        _controls(
+          accent: accent,
+          onAccent: atmosphere.isTinted ? atmosphere.onAccent : null,
+        ),
+        const SizedBox(height: 6),
+        _actions(),
+      ],
+    );
+  }
+
+  /// The title, artist, album and any notice.
+  Widget _titleBlock(BuildContext context, {required Color linkColour}) {
     final colors = SonusTheme.of(context).colors;
     final theme = Theme.of(context);
     final notice = this.notice;
@@ -326,13 +402,14 @@ class SonusNowPlayingView extends StatelessWidget {
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: theme.textTheme.titleMedium?.copyWith(
-        color: onOpenArtist == null ? colors.textSecondary : atmosphere.accent,
+        color: onOpenArtist == null ? colors.textSecondary : linkColour,
         fontWeight: FontWeight.w600,
       ),
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Semantics(
           header: true,
@@ -377,60 +454,65 @@ class SonusNowPlayingView extends StatelessWidget {
             ),
           ),
         if (notice != null) ...[const SizedBox(height: 12), notice],
-        // The bar's 48dp touch area already holds air above and below the
-        // line, so the gaps around it are small.
-        const SizedBox(height: 8),
-        SonusPlaybackProgress(
-          key: _key('seek'),
-          elapsedKey: _key('elapsed'),
-          position: position,
-          duration: duration,
-          onSeek: onSeek,
-          accentColor: atmosphere.isTinted ? atmosphere.accent : null,
-        ),
-        const SizedBox(height: 8),
-        SonusPlaybackControls(
-          isPlaying: isPlaying,
-          isLoading: isLoading,
-          shuffleEnabled: shuffleEnabled,
-          repeat: repeat,
-          onPlayPause: onPlayPause,
-          onPrevious: onPrevious,
-          onNext: onNext,
-          onToggleShuffle: onToggleShuffle,
-          onCycleRepeat: onCycleRepeat,
-          accentColor: atmosphere.isTinted ? atmosphere.accent : null,
-          onAccentColor: atmosphere.isTinted ? atmosphere.onAccent : null,
-          keyPrefix: keyPrefix,
-        ),
-        const SizedBox(height: 6),
-        // Lyrics under shuffle, Queue under repeat: quiet, compact and
-        // out of the transport's way. Queue keeps its place whether or not
-        // the song has lyrics.
-        Wrap(
-          alignment: showLyrics
-              ? WrapAlignment.spaceBetween
-              : WrapAlignment.end,
-          runSpacing: 4,
-          children: [
-            if (showLyrics)
-              _CompactAction(
-                buttonKey: _key('lyrics'),
-                onPressed: onOpenLyrics,
-                icon: Icons.lyrics_outlined,
-                label: 'Lyrics',
-              ),
-            _CompactAction(
-              buttonKey: _key('queue'),
-              onPressed: onOpenQueue,
-              icon: Icons.queue_music_rounded,
-              label: 'Queue',
-            ),
-          ],
-        ),
       ],
     );
   }
+
+  Widget _progress({Color? accent}) => SonusPlaybackProgress(
+    key: _key('seek'),
+    elapsedKey: _key('elapsed'),
+    position: position,
+    duration: duration,
+    onSeek: onSeek,
+    accentColor: accent,
+  );
+
+  Widget _controls({
+    Color? accent,
+    Color? onAccent,
+    Color? playButtonColor,
+    Color? onPlayButtonColor,
+    BorderSide? playButtonBorder,
+  }) => SonusPlaybackControls(
+    isPlaying: isPlaying,
+    isLoading: isLoading,
+    shuffleEnabled: shuffleEnabled,
+    repeat: repeat,
+    onPlayPause: onPlayPause,
+    onPrevious: onPrevious,
+    onNext: onNext,
+    onToggleShuffle: onToggleShuffle,
+    onCycleRepeat: onCycleRepeat,
+    accentColor: accent,
+    onAccentColor: onAccent,
+    playButtonColor: playButtonColor,
+    onPlayButtonColor: onPlayButtonColor,
+    playButtonBorder: playButtonBorder,
+    keyPrefix: keyPrefix,
+  );
+
+  /// Lyrics under shuffle, Queue under repeat: quiet, compact and out of
+  /// the transport's way. Queue keeps its place whether or not the song
+  /// has lyrics.
+  Widget _actions() => Wrap(
+    alignment: showLyrics ? WrapAlignment.spaceBetween : WrapAlignment.end,
+    runSpacing: 4,
+    children: [
+      if (showLyrics)
+        _CompactAction(
+          buttonKey: _key('lyrics'),
+          onPressed: onOpenLyrics,
+          icon: Icons.lyrics_outlined,
+          label: 'Lyrics',
+        ),
+      _CompactAction(
+        buttonKey: _key('queue'),
+        onPressed: onOpenQueue,
+        icon: Icons.queue_music_rounded,
+        label: 'Queue',
+      ),
+    ],
+  );
 }
 
 /// The narrow (portrait) layout: the artwork over the details in a page
@@ -1281,6 +1363,1157 @@ class _RenderArtworkOverDetails extends RenderBox
       );
       if (hit) return true;
       child = parentData.previousSibling;
+    }
+    return false;
+  }
+}
+
+/// What the player read from a cover for Now Playing's stage: the
+/// picture's own shape, the brightest colour its soft continuation (the
+/// picture blurred, its edges extended and reflected) shows in each of
+/// equal bands down the picture, and the average colours along its top
+/// and foot. Sampled
+/// by the player feature; data only here.
+@immutable
+class SonusNowPlayingArtworkTones {
+  const SonusNowPlayingArtworkTones({
+    required this.aspect,
+    required this.brightest,
+    required this.top,
+    required this.foot,
+  });
+
+  /// Width over height of the original picture.
+  final double aspect;
+
+  /// One entry per band, from the top of the picture to its foot. The
+  /// continuation below the picture is its reflection, so it shows the
+  /// same bands in reverse.
+  final List<Color> brightest;
+
+  /// The average colour along the picture's top edge.
+  final Color top;
+
+  /// The average colour along the picture's foot.
+  final Color foot;
+
+  /// The brightest colour of the continuation from [fraction] of the
+  /// picture's height (0 top, 1 foot) to its foot.
+  Color brightestFrom(double fraction) {
+    if (brightest.isEmpty) return const Color(0xFFFFFFFF);
+    final last = brightest.length - 1;
+    final from = (fraction * last).floor().clamp(0, last);
+    var best = brightest[from];
+    for (var i = from + 1; i <= last; i++) {
+      if (brightest[i].computeLuminance() > best.computeLuminance()) {
+        best = brightest[i];
+      }
+    }
+    return best;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SonusNowPlayingArtworkTones &&
+      other.aspect == aspect &&
+      listEquals(other.brightest, brightest) &&
+      other.top == top &&
+      other.foot == foot;
+
+  @override
+  int get hashCode => Object.hash(aspect, Object.hashAll(brightest), top, foot);
+}
+
+/// The colours of the stage's text and controls, and the scrim that keeps
+/// them readable over the artwork's continuation.
+abstract final class NowPlayingStageContrast {
+  /// The title, and every icon.
+  static const Color text = Color(0xFFFFFFFF);
+
+  /// The artist, album and times.
+  static const Color secondaryText = Color(0xD9FFFFFF);
+
+  /// The play button: translucent glass with a light rim.
+  static const Color glass = Color(0x2EFFFFFF);
+  static const Color glassRim = Color(0x66FFFFFF);
+
+  static const Color inactiveTrack = Color(0x4DFFFFFF);
+
+  /// Icons and the progress keep at least this against their ground.
+  static const double minIconContrast = 3;
+
+  /// Extra contrast asked for when the continuation's brightness is an
+  /// estimate (the sampled blur) rather than exact.
+  static const double estimateMargin = 0.5;
+
+  /// Extra contrast asked for when the colour behind the text is exact,
+  /// for rounding to 8-bit colour on screen.
+  static const double roundingMargin = 0.2;
+
+  static const Color _black = Color(0xFF000000);
+
+  /// [brightest] under a black scrim of [scrim] opacity.
+  static Color ground(Color brightest, double scrim) =>
+      Color.lerp(brightest.withValues(alpha: 1), _black, scrim)!;
+
+  /// Whether text and controls read on [ground] at [minText] (icons and
+  /// the glass button at [minIconContrast]).
+  static bool readable(
+    Color ground, {
+    double minText = SonusNowPlayingView.minTextContrast,
+  }) {
+    for (final colour in const [text, secondaryText]) {
+      final solid = Color.alphaBlend(colour, ground);
+      if (SonusContrast.ratio(solid, ground) < minText) return false;
+    }
+    final glassGround = Color.alphaBlend(glass, ground);
+    return SonusContrast.ratio(text, glassGround) >= minIconContrast;
+  }
+
+  /// The least black scrim over [brightest] at which text keeps
+  /// [minText]: zero for dark covers.
+  static double scrimFor(
+    Color brightest, {
+    double minText = SonusNowPlayingView.minTextContrast,
+  }) {
+    if (readable(ground(brightest, 0), minText: minText)) return 0;
+    var low = 0.0;
+    var high = 1.0;
+    for (var i = 0; i < 16; i++) {
+      final mid = (low + high) / 2;
+      if (readable(ground(brightest, mid), minText: minText)) {
+        high = mid;
+      } else {
+        low = mid;
+      }
+    }
+    return high;
+  }
+
+  /// The brightest ground text is ever left on: white at its scrim.
+  static final Color brightestGround = ground(text, scrimFor(text));
+
+  /// [accent], lightened as far as needed to keep [minIconContrast]
+  /// against the brightest ground the stage leaves (and so against every
+  /// darker one).
+  static Color legibleAccent(Color accent) {
+    final opaque = accent.withValues(alpha: 1);
+    final groundLuminance = brightestGround.computeLuminance();
+    for (var step = 0; step <= 20; step++) {
+      final candidate = Color.lerp(opaque, text, step / 20)!;
+      if (candidate.computeLuminance() > groundLuminance &&
+          SonusContrast.ratio(candidate, brightestGround) >= minIconContrast) {
+        return candidate;
+      }
+    }
+    return text;
+  }
+
+  /// High contrast's solid ground for text: [colour] darkened until white
+  /// text keeps at least 12:1.
+  static Color solidGround(Color colour) {
+    for (var step = 0; step <= 20; step++) {
+      final candidate = ground(colour, step / 20);
+      if (SonusContrast.ratio(text, candidate) >= 12) return candidate;
+    }
+    return _black;
+  }
+}
+
+/// Where the picture, its dissolve and the scrim sit on the stage, in the
+/// stage's own coordinates.
+@immutable
+class NowPlayingStageGeometry {
+  const NowPlayingStageGeometry({
+    required this.picture,
+    required this.visible,
+    required this.fadeStart,
+    required this.fadeEnd,
+    required this.topFade,
+    required this.textTop,
+    required this.scrimStart,
+    required this.scrim,
+  });
+
+  /// The whole picture as drawn (taller than [visible] when cropped).
+  final Rect picture;
+
+  /// The part of the picture shown.
+  final Rect visible;
+
+  /// The picture dissolves from [fadeStart] to nothing at [fadeEnd].
+  final double fadeStart;
+  final double fadeEnd;
+
+  /// When the picture starts below the top (wide covers), it fades in
+  /// over this length.
+  final double topFade;
+
+  /// Where the title begins: the scrim is at [scrim] from here down.
+  final double textTop;
+  final double scrimStart;
+  final double scrim;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NowPlayingStageGeometry &&
+      other.picture == picture &&
+      other.visible == visible &&
+      other.fadeStart == fadeStart &&
+      other.fadeEnd == fadeEnd &&
+      other.topFade == topFade &&
+      other.textTop == textTop &&
+      other.scrimStart == scrimStart &&
+      other.scrim == scrim;
+
+  @override
+  int get hashCode => Object.hash(
+    picture,
+    visible,
+    fadeStart,
+    fadeEnd,
+    topFade,
+    textTop,
+    scrimStart,
+    scrim,
+  );
+}
+
+/// How the stage draws the artwork's continuation.
+enum NowPlayingStageMode {
+  /// Blurred continuation of the picture (the full environment).
+  soft,
+
+  /// Low effects or Decoration Off: a static gradient of the picture's
+  /// edge colours, no blur.
+  flat,
+
+  /// High contrast: the flat continuation under a solid ground for text.
+  solid,
+}
+
+/// The stage mode the current appearance allows.
+NowPlayingStageMode nowPlayingStageMode(SonusDecorationTokens decoration) {
+  if (decoration.highContrast) return NowPlayingStageMode.solid;
+  return sonusProfileBackdropMode(decoration) == SonusProfileBackdropMode.full
+      ? NowPlayingStageMode.soft
+      : NowPlayingStageMode.flat;
+}
+
+/// The phone layout with artwork: the picture as the screen, its
+/// continuation, the scrim, and the song's details over them, in a page
+/// that scrolls only when they cannot fit.
+class _ImmersiveStage extends StatefulWidget {
+  const _ImmersiveStage({
+    required this.view,
+    required this.path,
+    required this.atmosphere,
+    required this.insets,
+    required this.gutter,
+    required this.viewportHeight,
+  });
+
+  final SonusNowPlayingView view;
+  final String path;
+  final SonusAtmosphereColors atmosphere;
+  final EdgeInsets insets;
+  final double gutter;
+  final double viewportHeight;
+
+  /// The continuation is decoded this wide: enough for soft colour.
+  static const int fieldDecodeWidth = 96;
+
+  @override
+  State<_ImmersiveStage> createState() => _ImmersiveStageState();
+}
+
+class _ImmersiveStageState extends State<_ImmersiveStage>
+    with SonusArtworkColorsRequest<_ImmersiveStage> {
+  final ScrollController _scroll = ScrollController();
+  final ValueNotifier<NowPlayingStageGeometry?> _geometry =
+      ValueNotifier<NowPlayingStageGeometry?>(null);
+
+  ImageStream? _stream;
+  ImageInfo? _image;
+  late final ImageStreamListener _listener = ImageStreamListener(
+    (info, _) => _setImage(info),
+    onError: (error, stackTrace) => _setImage(null),
+  );
+
+  @override
+  SonusArtworkPalette? get artworkPalette => widget.view.artworkPalette;
+
+  @override
+  ValueListenable<String?>? artworkPathListenableOf(_ImmersiveStage widget) =>
+      null;
+
+  @override
+  String? artworkPathOf(_ImmersiveStage widget) => widget.path;
+
+  void _setImage(ImageInfo? info) {
+    if (!mounted) {
+      info?.dispose();
+      return;
+    }
+    setState(() {
+      _image?.dispose();
+      _image = info;
+    });
+  }
+
+  void _resolve() {
+    _stream?.removeListener(_listener);
+    _stream = ResizeImage(
+      FileImage(File(widget.path)),
+      width: _ImmersiveStage.fieldDecodeWidth,
+    ).resolve(createLocalImageConfiguration(context));
+    _stream!.addListener(_listener);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_stream == null) _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_ImmersiveStage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The previous cover's continuation stays until the next is ready.
+    if (oldWidget.path != widget.path) _resolve();
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _image?.dispose();
+    _scroll.dispose();
+    _geometry.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final view = widget.view;
+    final theme = Theme.of(context);
+    final tokens = SonusTheme.of(context);
+    final mode = nowPlayingStageMode(tokens.decoration);
+    final solid = mode == NowPlayingStageMode.solid;
+    // The artwork's own colour, as the mini-player picks it (a distinctive
+    // colour over a near-neutral lead); white for monochrome covers.
+    requestArtworkColors(Brightness.dark);
+    final accent = solid
+        ? NowPlayingStageContrast.text
+        : NowPlayingStageContrast.legibleAccent(
+            artworkColors?.accent ?? NowPlayingStageContrast.text,
+          );
+    final image = _image?.image;
+    final tones = view.artworkTones;
+    final aspect =
+        tones?.aspect ??
+        (image == null ? 1.0 : image.width / math.max(1, image.height));
+    final fallback = widget.atmosphere.background;
+
+    final colors = tokens.colors.copyWith(
+      textPrimary: NowPlayingStageContrast.text,
+      textSecondary: solid
+          ? NowPlayingStageContrast.text
+          : NowPlayingStageContrast.secondaryText,
+      progressActive: accent,
+      progressInactive: NowPlayingStageContrast.inactiveTrack,
+      focus: NowPlayingStageContrast.text,
+      surface: solid ? const Color(0xFF000000) : tokens.colors.surface,
+      border: solid ? NowPlayingStageContrast.text : tokens.colors.border,
+    );
+    final stageTheme = theme.copyWith(
+      extensions: [
+        for (final extension in theme.extensions.values)
+          if (extension is! SonusColors) extension,
+        colors,
+      ],
+    );
+    final width = MediaQuery.sizeOf(context).width;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    // Decoded at its display width (in 64 px steps), never in full.
+    final decodeWidth = ((width * ratio / 64).ceil() * 64).clamp(64, 2048);
+
+    return _TopFade(
+      key: view._key('top-fade'),
+      fadeStart: widget.insets.top,
+      scroll: _scroll,
+      child: SingleChildScrollView(
+        controller: _scroll,
+        child: Theme(
+          data: stageTheme,
+          child: Builder(
+            builder: (context) => _Stage(
+              aspect: aspect,
+              tones: tones,
+              mode: mode,
+              fallbackGround: fallback,
+              insets: widget.insets,
+              gutter: widget.gutter,
+              viewportHeight: widget.viewportHeight,
+              geometry: _geometry,
+              field: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      key: view._key('environment'),
+                      painter: _StageFieldPainter(
+                        image: image,
+                        geometry: _geometry,
+                        mode: mode,
+                        tones: tones,
+                        fallback: fallback,
+                      ),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              ),
+              picture: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: Image(
+                    key: view._key('artwork'),
+                    image: ResizeImage(
+                      FileImage(File(widget.path)),
+                      width: decodeWidth,
+                    ),
+                    fit: BoxFit.cover,
+                    alignment: _Stage.cropAlignment,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.medium,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const SizedBox.expand(),
+                  ),
+                ),
+              ),
+              title: view._titleBlock(context, linkColour: accent),
+              progress: RepaintBoundary(child: view._progress(accent: accent)),
+              controls: view._controls(
+                accent: accent,
+                onAccent: SonusArtworkTint.onColour(accent),
+                playButtonColor: solid
+                    ? NowPlayingStageContrast.text
+                    : NowPlayingStageContrast.glass,
+                onPlayButtonColor: solid
+                    ? const Color(0xFF000000)
+                    : NowPlayingStageContrast.text,
+                playButtonBorder: solid
+                    ? null
+                    : const BorderSide(color: NowPlayingStageContrast.glassRim),
+              ),
+              actions: view._actions(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The artwork's continuation behind the whole stage. In
+/// [NowPlayingStageMode.soft], the picture drawn where the stage draws it,
+/// its sides extended and its reflection (stretched) above and below it,
+/// blurred once: so the colour at every edge of the picture continues
+/// without a seam, and the continuation carries the picture's own colours
+/// rather than one streaked row. Otherwise a static gradient of its top and
+/// foot colours. Painted in its own layer,
+/// so playback ticks never repaint it.
+class _StageFieldPainter extends CustomPainter {
+  _StageFieldPainter({
+    required this.image,
+    required this.geometry,
+    required this.mode,
+    required this.tones,
+    required this.fallback,
+  }) : super(repaint: geometry);
+
+  final ui.Image? image;
+  final ValueListenable<NowPlayingStageGeometry?> geometry;
+  final NowPlayingStageMode mode;
+  final SonusNowPlayingArtworkTones? tones;
+  final Color fallback;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final geometry = this.geometry.value;
+    if (size.isEmpty) return;
+    final bounds = Offset.zero & size;
+    final image = this.image;
+    final foot = tones?.foot ?? fallback;
+
+    if (mode != NowPlayingStageMode.soft || image == null || geometry == null) {
+      final top = tones?.top ?? foot;
+      final visible = geometry?.visible;
+      final gradient = visible == null
+          ? LinearGradient(colors: [foot, foot])
+          : LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: [
+                0,
+                (visible.top / size.height).clamp(0.0, 1.0),
+                (visible.bottom / size.height).clamp(0.0, 1.0),
+                1,
+              ],
+              colors: [top, top, foot, foot],
+            );
+      canvas.drawRect(bounds, Paint()..shader = gradient.createShader(bounds));
+      return;
+    }
+
+    final picture = geometry.picture;
+    final sx = picture.width / image.width;
+    final sy = picture.height / image.height;
+    const stretch = RenderNowPlayingStage.reflectionStretch;
+    Paint shader(double scaleY, double translateY) =>
+        Paint()
+          ..shader = ImageShader(
+            image,
+            TileMode.clamp,
+            TileMode.clamp,
+            Float64List.fromList([
+              sx, 0, 0, 0, //
+              0, scaleY, 0, 0, //
+              0, 0, 1, 0, //
+              picture.left, translateY, 0, 1,
+            ]),
+            filterQuality: FilterQuality.medium,
+          );
+    canvas.save();
+    canvas.clipRect(bounds);
+    // The blur reaches past its edges; drawn larger so the screen edges
+    // stay as full as the middle.
+    final spread = bounds.inflate(SonusNowPlayingView.stageBlurSigma * 3);
+    canvas.saveLayer(
+      spread,
+      Paint()
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: SonusNowPlayingView.stageBlurSigma,
+          sigmaY: SonusNowPlayingView.stageBlurSigma,
+          tileMode: TileMode.mirror,
+        ),
+    );
+    // The picture where it is drawn, its sides extended...
+    canvas.drawRect(
+      Rect.fromLTRB(spread.left, picture.top, spread.right, picture.bottom),
+      shader(sy, picture.top),
+    );
+    // ...and reflected, stretched, below and above it: the continuation
+    // carries the picture's own colours, with no edge where they meet.
+    canvas.drawRect(
+      Rect.fromLTRB(spread.left, picture.bottom, spread.right, spread.bottom),
+      shader(-sy * stretch, picture.bottom + picture.height * stretch),
+    );
+    canvas.drawRect(
+      Rect.fromLTRB(spread.left, spread.top, spread.right, picture.top),
+      shader(-sy * stretch, picture.top),
+    );
+    // Farther from the picture the reflection settles toward the colour
+    // of its edge, so no feature of the picture stands out far from it.
+    final settle = tones;
+    if (settle != null) {
+      final reach = picture.height * settleReach;
+      final below = Rect.fromLTRB(
+        spread.left,
+        picture.bottom,
+        spread.right,
+        math.max(spread.bottom, picture.bottom + 1),
+      );
+      canvas.drawRect(
+        below,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: [0, (reach / below.height).clamp(0.0, 1.0)],
+            colors: [
+              settle.foot.withValues(alpha: 0),
+              settle.foot.withValues(alpha: settleOpacity),
+            ],
+          ).createShader(below),
+      );
+      final above = Rect.fromLTRB(
+        spread.left,
+        math.min(spread.top, picture.top - 1),
+        spread.right,
+        picture.top,
+      );
+      canvas.drawRect(
+        above,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            stops: [0, (reach / above.height).clamp(0.0, 1.0)],
+            colors: [
+              settle.top.withValues(alpha: 0),
+              settle.top.withValues(alpha: settleOpacity),
+            ],
+          ).createShader(above),
+      );
+    }
+    canvas.restore();
+    canvas.restore();
+  }
+
+  /// The reflection settles to [settleOpacity] of the edge colour over this
+  /// many picture heights.
+  static const double settleReach = 1.2;
+  static const double settleOpacity = 0.55;
+
+  @override
+  bool shouldRepaint(_StageFieldPainter oldDelegate) =>
+      oldDelegate.image != image ||
+      oldDelegate.geometry != geometry ||
+      oldDelegate.mode != mode ||
+      oldDelegate.tones != tones ||
+      oldDelegate.fallback != fallback;
+}
+
+/// Lays out the stage: the picture at the top at its own shape, the song's
+/// details below where it dissolves, the room left over spread between
+/// the controls; paints the continuation, the dissolving picture, the
+/// scrim and then the details.
+class _Stage extends MultiChildRenderObjectWidget {
+  _Stage({
+    required this.aspect,
+    required this.tones,
+    required this.mode,
+    required this.fallbackGround,
+    required this.insets,
+    required this.gutter,
+    required this.viewportHeight,
+    required this.geometry,
+    required Widget field,
+    required Widget picture,
+    required Widget title,
+    required Widget progress,
+    required Widget controls,
+    required Widget actions,
+  }) : super(children: [field, picture, title, progress, controls, actions]);
+
+  /// Where a cropped tall picture is held: a little above centre, as more
+  /// of its foot dissolves anyway.
+  static const Alignment cropAlignment = Alignment(0, -0.4);
+
+  final double aspect;
+  final SonusNowPlayingArtworkTones? tones;
+  final NowPlayingStageMode mode;
+  final Color fallbackGround;
+  final EdgeInsets insets;
+  final double gutter;
+  final double viewportHeight;
+  final ValueNotifier<NowPlayingStageGeometry?> geometry;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      RenderNowPlayingStage(
+        aspect: aspect,
+        tones: tones,
+        mode: mode,
+        fallbackGround: fallbackGround,
+        insets: insets,
+        gutter: gutter,
+        viewportHeight: viewportHeight,
+        geometry: geometry,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderNowPlayingStage renderObject,
+  ) {
+    renderObject
+      ..aspect = aspect
+      ..tones = tones
+      ..mode = mode
+      ..fallbackGround = fallbackGround
+      ..insets = insets
+      ..gutter = gutter
+      ..viewportHeight = viewportHeight
+      ..geometry = geometry;
+  }
+}
+
+class _StageParentData extends ContainerBoxParentData<RenderBox> {}
+
+/// The render object of Now Playing's stage (public for tests only).
+class RenderNowPlayingStage extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _StageParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _StageParentData> {
+  RenderNowPlayingStage({
+    required this._aspect,
+    required this._tones,
+    required this._mode,
+    required this._fallbackGround,
+    required this._insets,
+    required this._gutter,
+    required this._viewportHeight,
+    required this._geometry,
+  });
+
+  /// Pictures at least this wide (width over height) keep their own shape
+  /// with the continuation above and below.
+  static const double wideAspect = 1.2;
+
+  /// How far the title reaches up into the dissolving foot of a square or
+  /// tall picture.
+  static const double overlap = 28;
+
+  /// The most of a whole picture's sides cropped when it grows into a
+  /// tall screen's spare room.
+  static const double maxGrowthCrop = 0.08;
+
+  /// How much the continuation's reflection of the picture is stretched,
+  /// so it reaches far with the picture's own colours.
+  static const double reflectionStretch = 2;
+
+  /// For tests: paints only the continuation, picture and scrim, so the
+  /// ground behind the text can be measured.
+  @visibleForTesting
+  static bool debugPaintGroundOnly = false;
+
+  double _aspect;
+  set aspect(double value) {
+    if (value == _aspect) return;
+    _aspect = value;
+    markNeedsLayout();
+  }
+
+  SonusNowPlayingArtworkTones? _tones;
+  set tones(SonusNowPlayingArtworkTones? value) {
+    if (value == _tones) return;
+    _tones = value;
+    markNeedsLayout();
+  }
+
+  NowPlayingStageMode _mode;
+  set mode(NowPlayingStageMode value) {
+    if (value == _mode) return;
+    _mode = value;
+    markNeedsLayout();
+  }
+
+  Color _fallbackGround;
+  set fallbackGround(Color value) {
+    if (value == _fallbackGround) return;
+    _fallbackGround = value;
+    markNeedsLayout();
+  }
+
+  EdgeInsets _insets;
+  set insets(EdgeInsets value) {
+    if (value == _insets) return;
+    _insets = value;
+    markNeedsLayout();
+  }
+
+  double _gutter;
+  set gutter(double value) {
+    if (value == _gutter) return;
+    _gutter = value;
+    markNeedsLayout();
+  }
+
+  double _viewportHeight;
+  set viewportHeight(double value) {
+    if (value == _viewportHeight) return;
+    _viewportHeight = value;
+    markNeedsLayout();
+  }
+
+  ValueNotifier<NowPlayingStageGeometry?> _geometry;
+  set geometry(ValueNotifier<NowPlayingStageGeometry?> value) {
+    if (value == _geometry) return;
+    _geometry = value;
+    markNeedsLayout();
+  }
+
+  final LayerHandle<ShaderMaskLayer> _verticalMask =
+      LayerHandle<ShaderMaskLayer>();
+  final LayerHandle<ShaderMaskLayer> _sideMask = LayerHandle<ShaderMaskLayer>();
+
+  NowPlayingStageGeometry? _laidOut;
+  Color _scrimColour = const Color(0xFF000000);
+
+  /// The stage's layout, for tests.
+  @visibleForTesting
+  NowPlayingStageGeometry? get laidOut => _laidOut;
+
+  /// How the continuation is drawn, for tests.
+  @visibleForTesting
+  NowPlayingStageMode get mode => _mode;
+
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _StageParentData) {
+      child.parentData = _StageParentData();
+    }
+  }
+
+  @override
+  void dispose() {
+    _verticalMask.layer = null;
+    _sideMask.layer = null;
+    super.dispose();
+  }
+
+  List<RenderBox> get _children {
+    final list = <RenderBox>[];
+    var child = firstChild;
+    while (child != null) {
+      list.add(child);
+      child = childAfter(child);
+    }
+    return list;
+  }
+
+  static void _place(RenderBox child, Offset offset) =>
+      (child.parentData! as _StageParentData).offset = offset;
+
+  @override
+  void performLayout() {
+    final [field, picture, title, progress, controls, actions] = _children;
+    final width = constraints.maxWidth;
+    final inner = math.max(0.0, width - _gutter * 2);
+    final column = BoxConstraints.tightFor(width: inner);
+    title.layout(column, parentUsesSize: true);
+    progress.layout(column, parentUsesSize: true);
+    controls.layout(column, parentUsesSize: true);
+    actions.layout(column, parentUsesSize: true);
+
+    // The least space between the parts; room left over is shared out.
+    final gaps = [10.0, 2.0, 8.0, _insets.bottom + 8];
+    final details =
+        title.size.height +
+        progress.size.height +
+        controls.size.height +
+        actions.size.height +
+        gaps[0] +
+        gaps[1] +
+        gaps[2];
+    // The lowest the title may start with everything still on screen.
+    final room = _viewportHeight - gaps[3] - details;
+
+    final aspect = _aspect.clamp(0.45, 2.4);
+    final natural = width / aspect;
+    Rect visible;
+    Rect drawn;
+    double textTop;
+    double fadeStart;
+    double fadeEnd;
+    var topFade = 0.0;
+    if (aspect >= wideAspect) {
+      // A wide picture at its own shape, with its continuation above
+      // (behind the status bar) and below it.
+      final stageBottom = math.max(
+        math.min(room, math.max(width, _insets.top + natural + 40)),
+        natural + 16,
+      );
+      final free = stageBottom - natural;
+      visible = Rect.fromLTWH(0, free * 0.62, width, natural);
+      drawn = visible;
+      topFade = visible.top > 0.5 ? (natural * 0.14).clamp(16.0, 44.0) : 0;
+      fadeEnd = visible.bottom;
+      fadeStart = fadeEnd - (natural * 0.2).clamp(24.0, 64.0);
+      textTop = stageBottom;
+    } else {
+      // Square and tall pictures from the top edge, full width; a tall
+      // one bounded so the details fit, cropped by at most maxStageCrop
+      // and narrowed beyond that.
+      final maxVisible = room + overlap;
+      final minVisible = math.min(natural, math.max(width * 0.62, 200.0));
+      final visibleHeight = natural <= maxVisible
+          ? natural
+          : math.max(maxVisible, minVisible);
+      final visibleWidth = math.min(
+        width,
+        visibleHeight * aspect / (1 - SonusNowPlayingView.maxStageCrop),
+      );
+      visible = Rect.fromLTWH(
+        (width - visibleWidth) / 2,
+        0,
+        visibleWidth,
+        visibleHeight,
+      );
+      final drawnHeight = math.max(visibleHeight, visibleWidth / aspect);
+      drawn = Rect.fromLTWH(
+        visible.left,
+        (visibleHeight - drawnHeight) * (1 + _Stage.cropAlignment.y) / 2,
+        visibleWidth,
+        drawnHeight,
+      );
+      // On a tall screen a whole picture grows into the spare room, up
+      // to the screen's full width ([maxGrowthCrop] of its sides).
+      final spare =
+          _viewportHeight - gaps[3] - (visibleHeight - overlap + details);
+      if (spare > 0 && visibleWidth >= width && drawnHeight <= visibleHeight) {
+        final grown = math.min(
+          visibleHeight + spare * 0.5,
+          natural / (1 - maxGrowthCrop),
+        );
+        if (grown > visibleHeight) {
+          visible = Rect.fromLTWH(0, 0, width, grown);
+          drawn = Rect.fromCenter(
+            center: visible.center,
+            width: grown * aspect,
+            height: grown,
+          );
+        }
+      }
+      textTop = math.max(visible.height - overlap, _insets.top + 8);
+      fadeEnd = textTop;
+      fadeStart = textTop - (visible.height * 0.22).clamp(72.0, 140.0);
+    }
+
+    // Room left over goes between the parts (most around the transport),
+    // each within a limit; any more lowers the details.
+    final spare = _viewportHeight - gaps[3] - (textTop + details);
+    if (spare > 0) {
+      const weights = [0.18, 0.34, 0.3, 0.18];
+      const limits = [24.0, 40.0, 40.0, 24.0];
+      var used = 0.0;
+      for (var i = 0; i < gaps.length; i++) {
+        final extra = math.min(spare * weights[i], limits[i]);
+        gaps[i] += extra;
+        used += extra;
+      }
+      textTop += spare - used;
+    }
+
+    var y = textTop;
+    final left = (width - inner) / 2;
+    for (final (index, child) in [title, progress, controls, actions].indexed) {
+      _place(child, Offset(left, y));
+      y += child.size.height + gaps[index];
+    }
+    // Taller than the screen only when the details truly do not fit (not
+    // by a rounding error).
+    final height = y > _viewportHeight + 0.01 ? y : _viewportHeight;
+
+    field.layout(BoxConstraints.tight(Size(width, height)));
+    _place(field, Offset.zero);
+    picture.layout(BoxConstraints.tight(visible.size));
+    _place(picture, visible.topLeft);
+
+    // The scrim: no stronger than what is behind the text needs.
+    final tones = _tones;
+    final double scrim;
+    switch (_mode) {
+      case NowPlayingStageMode.solid:
+        _scrimColour = NowPlayingStageContrast.solidGround(
+          tones?.foot ?? _fallbackGround,
+        );
+        scrim = 1;
+      case NowPlayingStageMode.flat:
+        _scrimColour = const Color(0xFF000000);
+        // Exact (the gradient is the edge colours), with a little room
+        // for rounding to the screen's 8-bit colour.
+        scrim = NowPlayingStageContrast.scrimFor(
+          tones == null ? _fallbackGround : _brighter(tones.top, tones.foot),
+          minText:
+              SonusNowPlayingView.minTextContrast +
+              NowPlayingStageContrast.roundingMargin,
+        );
+      case NowPlayingStageMode.soft:
+        _scrimColour = const Color(0xFF000000);
+        scrim = tones == null
+            ? NowPlayingStageContrast.scrimFor(
+                NowPlayingStageContrast.text,
+                minText:
+                    SonusNowPlayingView.minTextContrast +
+                    NowPlayingStageContrast.roundingMargin,
+              )
+            : NowPlayingStageContrast.scrimFor(
+                // From the title down: the picture's foot, and as much of
+                // it as its reflection shows below.
+                _brighter(
+                  tones.brightestFrom(
+                    math.min(
+                      (textTop - drawn.top) / drawn.height,
+                      1 -
+                          (height - drawn.bottom) /
+                              (reflectionStretch * drawn.height),
+                    ),
+                  ),
+                  // The reflection settles toward the foot colour.
+                  tones.foot,
+                ),
+                minText:
+                    SonusNowPlayingView.minTextContrast +
+                    NowPlayingStageContrast.estimateMargin,
+              );
+    }
+
+    final geometry = NowPlayingStageGeometry(
+      picture: drawn,
+      visible: visible,
+      fadeStart: fadeStart,
+      fadeEnd: fadeEnd,
+      topFade: topFade,
+      textTop: textTop,
+      scrimStart: math.min(fadeStart, textTop - 72),
+      scrim: scrim,
+    );
+    _laidOut = geometry;
+    _geometry.value = geometry;
+
+    size = constraints.constrain(Size(width, height));
+  }
+
+  /// A colour at least as bright as [a], [b] and any blend of them.
+  static Color _brighter(Color a, Color b) => Color.from(
+    alpha: 1,
+    red: math.max(a.r, b.r),
+    green: math.max(a.g, b.g),
+    blue: math.max(a.b, b.b),
+  );
+
+  /// The picture's opacity down its own box: fading in over
+  /// [NowPlayingStageGeometry.topFade] and dissolving, eased, from
+  /// [NowPlayingStageGeometry.fadeStart] to nothing at its fade end.
+  Shader _verticalShader(NowPlayingStageGeometry g, Size size) {
+    final top = g.visible.top;
+    double at(double y) => ((y - top) / size.height).clamp(0.0, 1.0);
+    final stops = <double>[0];
+    final alphas = <double>[g.topFade > 0 ? 0 : 1];
+    if (g.topFade > 0) {
+      stops.add(at(top + g.topFade));
+      alphas.add(1);
+    }
+    double smooth(double t) => t * t * (3 - 2 * t);
+    const steps = 8;
+    final start = math.max(g.fadeStart, top + g.topFade);
+    stops.add(at(start));
+    alphas.add(1);
+    for (var i = 1; i <= steps; i++) {
+      final t = i / steps;
+      stops.add(at(start + (g.fadeEnd - start) * t));
+      alphas.add(1 - smooth(t));
+    }
+    stops.add(1);
+    alphas.add(0);
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      stops: stops,
+      colors: [
+        for (final a in alphas) Color.from(alpha: a, red: 1, green: 1, blue: 1),
+      ],
+    ).createShader(Offset.zero & size);
+  }
+
+  /// Soft side edges for a picture narrower than the screen.
+  Shader _sideShader(Size size) {
+    final edge = (24 / size.width).clamp(0.0, 0.5);
+    return LinearGradient(
+      stops: [0, edge, 1 - edge, 1],
+      colors: const [
+        Color(0x00FFFFFF),
+        Color(0xFFFFFFFF),
+        Color(0xFFFFFFFF),
+        Color(0x00FFFFFF),
+      ],
+    ).createShader(Offset.zero & size);
+  }
+
+  void _paintScrim(Canvas canvas, Offset offset, NowPlayingStageGeometry g) {
+    if (g.scrim <= 0) return;
+    final rect = Rect.fromLTRB(
+      offset.dx,
+      offset.dy + g.scrimStart,
+      offset.dx + size.width,
+      offset.dy + size.height,
+    );
+    if (rect.height <= 0) return;
+    final solid = _mode == NowPlayingStageMode.solid;
+    // A solid ground is whole a little above the title.
+    final full = solid ? g.textTop - 12 : g.textTop;
+    double smooth(double t) => t * t * (3 - 2 * t);
+    const steps = 8;
+    final span = math.max(1.0, full - g.scrimStart);
+    final stops = <double>[];
+    final colours = <Color>[];
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps;
+      stops.add(((span * t) / rect.height).clamp(0.0, 1.0));
+      colours.add(_scrimColour.withValues(alpha: g.scrim * smooth(t)));
+    }
+    stops.add(1);
+    colours.add(_scrimColour.withValues(alpha: g.scrim));
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: stops,
+          colors: colours,
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final [field, picture, ...details] = _children;
+    final g = _laidOut;
+    context.paintChild(field, offset);
+    if (g != null) {
+      final pictureOffset =
+          offset + (picture.parentData! as _StageParentData).offset;
+      final maskRect = pictureOffset & picture.size;
+      void paintPicture(PaintingContext context, Offset _) =>
+          context.paintChild(picture, pictureOffset);
+      final narrowed = picture.size.width < size.width - 0.5;
+      final vertical = _verticalMask.layer ??= ShaderMaskLayer();
+      vertical
+        ..shader = _verticalShader(g, picture.size)
+        ..maskRect = maskRect
+        ..blendMode = BlendMode.dstIn;
+      context.pushLayer(vertical, (context, o) {
+        if (!narrowed) {
+          paintPicture(context, o);
+          return;
+        }
+        final side = _sideMask.layer ??= ShaderMaskLayer();
+        side
+          ..shader = _sideShader(picture.size)
+          ..maskRect = maskRect
+          ..blendMode = BlendMode.dstIn;
+        context.pushLayer(side, paintPicture, o);
+      }, offset);
+      if (!narrowed) _sideMask.layer = null;
+      _paintScrim(context.canvas, offset, g);
+    }
+    if (debugPaintGroundOnly) return;
+    for (final child in details) {
+      context.paintChild(
+        child,
+        offset + (child.parentData! as _StageParentData).offset,
+      );
+    }
+  }
+
+  // The continuation and the picture are decoration: never hit.
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final children = _children;
+    for (final child in children.reversed.take(children.length - 2)) {
+      final parentData = child.parentData! as _StageParentData;
+      final hit = result.addWithPaintOffset(
+        offset: parentData.offset,
+        position: position,
+        hitTest: (result, transformed) =>
+            child.hitTest(result, position: transformed),
+      );
+      if (hit) return true;
     }
     return false;
   }

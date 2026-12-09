@@ -10,7 +10,9 @@ import 'package:sonus_next/core/design/widgets/playback/sonus_now_playing_view.d
 
 // EXPR-1.5-ACCEPTANCE item 12 (Now Playing V2): where text sits over the
 // artwork extension, its opacity is limited so the title, artist and times
-// keep 4.5:1 whatever the cover.
+// keep 4.5:1 whatever the cover (the wide layout). Closure review: on a
+// phone the artwork is the screen, and the stage's scrim keeps the same
+// promise for the colour actually behind the text.
 void main() {
   double worstContrast(
     List<Color> texts,
@@ -116,5 +118,103 @@ void main() {
       ),
       0,
     );
+  });
+
+  group('the stage (the artwork as the screen)', () {
+    final random = math.Random(12);
+    final colours = [
+      const Color(0xFFFFFFFF),
+      const Color(0xFF000000),
+      const Color(0xFFF2EEE8),
+      const Color(0xFFFFFF00),
+      const Color(0xFF00FFFF),
+      for (var i = 0; i < 400; i++)
+        Color.from(
+          alpha: 1,
+          red: random.nextDouble(),
+          green: random.nextDouble(),
+          blue: random.nextDouble(),
+        ),
+    ];
+
+    test('at its scrim, every colour keeps title, artist, album and times '
+        'at 4.5:1 and the glass play button at 3:1; the scrim is tight', () {
+      for (final colour in colours) {
+        final scrim = NowPlayingStageContrast.scrimFor(colour);
+        final ground = NowPlayingStageContrast.ground(colour, scrim);
+        for (final text in const [
+          NowPlayingStageContrast.text,
+          NowPlayingStageContrast.secondaryText,
+        ]) {
+          expect(
+            SonusContrast.ratio(Color.alphaBlend(text, ground), ground),
+            greaterThanOrEqualTo(4.5),
+            reason: '$colour at $scrim',
+          );
+        }
+        expect(
+          SonusContrast.ratio(
+            NowPlayingStageContrast.text,
+            Color.alphaBlend(NowPlayingStageContrast.glass, ground),
+          ),
+          greaterThanOrEqualTo(3),
+        );
+        if (scrim > 0.01) {
+          expect(
+            NowPlayingStageContrast.readable(
+              NowPlayingStageContrast.ground(colour, scrim - 0.01),
+            ),
+            isFalse,
+            reason: 'no more scrim than needed for $colour',
+          );
+        }
+      }
+    });
+
+    test('dark colours need no scrim; white needs the most, and still '
+        'less than a wash', () {
+      expect(NowPlayingStageContrast.scrimFor(const Color(0xFF000000)), 0);
+      expect(NowPlayingStageContrast.scrimFor(const Color(0xFF1A1420)), 0);
+      final white = NowPlayingStageContrast.scrimFor(
+        NowPlayingStageContrast.text,
+      );
+      for (final colour in colours) {
+        expect(
+          NowPlayingStageContrast.scrimFor(colour),
+          lessThanOrEqualTo(white + 1e-9),
+        );
+      }
+      expect(white, lessThan(0.7));
+    });
+
+    test('an artwork accent is lightened until it keeps 3:1 on any ground '
+        'the stage leaves under text', () {
+      for (final accent in colours) {
+        final legible = NowPlayingStageContrast.legibleAccent(accent);
+        for (final colour in colours.take(60)) {
+          final ground = NowPlayingStageContrast.ground(
+            colour,
+            NowPlayingStageContrast.scrimFor(colour),
+          );
+          expect(
+            SonusContrast.ratio(legible, ground),
+            greaterThanOrEqualTo(2.95),
+            reason: '$accent on $ground',
+          );
+        }
+      }
+    });
+
+    test('High contrast: the solid ground keeps white text at 12:1', () {
+      for (final colour in colours) {
+        expect(
+          SonusContrast.ratio(
+            NowPlayingStageContrast.text,
+            NowPlayingStageContrast.solidGround(colour),
+          ),
+          greaterThanOrEqualTo(12),
+        );
+      }
+    });
   });
 }

@@ -1,0 +1,228 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+
+import '../../../../core/design/widgets/playback/sonus_now_playing_view.dart';
+
+/// Reads, from a cover file, what Now Playing needs to lay the artwork out
+/// as the screen and keep its text readable (EXPR-1.5-ACCEPTANCE-CLOSURE):
+/// the picture's own shape, the brightest colour its soft continuation can
+/// show at each height, and the colours along its top and foot.
+///
+/// The cover is decoded once, small ([decodeWidth] px), off the frame;
+/// results are kept for the most recent [capacity] covers.
+class NowPlayingArtworkToneSampler {
+  NowPlayingArtworkToneSampler({this.capacity = 24});
+
+  /// The app-wide sampler.
+  static final NowPlayingArtworkToneSampler shared =
+      NowPlayingArtworkToneSampler();
+
+  final int capacity;
+
+  /// Decoded this wide: enough for soft colour and brightness.
+  static const int decodeWidth = 48;
+
+  final Map<String, SonusNowPlayingArtworkTones?> _results =
+      <String, SonusNowPlayingArtworkTones?>{};
+  final Map<String, Future<SonusNowPlayingArtworkTones?>> _pending =
+      <String, Future<SonusNowPlayingArtworkTones?>>{};
+
+  /// Whether [path] has been read (its result may still be null, for a
+  /// file that could not be decoded).
+  bool hasResult(String path) => _results.containsKey(path);
+
+  /// The tones read for [path], if any.
+  SonusNowPlayingArtworkTones? cached(String path) => _results[path];
+
+  /// Reads [path] once; later calls share the result.
+  Future<SonusNowPlayingArtworkTones?> tonesFor(String path) {
+    if (_results.containsKey(path)) {
+      return SynchronousFuture<SonusNowPlayingArtworkTones?>(_results[path]);
+    }
+    return _pending[path] ??= _read(path).then((tones) {
+      _pending.remove(path);
+      _results.remove(path);
+      _results[path] = tones;
+      while (_results.length > capacity) {
+        _results.remove(_results.keys.first);
+      }
+      return tones;
+    });
+  }
+
+  @visibleForTesting
+  void clear() {
+    _results.clear();
+    _pending.clear();
+  }
+
+  static Future<SonusNowPlayingArtworkTones?> _read(String path) async {
+    try {
+      final bytes = await File(path).readAsBytes();
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final width = descriptor.width;
+      final height = descriptor.height;
+      final codec = await descriptor.instantiateCodec(
+        targetWidth: math.min(decodeWidth, width),
+      );
+      final frame = await codec.getNextFrame();
+      final image = frame.image;
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final tones = data == null
+          ? null
+          : analyse(
+              width: image.width,
+              height: image.height,
+              rgba: data.buffer.asUint8List(),
+              aspect: width / height,
+            );
+      image.dispose();
+      codec.dispose();
+      descriptor.dispose();
+      buffer.dispose();
+      return tones;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// The blur of the artwork's continuation as a share of the picture's
+  /// width, across and down: a little less than Now Playing draws
+  /// ([SonusNowPlayingView.stageBlurSigma] over a phone-wide picture, its
+  /// reflection stretched twofold), as a lighter blur averages less, so
+  /// its brightest colours are, if anything, brighter than those shown.
+  static const double blurAcross = 0.08;
+  static const double blurDown = 0.04;
+
+  /// Number of bands the picture's height is read in.
+  static const int bands = 20;
+
+  /// The tones of a decoded picture: [rgba] is [width] x [height] pixels,
+  /// [aspect] the original picture's width over height.
+  @visibleForTesting
+  static SonusNowPlayingArtworkTones analyse({
+    required int width,
+    required int height,
+    required Uint8List rgba,
+    required double aspect,
+  }) {
+    final channels = List<Float64List>.generate(
+      3,
+      (_) => Float64List(width * height),
+    );
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        final i = (y * width + x) * 4;
+        for (var c = 0; c < 3; c++) {
+          channels[c][y * width + x] = rgba[i + c] / 255;
+        }
+      }
+    }
+
+    Float64List kernel(double sigma, int reach) {
+      final weights = Float64List(reach * 2 + 1);
+      var total = 0.0;
+      for (var k = -reach; k <= reach; k++) {
+        final w = math.exp(-(k * k) / (2 * sigma * sigma));
+        weights[k + reach] = w;
+        total += w;
+      }
+      for (var k = 0; k < weights.length; k++) {
+        weights[k] /= total;
+      }
+      return weights;
+    }
+
+    // As Now Playing draws it: the sides extended (clamped), the top and
+    // foot reflected (mirrored).
+    int mirror(int i, int n) {
+      if (n == 1) return 0;
+      final period = 2 * n;
+      var m = i % period;
+      if (m < 0) m += period;
+      return m < n ? m : period - 1 - m;
+    }
+
+    Float64List blur(Float64List source, bool across) {
+      final sigma = math.max(0.5, (across ? blurAcross : blurDown) * width);
+      final reach = (sigma * 3).ceil();
+      final weights = kernel(sigma, reach);
+      final out = Float64List(source.length);
+      for (var y = 0; y < height; y++) {
+        for (var x = 0; x < width; x++) {
+          var sum = 0.0;
+          for (var k = -reach; k <= reach; k++) {
+            final sx = across ? (x + k).clamp(0, width - 1) : x;
+            final sy = across ? y : mirror(y + k, height);
+            sum += source[sy * width + sx] * weights[k + reach];
+          }
+          out[y * width + x] = sum;
+        }
+      }
+      return out;
+    }
+
+    final blurred = [
+      for (final channel in channels) blur(blur(channel, true), false),
+    ];
+
+    Color at(int x, int y) => Color.from(
+      alpha: 1,
+      red: blurred[0][y * width + x].clamp(0.0, 1.0),
+      green: blurred[1][y * width + x].clamp(0.0, 1.0),
+      blue: blurred[2][y * width + x].clamp(0.0, 1.0),
+    );
+
+    final brightest = <Color>[];
+    for (var band = 0; band < bands; band++) {
+      final from = (band * height / bands).floor();
+      final to = math.max(from + 1, ((band + 1) * height / bands).floor());
+      Color? best;
+      var bestLuminance = -1.0;
+      for (var y = from; y < math.min(to, height); y++) {
+        for (var x = 0; x < width; x++) {
+          final colour = at(x, y);
+          final luminance = colour.computeLuminance();
+          if (luminance > bestLuminance) {
+            bestLuminance = luminance;
+            best = colour;
+          }
+        }
+      }
+      brightest.add(best ?? brightest.lastOrNull ?? const Color(0xFFFFFFFF));
+    }
+
+    Color average(int from, int to) {
+      final sums = [0.0, 0.0, 0.0];
+      var count = 0;
+      for (var y = from; y < to; y++) {
+        for (var x = 0; x < width; x++) {
+          for (var c = 0; c < 3; c++) {
+            sums[c] += channels[c][y * width + x];
+          }
+          count++;
+        }
+      }
+      return Color.from(
+        alpha: 1,
+        red: sums[0] / count,
+        green: sums[1] / count,
+        blue: sums[2] / count,
+      );
+    }
+
+    final edge = math.max(1, (height * 0.08).round());
+    return SonusNowPlayingArtworkTones(
+      aspect: aspect,
+      brightest: brightest,
+      top: average(0, edge),
+      foot: average(height - edge, height),
+    );
+  }
+}

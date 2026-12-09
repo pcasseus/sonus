@@ -1,10 +1,18 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:sonus_next/core/design/sonus_contrast.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
+import 'package:sonus_next/core/design/sonus_theme_id.dart';
+import 'package:sonus_next/core/design/widgets/playback/sonus_now_playing_view.dart';
 import 'package:sonus_next/features/player/application/controllers/playback_coordinator.dart';
 import 'package:sonus_next/features/player/domain/models/playback_queue.dart';
 import 'package:sonus_next/features/player/domain/models/playback_state.dart';
+import 'package:sonus_next/features/player/domain/models/playback_track.dart';
 import 'package:sonus_next/features/player/domain/models/track_lyrics.dart';
 import 'package:sonus_next/features/player/domain/repositories/track_lyrics_repository.dart';
 import 'package:sonus_next/features/player/presentation/controllers/lyrics_controller.dart';
@@ -12,6 +20,10 @@ import 'package:sonus_next/features/player/presentation/controllers/playback_sta
 import 'package:sonus_next/features/player/presentation/pages/now_playing_page.dart';
 
 import '../../../../support/device_layout.dart';
+import '../../../../visual_baselines/support/baseline_app.dart'
+    show settleArtwork;
+import '../../../../visual_evidence/support/now_playing_photo_art.dart';
+import '../../../../visual_lab/support/lab_shaped_artwork.dart';
 import '../../../shell/presentation/widgets/shell_playback_slot_test.dart'
     as shell;
 
@@ -39,14 +51,17 @@ void main() {
     TrackLyricsRepository? lyrics,
     Size size = s26UltraSize,
     double textScale = 1,
+    PlaybackTrack track = shell.track1,
+    SonusAppearanceSpec spec = const SonusAppearanceSpec(),
+    Key? captureKey,
   }) async {
     setDevice(tester, size: size);
     final engine = shell.FakePlaybackEngine(
-      initialState: const PlaybackState(
-        queue: PlaybackQueue(tracks: [shell.track1], currentIndex: 0),
+      initialState: PlaybackState(
+        queue: PlaybackQueue(tracks: [track], currentIndex: 0),
         status: PlaybackStatus.paused,
-        duration: Duration(minutes: 3),
-        position: Duration(minutes: 1),
+        duration: const Duration(minutes: 3),
+        position: const Duration(minutes: 1),
       ),
     );
     addTearDown(engine.dispose);
@@ -71,14 +86,15 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          theme: withRealRoboto(
-            SonusThemeFactory.build(const SonusAppearanceSpec()),
-          ),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(textScale)),
-            child: child!,
+          theme: withRealRoboto(SonusThemeFactory.build(spec)),
+          builder: (context, child) => RepaintBoundary(
+            key: captureKey,
+            child: MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(textScale)),
+              child: child!,
+            ),
           ),
           home: const NowPlayingPage(),
         ),
@@ -224,4 +240,144 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: the artwork is the screen, and the text
+  // over it stays readable. Measured on the real page: the stage is drawn
+  // without its text (the picture, its continuation and the scrim only),
+  // and the brightest pixel behind each line of text is compared with the
+  // text's colour.
+  group('text keeps 4.5:1 against the composited artwork behind it', () {
+    final photo = NowPlayingPhotoArt.ensure();
+    final shaped = LabShapedArtwork.ensure();
+    const capture = ValueKey<String>('np-contrast-capture');
+
+    Future<void> measure(
+      WidgetTester tester,
+      String cover, {
+      SonusAppearanceSpec spec = const SonusAppearanceSpec(),
+    }) async {
+      const size = Size(412, 915);
+      await pumpPage(
+        tester,
+        size: size,
+        spec: spec,
+        captureKey: capture,
+        track: PlaybackTrack(
+          songId: 'song-1',
+          title: 'Harbour Theme',
+          artistId: 'artist-1',
+          artistName: 'Ayo Nova',
+          albumId: 'album-1',
+          albumTitle: 'Harbour Lights',
+          filePath: '/music/first.mp3',
+          duration: const Duration(minutes: 3),
+          artworkPath: cover,
+        ),
+      );
+      await settleArtwork(tester);
+
+      final stage = tester.allRenderObjects
+          .whereType<RenderNowPlayingStage>()
+          .toSet()
+          .single;
+      final rects = {
+        for (final part in const ['title', 'artist', 'album', 'elapsed'])
+          part: tester.getRect(key('now-playing-$part')),
+      };
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(capture),
+      );
+      RenderNowPlayingStage.debugPaintGroundOnly = true;
+      ByteData? pixels;
+      int width = 0;
+      try {
+        stage.markNeedsPaint();
+        await tester.pump();
+        await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          width = image.width;
+          pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+          image.dispose();
+        });
+      } finally {
+        RenderNowPlayingStage.debugPaintGroundOnly = false;
+        stage.markNeedsPaint();
+        await tester.pump();
+      }
+
+      final solid = stage.mode == NowPlayingStageMode.solid;
+      for (final MapEntry(key: part, value: rect) in rects.entries) {
+        // The whole line, both sides included (the remaining time shares
+        // the elapsed time's line).
+        final left = rect.left.floor();
+        final right = (size.width - rect.left).ceil();
+        Color? brightest;
+        for (var y = rect.top.floor(); y < rect.bottom.ceil(); y++) {
+          for (var x = left; x < right; x++) {
+            final i = (y * width + x) * 4;
+            final colour = Color.fromARGB(
+              255,
+              pixels!.getUint8(i),
+              pixels!.getUint8(i + 1),
+              pixels!.getUint8(i + 2),
+            );
+            if (brightest == null ||
+                colour.computeLuminance() > brightest.computeLuminance()) {
+              brightest = colour;
+            }
+          }
+        }
+        final text = part == 'title' || solid
+            ? NowPlayingStageContrast.text
+            : NowPlayingStageContrast.secondaryText;
+        final ratio = SonusContrast.ratio(
+          Color.alphaBlend(text, brightest!),
+          brightest,
+        );
+        expect(
+          ratio,
+          greaterThanOrEqualTo(solid ? 7 : 4.5),
+          reason: '$part over $brightest',
+        );
+      }
+    }
+
+    for (final (name, cover) in [
+      ('a bright photo', photo.photoSquare),
+      ('a tall bright photo', photo.photoPortrait),
+      ('a wide bright photo', photo.photoLandscape),
+      ('a near-white cover', shaped.white),
+      ('a dark cover', shaped.typographic),
+    ]) {
+      testWidgets(name, (tester) async {
+        await measure(tester, cover);
+      });
+    }
+
+    testWidgets('a bright photo under Low effects (no blur)', (tester) async {
+      await measure(
+        tester,
+        photo.photoSquare,
+        spec: const SonusAppearanceSpec(lowEffects: true),
+      );
+    });
+
+    testWidgets('a bright photo under High contrast (solid ground, 7:1)', (
+      tester,
+    ) async {
+      await measure(
+        tester,
+        photo.photoSquare,
+        spec: const SonusAppearanceSpec(highContrast: true),
+      );
+    });
+
+    testWidgets('a bright photo on a light theme (Daylight)', (tester) async {
+      await measure(
+        tester,
+        photo.photoSquare,
+        spec: const SonusAppearanceSpec(themeId: SonusThemeId.daylight),
+      );
+    });
+  });
 }
