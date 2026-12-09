@@ -8,6 +8,38 @@ changes below. The brief: "Request named approval before updating protected refe
 Proposed approval name: **EXPR-1.5-ACCEPTANCE-SHELL** (navigation C+B, palette) and,
 separately, **EXPR-1.5-ACCEPTANCE-NOW-PLAYING** (Now Playing V2, below).
 
+
+## FINAL: both approvals granted and recorded, 2026-12-09
+
+The owner reviewed `Sonus_1.5_final_visual_review_2dfee93.zip` (in
+`C:/dev/sonus/test_runs/2026-12-09-closure-evidence/`) and granted:
+
+| Approval | Scope | Commit |
+| --- | --- | --- |
+| **EXPR-1.5-ACCEPTANCE-SHELL**, amended for Option A | 25 PNGs (home 9, navigation 9, roster 7) and `navigation/geometry.json` | `58aa3de` |
+| **EXPR-1.5-ACCEPTANCE-NOW-PLAYING** (r5) | 8 PNGs and `now_playing/geometry.json` (6 scenes) | `1acaa8d` |
+| Manifest | Both approvals named in one history entry | the following commit |
+
+How the records were made and checked:
+- **Recorded on screens one at a time.** Each screen was re-recorded on its
+  own with `--update-goldens`, never the whole suite.
+- **Same app code as the review package.** No `lib/` change between
+  `2dfee93` and the re-record.
+- **Identical to what was reviewed.** All 33 new PNGs match the package's
+  AFTER images pixel for pixel, and both geometry files match it value for
+  value.
+- **Roster content unchanged.** Only the header band and the dock band
+  changed; the content in between is identical. Home and roster geometry
+  are unchanged.
+- **Checked against fresh renders:**
+  - the four baseline files pass without `--update-goldens`;
+  - the affected tests the manifest tool lists pass (424);
+  - the manifest tool's `check` reports "Protected screens unchanged since
+    the manifest."
+- **Untouched:** legacy Moments goldens and every other golden.
+
+Logs: `C:/dev/sonus/test_runs/2026-12-09-closure-evidence/rerecord_final/`.
+
 ## Option A default and keyboard focus, 2026-12-09 (HEAD `57a6a3c`)
 
 **Option A is now the default** (`sevenSelectedLabel`): seven destinations

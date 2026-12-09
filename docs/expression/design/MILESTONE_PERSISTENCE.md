@@ -671,3 +671,29 @@ Stage 2 better.
    recorded, plus the normal last-week window.
 4. Approve owner guidance wording for "take a local backup before
    replacing a phone"?
+
+## Release decision, 2026-12-09: Stage 2 is a separate follow-up update
+
+Owner decision: keep the branch `stage2-moment-records` (HEAD `9ebcf87`,
+worktree `C:/dev/sonus/worktrees/stage2-moment-records`) separate from
+Expression 1.5. Do not merge it or deploy its migrations. Expression 1.5
+ships the Stage 1 tests only.
+
+Stage 2 is evaluated separately. These are its release blockers:
+1. **Interrupted first sync.** It must not replace authoritative historical
+   records. Today, killing the app during the first capable sync releases
+   the hold, so a locally computed record can stand over the original.
+2. **Merges.** Song and artist merges must keep a story's identity and its
+   saved wording. Today, a merge that changes a story's id or family loses
+   its saved words.
+3. **Older published wording.** Words shown before Stage 2 were never
+   saved, so they are recomputed. A safe way to preserve them is needed.
+4. **Starting points.** Recovering them must not compromise historical
+   achievements. The merge rule and the never-adopted recording starts
+   need review.
+5. **Older clients.** Their compatibility must stay protected. 1.0 and 1.4
+   were run on the local stack; 1.1 to 1.3 and 1.5 without Stage 2 were
+   checked in code only.
+
+Production also needs `20261208000001` first, and separate authorisation
+for both migrations (checklist above).
