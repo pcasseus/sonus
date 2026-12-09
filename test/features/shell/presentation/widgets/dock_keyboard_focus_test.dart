@@ -168,9 +168,8 @@ void main() {
     'mini-player-queue',
   ];
 
-  testWidgets('the default dock is the seven-destination row (Option A)', (
-    tester,
-  ) async {
+  testWidgets('the default dock is the compact seven-destination row '
+      '(EXPR-1.5-REFINEMENT)', (tester) async {
     await pumpApp(tester);
     for (final key in dockTabs) {
       expect(_key(key), findsOneWidget, reason: key);
@@ -178,7 +177,7 @@ void main() {
     expect(_key('dock-more'), findsNothing);
     expect(
       tester.widget<AppShellPage>(find.byType(AppShellPage)).chrome.name,
-      'sevenSelectedLabel',
+      'sevenCompactLabels',
     );
   });
 

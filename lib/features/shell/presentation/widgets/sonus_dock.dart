@@ -268,8 +268,10 @@ class SonusDockNavigationRow extends StatelessWidget {
   }
 }
 
-/// The vertical proportions of a dock entry: today's (the default), or one
-/// of the 2026-12-09 refinement candidates' slimmer rows.
+/// The vertical proportions of a dock entry: the five-entry and earlier
+/// seven-destination rows' ([standard]), or the slimmer rows of the
+/// default seven-destination dock (EXPR-1.5-REFINEMENT): [compact], and
+/// [refined] when its labels do not fit.
 @immutable
 class _EntryGeometry {
   const _EntryGeometry._({
@@ -282,7 +284,7 @@ class _EntryGeometry {
     this.labelOverflow = TextOverflow.ellipsis,
   }) : bottomPadding = bottomPadding ?? verticalPadding;
 
-  /// Today's entry: 3 dp padding, the 28 dp pill, a 2 dp gap and an
+  /// The five-entry row's: 3 dp padding, the 28 dp pill, a 2 dp gap and an
   /// 11 sp label on a 16 dp line.
   static const standard = _EntryGeometry._(
     verticalPadding: SonusDockNavigationRow._verticalPadding,
@@ -291,7 +293,7 @@ class _EntryGeometry {
     labelLine: 16,
   );
 
-  /// Candidate 2 (refined selected label): 2 dp above the pill, a 1 dp
+  /// The refined selected-label row: 2 dp above the pill, a 1 dp
   /// gap, an 11 sp label on a 14 dp line and 3 dp under it, so the row is
   /// 48 dp at normal text.
   static const refined = _EntryGeometry._(
@@ -302,7 +304,7 @@ class _EntryGeometry {
     bottomPadding: 3,
   );
 
-  /// Candidate 1 (compact, always labelled): 2 dp above the 28 dp pill, a
+  /// The compact row, every entry labelled: 2 dp above the 28 dp pill, a
   /// 2 dp gap, a 10 sp label without the style's 0.5 tracking on a 13 dp
   /// line (the largest at which all seven fit a 360 dp phone at normal
   /// text; 10.5 sp, or 10 sp with the tracking, does not) and 5 dp under
@@ -390,7 +392,7 @@ class _DockEntryButton extends StatelessWidget {
   final bool wrapLabel;
 
   /// Whether the focus ring goes round the pill even though the entry
-  /// draws its own label (candidate 1, where every entry is labelled).
+  /// draws its own label (the compact row, where every entry is labelled).
   final bool ringPill;
 
   /// The entry's vertical proportions and label style.
@@ -525,11 +527,19 @@ class _DockEntryButton extends StatelessWidget {
     if (!_ringsPill) return pill;
     // The pill is wider than a 48 dp slot; the ring keeps inside its own
     // slot (up to 4 dp out from the pill) so it never runs into the
-    // selected neighbour's pill.
+    // selected neighbour's pill. Where every slot is as narrow (the refined
+    // selected-label row's equal slots), that pill itself reaches into
+    // this slot, so an unselected entry's ring keeps clear of that too.
     return LayoutBuilder(
       builder: (context, constraints) {
         final slot = constraints.maxWidth + 4; // the content's padding
-        final side = ((slot - SonusDockSeven.pillWidth) / 2).clamp(-4.0, 4.0);
+        final reach = entry.selected
+            ? 0.0
+            : math.max(0.0, (SonusDockSeven.pillWidth - slot) / 2);
+        final side = ((slot - SonusDockSeven.pillWidth) / 2 - reach).clamp(
+          -4.0,
+          4.0,
+        );
         return OverflowBox(
           minWidth: SonusDockSeven.pillWidth,
           maxWidth: SonusDockSeven.pillWidth,
@@ -540,6 +550,9 @@ class _DockEntryButton extends StatelessWidget {
                     colour: SonusDockFocusRing.colourOf(context),
                     width: SonusDockFocusRing.widthOf(context),
                     side: side,
+                    // Inside the row: no further above the pill than the
+                    // entry's own padding.
+                    above: math.min(3, geometry.verticalPadding),
                   )
                 : null,
             child: pill,
@@ -627,9 +640,6 @@ class SonusSevenDockRow extends StatelessWidget {
       ),
       SonusSevenDockLayout.scroll => _ScrollingRow(entries: _entries(all)),
       SonusSevenDockLayout.compactLabels => _CompactLabelledRow(
-        entries: _entries(all),
-      ),
-      SonusSevenDockLayout.refinedSelectedLabel => _RefinedSelectedLabelRow(
         entries: _entries(all),
       ),
       SonusSevenDockLayout.twoTier => Semantics(
@@ -844,19 +854,20 @@ double _startOf(List<double> widths, int index) {
   return start;
 }
 
-/// Dock refinement candidate 2 (2026-12-09, opt-in prototype): A's
-/// behaviour, with steadier proportions.
+/// The default dock's fallback (EXPR-1.5-REFINEMENT): the seven
+/// destinations when their labels cannot all fit the compact row whole.
+/// A's behaviour, with steadier proportions:
 ///
 /// * Equal slots at every text size and for every destination, so the
 ///   icons never move when the destination changes (A widens the selected
 ///   slot, shifting every icon).
 /// * A 48 dp row at normal text (A: 52): the same 28 dp pill and 11 sp
 ///   label, on a 14 dp line (A: 16) with less padding.
-/// * The current destination's label, drawn by the row, is centred under
-///   its pill and may run under its unlabelled neighbours' empty label
-///   line; it keeps [endInset] clear of the dock's rounded ends.
-/// * While every label fits its equal share (wide screens), every entry is
-///   labelled, as in A.
+/// * Only the current destination is labelled; its label, drawn by the
+///   row, is centred under its pill and may run under its unlabelled
+///   neighbours' empty label line; it keeps [endInset] clear of the dock's
+///   rounded ends. The others' names stay in their tooltips and are read by
+///   screen readers.
 /// * Narrower than seven 48 dp targets (under 352 dp phones), the row
 ///   scrolls with A's edge fade.
 class _RefinedSelectedLabelRow extends StatelessWidget {
@@ -882,12 +893,11 @@ class _RefinedSelectedLabelRow extends StatelessWidget {
         final fits = width / n >= SonusDockMetrics.minTarget;
         final rowWidth = fits ? width : n * SonusDockMetrics.minTarget;
         final slot = rowWidth / n;
-        final allFit = sizes.every((size) => size.width + 8 <= slot);
         final selectedIndex = entries.indexWhere((e) => e.selected);
         final height = geometry.rowHeight(labelHeight);
 
         Positioned? label;
-        if (!allFit && selectedIndex >= 0) {
+        if (selectedIndex >= 0) {
           final entry = entries[selectedIndex];
           final labelWidth = math.min(
             sizes[selectedIndex].width,
@@ -942,9 +952,9 @@ class _RefinedSelectedLabelRow extends StatelessWidget {
                         width: slot,
                         child: _DockEntryButton(
                           entry: entries[i],
-                          showLabel: allFit,
+                          showLabel: false,
                           wrapLabel: false,
-                          labelLane: allFit ? null : labelHeight,
+                          labelLane: labelHeight,
                           fixedPill: true,
                           geometry: geometry,
                         ),
@@ -973,18 +983,27 @@ class _RefinedSelectedLabelRow extends StatelessWidget {
   }
 }
 
-/// Dock refinement candidate 1 (2026-12-09, opt-in prototype): one row of
-/// seven, every destination labelled, in a 50 dp row at normal text.
+/// The default seven-destination dock (EXPR-1.5-REFINEMENT, owner-approved
+/// direction, 2026-12-09): one row of seven, every destination labelled, in
+/// a 50 dp row at normal text.
 ///
 /// Large-text policy: labels follow the user's text size with no cap, are
 /// never shrunk and never cut short. Each entry needs its label's width
 /// (10 sp, measured in the selected weight) plus 4 dp (the end entries:
 /// plus [endClearance] each side), and at least a 48 dp target; spare
 /// width is shared so the slots are as even as they can be. When the
-/// seven needs no longer fit the row (on a 384 dp phone above about 1.2x
-/// text; on a 360 dp phone above 1.0x; always under 352 dp),
-/// the row becomes candidate 2's: only the current destination labelled,
-/// every name still in its tooltip and read by screen readers.
+/// seven needs no longer fit the row, the row is
+/// [_RefinedSelectedLabelRow]: only the current destination labelled,
+/// every name still in its tooltip and read by screen readers. In Roboto
+/// that is above about 1.2x text on a 384 dp phone and above 1.0x on a
+/// 360 dp phone; in a theme whose label face is wider (Y2K Replay's Sora)
+/// a 360 dp phone already takes the fallback at 1.0x. Under 352 dp it
+/// always does.
+///
+/// The choice, and every slot's width, comes from the row's width and the
+/// text size alone: every label is measured in the selected weight,
+/// whichever destination is current, so changing destination never
+/// switches the layout or moves an icon.
 class _CompactLabelledRow extends StatelessWidget {
   const _CompactLabelledRow({required this.entries});
 
@@ -1311,13 +1330,15 @@ class SonusDockFocusRingPainter extends CustomPainter {
 
   /// Round the pill (52 x 28 dp in the seven-destination row): [side] dp
   /// out each side (4 at most; less, or inside the pill, where the slot is
-  /// narrower than the pill), 3 dp above, and only 1 dp below, so it ends
-  /// before the label lane (2 dp under the pill).
+  /// narrower than the pill), [above] dp above (3, or the entry's padding
+  /// where that is less, so it stays inside the row), and only 1 dp below,
+  /// so it ends before the label lane.
   SonusDockFocusRingPainter.pill({
     required this.colour,
     required this.width,
     double side = 4,
-  }) : outset = EdgeInsets.fromLTRB(side, 3, side, 1),
+    double above = 3,
+  }) : outset = EdgeInsets.fromLTRB(side, above, side, 1),
        radius = SonusDockNavigationRow._pillHeight / 2 + 2;
 
   final Color colour;

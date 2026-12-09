@@ -67,15 +67,12 @@ enum SonusSevenDockLayout {
   /// C: two rows, every label shown.
   twoTier,
 
-  /// Dock refinement candidate 1 (2026-12-09, opt-in prototype): one
-  /// slimmer row with every destination labelled, while all seven labels
-  /// fit at the user's own text size; otherwise [refinedSelectedLabel].
+  /// The default (EXPR-1.5-REFINEMENT): one compact row with every
+  /// destination labelled while all seven labels fit whole at the user's
+  /// text size; otherwise the refined selected-label row (equal slots, only
+  /// the current destination labelled). The choice depends only on the
+  /// row's width and the text size.
   compactLabels,
-
-  /// Dock refinement candidate 2 (2026-12-09, opt-in prototype): A's
-  /// behaviour with steadier proportions: a slimmer row and equal slots,
-  /// so no icon moves when the destination changes.
-  refinedSelectedLabel,
 }
 
 /// One entry of the expanded dock's second row.

@@ -1,7 +1,9 @@
-// Render evidence for the 2026-12-09 header refinement (area "header"):
-// the shell's top controls over every root destination, today's treatment
-// (ShellTopTreatment.standard, "before") beside the two opt-in proposals
-// (discs, veil), at rest and scrolled.
+// Render evidence for the finalised shell refinements (EXPR-1.5-REFINEMENT,
+// owner-approved direction, 2026-12-09; area "shell"): the default dock
+// (ShellChrome.sevenCompactLabels: seven labelled destinations while they
+// fit, otherwise the refined selected-label row) and Home's floating discs
+// over every root destination, with scrolled content dissolving beneath
+// them, at rest and scrolled.
 //
 // The real AppShellPage, PlaybackHost, dock and mini-player around the
 // REAL destination pages, as in shell_closure_render_test.dart: Homecoming
@@ -12,15 +14,21 @@
 // service) and Settings (SettingsPage, with no account). No stand-ins.
 //
 // Covers: real images from --dart-define=SONUS_EVIDENCE_ART=<folder> (local
-// only, never committed); generated artwork otherwise. The theme is the
-// device's (Y2K Replay, Editorial).
+// only, never committed); generated artwork otherwise. The mini-player
+// plays a light cover (album_locket) or a near-black one
+// (album_life_support). The theme is the device's (Y2K Replay, Editorial),
+// in its real faces (deviceFaithfulTheme).
 //
-// Writes PNGs only with --dart-define=SONUS_EVIDENCE_OUT=<folder>; never a
-// golden, and it asserts only that nothing throws or overflows.
+// Writes PNGs and refine_shell_dock_metrics.jsonl only with
+// --dart-define=SONUS_EVIDENCE_OUT=<folder>; never a golden. It asserts only
+// that nothing throws or overflows, that every dock target is at least
+// 48 dp and that no dock label runs outside the dock.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
@@ -60,7 +68,6 @@ import 'package:sonus_next/features/settings/presentation/pages/settings_page.da
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
 import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
-import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.dart';
 import 'package:sonus_next/features/song_stats/application/song_stats_service.dart';
 
 import '../features/analytics/presentation/support/pulse_rails_fixtures.dart';
@@ -69,6 +76,7 @@ import '../features/homecoming/support/homecoming_cover_fixtures.dart';
 import '../features/homecoming/support/homecoming_page_fixtures.dart';
 import '../features/library/presentation/pages/library_page_test.dart'
     as library_fixtures;
+import '../support/device_faithful_theme.dart';
 import '../support/device_layout.dart';
 import '../visual_baselines/support/baseline_app.dart';
 import '../visual_baselines/support/generated_artwork.dart';
@@ -355,7 +363,7 @@ class _Playlists implements PlaylistService {
 
 Future<void> _pump(
   WidgetTester tester, {
-  required ShellTopTreatment treatment,
+  required String cover,
   Size size = s26UltraSize,
   double ratio = s26UltraRatio,
   double textScale = 1,
@@ -370,13 +378,14 @@ Future<void> _pump(
   setDevice(tester, size: size, ratio: ratio);
 
   final homeArtist =
-      _real('artist_madison_portrait') ?? art.path(BaselineArtwork.warmPortrait);
+      _real('artist_madison_portrait') ??
+      art.path(BaselineArtwork.warmPortrait);
   final homeSong = _real('album_locket') ?? art.path(BaselineArtwork.coolCover);
   final homeAlbum =
-      _real('album_so_close_to_what') ??
-      art.path(BaselineArtwork.neutralCover);
-  final nowPlayingArt =
-      _real('album_locket') ?? art.path(BaselineArtwork.warmCover);
+      _real('album_so_close_to_what') ?? art.path(BaselineArtwork.neutralCover);
+  final nowPlayingArt = cover == 'light'
+      ? _real('album_locket') ?? art.path(BaselineArtwork.warmCover)
+      : _real('album_life_support') ?? art.path(BaselineArtwork.coolCover);
 
   await tester.runAsync(() async {
     for (final path in {
@@ -463,7 +472,7 @@ Future<void> _pump(
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: withRealRoboto(SonusThemeFactory.build(spec)),
+        theme: deviceFaithfulTheme(spec),
         themeAnimationDuration: Duration.zero,
         navigatorKey: navigatorKey,
         navigatorObservers: [routes],
@@ -479,7 +488,6 @@ Future<void> _pump(
         ),
         home: AppShellPage(
           homeFullBleed: true,
-          topTreatment: treatment,
           pageBuilder: (destination) => switch (destination) {
             AppDestination.home =>
               ChangeNotifierProvider<HomecomingController?>.value(
@@ -513,6 +521,7 @@ Future<void> _pump(
 
 Future<void> _shot(WidgetTester tester, String name) async {
   expect(tester.takeException(), isNull, reason: name);
+  _checkDock(tester, name);
   if (_out.isEmpty) return;
   final element = tester.element(find.byType(MaterialApp));
   await tester.runAsync(() async {
@@ -523,6 +532,87 @@ Future<void> _shot(WidgetTester tester, String name) async {
       ..writeAsBytesSync(bytes!.buffer.asUint8List());
     image.dispose();
   });
+  _measure(tester, name);
+}
+
+/// Every dock target is at least 48 x 48 dp and no label runs outside the
+/// dock (while the navigation row is shown).
+void _checkDock(WidgetTester tester, String name) {
+  if (byKey('shell-dock-navigation').evaluate().isEmpty) return;
+  final dock = tester.getRect(byKey('shell-dock-surface'));
+  for (final d in AppDestination.values) {
+    final entry = byKey('dock-destination-${d.name}');
+    if (entry.evaluate().isEmpty) continue;
+    final r = tester.getRect(entry);
+    expect(r.width, greaterThanOrEqualTo(48 - 0.01), reason: '$name ${d.name}');
+    expect(
+      r.height,
+      greaterThanOrEqualTo(48 - 0.01),
+      reason: '$name ${d.name}',
+    );
+    final label = byKey('dock-destination-${d.name}-label');
+    if (label.evaluate().isEmpty) continue;
+    final l = tester.getRect(label);
+    if (byKey('dock-seven-scroll').evaluate().isEmpty) {
+      expect(
+        l.left,
+        greaterThanOrEqualTo(dock.left),
+        reason: '$name ${d.name}',
+      );
+      expect(l.right, lessThanOrEqualTo(dock.right), reason: '$name ${d.name}');
+    }
+    expect(l.bottom, lessThanOrEqualTo(dock.bottom), reason: '$name ${d.name}');
+  }
+}
+
+/// The dock's measurements for one shot, appended to
+/// refine_shell_dock_metrics.jsonl: the dock, mini-player and navigation
+/// row heights (dp), every entry's target, which labels show, and the top
+/// controls' opacity.
+void _measure(WidgetTester tester, String name) {
+  Map<String, double> rect(Rect r) => {
+    'l': r.left,
+    't': r.top,
+    'w': r.width,
+    'h': r.height,
+  };
+  final view = tester.view;
+  final dock = tester.getRect(byKey('shell-dock-surface'));
+  final nav = byKey('shell-dock-navigation');
+  final bar = byKey('playback-host-bar');
+  final entries = <String, Map<String, double>>{};
+  final labels = <String, Map<String, double>>{};
+  for (final d in AppDestination.values) {
+    final f = byKey('dock-destination-${d.name}');
+    if (f.evaluate().isNotEmpty) entries[d.name] = rect(tester.getRect(f));
+    final l = byKey('dock-destination-${d.name}-label');
+    if (l.evaluate().isNotEmpty) labels[d.name] = rect(tester.getRect(l));
+  }
+  final search = find.ancestor(
+    of: byKey('shell-search-button'),
+    matching: find.byType(Opacity),
+  );
+  final record = {
+    'name': name,
+    'screen': {
+      'w': view.physicalSize.width / view.devicePixelRatio,
+      'h': view.physicalSize.height / view.devicePixelRatio,
+      'ratio': view.devicePixelRatio,
+    },
+    'dock': rect(dock),
+    'mini_h': bar.evaluate().isEmpty ? null : tester.getRect(bar).height,
+    'nav_h': nav.evaluate().isEmpty ? null : tester.getRect(nav.first).height,
+    'scrolls': byKey('dock-seven-scroll').evaluate().isNotEmpty,
+    'labels_shown': labels.keys.toList(),
+    'controls_opacity': search.evaluate().isEmpty
+        ? 1.0
+        : tester.widget<Opacity>(search.first).opacity,
+    'entries': entries,
+    'labels': labels,
+  };
+  File('$_out/refine_shell_dock_metrics.jsonl')
+    ..createSync(recursive: true)
+    ..writeAsStringSync('${jsonEncode(record)}\n', mode: FileMode.append);
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -550,9 +640,10 @@ Type _pageType(AppDestination destination) => switch (destination) {
   AppDestination.settings => SettingsPage,
 };
 
-/// A slow drag of [distance] up the page's main (vertical) scroll view.
-/// The Library roster has no vertical scroll (it pages sideways), so it is
-/// shown at rest only.
+/// A slow drag of [distance] up the page's main (vertical) scroll view,
+/// from its centre (on Home, the cover: at large text sizes the cover's own
+/// text scrolls). The Library roster has no vertical scroll (it pages
+/// sideways), so it is shown at rest only.
 Future<bool> _scroll(
   WidgetTester tester,
   AppDestination destination,
@@ -576,6 +667,28 @@ Future<bool> _scroll(
   return true;
 }
 
+/// Shift+Tab round the page into the dock until [target]'s tab has focus.
+Future<void> _focus(WidgetTester tester, AppDestination target) async {
+  final tab = byKey('dock-destination-${target.name}');
+  var focused = false;
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.pump();
+  for (var i = 0; i < 80 && !focused; i++) {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    final context = FocusManager.instance.primaryFocus?.context;
+    final element = tab.evaluate().single;
+    context?.visitAncestorElements((e) {
+      if (e == element) focused = true;
+      return !focused;
+    });
+  }
+  expect(focused, isTrue, reason: 'Shift+Tab reaches the ${target.name} tab');
+  await _settle(tester);
+}
+
 /// How far each destination is scrolled for its "scrolled" shot: enough
 /// that a row is caught part-way under the controls.
 const Map<AppDestination, double> _scrolls = {
@@ -586,6 +699,9 @@ const Map<AppDestination, double> _scrolls = {
   AppDestination.playlists: 150,
   AppDestination.settings: 150,
 };
+
+/// Home's partial scroll: the masthead part-way under the controls.
+const double _homePartial = 30;
 
 /// The dock's order.
 const List<AppDestination> _order = [
@@ -598,52 +714,94 @@ const List<AppDestination> _order = [
   AppDestination.settings,
 ];
 
-const Map<String, ShellTopTreatment> _treatments = {
-  'before': ShellTopTreatment.standard,
-  'discs': ShellTopTreatment.discs,
-  'veil': ShellTopTreatment.veil,
-};
-
-/// (name, size, ratio, text scale, High contrast, low effects).
-const List<(String, Size, double, double, bool, bool)> _scenes = [
-  ('s26_t10', s26UltraSize, s26UltraRatio, 1.0, false, false),
-  ('s26_t13', s26UltraSize, s26UltraRatio, 1.3, false, false),
-  ('s26_t20', s26UltraSize, s26UltraRatio, 2.0, false, false),
-  ('w360_t10', Size(360, 780), 3.0, 1.0, false, false),
-  ('w360_t13', Size(360, 780), 3.0, 1.3, false, false),
-  ('w360_t20', Size(360, 780), 3.0, 2.0, false, false),
-  ('s26_hc', s26UltraSize, s26UltraRatio, 1.0, true, false),
-  ('w360_hc_t20', Size(360, 780), 3.0, 2.0, true, false),
-  ('s26_le', s26UltraSize, s26UltraRatio, 1.0, false, true),
+/// (name, size, ratio, text scale, High contrast, low effects, cover).
+const List<(String, Size, double, double, bool, bool, String)> _scenes = [
+  ('s26_t10', s26UltraSize, s26UltraRatio, 1.0, false, false, 'light'),
+  ('s26_t13', s26UltraSize, s26UltraRatio, 1.3, false, false, 'light'),
+  ('s26_t20', s26UltraSize, s26UltraRatio, 2.0, false, false, 'light'),
+  ('w360_t10', Size(360, 780), 3.0, 1.0, false, false, 'light'),
+  ('w360_t13', Size(360, 780), 3.0, 1.3, false, false, 'light'),
+  ('w360_t20', Size(360, 780), 3.0, 2.0, false, false, 'light'),
+  ('w320_t10', Size(320, 700), 3.0, 1.0, false, false, 'light'),
+  ('w320_t13', Size(320, 700), 3.0, 1.3, false, false, 'light'),
+  ('w320_t20', Size(320, 700), 3.0, 2.0, false, false, 'light'),
+  ('s26_t10_dark', s26UltraSize, s26UltraRatio, 1.0, false, false, 'dark'),
+  ('w360_t10_dark', Size(360, 780), 3.0, 1.0, false, false, 'dark'),
+  ('s26_hc', s26UltraSize, s26UltraRatio, 1.0, true, false, 'dark'),
+  ('w360_hc_t20', Size(360, 780), 3.0, 2.0, true, false, 'dark'),
+  ('s26_le', s26UltraSize, s26UltraRatio, 1.0, false, true, 'light'),
 ];
 
 void main() {
-  for (final MapEntry(key: name, value: treatment) in _treatments.entries) {
-    for (final (scene, size, ratio, scale, highContrast, lowEffects)
-        in _scenes) {
-      testWidgets('header $name $scene', (tester) async {
-        await _pump(
-          tester,
-          treatment: treatment,
-          size: size,
-          ratio: ratio,
-          textScale: scale,
-          highContrast: highContrast,
-          lowEffects: lowEffects,
-        );
-        for (final (i, destination) in _order.indexed) {
-          if (destination != AppDestination.home) {
-            await _go(tester, destination);
-          }
-          final base = '${scene}__${i + 1}_${destination.name}__$name';
-          await _shot(tester, '${base}_rest');
-          final distance = _scrolls[destination];
-          if (distance != null && await _scroll(tester, destination, distance)) {
-            await _shot(tester, '${base}_scrolled');
-            await _scroll(tester, destination, -distance - 400);
-          }
+  for (final (scene, size, ratio, scale, highContrast, lowEffects, cover)
+      in _scenes) {
+    testWidgets('shell $scene', (tester) async {
+      await _pump(
+        tester,
+        cover: cover,
+        size: size,
+        ratio: ratio,
+        textScale: scale,
+        highContrast: highContrast,
+        lowEffects: lowEffects,
+      );
+      for (final (i, destination) in _order.indexed) {
+        if (destination != AppDestination.home) {
+          await _go(tester, destination);
         }
-      });
-    }
+        final base = '${scene}__${i + 1}_${destination.name}';
+        await _shot(tester, '${base}_rest');
+        if (destination == AppDestination.home &&
+            await _scroll(tester, destination, _homePartial)) {
+          await _shot(tester, '${base}_scrolled_partial');
+          await _scroll(tester, destination, -_homePartial - 400);
+        }
+        final distance = _scrolls[destination];
+        if (distance != null && await _scroll(tester, destination, distance)) {
+          await _shot(tester, '${base}_scrolled');
+          await _scroll(tester, destination, -distance - 400);
+        }
+      }
+    });
+  }
+
+  // Keyboard focus on a dock tab: Library's tab focused with Sonus 100
+  // selected, and the selected tab itself.
+  for (final (scene, size, ratio, scale, highContrast, target) in const [
+    (
+      's26_t10',
+      s26UltraSize,
+      s26UltraRatio,
+      1.0,
+      false,
+      AppDestination.library,
+    ),
+    ('s26_t10', s26UltraSize, s26UltraRatio, 1.0, false, AppDestination.hot100),
+    ('s26_hc', s26UltraSize, s26UltraRatio, 1.0, true, AppDestination.library),
+    (
+      's26_t20',
+      s26UltraSize,
+      s26UltraRatio,
+      2.0,
+      false,
+      AppDestination.library,
+    ),
+    ('w360_t10', Size(360, 780), 3.0, 1.0, false, AppDestination.library),
+    ('w360_t13', Size(360, 780), 3.0, 1.3, false, AppDestination.library),
+    ('w320_t10', Size(320, 700), 3.0, 1.0, false, AppDestination.library),
+  ]) {
+    testWidgets('shell focus $scene ${target.name}', (tester) async {
+      await _pump(
+        tester,
+        cover: 'light',
+        size: size,
+        ratio: ratio,
+        textScale: scale,
+        highContrast: highContrast,
+      );
+      await _go(tester, AppDestination.hot100);
+      await _focus(tester, target);
+      await _shot(tester, 'focus_${scene}__2_hot100__focus_${target.name}');
+    });
   }
 }

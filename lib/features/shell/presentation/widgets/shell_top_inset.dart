@@ -27,11 +27,12 @@ enum ShellChrome {
   overlayTray,
 
   /// Seven-destination candidate A (EXPR-1.5-ACCEPTANCE-CLOSURE navigation
-  /// amendment, no More), the shell's default since the owner chose it: C's overlay at the top; the dock's one row holds
+  /// amendment, no More): C's overlay at the top; the dock's one row holds
   /// all seven destinations, icon first. Every label shows when every
   /// label fits; otherwise only the current destination's, which may run
   /// under its unlabelled neighbours. Where seven 48 dp targets cannot fit
-  /// (narrower than 360 dp) the row scrolls.
+  /// (narrower than 360 dp) the row scrolls. The default until
+  /// EXPR-1.5-REFINEMENT; kept for the comparison renders.
   sevenSelectedLabel,
 
   /// Seven-destination candidate B: C's overlay; one row of seven, every
@@ -44,17 +45,14 @@ enum ShellChrome {
   /// destinations.
   sevenTwoTier,
 
-  /// Dock refinement candidate 1 (2026-12-09, opt-in prototype; the
-  /// default stays [sevenSelectedLabel]): A's overlay and seven
-  /// destinations in one slimmer row, every one labelled while all seven
-  /// labels fit at the user's text size; when they do not, the row is
-  /// [sevenRefinedSelectedLabel]'s.
-  sevenCompactLabels,
-
-  /// Dock refinement candidate 2 (2026-12-09, opt-in prototype): A with
-  /// steadier proportions: a slimmer row, equal slots (icons stay put when
-  /// the destination changes), only the current destination labelled.
-  sevenRefinedSelectedLabel;
+  /// The shell's default (EXPR-1.5-REFINEMENT, owner-approved direction,
+  /// 2026-12-09): C's overlay at the top and the seven destinations in one
+  /// compact row, every one labelled while all seven labels fit whole at
+  /// the user's text size on the screen's width; when they do not, the
+  /// refined selected-label row (equal slots, only the current
+  /// destination labelled). Which of the two depends only on the width and
+  /// the text size, never on the destination.
+  sevenCompactLabels;
 
   /// Whether the top is C's transparent overlay.
   bool get hasOverlay =>
@@ -65,59 +63,10 @@ enum ShellChrome {
       this == sevenSelectedLabel ||
       this == sevenScroll ||
       this == sevenTwoTier ||
-      this == sevenCompactLabels ||
-      this == sevenRefinedSelectedLabel;
+      this == sevenCompactLabels;
 
   /// Whether More unfolds a second dock row instead of opening a sheet.
   bool get hasTray => this == expandedDock || this == overlayTray;
-}
-
-/// How the shell's top controls (the waveform mark, Search and Imports)
-/// meet the pages under the overlay [ShellChrome]s (2026-12-09 header
-/// refinement prototype; render evidence in
-/// `test/visual_evidence/refine_header_render_test.dart`).
-///
-/// Only [standard] is shipped. The others are opt-in proposals: each keeps
-/// every page exactly where it sits today (no title moves), draws no strip
-/// across the top, and lets the destinations that painted their own opaque
-/// colour (Settings) show the theme's backdrop like the rest
-/// ([ShellIntegratedTop]).
-enum ShellTopTreatment {
-  /// Today: the controls float with no scrim except over Home's artwork;
-  /// a scrolled page's top edge is covered by the page colour, fading out
-  /// over 24 dp.
-  standard,
-
-  /// Home's discs on every destination: the same 48 dp disc behind the
-  /// mark, Search and Imports everywhere, quieter over a plain page and
-  /// as dark as Home's once content has scrolled up to them. Scrolled
-  /// content dissolves into the page's own background (an alpha fade, so
-  /// nothing is painted over it) instead of being covered by a colour.
-  discs,
-
-  /// A transparent bar that gains a soft veil on scroll: the controls stay
-  /// bare at rest (Home keeps its discs); once a page is scrolled, a
-  /// frosted, page-toned veil fades in behind the status bar and the
-  /// controls and feathers out into the page, where content dissolves.
-  veil;
-
-  /// Whether the treatment is one of the integrated proposals.
-  bool get integrated => this != standard;
-}
-
-/// Present above every destination page when the shell uses an integrated
-/// [ShellTopTreatment]: a page that paints its own opaque page colour
-/// (Settings) leaves it out so the theme's backdrop runs unbroken from the
-/// status bar down, as it does behind every other destination. Absent (and
-/// [of] false) everywhere else, so nothing changes by default.
-class ShellIntegratedTop extends InheritedWidget {
-  const ShellIntegratedTop({super.key, required super.child});
-
-  static bool of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ShellIntegratedTop>() != null;
-
-  @override
-  bool updateShouldNotify(ShellIntegratedTop oldWidget) => false;
 }
 
 /// The space at the top of a full-bleed shell page that the status bar and
