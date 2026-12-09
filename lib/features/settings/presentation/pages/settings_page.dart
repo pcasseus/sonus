@@ -10,6 +10,7 @@ import '../../../homecoming/presentation/pages/home_settings_page.dart';
 import '../../../player/application/controllers/playback_preferences_controller.dart';
 import '../../../recovery/application/controllers/backup_restore_controller.dart';
 import '../../../recovery/presentation/pages/backup_restore_page.dart';
+import '../../../shell/presentation/widgets/shell_top_inset.dart';
 import '../../../sync/application/controllers/sync_controller.dart';
 import '../../application/controllers/appearance_controller.dart';
 import '../../application/controllers/metadata_intelligence_settings_controller.dart';
@@ -35,7 +36,11 @@ class SettingsPage extends StatelessWidget {
     final gutter = tokens.metrics.pageGutter;
 
     return ColoredBox(
-      color: tokens.colors.background,
+      // Under an integrated shell top (an opt-in header proposal) the
+      // theme's backdrop shows through, as behind every other destination.
+      color: ShellIntegratedTop.of(context)
+          ? const Color(0x00000000)
+          : tokens.colors.background,
       child: ListView(
         key: const ValueKey<String>('settings-landing'),
         padding: EdgeInsets.fromLTRB(

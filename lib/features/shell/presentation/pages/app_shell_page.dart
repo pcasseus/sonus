@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -43,7 +44,15 @@ class AppShellPage extends StatefulWidget {
     this.pageBuilder,
     this.chrome = ShellChrome.sevenSelectedLabel,
     this.homeFullBleed,
+    this.topTreatment = ShellTopTreatment.standard,
   });
+
+  /// How the top controls meet the pages under an overlay [chrome]
+  /// (2026-12-09 header refinement prototype). [ShellTopTreatment.standard]
+  /// is today's shell; the others are opt-in proposals and change nothing
+  /// unless chosen. Ignored by [ShellChrome.header] and the chromes with no
+  /// overlay.
+  final ShellTopTreatment topTreatment;
 
   /// Whether Home draws to the top edge. By default only the Living
   /// Magazine does (it keeps its text below [ShellTopInset]); Legacy Home
@@ -618,6 +627,23 @@ class _AppShellPageState extends State<AppShellPage> {
         ],
       );
     }
+    if (_integrated) {
+      // Integrated proposals: the page sits exactly where it sits today;
+      // once its content scrolls, it dissolves into whatever is behind the
+      // page (the theme's backdrop) instead of being covered by a colour.
+      return Padding(
+        padding: EdgeInsets.only(top: inset),
+        child: MediaQuery.removePadding(
+          context: context,
+          removeTop: true,
+          child: _TopDissolve(
+            key: ValueKey<String>('shell-top-dissolve-${destination.name}'),
+            scrolled: scrolled,
+            child: tracked,
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: EdgeInsets.only(top: inset),
       child: MediaQuery.removePadding(
@@ -668,6 +694,29 @@ class _AppShellPageState extends State<AppShellPage> {
     return false;
   }
 
+  /// Whether an integrated top treatment (a proposal) is in use.
+  bool get _integrated =>
+      widget.chrome.hasOverlay && widget.topTreatment.integrated;
+
+  /// How much of each destination is on screen, by page position.
+  double _shareOf(int index) =>
+      (1 - (_pagePosition - index).abs()).clamp(0.0, 1.0);
+
+  /// How far the page on screen has scrolled content up to the top
+  /// controls (0 at rest), blended across a swipe between destinations.
+  /// Home's own content is excluded: Home is the reference and keeps its
+  /// own top.
+  double _visibleScrolledUnder() {
+    var amount = 0.0;
+    for (final (index, destination) in _pages.indexed) {
+      if (destination == AppDestination.home) continue;
+      final share = _shareOf(index);
+      if (share == 0) continue;
+      amount += share * _scrolledUnderOf(destination).value;
+    }
+    return amount.clamp(0.0, 1.0);
+  }
+
   bool _homeFullBleed(BuildContext context) =>
       widget.homeFullBleed ??
       (widget.pageBuilder == null &&
@@ -678,16 +727,17 @@ class _AppShellPageState extends State<AppShellPage> {
   Widget build(BuildContext context) {
     final chrome = widget.chrome;
     final inset = _topInset(context);
+    final pages = PageView(
+      controller: _pageController,
+      onPageChanged: _handlePageChanged,
+      children: [
+        for (final destination in _pages)
+          _placed(destination, _buildDestinationPage(destination), inset),
+      ],
+    );
     final body = NotificationListener<ScrollNotification>(
       onNotification: _handleScroll,
-      child: PageView(
-        controller: _pageController,
-        onPageChanged: _handlePageChanged,
-        children: [
-          for (final destination in _pages)
-            _placed(destination, _buildDestinationPage(destination), inset),
-        ],
-      ),
+      child: _integrated ? ShellIntegratedTop(child: pages) : pages,
     );
     final hostDock = _dock;
     return MultiProvider(
@@ -726,6 +776,26 @@ class _AppShellPageState extends State<AppShellPage> {
                       // Each page protects its own top edge as it scrolls
                       // ([_placed]).
                       Positioned.fill(child: body!),
+                      if (chrome.hasOverlay &&
+                          widget.topTreatment == ShellTopTreatment.veil)
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: inset + _TopVeil.feather,
+                          child: ListenableBuilder(
+                            listenable: Listenable.merge([
+                              _pageController,
+                              for (final destination in _pages)
+                                _scrolledUnderOf(destination),
+                            ]),
+                            builder: (context, _) => _TopVeil(
+                              key: const ValueKey<String>('shell-top-veil'),
+                              amount: _visibleScrolledUnder(),
+                              solid: inset,
+                            ),
+                          ),
+                        ),
                       if (chrome.hasOverlay)
                         Positioned(
                           top: 0,
@@ -733,9 +803,21 @@ class _AppShellPageState extends State<AppShellPage> {
                           right: 0,
                           height: inset,
                           child: ListenableBuilder(
-                            listenable: _pageController,
+                            listenable: _integrated
+                                ? Listenable.merge([
+                                    _pageController,
+                                    for (final destination in _pages)
+                                      _scrolledUnderOf(destination),
+                                  ])
+                                : _pageController,
                             builder: (context, _) => _TopOverlay(
                               fraction: fraction,
+                              treatment: _integrated
+                                  ? widget.topTreatment
+                                  : ShellTopTreatment.standard,
+                              scrolledUnder: _integrated
+                                  ? _visibleScrolledUnder()
+                                  : 0,
                               // Scrims only over Home's artwork.
                               overArtwork:
                                   (1 -
@@ -1043,10 +1125,22 @@ class _TopOverlay extends StatelessWidget {
     required this.overArtwork,
     required this.onSearch,
     required this.onImports,
+    this.treatment = ShellTopTreatment.standard,
+    this.scrolledUnder = 0,
   });
 
   /// The discs' opacity over Home's artwork.
   static const double artworkScrimOpacity = 0.8;
+
+  /// [ShellTopTreatment.discs]: the discs' opacity over a plain page at
+  /// rest. Enough to read as Home's disc; scrolling content up to the
+  /// controls takes it to [artworkScrimOpacity].
+  static const double restingDiscOpacity = 0.45;
+
+  final ShellTopTreatment treatment;
+
+  /// How far the page on screen has scrolled content up to the controls.
+  final double scrolledUnder;
 
   final double fraction;
 
@@ -1066,10 +1160,19 @@ class _TopOverlay extends StatelessWidget {
     // and Imports. Over artwork it is dark enough that the S's coloured
     // strokes keep 3:1 even on a white cover top (the white icons then
     // keep more than 9:1); over a plain page there is none.
+    final double plainPage = switch (treatment) {
+      // Today, and the veil: no disc over a plain page.
+      ShellTopTreatment.standard || ShellTopTreatment.veil => 0,
+      ShellTopTreatment.discs =>
+        restingDiscOpacity +
+            (artworkScrimOpacity - restingDiscOpacity) * scrolledUnder,
+    };
     final scrim = opaque
         ? colors.raisedSurface
         : colors.background.withValues(
-            alpha: _TopOverlay.artworkScrimOpacity * overArtwork,
+            alpha:
+                _TopOverlay.artworkScrimOpacity * overArtwork +
+                plainPage * (1 - overArtwork),
           );
     Widget control(Widget child) => DecoratedBox(
       decoration: BoxDecoration(
@@ -1171,6 +1274,115 @@ class _TopEdge extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Integrated top treatments (proposal): a scrolled page's content
+/// dissolves over its top [fade] dp, an alpha fade, so whatever is behind
+/// the page (the theme's backdrop, Home's colour) shows through unchanged:
+/// no colour is painted over the content and there is no edge. At rest the
+/// mask is fully opaque, so the page renders as it does today. The mask
+/// stays in the tree at rest so the page below it is never rebuilt.
+class _TopDissolve extends StatelessWidget {
+  const _TopDissolve({super.key, required this.scrolled, required this.child});
+
+  /// How far the dissolve runs into the page.
+  static const double fade = 48;
+
+  final ValueNotifier<double> scrolled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<double>(
+      valueListenable: scrolled,
+      child: child,
+      builder: (context, amount, child) => ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) {
+          final end = bounds.height <= 0
+              ? 1.0
+              : (fade / bounds.height).clamp(0.0, 1.0);
+          Color keep(double alpha) =>
+              const Color(0xFFFFFFFF).withValues(alpha: 1 - amount * alpha);
+          return LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            // Nearly clear over the first third, so a row cut at the edge
+            // is gone rather than half legible.
+            colors: [keep(1), keep(0.92), keep(0.5), keep(0)],
+            stops: [0, end * 0.35, end * 0.7, end],
+          ).createShader(bounds);
+        },
+        child: child,
+      ),
+    );
+  }
+}
+
+/// [ShellTopTreatment.veil] (proposal): behind the status bar and the top
+/// controls, a page-toned veil that appears only as a page scrolls
+/// ([amount]): frosted (a blur of what is behind it) over [solid] dp, then
+/// feathering to clear over [feather] dp into the page, with no line and
+/// no shadow. Without blur under High contrast and low effects (High
+/// contrast is opaque, so the controls never sit on moving content).
+class _TopVeil extends StatelessWidget {
+  const _TopVeil({super.key, required this.amount, required this.solid});
+
+  /// How far below the controls the veil feathers out.
+  static const double feather = 28;
+
+  /// The veil's tint over the frosted area.
+  static const double tint = 0.62;
+
+  final double amount;
+  final double solid;
+
+  @override
+  Widget build(BuildContext context) {
+    if (amount <= 0) return const SizedBox.shrink();
+    final tokens = SonusTheme.of(context);
+    final highContrast = tokens.decoration.highContrast;
+    final blur = !highContrast && !tokens.decoration.lowEffects;
+    final background = SonusTheme.pageBackgroundOf(context);
+    final strength = highContrast ? 1.0 : tint;
+    Color at(double alpha) =>
+        background.withValues(alpha: strength * alpha * amount);
+    final edge = solid / (solid + feather);
+    final tone = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [at(1), at(1), at(0.45), at(0)],
+          stops: [0, edge, edge + (1 - edge) * 0.4, 1],
+        ),
+      ),
+    );
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (blur)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: solid,
+              child: ClipRect(
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(
+                    sigmaX: 14 * amount,
+                    sigmaY: 14 * amount,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          tone,
+        ],
       ),
     );
   }
