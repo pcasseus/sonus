@@ -99,6 +99,9 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
   late final AnimationController _sweep;
   late final AnimationController _ghost;
   late final AnimationController _bloom;
+
+  /// The selected day's glow and marker easing in (once per selection).
+  late final AnimationController _select;
   final FocusNode _focus = FocusNode(debugLabel: 'Sonus Pulse');
 
   late PulseRingLayout _layout;
@@ -118,6 +121,7 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
       vsync: this,
       value: widget.item != null ? 1 : 0,
     );
+    _select = AnimationController(vsync: this, value: 1);
     _layout = _buildLayout();
   }
 
@@ -183,6 +187,7 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
     _sweep.dispose();
     _ghost.dispose();
     _bloom.dispose();
+    _select.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -222,6 +227,13 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
   void _setSelected(int? index, {bool notify = true}) {
     if (_selected == index) return;
     setState(() => _selected = index);
+    if (index != null) {
+      // Reduced motion: a zero duration, so the feedback is simply there.
+      final motion = SonusTheme.of(context).motion;
+      _select
+        ..duration = motion.medium
+        ..forward(from: motion.reduced ? 1 : 0);
+    }
     if (notify) widget.onSelectedDayChanged?.call(index);
   }
 
@@ -330,6 +342,11 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
           onIncrease: increased == null ? null : () => _move(1),
           onDecrease: decreased == null ? null : () => _move(-1),
           customSemanticsActions: {
+            // Year view: the selected day's month opens from the screen
+            // reader too, as "Open {month}" does on screen.
+            if (isYear && selected != null && widget.onOpenMonth != null)
+              CustomSemanticsAction(label: _openMonthLabel(selected)): () =>
+                  _openMonthOf(selected),
             if (widget.onShowList != null)
               const CustomSemanticsAction(label: 'Show as list'):
                   widget.onShowList!,
@@ -373,6 +390,7 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
                               _sweep,
                               _ghost,
                               _bloom,
+                              _select,
                             ]),
                             builder: (context, _) => CustomPaint(
                               size: size,
@@ -387,6 +405,12 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
                                 itemColor: palette.itemColorFor(widget.measure),
                                 selected: selected,
                                 haloColor: palette.haloFor(widget.measure),
+                                selectionProgress: Curves.easeOut.transform(
+                                  _select.value,
+                                ),
+                                selectionGlowColor: palette.haloFor(
+                                  widget.measure,
+                                ),
                               ),
                             ),
                           ),
@@ -394,28 +418,37 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
                             width: geometry.innerRadius * 1.6,
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    value,
-                                    key: const ValueKey('pulse-centre-value'),
-                                    style: theme.text.featuredStat.copyWith(
-                                      fontSize: 34,
-                                      color: palette.text,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
+                              // A measure change cross-fades the total
+                              // instead of jumping (instant under reduced
+                              // motion).
+                              child: AnimatedSwitcher(
+                                duration: theme.motion.medium,
+                                switchInCurve: theme.motion.curve,
+                                switchOutCurve: theme.motion.curve,
+                                child: Column(
+                                  key: ValueKey('pulse-centre-$value-$unit'),
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      value,
+                                      key: const ValueKey('pulse-centre-value'),
+                                      style: theme.text.featuredStat.copyWith(
+                                        fontSize: 34,
+                                        color: palette.text,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    unit,
-                                    style: TextStyle(
-                                      color: _ramp.at(0.85),
-                                      fontWeight: FontWeight.w600,
+                                    Text(
+                                      unit,
+                                      style: TextStyle(
+                                        color: _ramp.at(0.85),
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -449,10 +482,7 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
                 TextButton(
                   key: const ValueKey('pulse-open-month'),
                   onPressed: () => _openMonthOf(selected),
-                  child: Text(
-                    'Open '
-                    '${PulseFormat.months[widget.data.days[selected].localDate.month - 1]}',
-                  ),
+                  child: Text(_openMonthLabel(selected)),
                 ),
             ],
           ),
@@ -460,6 +490,9 @@ class PulseHeroState extends State<PulseHero> with TickerProviderStateMixin {
       ],
     );
   }
+
+  String _openMonthLabel(int index) =>
+      'Open ${PulseFormat.months[widget.data.days[index].localDate.month - 1]}';
 
   String? _neighbourReadout(int delta) {
     final count = widget.data.days.length;

@@ -56,3 +56,30 @@ Counts (no schema change)
   The artist card no longer shows the library line ("24 songs · 3
   releases") the old row used as its subtitle. Wording "N songs · M
   releases" awaits the owner's approval like other new UI wording.
+
+## 2. Sonus Pulse polish (item 19)
+
+The ring (`PulseHero`, `PulseRingLayout`, `PulseRingPainter`) and its
+statistics are unchanged; only presentation was added.
+
+- Selected spoke: its glow now takes the measure's colour (or the open
+  item's artwork accent) instead of white, slightly wider and softer, and
+  eases in once per selection (`motion.medium`). Drawn only where
+  `PulsePalette.allowGlow` (Standard or Expressive decoration, never Low
+  effects, High contrast or Decoration Off).
+- Selection marker: a small dot just beyond the selected spoke's tip
+  (month view); in the year view an arc over the selected day's month just
+  outside the ring, with the dot on it, so it is clear which month "Open
+  {month}" opens. Plain strokes, so they show in every mode, full strength
+  in high contrast.
+- Measure switch: the centre total cross-fades (`AnimatedSwitcher`,
+  `motion.medium`); the spokes already sweep from what is on screen to the
+  new values.
+- Accessible drill-down: in the year view, with a day selected, the hero
+  offers the custom semantics action "Open {month}" (the on-screen button
+  sits under `ExcludeSemantics`, so screen readers could not reach it
+  before). The existing summary, readout value, adjust actions and "Show
+  as list" are unchanged.
+- No looping or flashing animation: every animation runs once and stops.
+  Under Reduce motion every duration is zero, so the selection, the glow
+  where allowed and the new total are simply there.

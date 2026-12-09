@@ -43,6 +43,8 @@ class PulseRingPainter extends CustomPainter {
     required this.itemColor,
     required this.selected,
     required this.haloColor,
+    this.selectionProgress = 1,
+    this.selectionGlowColor,
   });
 
   final PulsePeriod period;
@@ -55,6 +57,19 @@ class PulseRingPainter extends CustomPainter {
   final Color itemColor;
   final int? selected;
   final Color haloColor;
+
+  /// How far the selected day's feedback has arrived (0 to 1): its glow and
+  /// marker ease in once per selection, never in a loop. Always 1 under
+  /// reduced motion.
+  final double selectionProgress;
+
+  /// The selected spoke's glow (the measure's colour, or the open item's
+  /// artwork accent); drawn only where [PulsePalette.allowGlow] (never
+  /// under Low effects, High contrast or Decoration Off).
+  final Color? selectionGlowColor;
+
+  /// The selection marker sits just outside the ring, inside its margin.
+  static const double markerGap = 3;
 
   /// Others dim to 55% around a selected day, and to 62% around an open
   /// item (spec §3.1–3.2).
@@ -172,15 +187,18 @@ class PulseRingPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round;
 
       if (isSelected) {
-        if (palette.allowGlow) {
+        if (palette.allowGlow && selectionProgress > 0) {
+          // A soft halo in the measure's colour around the bright spoke.
           canvas.drawLine(
             start,
             end,
             Paint()
-              ..strokeWidth = g.spokeWidth * 2.6
+              ..strokeWidth = math.max(g.spokeWidth * 3, 4)
               ..strokeCap = StrokeCap.round
-              ..color = palette.text.withValues(alpha: 0.28)
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+              ..color = (selectionGlowColor ?? palette.text).withValues(
+                alpha: 0.5 * selectionProgress,
+              )
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
           );
         }
         paint.color = palette.text;
@@ -237,6 +255,68 @@ class PulseRingPainter extends CustomPainter {
         );
       }
     }
+
+    _paintSelection(canvas, g);
+  }
+
+  /// Where the selected day's marker dot sits for a ring of [size], or
+  /// null without a selection: just beyond the spoke's tip in the month
+  /// view, on the month arc just outside the ring in the year view.
+  Offset? markerCentre(Size size) {
+    final index = selected;
+    final g = PulseRingGeometry.of(period, size);
+    if (index == null || index < 0 || index >= g.angles.length) return null;
+    return g.point(g.angles[index], _markerRadius(g, index));
+  }
+
+  double _markerRadius(PulseRingGeometry g, int index) {
+    final outside = g.outerRadius + markerGap;
+    if (period.kind == PulsePeriodKind.year || index >= spokes.length) {
+      return outside;
+    }
+    final tip = g.innerRadius + spokes[index].fraction * g.maxLength;
+    return math.min(outside, tip + math.max(g.spokeWidth, 2) + markerGap);
+  }
+
+  /// The selected day's marker: a dot just beyond its spoke, and in the
+  /// year view an arc over its month (the month "Open" opens). Plain
+  /// strokes, so they show in every mode, high contrast included.
+  void _paintSelection(Canvas canvas, PulseRingGeometry g) {
+    final index = selected;
+    if (index == null || index < 0 || index >= g.angles.length) return;
+    final t = selectionProgress.clamp(0.0, 1.0);
+    final r = g.outerRadius + markerGap;
+    final strong = palette.highContrast ? 1.0 : 0.9;
+    if (period.kind == PulsePeriodKind.year) {
+      final days = period.days;
+      final month = days[index].month;
+      final first = days.indexWhere((d) => d.month == month);
+      final last = days.lastIndexWhere((d) => d.month == month);
+      final half = g.angles.length > 1
+          ? (g.angles[1] - g.angles[0]).abs() / 2
+          : 0.0;
+      final from = g.angles[first] - half;
+      final sweep = g.angles[last] + half - from;
+      canvas.drawArc(
+        Rect.fromCircle(center: g.center, radius: r),
+        // Canvas angles start at 3 o'clock; the ring's at 12.
+        from - math.pi / 2,
+        sweep,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = palette.highContrast ? 2.5 : 2
+          ..strokeCap = StrokeCap.round
+          ..color = palette.text.withValues(
+            alpha: (palette.highContrast ? 1.0 : 0.5) * t,
+          ),
+      );
+    }
+    canvas.drawCircle(
+      g.point(g.angles[index], _markerRadius(g, index)),
+      2.4 * (0.6 + 0.4 * t),
+      Paint()..color = palette.text.withValues(alpha: strong * t),
+    );
   }
 
   void _dashed(Canvas canvas, Offset a, Offset b, Paint paint) {
@@ -261,5 +341,7 @@ class PulseRingPainter extends CustomPainter {
       old.ramp != ramp ||
       old.period != period ||
       old.averageFraction != averageFraction ||
-      old.haloColor != haloColor;
+      old.haloColor != haloColor ||
+      old.selectionProgress != selectionProgress ||
+      old.selectionGlowColor != selectionGlowColor;
 }
