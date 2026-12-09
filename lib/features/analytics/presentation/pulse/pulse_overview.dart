@@ -10,6 +10,7 @@ import '../../application/models/pulse/pulse_period_data.dart';
 import '../../data/pulse_preferences_store.dart';
 import 'pulse_colors.dart';
 import 'pulse_format.dart';
+import 'pulse_ranking_rails.dart' show PulseInsightsLayout;
 
 /// The six overview tiles (spec §4). Minutes, Streams and All plays carry
 /// their metric colour; the other three stay neutral.
@@ -20,7 +21,11 @@ class PulseOverviewGrid extends StatelessWidget {
     required this.deltas,
     required this.palette,
     this.onInfo,
+    this.layout = PulseInsightsLayout.cards,
   });
+
+  /// Today's six tiles, or the editorial figures without boxes.
+  final PulseInsightsLayout layout;
 
   final PulseOverview overview;
   final PulseOverviewDeltas deltas;
@@ -125,7 +130,12 @@ class PulseOverviewGrid extends StatelessWidget {
                         if (j > 0) const SizedBox(width: 10),
                         Expanded(
                           child: j < chunk.length
-                              ? _PulseStatTile(spec: chunk[j], palette: palette)
+                              ? _PulseStatTile(
+                                  spec: chunk[j],
+                                  palette: palette,
+                                  plain:
+                                      layout == PulseInsightsLayout.editorial,
+                                )
                               : const SizedBox.shrink(),
                         ),
                       ],
@@ -138,7 +148,10 @@ class PulseOverviewGrid extends StatelessWidget {
               key: ValueKey('pulse-overview-$columns-columns'),
               children: [
                 for (var r = 0; r < rows.length; r++) ...[
-                  if (r > 0) const SizedBox(height: 10),
+                  if (r > 0)
+                    SizedBox(
+                      height: layout == PulseInsightsLayout.editorial ? 18 : 10,
+                    ),
                   rows[r],
                 ],
               ],
@@ -163,10 +176,18 @@ class _TileSpec {
 }
 
 class _PulseStatTile extends StatelessWidget {
-  const _PulseStatTile({required this.spec, required this.palette});
+  const _PulseStatTile({
+    required this.spec,
+    required this.palette,
+    this.plain = false,
+  });
 
   final _TileSpec spec;
   final PulsePalette palette;
+
+  /// Editorial: the figure on the page, no box; the metric families keep a
+  /// short stripe of their colour (and pattern) over the label.
+  final bool plain;
 
   @override
   Widget build(BuildContext context) {
@@ -183,6 +204,34 @@ class _PulseStatTile extends StatelessWidget {
       _ => palette.textSecondary,
     };
     final spokenDelta = delta.spokenLabel(spec.unit);
+    final figure = _figure(theme, deltaColor);
+
+    if (plain) {
+      return Semantics(
+        container: true,
+        label:
+            '${spec.label}: ${spec.value}'
+            '${spokenDelta.isEmpty ? '' : '. $spokenDelta'}',
+        excludeSemantics: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 24,
+              height: 3,
+              child: ramp == null
+                  ? const SizedBox.shrink()
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: CustomPaint(painter: _StripePainter(ramp)),
+                    ),
+            ),
+            const SizedBox(height: 8),
+            figure,
+          ],
+        ),
+      );
+    }
 
     return Semantics(
       container: true,
@@ -226,65 +275,70 @@ class _PulseStatTile extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      spec.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: AnimatedSwitcher(
-                        duration: theme.motion.short,
-                        child: Text(
-                          spec.value,
-                          key: ValueKey(spec.value),
-                          style: theme.text.featuredStat.copyWith(
-                            fontSize: 26,
-                            color: ramp?.at(0.85) ?? colors.textPrimary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (delta.kind != PulseDeltaKind.none) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        delta.label,
-                        key: ValueKey('pulse-delta-${spec.label}'),
-                        style: TextStyle(
-                          color: deltaColor,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
-                        ),
-                      ),
-                      if (delta.kind == PulseDeltaKind.up ||
-                          delta.kind == PulseDeltaKind.down)
-                        Text(
-                          '${delta.signedDifference} ${spec.unit}',
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 11,
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
+                child: figure,
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// The label, the value and any change.
+  Widget _figure(SonusThemeData theme, Color deltaColor) {
+    final colors = theme.colors;
+    final ramp = spec.ramp;
+    final delta = spec.delta;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          spec.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontWeight: FontWeight.w600,
+            fontSize: 12,
+            letterSpacing: 0.4,
+          ),
+        ),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: AnimatedSwitcher(
+            duration: theme.motion.short,
+            child: Text(
+              spec.value,
+              key: ValueKey(spec.value),
+              style: theme.text.featuredStat.copyWith(
+                fontSize: 26,
+                color: ramp?.at(0.85) ?? colors.textPrimary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+        if (delta.kind != PulseDeltaKind.none) ...[
+          const SizedBox(height: 4),
+          Text(
+            delta.label,
+            key: ValueKey('pulse-delta-${spec.label}'),
+            style: TextStyle(
+              color: deltaColor,
+              fontWeight: FontWeight.w600,
+              fontSize: 12,
+            ),
+          ),
+          if (delta.kind == PulseDeltaKind.up ||
+              delta.kind == PulseDeltaKind.down)
+            Text(
+              '${delta.signedDifference} ${spec.unit}',
+              style: TextStyle(color: colors.textSecondary, fontSize: 11),
+            ),
+        ],
+      ],
     );
   }
 }

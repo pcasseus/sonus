@@ -52,7 +52,18 @@ class PulseRankingCard extends StatefulWidget {
     this.lifetimeStreams,
     this.actions = const PulseRankingActions(),
     this.artworkPalette,
+    this.layout = PulseInsightsLayout.cards,
+    this.edgeInset = PulseRankingRail.inset,
   });
+
+  /// Today's container card, or the editorial section (no container: the
+  /// heading and detail keep [edgeInset], the rail runs edge to edge).
+  final PulseInsightsLayout layout;
+
+  /// The heading's, detail's and rail's inset from this widget's edges:
+  /// [PulseRankingRail.inset] inside today's card; the page gutter for the
+  /// editorial section, which the page lays out full width.
+  final double edgeInset;
 
   final PulseEntityKind kind;
   final PulsePeriodData data;
@@ -172,15 +183,21 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
                 artwork: widget.accent.artwork,
               )
             : null;
+        final editorial = widget.layout == PulseInsightsLayout.editorial;
+        final inset = widget.edgeInset;
         return AnimatedContainer(
           duration: theme.motion.medium,
-          decoration: BoxDecoration(
-            color: tint?.surface ?? colors.surface,
-            borderRadius: BorderRadius.circular(theme.metrics.cardRadius),
-            border: widget.palette.highContrast
-                ? Border.all(color: colors.border)
-                : null,
-          ),
+          decoration: editorial
+              // No container: only an open item's artwork tint shows, as a
+              // full-width wash behind the section.
+              ? BoxDecoration(color: tint?.surface)
+              : BoxDecoration(
+                  color: tint?.surface ?? colors.surface,
+                  borderRadius: BorderRadius.circular(theme.metrics.cardRadius),
+                  border: widget.palette.highContrast
+                      ? Border.all(color: colors.border)
+                      : null,
+                ),
           // The rail runs to the card's edges; the header and the detail
           // keep the inset.
           padding: const EdgeInsets.fromLTRB(0, 10, 0, 12),
@@ -188,15 +205,13 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: PulseRankingRail.inset,
-                ),
+                padding: EdgeInsets.symmetric(horizontal: inset),
                 child: _header(context, ranking.length),
               ),
               if (shown.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: PulseRankingRail.inset,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: inset,
                     vertical: 16,
                   ),
                   child: Text(
@@ -220,14 +235,14 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
                     previousRanks: previous,
                     openId: open?.id,
                     onTap: _toggle,
+                    layout: widget.layout,
+                    edgeInset: inset,
                   ),
                 ),
               _resizing(
                 context,
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: PulseRankingRail.inset,
-                  ),
+                  padding: EdgeInsets.symmetric(horizontal: inset),
                   child: openEntry == null
                       ? const SizedBox(width: double.infinity)
                       : PulseItemDetail(

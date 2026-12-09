@@ -6,6 +6,7 @@ import '../../application/models/pulse/pulse_period_data.dart';
 import '../../application/models/year_in_sonus/year_in_sonus_recap.dart';
 import 'pulse_colors.dart';
 import 'pulse_format.dart';
+import 'pulse_ranking_rails.dart' show PulseInsightsLayout;
 
 /// Per-month totals of a year, from the year's own day buckets, so they add
 /// up to the year exactly.
@@ -49,7 +50,11 @@ class PulseMonthsCard extends StatelessWidget {
     required this.palette,
     required this.nowLocal,
     this.onOpenMonth,
+    this.layout = PulseInsightsLayout.cards,
   });
+
+  /// Today's container card, or the editorial heading and chart.
+  final PulseInsightsLayout layout;
 
   final PulsePeriodData data;
   final PulseMeasure measure;
@@ -69,6 +74,7 @@ class PulseMonthsCard extends StatelessWidget {
 
     return _Card(
       title: 'Months',
+      plain: layout == PulseInsightsLayout.editorial,
       child: SizedBox(
         height: 132,
         child: Row(
@@ -181,11 +187,16 @@ class PulseMilestonesCard extends StatelessWidget {
     required this.data,
     required this.palette,
     this.recap,
+    this.layout = PulseInsightsLayout.cards,
   });
 
   final PulsePeriodData data;
   final PulsePalette palette;
   final YearInSonusRecap? recap;
+
+  /// Today's container card, or the editorial heading and rows divided by
+  /// hairlines.
+  final PulseInsightsLayout layout;
 
   static List<(String, String)> rows(
     PulsePeriodData data,
@@ -221,11 +232,15 @@ class PulseMilestonesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = SonusTheme.of(context).colors;
+    final editorial = layout == PulseInsightsLayout.editorial;
+    final all = rows(data, recap);
     return _Card(
       title: 'Milestones',
+      plain: editorial,
       child: Column(
         children: [
-          for (final (label, value) in rows(data, recap))
+          for (final (i, (label, value)) in all.indexed) ...[
+            if (editorial && i > 0) PulseHairline(palette: palette),
             Semantics(
               label: '$label: $value',
               excludeSemantics: true,
@@ -253,27 +268,59 @@ class PulseMilestonesCard extends StatelessWidget {
                 ),
               ),
             ),
+          ],
         ],
       ),
     );
   }
 }
 
+/// A restrained divider for the editorial Insights page
+/// ([PulseInsightsLayout.editorial]): one logical pixel in the theme's
+/// divider colour; the theme border, a little heavier, in high contrast.
+class PulseHairline extends StatelessWidget {
+  const PulseHairline({super.key, required this.palette, this.indent = 0});
+
+  final PulsePalette palette;
+
+  /// Space before and after the line along its length.
+  final double indent;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    return Divider(
+      height: 1,
+      thickness: palette.highContrast ? 1.5 : 1,
+      indent: indent,
+      endIndent: indent,
+      color: palette.highContrast ? colors.border : colors.divider,
+    );
+  }
+}
+
 class _Card extends StatelessWidget {
-  const _Card({required this.title, required this.child});
+  const _Card({required this.title, required this.child, this.plain = false});
 
   final String title;
   final Widget child;
+
+  /// No container: the heading and content on the page (editorial).
+  final bool plain;
 
   @override
   Widget build(BuildContext context) {
     final theme = SonusTheme.of(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-      decoration: BoxDecoration(
-        color: theme.colors.surface,
-        borderRadius: BorderRadius.circular(theme.metrics.cardRadius),
-      ),
+      padding: plain
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: plain
+          ? null
+          : BoxDecoration(
+              color: theme.colors.surface,
+              borderRadius: BorderRadius.circular(theme.metrics.cardRadius),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
