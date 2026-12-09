@@ -143,6 +143,10 @@ class TypographyAssetLibrary extends ChangeNotifier {
 
   /// The family to draw imported font [id] with, once it is registered;
   /// null until then or when it is unavailable.
+  ///
+  /// Decided by [id]'s row, never by the family alone: a removed font's
+  /// family stays registered with Flutter until the app restarts, but with
+  /// its row gone nothing draws or offers it again.
   String? fontFamily(String id) {
     final asset = _assets[id];
     if (asset == null || !asset.isFont) return null;
@@ -160,31 +164,36 @@ class TypographyAssetLibrary extends ChangeNotifier {
       status(id) == TypographyAssetStatus.ready ? _wordmarkBytes[id] : null;
 
   /// Reads (and for a font registers) [id]'s file; completes when it is
-  /// ready or known to be unavailable.
+  /// ready or known to be unavailable. Nothing for an id with no row.
   Future<void> prepare(String id) {
-    return _preparing[id] ??= _prepare(id);
+    final asset = _assets[id];
+    if (asset == null) return Future<void>.value();
+    return _preparing[id] ??= _prepare(id, asset);
   }
 
-  Future<void> _prepare(String id) async {
-    final asset = _assets[id];
-    if (asset == null) return;
+  Future<void> _prepare(String id, TypographyAsset asset) async {
     _status[id] = TypographyAssetStatus.loading;
     var status = TypographyAssetStatus.unavailable;
+    SfntFontInfo? info;
+    Uint8List? wordmark;
     try {
       final bytes = await _store.readFile(asset);
       if (bytes != null) {
         if (asset.isFont) {
-          final info = readSfntFont(bytes);
+          info = readSfntFont(bytes);
           await _register(asset.sha256, bytes);
-          _fontInfo[id] = info;
         } else {
-          _wordmarkBytes[id] = bytes;
+          wordmark = bytes;
         }
         status = TypographyAssetStatus.ready;
       }
     } on Object {
       status = TypographyAssetStatus.unavailable;
     }
+    // Removed while it was being read: nothing of it is kept.
+    if (!identical(_assets[id], asset)) return;
+    if (info != null) _fontInfo[id] = info;
+    if (wordmark != null) _wordmarkBytes[id] = wordmark;
     _status[id] = status;
     _notify();
   }
@@ -276,6 +285,11 @@ class TypographyAssetLibrary extends ChangeNotifier {
 
   /// Removes [id] at the listener's request: its row, and its file when no
   /// other asset shares it. Never called automatically.
+  ///
+  /// A font's family stays registered with Flutter until the app restarts
+  /// (it cannot be unloaded), but everything here is decided by the row:
+  /// from now on the font is not listed, not drawn and not described.
+  /// Importing the same file again adds a new row and draws it again.
   Future<void> remove(String id) async {
     final asset = _assets[id];
     if (asset == null) return;

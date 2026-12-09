@@ -394,6 +394,7 @@ void main() {
       double ratio = s26UltraRatio,
       double textScale = 1,
       String name = 'Madison Beer',
+      bool highContrast = false,
     }) async {
       setDevice(tester, size: size, ratio: ratio);
       final subject = madison(name: name);
@@ -410,7 +411,7 @@ void main() {
           MaterialApp(
             debugShowCheckedModeBanner: false,
             themeAnimationDuration: Duration.zero,
-            theme: sceneTheme(highContrast: false),
+            theme: sceneTheme(highContrast: highContrast),
             builder: sceneFrame(textScale),
             home: ProfileTitleStylePage(
               repository: styles,
@@ -569,6 +570,81 @@ void main() {
         key('title-style-remove-${assets.font.displayName}'),
       );
       await captureScene(tester, 'editor_remove_font__confirmation');
+    });
+
+    // The three owner-identified fixes (2026-12-09): the wordmark remove
+    // button beside the picture, a removed font gone for the session, and
+    // the High contrast notice.
+    group('Title style editor fixes', () {
+      testWidgets('fix1 wordmark remove button', (tester) async {
+        final assets = await _Assets.build(tester, wordmarkTitles: ['Madison']);
+        await pumpEditor(
+          tester,
+          library: assets.library,
+          stored: {
+            const ProfileTitleStyleKey.artist('artist-1'): assets.fontStyle
+                .copyWith(
+                  wordmarkAssetId: () => assets.wordmarks['Madison']!.id,
+                ),
+          },
+        );
+        await reveal(tester, key('title-style-wordmark-outdated'));
+        await captureScene(tester, 'fix1_editor_outdated_wordmark__section');
+      });
+
+      testWidgets('fix2 removed font', (tester) async {
+        final assets = await _Assets.build(tester);
+        await pumpEditor(
+          tester,
+          library: assets.library,
+          stored: {
+            const ProfileTitleStyleKey.artist('artist-1'): assets.fontStyle,
+          },
+        );
+        await reveal(tester, key('title-style-faces-Imported'));
+        await tapAndSettle(
+          tester,
+          key('title-style-remove-${assets.font.displayName}'),
+        );
+        await tapAndSettle(tester, key('title-style-remove-asset-confirm'));
+        await reveal(tester, key('title-style-faces-Imported'));
+        await captureScene(tester, 'fix2_editor_after_remove__imported_row');
+        await tester.scrollUntilVisible(
+          key('title-style-preview'),
+          -300,
+          scrollable: find
+              .descendant(
+                of: key('title-style-list'),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await settleScene(tester);
+        await captureScene(tester, 'fix2_editor_after_remove__preview');
+      });
+
+      for (final device in [false, true]) {
+        final name = device
+            ? 'fix3_editor_device_high_contrast__normal_mode'
+            : 'fix3_editor_high_contrast_mode';
+        testWidgets(name, (tester) async {
+          final assets = await _Assets.build(tester);
+          await pumpEditor(
+            tester,
+            library: assets.library,
+            highContrast: device,
+            stored: {
+              const ProfileTitleStyleKey.artist('artist-1'): assets.fontStyle,
+            },
+          );
+          if (!device) {
+            await tester.tap(key('title-style-preview-highContrast'));
+            await settleScene(tester);
+          }
+          expect(find.text(profileTitleHighContrastNotice), findsOneWidget);
+          await captureScene(tester, name);
+        });
+      }
     });
   });
 

@@ -16,6 +16,7 @@ import 'package:sonus_next/features/library/application/profile_title/typography
 import 'package:sonus_next/features/library/domain/profile_title/profile_title_style.dart';
 import 'package:sonus_next/features/library/domain/profile_title/typography_asset.dart';
 import 'package:sonus_next/features/library/presentation/pages/profile_title_style_page.dart';
+import 'package:sonus_next/features/library/presentation/widgets/profile_title/sonus_styled_profile_title.dart';
 
 import '../../../../support/typography_fixtures.dart';
 
@@ -315,6 +316,99 @@ void main() {
       }
       expect(_key('title-style-face-Anton Regular'), findsNothing);
     });
+
+    testWidgets('a removed font is never offered or drawn again this '
+        'session, though its family stays registered; the same file '
+        'imports again', (tester) async {
+      final store = InMemoryTypographyAssetStore();
+      late TypographyAsset font;
+      await tester.runAsync(() async {
+        font =
+            await TypographyAssetLibrary.inMemory(
+              store,
+              registerFont: (_, _) async {},
+            ).addFont(
+              bytes: anton,
+              extension: 'ttf',
+              info: readSfntFont(anton),
+              confirmedAt: _confirmedAt,
+            );
+      });
+      final family = TypographyAssetLibrary.fontFamilyFor(font.sha256);
+      final style = ProfileTitleStyle(
+        source: ProfileTitleSource.importedFont,
+        fontAssetId: font.id,
+        sizeScale: 1.1,
+      );
+      final h = await _pump(tester, store: store, initial: {song: style});
+      List<String?> previewFamilies() => [
+        for (final text in tester.widgetList<Text>(
+          find.descendant(
+            of: _key('title-style-preview'),
+            matching: find.byType(Text),
+          ),
+        ))
+          text.style?.fontFamily,
+      ];
+      expect(previewFamilies(), contains(family));
+
+      await _reveal(tester, _key('title-style-faces-Imported'));
+      await tester.tap(_key('title-style-remove-Anton Regular'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('title-style-remove-asset-confirm'));
+      await tester.pumpAndSettle();
+
+      // Not offered: the Imported row holds only the import card.
+      expect(_key('title-style-face-Anton Regular'), findsNothing);
+      expect(
+        find.descendant(
+          of: _key('title-style-faces-Imported'),
+          matching: _key('title-style-import-font'),
+        ),
+        findsOneWidget,
+      );
+      // Not drawn: the preview, nor any style still naming it.
+      expect(previewFamilies(), isNot(contains(family)));
+      expect(h.assets.status(font.id), TypographyAssetStatus.unavailable);
+      expect(h.assets.fontFamily(font.id), isNull);
+      expect(h.assets.fontInfo(font.id), isNull);
+      final stale = ProfileTitleRendering.of(
+        style,
+        text: 'Madison Beer',
+        highContrast: false,
+        textScale: 1,
+        grounds: const [Color(0xFF14101C)],
+        assets: h.assets,
+      );
+      expect(stale.isDefault, isTrue);
+      expect(stale.fallback, ProfileTitleFallback.unavailable);
+      expect(stale.importedFamily, isNull);
+      // Not described: Studio rows name no removed font.
+      expect(
+        profileTitleStyleSummary(h.styles, song),
+        'Sonus default · adjusted',
+      );
+      expect(
+        profileTitleStyleSummary(
+          InMemoryProfileTitleStyleRepository({song: style}, h.assets),
+          song,
+        ),
+        'Sonus default · adjusted',
+      );
+
+      // The same file again: a new row, offered and drawn again.
+      h.picker.font = _file(anton, 'Anton-Regular.ttf');
+      await _importFont(tester);
+      await tester.tap(_key('title-style-permission-confirm'));
+      await tester.pumpAndSettle();
+      final again = h.assets.assets.single;
+      expect(again.id, isNot(font.id));
+      expect(again.sha256, font.sha256);
+      expect(h.assets.status(again.id), TypographyAssetStatus.ready);
+      expect(h.assets.fontFamily(again.id), family);
+      expect(_key('title-style-face-Anton Regular'), findsOneWidget);
+      expect(previewFamilies(), contains(family));
+    });
   });
 
   group('importing a wordmark', () {
@@ -377,6 +471,52 @@ void main() {
         findsOneWidget,
       );
       expect(h.assets.assets, isEmpty);
+    });
+
+    testWidgets('the remove button sits beside the picture, never over '
+        'it, with a 48 dp target and its label', (tester) async {
+      final store = InMemoryTypographyAssetStore();
+      late TypographyAsset mark;
+      await tester.runAsync(() async {
+        mark = await TypographyAssetLibrary.inMemory(store).addWordmark(
+          bytes: testPng(),
+          width: 320,
+          height: 96,
+          title: 'Madison Beer',
+          confirmedAt: _confirmedAt,
+        );
+      });
+      await _pump(
+        tester,
+        store: store,
+        initial: {song: ProfileTitleStyle(wordmarkAssetId: mark.id)},
+      );
+      final tile = _key('title-style-wordmark-${mark.id}');
+      await _reveal(tester, tile);
+      final image = tester.getRect(
+        find.descendant(of: tile, matching: find.byType(Image)),
+      );
+      final remove = _key('title-style-remove-wordmark-Madison Beer');
+      final button = tester.getRect(remove);
+      expect(button.width, greaterThanOrEqualTo(48));
+      expect(button.height, greaterThanOrEqualTo(48));
+      expect(image.overlaps(button), isFalse);
+      // The button belongs to its tile.
+      expect(tester.getRect(tile).contains(button.center), isTrue);
+      final semantics = tester.ensureSemantics();
+      expect(find.byTooltip('Remove wordmark'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.byTooltip('Remove wordmark')),
+        isSemantics(
+          tooltip: 'Remove wordmark',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      semantics.dispose();
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(find.text('Remove this wordmark?'), findsOneWidget);
     });
 
     testWidgets('after a rename the editor and the Studio row say so', (

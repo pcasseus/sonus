@@ -157,7 +157,9 @@ String profileTitleStyleSummary(
       style.letterSpacing != null ||
       style.letterCase != null ||
       style.colorValue != null;
-  final named = style.wordmarkAssetId == null ? face : 'Wordmark';
+  // Named only by assets still here: a removed font or wordmark is never
+  // described again.
+  final named = mark == null ? face : 'Wordmark';
   return adjusted ? '$named · adjusted' : named;
 }
 
@@ -165,6 +167,13 @@ String profileTitleStyleSummary(
 /// 2026-12-09).
 String profileTitleOutdatedWordmarkNotice(String oldTitle) =>
     "Lettering is for '$oldTitle' — update or remove";
+
+/// The editor's notice while High contrast is on (the device setting, or
+/// the preview's High contrast mode): profiles draw the standard title, and
+/// the style comes back when High contrast is off.
+const String profileTitleHighContrastNotice =
+    'High contrast is on, so profiles show the standard title. Your style '
+    'is saved and returns when High contrast is off.';
 
 /// What the listener is told when an imported file is refused.
 String typographyImportProblemMessage(
@@ -703,6 +712,12 @@ class _ProfileTitleStylePageState extends State<ProfileTitleStylePage>
         padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 4),
         child: _FallbackNote(
           rendering: rendering,
+          // Profiles draw the standard title while High contrast is on
+          // (the device setting, or the preview's High contrast mode).
+          highContrast:
+              !_draft.isDefault &&
+              (tokens.decoration.highContrast ||
+                  _mode == ProfileTitlePreviewMode.highContrast),
           followsRelease: followsRelease,
           wordmark: _assets.asset(_draft.wordmarkAssetId),
         ),
@@ -960,6 +975,7 @@ class _ProfileTitlePreview extends StatelessWidget {
             ).copyWith(textScaler: TextScaler.linear(mode.textScale)),
             child: ProfileTitleStylePreview(
               style: style,
+              highContrast: highContrast,
               assets: assets,
               child: Builder(
                 builder: (context) => KeyedSubtree(
@@ -1174,11 +1190,17 @@ class _SongHeroPreview extends StatelessWidget {
 class _FallbackNote extends StatelessWidget {
   const _FallbackNote({
     required this.rendering,
+    required this.highContrast,
     required this.followsRelease,
     required this.wordmark,
   });
 
   final ProfileTitleRendering rendering;
+
+  /// High contrast is on (or previewed) and the style is a custom one:
+  /// [profileTitleHighContrastNotice] says profiles show the standard
+  /// title.
+  final bool highContrast;
   final bool followsRelease;
 
   /// The draft's wordmark, if it has one.
@@ -1196,8 +1218,8 @@ class _FallbackNote extends StatelessWidget {
       _ => null,
     };
     final message = switch (rendering.fallback) {
-      ProfileTitleFallback.highContrast =>
-        'High contrast always shows the Sonus default title.',
+      // Said by the High contrast notice.
+      ProfileTitleFallback.highContrast => null,
       ProfileTitleFallback.largeText =>
         'At this text size, showpiece faces give way to the Sonus default '
             'title.',
@@ -1215,7 +1237,11 @@ class _FallbackNote extends StatelessWidget {
             'for it.',
       ProfileTitleFallback.none || ProfileTitleFallback.loading => null,
     };
-    final messages = [?wordmarkMessage, ?message];
+    final messages = [
+      if (highContrast) profileTitleHighContrastNotice,
+      ?wordmarkMessage,
+      ?message,
+    ];
     if (messages.isEmpty) return const SizedBox.shrink();
     final colors = SonusTheme.of(context).colors;
     return Row(
@@ -1774,6 +1800,11 @@ class _WordmarkTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onRemove;
 
+  static const double width = 148;
+
+  /// The end column of a removable tile: the remove button's 48 dp target.
+  static const double removeColumn = 48;
+
   @override
   Widget build(BuildContext context) {
     final tokens = SonusTheme.of(context);
@@ -1798,10 +1829,17 @@ class _WordmarkTile extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: SizedBox(
-            width: 148,
+            width: width,
             height: 72,
             child: Padding(
-              padding: const EdgeInsets.all(10),
+              // A removable tile keeps its end column for the remove
+              // button, so the button never covers the picture.
+              padding: EdgeInsetsDirectional.fromSTEB(
+                10,
+                10,
+                remove == null ? 10 : removeColumn,
+                10,
+              ),
               child: bytes != null
                   ? Image.memory(
                       bytes,
@@ -1826,18 +1864,21 @@ class _WordmarkTile extends StatelessWidget {
     );
     if (remove == null) return tile;
     return Stack(
-      clipBehavior: Clip.none,
       children: [
         tile,
         PositionedDirectional(
-          top: -6,
-          end: -6,
-          child: IconButton.filledTonal(
-            key: ValueKey<String>('title-style-remove-wordmark-$label'),
-            tooltip: 'Remove wordmark',
-            iconSize: 18,
-            icon: const Icon(Icons.close_rounded),
-            onPressed: remove,
+          top: 0,
+          bottom: 0,
+          end: 0,
+          width: removeColumn,
+          child: Center(
+            child: IconButton.filledTonal(
+              key: ValueKey<String>('title-style-remove-wordmark-$label'),
+              tooltip: 'Remove wordmark',
+              iconSize: 18,
+              icon: const Icon(Icons.close_rounded),
+              onPressed: remove,
+            ),
           ),
         ),
       ],

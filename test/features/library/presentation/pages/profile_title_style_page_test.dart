@@ -29,8 +29,10 @@ Widget _provide(ProfileTitleStyleRepository repository, Widget child) =>
       child: child,
     );
 
-Widget _app(Widget home) => MaterialApp(
-  theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+Widget _app(Widget home, {bool highContrast = false}) => MaterialApp(
+  theme: SonusThemeFactory.build(
+    SonusAppearanceSpec(highContrast: highContrast),
+  ),
   home: home,
 );
 
@@ -79,6 +81,7 @@ Future<InMemoryProfileTitleStyleRepository> _pumpEditor(
   ProfileTitleSubject subject, {
   InMemoryProfileTitleStyleRepository? repository,
   Size size = const Size(411, 1400),
+  bool highContrast = false,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -101,6 +104,7 @@ Future<InMemoryProfileTitleStyleRepository> _pumpEditor(
             ),
           ),
         ),
+        highContrast: highContrast,
       ),
     ),
   );
@@ -212,7 +216,7 @@ void main() {
 
       await tester.tap(_key('title-style-preview-highContrast'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('High contrast always shows'), findsOneWidget);
+      expect(find.text(profileTitleHighContrastNotice), findsOneWidget);
       final preview = tester.widget<Text>(
         find.descendant(
           of: _key('title-style-preview'),
@@ -224,6 +228,81 @@ void main() {
       await tester.tap(_key('title-style-preview-normal'));
       await tester.pumpAndSettle();
       expect(_key('title-style-note'), findsNothing);
+    });
+
+    group('High contrast notice', () {
+      const subject = SongTitleSubject(
+        songId: 's',
+        title: 'Gloss',
+        creditLine: '',
+      );
+      InMemoryProfileTitleStyleRepository styled() =>
+          InMemoryProfileTitleStyleRepository({
+            const ProfileTitleStyleKey.song('s'): _face('Playfair Display'),
+          });
+      Text previewTitle(WidgetTester tester) => tester.widget<Text>(
+        find.descendant(
+          of: _key('title-style-preview'),
+          matching: find.text('Gloss'),
+        ),
+      );
+      Future<void> preview(WidgetTester tester, String mode) async {
+        await tester.tap(_key('title-style-preview-$mode'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('shows in the High contrast preview mode only', (
+        tester,
+      ) async {
+        await _pumpEditor(tester, subject, repository: styled());
+        for (final mode in ['normal', 'larger', 'largest']) {
+          await preview(tester, mode);
+          expect(
+            find.text(profileTitleHighContrastNotice),
+            findsNothing,
+            reason: mode,
+          );
+          expect(previewTitle(tester).style?.fontFamily, 'Playfair Display');
+        }
+        await preview(tester, 'highContrast');
+        expect(find.text(profileTitleHighContrastNotice), findsOneWidget);
+        expect(
+          previewTitle(tester).style?.fontFamily,
+          isNot('Playfair Display'),
+        );
+      });
+
+      testWidgets('shows in every mode while the device setting is on; the '
+          'other modes still preview the style', (tester) async {
+        await _pumpEditor(
+          tester,
+          subject,
+          repository: styled(),
+          highContrast: true,
+        );
+        for (final mode in ['normal', 'larger', 'largest']) {
+          await preview(tester, mode);
+          expect(
+            find.text(profileTitleHighContrastNotice),
+            findsOneWidget,
+            reason: mode,
+          );
+          expect(previewTitle(tester).style?.fontFamily, 'Playfair Display');
+        }
+        await preview(tester, 'highContrast');
+        expect(find.text(profileTitleHighContrastNotice), findsOneWidget);
+        expect(
+          previewTitle(tester).style?.fontFamily,
+          isNot('Playfair Display'),
+        );
+      });
+
+      testWidgets('says nothing for the Sonus default title', (tester) async {
+        await _pumpEditor(tester, subject, highContrast: true);
+        expect(find.text(profileTitleHighContrastNotice), findsNothing);
+        await preview(tester, 'highContrast');
+        expect(find.text(profileTitleHighContrastNotice), findsNothing);
+      });
     });
 
     testWidgets('a face that cannot draw the name says so and falls back', (

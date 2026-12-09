@@ -95,11 +95,17 @@ class ProfileTitleStylePreview extends InheritedWidget {
   const ProfileTitleStylePreview({
     super.key,
     required this.style,
+    required this.highContrast,
     this.assets,
     required super.child,
   });
 
   final ProfileTitleStyle style;
+
+  /// Whether the preview draws as High contrast does: the editor's own
+  /// preview mode rather than the device setting, so its other modes show
+  /// the style while High contrast is on.
+  final bool highContrast;
 
   /// The imported fonts and wordmarks the previewed style may use.
   final TypographyAssetLibrary? assets;
@@ -109,7 +115,9 @@ class ProfileTitleStylePreview extends InheritedWidget {
 
   @override
   bool updateShouldNotify(ProfileTitleStylePreview oldWidget) =>
-      oldWidget.style != style || oldWidget.assets != assets;
+      oldWidget.style != style ||
+      oldWidget.highContrast != highContrast ||
+      oldWidget.assets != assets;
 }
 
 /// Why a custom style is drawn as the default title.
@@ -414,7 +422,9 @@ class SonusStyledProfileTitle extends StatelessWidget {
     return ProfileTitleRendering.of(
       chosen,
       text: text,
-      highContrast: SonusTheme.of(context).decoration.highContrast,
+      highContrast:
+          preview?.highContrast ??
+          SonusTheme.of(context).decoration.highContrast,
       textScale: MediaQuery.textScalerOf(context).scale(1),
       grounds: grounds,
       assets: preview?.assets ?? styles?.assets,

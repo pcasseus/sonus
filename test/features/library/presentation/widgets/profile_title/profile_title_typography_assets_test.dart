@@ -2,6 +2,7 @@
 // drawn with an imported font or a PNG wordmark, and every way they fall
 // back. Fonts are OFL files from the bundled set; wordmarks are generated
 // here (never a real logo).
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -451,7 +452,87 @@ void main() {
     expect(f.store.files, isEmpty);
   });
 
+  testWidgets('a removed font is never drawn again, even by a style still '
+      'naming it', (tester) async {
+    final f = await _fixture(tester);
+    final style = ProfileTitleStyle(
+      source: ProfileTitleSource.importedFont,
+      fontAssetId: f.font.id,
+    );
+    final styles = InMemoryProfileTitleStyleRepository({
+      const ProfileTitleStyleKey.artist('artist-1'): style,
+    }, f.assets);
+    await tester.pumpWidget(_host(styles));
+    expect(
+      _text(tester).style?.fontFamily,
+      TypographyAssetLibrary.fontFamilyFor(f.font.sha256),
+    );
+    // Its row goes, the style is left naming it; the family stays
+    // registered with Flutter, but nothing draws it.
+    await tester.runAsync(() => f.assets.remove(f.font.id));
+    await tester.pump();
+    expect(find.byType(SonusProfileTitle), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('profile-title-custom')),
+      findsNothing,
+    );
+    expect(
+      _rendering(styles, 'Madison Beer').fallback,
+      ProfileTitleFallback.unavailable,
+    );
+    await tester.runAsync(() => f.assets.prepare(f.font.id));
+    expect(f.assets.status(f.font.id), TypographyAssetStatus.unavailable);
+  });
+
+  test('a font removed while its file is read keeps nothing of it', () async {
+    final bytes = await bundledFontBytes(
+      'permanentmarker',
+      'PermanentMarker-Regular.ttf',
+    );
+    final store = _GatedStore();
+    final font =
+        await TypographyAssetLibrary.inMemory(
+          store,
+          registerFont: (_, _) async {},
+        ).addFont(
+          bytes: bytes,
+          extension: 'ttf',
+          info: readSfntFont(bytes),
+          confirmedAt: _confirmed,
+        );
+    final library = TypographyAssetLibrary.inMemory(
+      store,
+      registerFont: (_, _) async {},
+    );
+    final reading = library.prepare(font.id);
+    expect(library.status(font.id), TypographyAssetStatus.loading);
+    await library.remove(font.id);
+    store.open();
+    await reading;
+    expect(library.status(font.id), TypographyAssetStatus.unavailable);
+    expect(library.fontFamily(font.id), isNull);
+    expect(library.fontInfo(font.id), isNull);
+    // Asking again reads nothing.
+    await library.prepare(font.id);
+    expect(library.status(font.id), TypographyAssetStatus.unavailable);
+  });
+
   test('the bytes of a generated wordmark are a PNG', () {
     expect(testPng().sublist(0, 4), Uint8List.fromList([137, 80, 78, 71]));
   });
+}
+
+/// A store whose file reads wait until [open] (a slow read).
+class _GatedStore extends InMemoryTypographyAssetStore {
+  final Completer<void> _open = Completer<void>();
+
+  void open() => _open.complete();
+
+  /// Reads the file at once, then hands it over only when opened.
+  @override
+  Future<Uint8List?> readFile(TypographyAsset asset) async {
+    final read = super.readFile(asset);
+    await _open.future;
+    return read;
+  }
 }
