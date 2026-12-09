@@ -158,13 +158,31 @@ Future<void> _reveal(WidgetTester tester, Finder target) async {
   await tester.pumpAndSettle();
 }
 
+/// Shows the Imported or Lettering list (the switch sits near the top of
+/// the editor's list).
+Future<void> _openSource(WidgetTester tester, String source) async {
+  final list = find
+      .descendant(
+        of: _key('title-style-list'),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  tester.state<ScrollableState>(list).position.jumpTo(0);
+  await tester.pumpAndSettle();
+  await _reveal(tester, _key('title-style-source-$source'));
+  await tester.tap(_key('title-style-source-$source'));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _importFont(WidgetTester tester) async {
-  await _reveal(tester, _key('title-style-faces-Imported'));
+  await _openSource(tester, 'imported');
+  await _reveal(tester, _key('title-style-import-font'));
   await tester.tap(_key('title-style-import-font'));
   await tester.pumpAndSettle();
 }
 
 Future<void> _importWordmark(WidgetTester tester) async {
+  await _openSource(tester, 'lettering');
   await _reveal(tester, _key('title-style-import-wordmark'));
   await tester.tap(_key('title-style-import-wordmark'));
   await tester.pumpAndSettle();
@@ -292,7 +310,8 @@ void main() {
         store: store,
         initial: {_artist: style, song: style},
       );
-      await _reveal(tester, _key('title-style-faces-Imported'));
+      // A style in an imported font opens on the Imported list.
+      await _reveal(tester, _key('title-style-remove-Anton Regular'));
       await tester.tap(_key('title-style-remove-Anton Regular'));
       await tester.pumpAndSettle();
       expect(find.text('Remove Anton Regular?'), findsOneWidget);
@@ -352,21 +371,17 @@ void main() {
       ];
       expect(previewFamilies(), contains(family));
 
-      await _reveal(tester, _key('title-style-faces-Imported'));
+      // A style in an imported font opens on the Imported list.
+      await _reveal(tester, _key('title-style-remove-Anton Regular'));
       await tester.tap(_key('title-style-remove-Anton Regular'));
       await tester.pumpAndSettle();
       await tester.tap(_key('title-style-remove-asset-confirm'));
       await tester.pumpAndSettle();
 
-      // Not offered: the Imported row holds only the import card.
+      // Not offered: the Imported list holds only the import button.
       expect(_key('title-style-face-Anton Regular'), findsNothing);
-      expect(
-        find.descendant(
-          of: _key('title-style-faces-Imported'),
-          matching: _key('title-style-import-font'),
-        ),
-        findsOneWidget,
-      );
+      expect(_key('title-style-import-font'), findsOneWidget);
+      expect(_key('title-style-imported-empty'), findsOneWidget);
       // Not drawn: the preview, nor any style still naming it.
       expect(previewFamilies(), isNot(contains(family)));
       expect(h.assets.status(font.id), TypographyAssetStatus.unavailable);
@@ -408,6 +423,109 @@ void main() {
       expect(h.assets.fontFamily(again.id), family);
       expect(_key('title-style-face-Anton Regular'), findsOneWidget);
       expect(previewFamilies(), contains(family));
+    });
+  });
+
+  group('Imported and Lettering lists', () {
+    testWidgets('open where the style is; list, select and remove their '
+        'files', (tester) async {
+      final store = InMemoryTypographyAssetStore();
+      late TypographyAsset font;
+      late TypographyAsset mark;
+      await tester.runAsync(() async {
+        final library = TypographyAssetLibrary.inMemory(
+          store,
+          registerFont: (_, _) async {},
+        );
+        font = await library.addFont(
+          bytes: anton,
+          extension: 'ttf',
+          info: readSfntFont(anton),
+          confirmedAt: _confirmedAt,
+        );
+        mark = await library.addWordmark(
+          bytes: testPng(),
+          width: 320,
+          height: 96,
+          title: 'Madison Beer',
+          confirmedAt: _confirmedAt,
+        );
+      });
+      final h = await _pump(
+        tester,
+        store: store,
+        initial: {
+          song: ProfileTitleStyle(
+            source: ProfileTitleSource.importedFont,
+            fontAssetId: font.id,
+          ),
+        },
+      );
+      // An imported face in use: the Imported list is open, the font
+      // marked as chosen, with its own Remove.
+      expect(
+        tester.getSemantics(_key('title-style-source-imported')),
+        isSemantics(isSelected: true, isButton: true),
+      );
+      await _reveal(tester, _key('title-style-face-Anton Regular'));
+      expect(
+        tester.getSemantics(_key('title-style-face-Anton Regular')),
+        isSemantics(isSelected: true),
+      );
+      expect(_key('title-style-remove-Anton Regular'), findsOneWidget);
+      // Bundled faces are not mixed in.
+      expect(_key('title-style-face-Cinzel'), findsNothing);
+
+      // Lettering: the letters and this title's wordmark; choosing it
+      // keeps the imported face for the letters.
+      await _openSource(tester, 'lettering');
+      expect(_key('title-style-face-Anton Regular'), findsNothing);
+      await _reveal(tester, _key('title-style-wordmark-${mark.id}'));
+      await tester.tap(_key('title-style-wordmark-${mark.id}'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('title-style-save'));
+      await tester.pumpAndSettle();
+      final saved = h.styles.stored(song)!;
+      expect(saved.wordmarkAssetId, mark.id);
+      expect(saved.fontAssetId, font.id);
+    });
+
+    testWidgets('a wordmark in use opens on Lettering, where it is removed', (
+      tester,
+    ) async {
+      final store = InMemoryTypographyAssetStore();
+      late TypographyAsset mark;
+      await tester.runAsync(() async {
+        mark = await TypographyAssetLibrary.inMemory(store).addWordmark(
+          bytes: testPng(),
+          width: 320,
+          height: 96,
+          title: 'Madison Beer',
+          confirmedAt: _confirmedAt,
+        );
+      });
+      final h = await _pump(
+        tester,
+        store: store,
+        initial: {song: ProfileTitleStyle(wordmarkAssetId: mark.id)},
+      );
+      expect(
+        tester.getSemantics(_key('title-style-source-lettering')),
+        isSemantics(isSelected: true, isButton: true),
+      );
+      await _reveal(tester, _key('title-style-remove-wordmark-Madison Beer'));
+      await tester.tap(_key('title-style-remove-wordmark-Madison Beer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove this wordmark?'), findsOneWidget);
+      await tester.tap(_key('title-style-remove-asset-confirm'));
+      await tester.pumpAndSettle();
+      expect(h.assets.assets, isEmpty);
+      expect(_key('title-style-wordmark-${mark.id}'), findsNothing);
+      // The letters again.
+      expect(
+        tester.getSemantics(_key('title-style-wordmark-none')),
+        isSemantics(isSelected: true),
+      );
     });
   });
 

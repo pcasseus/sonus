@@ -240,6 +240,10 @@ void main() {
       );
       for (final mode in ProfileTitlePreviewMode.values) {
         await tester.tap(
+          find.byKey(const ValueKey<String>('title-style-preview-mode')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
           find.byKey(ValueKey<String>('title-style-preview-${mode.name}')),
         );
         await settleScene(tester);
@@ -258,14 +262,23 @@ void main() {
       await captureScene(tester, 'editor_madison__gallery_top');
       await scrollList(
         tester,
-        find.byKey(const ValueKey<String>('title-style-faces-Display')),
+        find.byKey(const ValueKey<String>('title-style-face-Playfair Display')),
       );
       await captureScene(tester, 'editor_madison__gallery_display');
       await scrollList(
         tester,
-        find.byKey(const ValueKey<String>('title-style-faces-Showpiece')),
+        find.byKey(const ValueKey<String>('title-style-face-Shrikhand')),
       );
       await captureScene(tester, 'editor_madison__gallery_showpiece');
+      // Adjust opens on request.
+      await scrollList(
+        tester,
+        find.byKey(const ValueKey<String>('title-style-adjust')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('title-style-adjust')),
+      );
+      await tester.pumpAndSettle();
       await scrollList(
         tester,
         find.byKey(const ValueKey<String>('title-style-colour-White')),
@@ -334,7 +347,7 @@ void main() {
       await captureScene(tester, 'editor_glyph_fallback__top');
       await scrollList(
         tester,
-        find.byKey(const ValueKey<String>('title-style-faces-Display')),
+        find.byKey(const ValueKey<String>('title-style-face-Bebas Neue')),
       );
       await captureScene(tester, 'editor_glyph_fallback__gallery');
     });

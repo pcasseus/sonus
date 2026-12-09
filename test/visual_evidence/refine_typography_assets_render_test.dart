@@ -467,6 +467,26 @@ void main() {
 
     Finder key(String value) => find.byKey(ValueKey<String>(value));
 
+    /// Shows the Imported or Lettering list (its switch is near the top of
+    /// the editor's list).
+    Future<void> openSource(WidgetTester tester, String source) async {
+      tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: key('title-style-list'),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .jumpTo(0);
+      await tester.pumpAndSettle();
+      await reveal(tester, key('title-style-source-$source'));
+      await tester.tap(key('title-style-source-$source'));
+      await settleScene(tester);
+    }
+
     testWidgets('import a font: permission, then the font applied', (
       tester,
     ) async {
@@ -474,12 +494,13 @@ void main() {
       late File copy;
       await tester.runAsync(() async => copy = await _fontCopy());
       picker.font = _picked(copy);
-      await reveal(tester, key('title-style-faces-Imported'));
+      await openSource(tester, 'imported');
+      await reveal(tester, key('title-style-import-font'));
       await captureScene(tester, 'editor_import_font__1_imported_row');
       await tapAndSettle(tester, key('title-style-import-font'));
       await captureScene(tester, 'editor_import_font__2_permission');
       await tapAndSettle(tester, key('title-style-permission-confirm'));
-      await reveal(tester, key('title-style-faces-Imported'));
+      await reveal(tester, key('title-style-import-font'));
       await captureScene(tester, 'editor_import_font__3_applied');
       await tester.scrollUntilVisible(
         key('title-style-preview'),
@@ -502,6 +523,7 @@ void main() {
       late File png;
       await tester.runAsync(() async => png = await _lettering('Madison Beer'));
       picker.wordmark = _picked(png);
+      await openSource(tester, 'lettering');
       await reveal(tester, key('title-style-import-wordmark'));
       await captureScene(tester, 'editor_import_wordmark__1_section');
       await tapAndSettle(tester, key('title-style-import-wordmark'));
@@ -539,10 +561,12 @@ void main() {
         });
         if (isFont) {
           picker.font = _picked(picked);
-          await reveal(tester, key('title-style-faces-Imported'));
+          await openSource(tester, 'imported');
+          await reveal(tester, key('title-style-import-font'));
           await tapAndSettle(tester, key('title-style-import-font'));
         } else {
           picker.wordmark = _picked(picked);
+          await openSource(tester, 'lettering');
           await reveal(tester, key('title-style-import-wordmark'));
           await tapAndSettle(tester, key('title-style-import-wordmark'));
         }
@@ -564,7 +588,11 @@ void main() {
       await captureScene(tester, 'editor_outdated_wordmark__1_preview');
       await reveal(tester, key('title-style-wordmark-outdated'));
       await captureScene(tester, 'editor_outdated_wordmark__2_section');
-      await reveal(tester, key('title-style-faces-Imported'), up: true);
+      await openSource(tester, 'imported');
+      await reveal(
+        tester,
+        key('title-style-remove-${assets.font.displayName}'),
+      );
       await tapAndSettle(
         tester,
         key('title-style-remove-${assets.font.displayName}'),
@@ -601,13 +629,16 @@ void main() {
             const ProfileTitleStyleKey.artist('artist-1'): assets.fontStyle,
           },
         );
-        await reveal(tester, key('title-style-faces-Imported'));
+        await reveal(
+          tester,
+          key('title-style-remove-${assets.font.displayName}'),
+        );
         await tapAndSettle(
           tester,
           key('title-style-remove-${assets.font.displayName}'),
         );
         await tapAndSettle(tester, key('title-style-remove-asset-confirm'));
-        await reveal(tester, key('title-style-faces-Imported'));
+        await reveal(tester, key('title-style-import-font'));
         await captureScene(tester, 'fix2_editor_after_remove__imported_row');
         await tester.scrollUntilVisible(
           key('title-style-preview'),
@@ -638,6 +669,8 @@ void main() {
             },
           );
           if (!device) {
+            await tester.tap(key('title-style-preview-mode'));
+            await tester.pumpAndSettle();
             await tester.tap(key('title-style-preview-highContrast'));
             await settleScene(tester);
           }
@@ -747,18 +780,22 @@ void main() {
         await settleArtwork(tester);
         await settleArtwork(tester);
 
-        // What the first screen shows between the app bar and the
+        // What the first screen shows between the header and the
         // mini-player.
-        final top = tester.getBottomLeft(find.byType(AppBar).last).dy;
+        final top = tester
+            .getBottomLeft(
+              find.byKey(const ValueKey<String>('title-style-header')),
+            )
+            .dy;
         final mini = find.byType(SonusMiniPlayer);
         expect(mini, findsOneWidget, reason: name);
         final bottom = tester.getTopLeft(mini).dy;
         final visible = <String>[];
         for (final group in [
-          'title-style-faces-Sonus',
-          'title-style-faces-Text-safe',
-          'title-style-faces-Display',
-          'title-style-faces-Showpiece',
+          'title-style-face-Sonus default',
+          'title-style-face-Fraunces',
+          'title-style-face-Playfair Display',
+          'title-style-face-Shrikhand',
         ]) {
           final finder = find.byKey(ValueKey<String>(group));
           if (finder.evaluate().isEmpty) continue;
