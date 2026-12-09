@@ -11,6 +11,7 @@
 // (outside the repository); real covers only with SONUS_LAB_REAL_ART, to
 // <out>/real/. The repository is public: no real artwork is committed.
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -24,6 +25,8 @@ import 'package:sonus_next/features/library/presentation/widgets/album_profile/a
 import '../features/library/presentation/pages/album_profile_page_test.dart'
     as base;
 import '../support/device_layout.dart';
+import '../visual_baselines/support/generated_artwork.dart';
+import 'album_profile_v2/photo_covers.dart';
 import 'support/lab_board.dart';
 import 'support/lab_harness.dart';
 import 'support/lab_metrics.dart';
@@ -215,8 +218,65 @@ List<TextSample> _visibleTexts(WidgetTester tester) {
   ];
 }
 
+/// The closure's photo-like covers, written once (generated, no real
+/// artwork).
+String _photoCover(String name, Rgb Function(double x, double y) at) {
+  final dir = Directory('${Directory.systemTemp.path}/sonus_album_closure')
+    ..createSync(recursive: true);
+  final file = File('${dir.path}/$name.png');
+  if (file.existsSync()) return file.path;
+  const size = 300;
+  final rgb = Uint8List(size * size * 3);
+  int c(double v) => (v.clamp(0.0, 1.0) * 255).round();
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final (r, g, b) = at(x / (size - 1), y / (size - 1));
+      final i = (y * size + x) * 3;
+      rgb[i] = c(r);
+      rgb[i + 1] = c(g);
+      rgb[i + 2] = c(b);
+    }
+  }
+  file.writeAsBytesSync(encodePngRgb(size, size, rgb), flush: true);
+  return file.path;
+}
+
 void main() {
   setUpAll(loadBaselineFonts);
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: the page coloured from the cover's lower
+  // edge, measured on photo-like covers (bright and dark) on a 412x915
+  // phone: every text keeps its contrast on the ground actually under it,
+  // in the dissolve, at rest and scrolled.
+  group('closure: photo-like covers keep text readable', () {
+    for (final (name, at) in [
+      ('bright photo', photoBright),
+      ('dark photo', photoDark),
+    ]) {
+      for (final (state, to) in const [('top', 0.0), ('scrolled', 900.0)]) {
+        testWidgets('$name, $state', (tester) async {
+          final cover = _photoCover(name.replaceAll(' ', '_'), at);
+          await _pump(
+            tester,
+            standard: cover,
+            deluxe: cover,
+            device: LabDevice.large,
+          );
+          await _scroll(tester, to);
+          expect(_key('album-profile-artwork-extension'), findsOneWidget);
+          final measured = measureTextsBeside(
+            _visibleTexts(tester),
+            (await captureLab(tester)).$1,
+          );
+          expect(measured.length, greaterThan(5));
+          expect([
+            for (final t in measured)
+              if (!t.passes) '${t.text}: ${t.worst.toStringAsFixed(2)}',
+          ], isEmpty);
+        });
+      }
+    }
+  });
 
   group('Album Profile: text readable on its ground', () {
     for (final variant in [
@@ -313,17 +373,19 @@ void main() {
         final (s, d) = _covers(LabVariant.cool);
         await _pump(tester, standard: s, deluxe: d, device: device, spec: spec);
         final cover = _key('album-profile-artwork-album-1');
-        // Top: the full cover inside the hero. Album Profile V2: a square
-        // cover runs edge to edge, tucked just under the toolbar's
-        // controls; framed (High contrast, Low effects) it sits below.
+        // Top: the full cover inside the hero. Closure: a square cover
+        // runs edge to edge from the top of the screen, under the
+        // status bar and the toolbar's controls; framed (High contrast,
+        // Low effects) it sits below the toolbar.
         final bar = tester.getRect(_key('album-profile-app-bar'));
         expect(
           find.descendant(of: _key('album-profile-hero'), matching: cover),
           findsOneWidget,
         );
+        final framed = spec.highContrast || spec.lowEffects;
         expect(
           tester.getRect(cover).top,
-          greaterThanOrEqualTo(bar.bottom - AlbumCoverLayout.toolbarTuck),
+          framed ? greaterThanOrEqualTo(bar.bottom) : 0,
         );
         expect(_toolbarTitle(tester), 0);
         final start = tester.getRect(cover);
@@ -429,10 +491,27 @@ void main() {
       of: _key('album-profile-app-bar'),
       matching: find.byType(BackdropFilter),
     );
+    Finder fillBlur() => find.descendant(
+      of: _key('album-profile-toolbar-fill'),
+      matching: find.byType(BackdropFilter),
+    );
+    // Closure: at rest only the controls' glass discs blur (here Release
+    // actions; this page is the first route, with no Back); the bar itself
+    // is clear.
     expect(_key('album-profile-toolbar-fill'), findsNothing);
-    expect(blur(), findsNothing);
+    expect(fillBlur(), findsNothing);
+    expect(blur(), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: _key('album-profile-artwork-menu'),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsOneWidget,
+    );
     await _scroll(tester, 900);
     expect(_key('album-profile-toolbar-fill'), findsOneWidget);
+    // Once scrolled the bar frosts and the discs give up their glass.
+    expect(fillBlur(), findsOneWidget);
     expect(blur(), findsOneWidget);
   });
 

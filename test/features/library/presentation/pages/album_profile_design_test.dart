@@ -713,11 +713,11 @@ void main() {
         findsOneWidget,
       );
       final art = tester.getRect(byKey('album-profile-artwork-album-1'));
-      // The page's full width, its top tucked just under the toolbar's
-      // controls (the toolbar ends 56 dp down here: no status bar).
+      // The page's full width. Closure: a square cover starts at the very
+      // top of the screen, under the toolbar's controls.
       expect(art.width, 411);
       expect(art.left, 0);
-      expect(art.top, kToolbarHeight - 4);
+      expect(art.top, 0);
       // At rest: no fill, the toolbar's title invisible and not read.
       expect(byKey('album-profile-toolbar-fill'), findsNothing);
       expect(toolbarTitleOpacity(tester), 0);
@@ -957,12 +957,22 @@ void main() {
 
       expect(byKey('sonus-profile-light-high'), findsNothing);
       expect(byKey('album-profile-toolbar-fill'), findsNothing);
+      // Closure: at rest, only the controls' glass discs blur what is
+      // under them; the bar itself is clear.
       expect(
         find.descendant(
-          of: byKey('album-profile-app-bar'),
+          of: byKey('album-profile-artwork-menu'),
           matching: find.byType(BackdropFilter),
         ),
         findsNothing,
+      );
+      expect(
+        find.ancestor(
+          of: byKey('album-profile-artwork-menu'),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsOneWidget,
+        reason: 'a glass control',
       );
 
       tester
@@ -980,6 +990,14 @@ void main() {
           .jumpTo(900);
       await tester.pumpAndSettle();
       expect(byKey('album-profile-toolbar-fill'), findsOneWidget);
+      // The bar frosts; the controls lose their own glass on it.
+      expect(
+        find.descendant(
+          of: byKey('album-profile-toolbar-fill'),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.descendant(
           of: byKey('album-profile-app-bar'),

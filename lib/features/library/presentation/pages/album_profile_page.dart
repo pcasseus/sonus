@@ -8,6 +8,7 @@ import '../../../artwork/presentation/pages/artwork_crop_editor_page.dart';
 import '../../../artwork/domain/entities/artwork_crop.dart';
 import '../../../artwork/application/services/artwork_crop_service.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:developer' as developer;
 
 import 'package:flutter/material.dart';
@@ -56,6 +57,7 @@ import '../../domain/deletion/permanent_deletion_impact.dart';
 import '../widgets/track_selection_bar.dart';
 import '../widgets/track_studio_launcher.dart';
 import '../widgets/album_profile/album_artwork_stage.dart';
+import '../widgets/album_profile/album_page_tone.dart';
 import '../widgets/album_profile/album_profile_chrome.dart';
 import '../../../shell/presentation/widgets/sonus_system_bars.dart';
 import '../../domain/entities/library_organization.dart';
@@ -123,6 +125,33 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
   /// shade and control grounds adapt to it.
   final ValueNotifier<AlbumArtworkLight?> _artworkLight =
       ValueNotifier<AlbumArtworkLight?>(null);
+
+  /// The page's colours from the cover's lower edge (Album Profile V2
+  /// closure), kept for the sample and text they were toned for.
+  AlbumPageTone? _tone;
+  AlbumArtworkSample? _toneSample;
+  Color? _toneText;
+
+  /// The page tone for the measured cover, where the artwork environment
+  /// is drawn: the page continues the cover's lower edge. Without effects,
+  /// without artwork, or before the cover is measured, none.
+  AlbumPageTone? _pageTone(BuildContext context, SonusProfileColors profile) {
+    final sample = _artworkLight.value?.sample;
+    if (sample == null ||
+        _atmosphereArtwork.value == null ||
+        !SonusTheme.of(context).decoration.allowGradients) {
+      return null;
+    }
+    if (sample != _toneSample || profile.textPrimary != _toneText) {
+      _toneSample = sample;
+      _toneText = profile.textPrimary;
+      _tone = AlbumPageTone.resolve(
+        sample: sample,
+        textPrimary: profile.textPrimary,
+      );
+    }
+    return _tone;
+  }
 
   /// The artwork the page's atmosphere comes from. Updated as soon as the
   /// controller changes (it notifies without rebuilding this State), so
@@ -251,27 +280,40 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       palette: widget.artworkPalette,
       // Theme architecture: the page's menus, dialogs, sheets, buttons and
       // rows take the artwork's colours, not the theme's blue and charcoal.
-      builder: (context, resolved) {
-        // Profile Lab: lighter secondary text over the lit page.
-        final profile = resolved.forEnvironment(
-          effects: SonusTheme.of(context).decoration.allowGradients,
-        );
-        return SonusContextTheme(
-          colors: SonusContextColors.profile(
-            profile,
-            theme: SonusTheme.of(context).colors,
+      builder: (context, resolved) =>
+          ValueListenableBuilder<AlbumArtworkLight?>(
+            valueListenable: _artworkLight,
+            builder: (context, light, child) {
+              // Profile Lab: lighter secondary text over the lit page.
+              final environment = resolved.forEnvironment(
+                effects: SonusTheme.of(context).decoration.allowGradients,
+              );
+              // Album Profile V2 closure: once the cover is measured, the page
+              // is the colour of its lower edge, toned for the text.
+              final tone = _pageTone(context, environment);
+              final profile = tone?.applyTo(environment) ?? environment;
+              return SonusContextTheme(
+                colors: SonusContextColors.profile(
+                  profile,
+                  theme: SonusTheme.of(context).colors,
+                ),
+                child: Builder(
+                  builder: (context) => SonusSecondaryTextScope(
+                    secondary: profile.textSecondary,
+                    child: Builder(
+                      builder: (context) => _buildPage(
+                        context,
+                        controller,
+                        userId,
+                        profile,
+                        tone,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
-          child: Builder(
-            builder: (context) => SonusSecondaryTextScope(
-              secondary: profile.textSecondary,
-              child: Builder(
-                builder: (context) =>
-                    _buildPage(context, controller, userId, profile),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -280,6 +322,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     AlbumProfileController? controller,
     String? userId,
     SonusProfileColors profile,
+    AlbumPageTone? tone,
   ) {
     final atmosphere = profile.atmosphere;
     return Scaffold(
@@ -307,7 +350,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
             : AnimatedBuilder(
                 animation: Listenable.merge([controller, _selection]),
                 builder: (context, _) =>
-                    _content(context, controller, userId, profile),
+                    _content(context, controller, userId, profile, tone),
               ),
       ),
     );
@@ -318,6 +361,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     AlbumProfileController controller,
     String? userId,
     SonusProfileColors profile,
+    AlbumPageTone? tone,
   ) {
     Widget message(Widget child) => CustomScrollView(
       slivers: [SliverFillRemaining(hasScrollBody: false, child: child)],
@@ -337,8 +381,15 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
 
     // The page's own size, not the screen's: the same in split screen.
     return LayoutBuilder(
-      builder: (context, constraints) =>
-          _loaded(context, controller, userId, profile, album, constraints),
+      builder: (context, constraints) => _loaded(
+        context,
+        controller,
+        userId,
+        profile,
+        tone,
+        album,
+        constraints,
+      ),
     );
   }
 
@@ -347,6 +398,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     AlbumProfileController controller,
     String? userId,
     SonusProfileColors profile,
+    AlbumPageTone? tone,
     LibraryAlbum album,
     BoxConstraints constraints,
   ) {
@@ -362,7 +414,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     // contrast, Low effects and Decoration Off keep a flat page and a
     // framed cover, with nothing blurred.
     final immersive = tokens.decoration.allowGradients;
-    final tone = profile.background.computeLuminance() < 0.5
+    final toneMap = profile.background.computeLuminance() < 0.5
         ? AlbumToneMap.dark
         : AlbumToneMap.light;
 
@@ -378,6 +430,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
         selection: _selection,
         profile: profile,
         compactCredits: _compactCredits,
+        accentTitles: tone?.accentFill ?? false,
         onGoToArtist: _openArtist,
         canEditTrack: controller.canEditTrack(userId),
         canSetBlocked: controller.canSetTrackBlocked(userId),
@@ -410,10 +463,10 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
         wide: wide,
         gutter: tokens.metrics.pageGutter,
         ground: profile.background,
-        tone: tone,
+        tone: toneMap,
         texts: [profile.textPrimary, profile.textSecondary],
         onLight: (light) => _artworkLight.value = light,
-        builder: (context, layout, image) => RefreshIndicator(
+        builder: (context, layout, image, fade) => RefreshIndicator(
           onRefresh: controller.refresh,
           // Below the toolbar, not under the status bar.
           edgeOffset: toolbarBottom,
@@ -437,6 +490,8 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
                     profile: profile,
                     layout: layout,
                     image: image,
+                    fade: fade,
+                    tone: tone,
                     immersive: immersive,
                     wide: wide,
                     releaseFormat: _releaseFormat,
@@ -1078,7 +1133,17 @@ class _AlbumHero extends StatelessWidget {
     required this.wide,
     required this.titleKey,
     this.releaseFormat,
+    this.fade,
+    this.tone,
   });
+
+  /// Where an immersive cover dissolves into the page and the text starts
+  /// (null for framed and wide layouts).
+  final AlbumHeroFade? fade;
+
+  /// The page's colours from the cover (null before it is measured and
+  /// without effects): the metadata takes its accent, Play its fill.
+  final AlbumPageTone? tone;
 
   final LibraryAlbum album;
   final AlbumProfileController controller;
@@ -1149,6 +1214,53 @@ class _AlbumHero extends StatelessWidget {
       );
     }
 
+    final fade = this.fade;
+    if (fade != null) {
+      // Album Profile V2 closure: the cover from the top of the screen (or
+      // just under the toolbar for wide art), dissolving into the page
+      // colour; the title starts in the dissolve, as far down as this
+      // cover's lower edge needs for the text to read.
+      final reduced = tokens.motion.reduced;
+      return Column(
+        key: const ValueKey<String>('album-profile-hero'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: fade.textTop),
+            duration: reduced
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            builder: (context, textTop, child) =>
+                SizedBox(height: math.max(0, textTop), child: child),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fromRect(rect: layout.rect, child: art),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: fade.fadeStart,
+                  height:
+                      fade.fadeEnd -
+                      fade.fadeStart +
+                      AlbumCoverDissolve.overrun,
+                  child: AlbumCoverDissolve(
+                    fade: fade,
+                    ground: profile.background,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 20),
+            child: _info(context, centered: true),
+          ),
+        ],
+      );
+    }
+
     return Column(
       key: const ValueKey<String>('album-profile-hero'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1181,6 +1293,15 @@ class _AlbumHero extends StatelessWidget {
     final theme = Theme.of(context);
     final align = centered ? TextAlign.center : TextAlign.start;
     final wrap = centered ? WrapAlignment.center : WrapAlignment.start;
+    final headline = theme.textTheme.headlineLarge ?? const TextStyle();
+    // Album Profile V2 closure: larger, letter-spaced metadata, the first
+    // line in the cover's accent (toned to 4.5:1 on the page).
+    final meta = (theme.textTheme.titleSmall ?? const TextStyle()).copyWith(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.6,
+      height: 1.3,
+    );
 
     return Column(
       crossAxisAlignment: centered
@@ -1194,35 +1315,22 @@ class _AlbumHero extends StatelessWidget {
             textKey: ValueKey<String>('album-profile-title-${album.albumId}'),
             textAlign: align,
             maxLines: 4,
-            style: (theme.textTheme.headlineLarge ?? const TextStyle())
-                .copyWith(color: colors.textPrimary, height: 1.06),
+            style: headline.copyWith(
+              color: colors.textPrimary,
+              height: 1.04,
+              fontSize: (headline.fontSize ?? 32) * 1.12,
+            ),
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         Text(
           album.artistName,
           key: ValueKey<String>('album-profile-artist-${album.artistId}'),
           textAlign: align,
           style: theme.textTheme.titleMedium?.copyWith(
             color: colors.textSecondary,
-          ),
-        ),
-        const SizedBox(height: 12),
-        SonusProfileMetaLine(
-          key: const ValueKey<String>('album-profile-summary'),
-          _summaryItems(),
-          alignment: wrap,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 2),
-        SonusProfileMetaLine(
-          key: const ValueKey<String>('album-profile-metadata'),
-          _detailItems(),
-          alignment: wrap,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.textSecondary,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.1,
           ),
         ),
         if (_hasSelector) ...[
@@ -1236,6 +1344,24 @@ class _AlbumHero extends StatelessWidget {
         _PlaybackControls(
           controller: controller,
           atmosphere: profile.atmosphere,
+          tone: tone,
+        ),
+        const SizedBox(height: 16),
+        SonusProfileMetaLine(
+          key: const ValueKey<String>('album-profile-summary'),
+          _summaryItems(),
+          alignment: wrap,
+          style: meta.copyWith(color: tone?.accent ?? colors.textPrimary),
+        ),
+        const SizedBox(height: 2),
+        SonusProfileMetaLine(
+          key: const ValueKey<String>('album-profile-metadata'),
+          _detailItems(),
+          alignment: wrap,
+          style: meta.copyWith(
+            color: colors.textSecondary,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ],
     );
@@ -1408,9 +1534,10 @@ class _EditionSelector extends StatelessWidget {
                     // (faint accent over the surface, primary text, check)
                     // so it stays subordinate to Play.
                     selectedBackgroundColor: quiet
-                        ? Color.alphaBlend(
-                            atmosphere.accent.withValues(alpha: 0.22),
-                            atmosphere.surface,
+                        ? _quietSelected(
+                            atmosphere,
+                            SonusTheme.of(context).colors.textPrimary,
+                            0.22,
                           )
                         : atmosphere.accent,
                     selectedForegroundColor: quiet
@@ -1532,10 +1659,7 @@ class _EditionChoices extends StatelessWidget {
                   ? atmosphere.onAccent
                   : colors.textPrimary,
               selectedColor: quiet
-                  ? Color.alphaBlend(
-                      atmosphere.accent.withValues(alpha: 0.18),
-                      atmosphere.surface,
-                    )
+                  ? _quietSelected(atmosphere, colors.textPrimary, 0.18)
                   : atmosphere.accent,
               backgroundColor: Colors.transparent,
               labelStyle: TextStyle(
@@ -1564,6 +1688,29 @@ class _EditionChoices extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A quiet selected edition: a faint [alpha] of the accent over the
+/// surface, fainter where needed so [text] keeps 4.5:1 on it (a light
+/// accent from the cover would otherwise wash the label out).
+Color _quietSelected(
+  SonusAtmosphereColors atmosphere,
+  Color text,
+  double alpha,
+) {
+  var a = alpha;
+  var ground = Color.alphaBlend(
+    atmosphere.accent.withValues(alpha: a),
+    atmosphere.surface,
+  );
+  while (a > 0 && SonusContrast.ratio(text, ground) < 4.6) {
+    a = math.max(0, a - 0.02);
+    ground = Color.alphaBlend(
+      atmosphere.accent.withValues(alpha: a),
+      atmosphere.surface,
+    );
+  }
+  return ground;
 }
 
 String? _presentationArtworkPath(AlbumProfileController controller) {
@@ -1602,43 +1749,88 @@ String _editionDisplayLabel(LibraryAlbumEdition edition, String baseTitle) {
 /// a Shuffle toggle, compact rather than a control bar. Same actions and
 /// keys as before; 48 dp or larger targets, named for screen readers.
 class _PlaybackControls extends StatelessWidget {
-  const _PlaybackControls({required this.controller, required this.atmosphere});
+  const _PlaybackControls({
+    required this.controller,
+    required this.atmosphere,
+    this.tone,
+  });
 
   final AlbumProfileController controller;
   final SonusAtmosphereColors atmosphere;
+
+  /// The page's colours from the cover: Play fills with its accent where
+  /// the cover has colour near the text, and is glass like Shuffle where
+  /// it has none.
+  final AlbumPageTone? tone;
 
   @override
   Widget build(BuildContext context) {
     final colors = SonusTheme.of(context).colors;
     final playable = controller.hasPlayableTracks;
     final shuffle = controller.isShuffleEnabled;
+    final tone = this.tone;
+    final glassPlay = tone != null && !tone.accentFill;
+    final playBackground = glassPlay ? tone.glass : atmosphere.accent;
+    final playForeground = glassPlay ? tone.textPrimary : atmosphere.onAccent;
+    final label = Theme.of(context).textTheme.labelLarge?.copyWith(
+      fontSize: 16,
+      fontWeight: FontWeight.w700,
+      color: playable ? playForeground : colors.textSecondary,
+    );
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // A pill, named on screen (Album Profile V2 closure); the same
+        // button, key, tooltip and action as before.
         IconButton.filled(
           key: const ValueKey<String>('album-profile-play-all-button'),
           tooltip: 'Play',
-          constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
+          constraints: const BoxConstraints(minWidth: 136, minHeight: 52),
           style: IconButton.styleFrom(
-            backgroundColor: atmosphere.accent,
-            foregroundColor: atmosphere.onAccent,
+            backgroundColor: playBackground,
+            foregroundColor: playForeground,
             disabledBackgroundColor: colors.border,
+            shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(horizontal: 22),
           ),
           onPressed: playable
               ? () {
                   unawaited(controller.playAll());
                 }
               : null,
-          icon: const Icon(Icons.play_arrow_rounded, size: 32),
+          icon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.play_arrow_rounded, size: 28),
+              const SizedBox(width: 6),
+              Flexible(
+                child: ExcludeSemantics(
+                  child: Text(
+                    'Play',
+                    maxLines: 1,
+                    overflow: TextOverflow.fade,
+                    softWrap: false,
+                    style: label,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(width: 12),
         IconButton(
           key: const ValueKey<String>('album-profile-shuffle-button'),
           tooltip: shuffle ? 'Shuffle on' : 'Shuffle off',
           isSelected: shuffle,
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          constraints: BoxConstraints(
+            minWidth: tone == null ? 48 : 52,
+            minHeight: tone == null ? 48 : 52,
+          ),
           style: ButtonStyle(
+            backgroundColor: tone == null
+                ? null
+                : WidgetStatePropertyAll<Color>(tone.glass),
             foregroundColor: WidgetStateProperty.resolveWith(
               (states) => states.contains(WidgetState.disabled)
                   ? colors.textSecondary
@@ -1756,6 +1948,7 @@ class _TracksList extends StatelessWidget {
     required this.selection,
     required this.profile,
     this.compactCredits = false,
+    this.accentTitles = false,
     required this.onGoToArtist,
     required this.canEditTrack,
     required this.canSetBlocked,
@@ -1772,6 +1965,9 @@ class _TracksList extends StatelessWidget {
 
   /// See [_TrackTile.compactCredits].
   final bool compactCredits;
+
+  /// See [_TrackTile.accentTitles].
+  final bool accentTitles;
   final void Function(LibraryTrack track) onGoToArtist;
   final bool canEditTrack;
   final bool canSetBlocked;
@@ -1849,6 +2045,7 @@ class _TracksList extends StatelessWidget {
             track: track,
             profile: profile,
             compactCredits: compactCredits,
+            accentTitles: accentTitles,
             isCurrent: mark.marks(track.songId),
             isNowPlaying: mark.isPlaying,
             selectedEditionTitle: controller.selectedEdition?.title,
@@ -1919,6 +2116,7 @@ class _TrackTile extends StatelessWidget {
     required this.track,
     required this.profile,
     this.compactCredits = false,
+    this.accentTitles = false,
     this.isCurrent = false,
     this.isNowPlaying = false,
     this.selectedEditionTitle,
@@ -1947,6 +2145,10 @@ class _TrackTile extends StatelessWidget {
   /// On soundtracks and cast recordings, a credit line naming many
   /// performers collapses to a summary the listener can expand.
   final bool compactCredits;
+
+  /// Whether the title takes the page's accent (Album Profile V2
+  /// closure: a cover with colour near its text), readable at 4.5:1.
+  final bool accentTitles;
   final bool isCurrent;
   final bool isNowPlaying;
 
@@ -2062,7 +2264,11 @@ class _TrackTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodyLarge?.copyWith(
           fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
-          color: isCurrent ? currentColour : null,
+          color: isCurrent
+              ? currentColour
+              : accentTitles
+              ? profile.accent
+              : null,
         ),
       ),
       subtitle: _subtitle(track, colors, duration: largeText ? duration : null),

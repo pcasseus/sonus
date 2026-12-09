@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../../core/design/sonus_contrast.dart';
 import '../../../../../core/design/widgets/sonus_artwork_environment.dart';
+import 'album_page_tone.dart';
 
 /// How the cover is placed on the page.
 enum AlbumCoverComposition {
@@ -28,9 +29,11 @@ enum AlbumCoverComposition {
   /// take more of the page").
   poster,
 
-  /// Square and landscape artwork: edge to edge just under the toolbar
-  /// controls, the whole original visible, with the derived layer above
-  /// and around it.
+  /// Square and landscape artwork, the page's full width and the whole
+  /// original visible. Square art (up to [AlbumCoverLayout.squareUpTo])
+  /// starts at the very top of the screen, under the status bar and the
+  /// toolbar's glass controls; wider art starts just under the toolbar,
+  /// with the derived layer extending it above.
   edgeToEdge,
 
   /// A framed cover with rounded corners: wide screens (beside the
@@ -66,6 +69,10 @@ class AlbumCoverLayout {
 
   /// A poster takes up to this share of the page's height.
   static const double posterShare = 0.7;
+
+  /// Up to this aspect, an edge-to-edge cover starts at the top of the
+  /// screen, as a poster does; wider covers start under the toolbar.
+  static const double squareUpTo = 1.25;
 
   /// Square and landscape covers take up to this share of the height.
   static const double coverShare = 0.5;
@@ -129,7 +136,11 @@ class AlbumCoverLayout {
     }
     final size = fit(width, (page * coverShare).clamp(200.0, 560.0));
     return at(
-      Offset((width - size.width) / 2, toolbarBottom - toolbarTuck) & size,
+      Offset(
+            (width - size.width) / 2,
+            a <= squareUpTo ? 0 : toolbarBottom - toolbarTuck,
+          ) &
+          size,
       AlbumCoverComposition.edgeToEdge,
     );
   }
@@ -144,6 +155,156 @@ class AlbumCoverLayout {
 
   @override
   int get hashCode => Object.hash(rect, composition, aspect, toolbarBottom);
+}
+
+/// Where an immersive cover dissolves into the page and the hero's text
+/// begins (Album Profile V2 closure). Page coordinates, at rest.
+///
+/// The page's colour rises over the cover's lower edge from [fadeStart]
+/// and is solid from [fadeEnd]. The title starts at [textTop], where the
+/// page colour covers at least [textCoverage]: just enough for every line
+/// of text to keep 4.5:1 over this cover's lower edge. A dark lower edge
+/// needs nothing, so the title sits in the cover's dissolving edge; a
+/// bright one needs most of the page colour, so the title moves down and
+/// the dissolve is longer.
+@immutable
+class AlbumHeroFade {
+  const AlbumHeroFade({
+    required this.fadeStart,
+    required this.textTop,
+    required this.textCoverage,
+    required this.fadeEnd,
+  });
+
+  /// [layout]'s dissolve for a page colour [coverage] (0 to 1) needed
+  /// under the text.
+  factory AlbumHeroFade.resolve(AlbumCoverLayout layout, double coverage) {
+    final c = coverage.clamp(0.0, 1.0);
+    final bottom = layout.rect.bottom;
+    // A brighter lower edge dissolves over a longer reach, so the change
+    // to the page colour stays soft.
+    final fadeStart = bottom - AlbumCoverArt.featherBottom - brightReach * c;
+    final textTop = bottom - textOverlap + (textOverlap + textGap) * c;
+    // One eased curve from fadeStart to fadeEnd; it ends as low as it can
+    // ([dissolveBelowText] under the title) while still covering c at the
+    // title.
+    var fadeEnd = textTop + dissolveBelowText;
+    if (c > 0 && textTop > fadeStart) {
+      final within = _inverseSmoothstep(c);
+      fadeEnd = math.min(fadeEnd, fadeStart + (textTop - fadeStart) / within);
+    }
+    fadeEnd = math.max(fadeEnd, fadeStart + 8);
+    return AlbumHeroFade(
+      fadeStart: fadeStart,
+      textTop: textTop,
+      textCoverage: c,
+      fadeEnd: fadeEnd,
+    );
+  }
+
+  /// How far the title rises into a dark cover's dissolving edge.
+  static const double textOverlap = 28;
+
+  /// How far below a bright cover the title starts.
+  static const double textGap = 52;
+
+  /// How much further up the cover the dissolve starts for a bright lower
+  /// edge (scaled by the coverage it needs).
+  static const double brightReach = 40;
+
+  /// How far below the title's top the dissolve may run.
+  static const double dissolveBelowText = 64;
+
+  final double fadeStart;
+  final double textTop;
+  final double textCoverage;
+  final double fadeEnd;
+
+  /// The page colour's coverage at [y]: an eased rise from [fadeStart] to
+  /// [fadeEnd].
+  double coverageAt(double y) {
+    if (y <= fadeStart) return 0;
+    if (y >= fadeEnd) return 1;
+    final t = (y - fadeStart) / (fadeEnd - fadeStart);
+    return t * t * (3 - 2 * t);
+  }
+
+  static double _inverseSmoothstep(double v) {
+    // smoothstep is monotonic on [0, 1]: bisect.
+    var low = 0.0, high = 1.0;
+    for (var i = 0; i < 24; i++) {
+      final mid = (low + high) / 2;
+      if (mid * mid * (3 - 2 * mid) < v) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    return math.max(high, 0.05);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is AlbumHeroFade &&
+      other.fadeStart == fadeStart &&
+      other.textTop == textTop &&
+      other.textCoverage == textCoverage &&
+      other.fadeEnd == fadeEnd;
+
+  @override
+  int get hashCode => Object.hash(fadeStart, textTop, textCoverage, fadeEnd);
+}
+
+/// The page colour rising over the cover's lower edge and the derived
+/// layer under it ([AlbumHeroFade]), drawn over both, so the artwork
+/// dissolves into the page with no visible boundary. Spans
+/// [AlbumHeroFade.fadeStart] to a little past [AlbumHeroFade.fadeEnd].
+class AlbumCoverDissolve extends StatelessWidget {
+  const AlbumCoverDissolve({
+    super.key,
+    required this.fade,
+    required this.ground,
+  });
+
+  final AlbumHeroFade fade;
+  final Color ground;
+
+  /// The solid page colour drawn past [AlbumHeroFade.fadeEnd], so the
+  /// derived layer's clipped end never shows.
+  static const double overrun = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    final span = fade.fadeEnd - fade.fadeStart;
+    final solid = ground.withValues(alpha: 1);
+    const steps = 10;
+    final total = span + overrun;
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: DecoratedBox(
+          key: const ValueKey<String>('album-profile-dissolve'),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                for (var i = 0; i <= steps; i++)
+                  solid.withValues(
+                    alpha: fade.coverageAt(fade.fadeStart + span * i / steps),
+                  ),
+                solid,
+              ],
+              stops: [
+                for (var i = 0; i <= steps; i++) span * i / steps / total,
+                1,
+              ],
+            ),
+          ),
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
 }
 
 /// The lightness compression applied to the derived artwork layer
@@ -298,7 +459,12 @@ final LinkedHashMap<String, AlbumArtworkLight> _lightCache =
 /// under the status bar and the toolbar controls).
 @immutable
 class AlbumArtworkLight {
-  const AlbumArtworkLight({required this.extremes, required this.topExtremes});
+  const AlbumArtworkLight({
+    required this.extremes,
+    required this.topExtremes,
+    List<Color>? bottomExtremes,
+    this.sample,
+  }) : bottomExtremes = bottomExtremes ?? extremes;
 
   /// Reads RGBA [pixels] of a [width] x [height] image.
   factory AlbumArtworkLight.fromRgba(Uint8List pixels, int width, int height) {
@@ -308,6 +474,7 @@ class AlbumArtworkLight {
     final blockHeight = height / rows;
     final all = <Color>[];
     final top = <Color>[];
+    final bottom = <Color>[];
     for (var row = 0; row < rows; row++) {
       for (var column = 0; column < columns; column++) {
         var r = 0, g = 0, b = 0, n = 0;
@@ -328,11 +495,14 @@ class AlbumArtworkLight {
         final colour = Color.fromARGB(255, r ~/ n, g ~/ n, b ~/ n);
         all.add(colour);
         if (row < rows * topShare) top.add(colour);
+        if (row >= rows * (1 - bottomShare) - 0.001) bottom.add(colour);
       }
     }
     return AlbumArtworkLight(
       extremes: _extremes(all),
       topExtremes: _extremes(top.isEmpty ? all : top),
+      bottomExtremes: _extremes(bottom.isEmpty ? all : bottom),
+      sample: AlbumArtworkSample.fromRgba(pixels, width, height),
     );
   }
 
@@ -342,11 +512,22 @@ class AlbumArtworkLight {
   /// The share of the image counted as its top.
   static const double topShare = 0.3;
 
+  /// The share of the image counted as its bottom: what the cover
+  /// dissolves through, under the title.
+  static const double bottomShare = 0.18;
+
   /// The brightest and darkest blocks of the whole cover.
   final List<Color> extremes;
 
   /// The brightest and darkest blocks of its top.
   final List<Color> topExtremes;
+
+  /// The brightest and darkest blocks of its bottom.
+  final List<Color> bottomExtremes;
+
+  /// The page colour and accent read from the pixels (null where the
+  /// light was given rather than measured).
+  final AlbumArtworkSample? sample;
 
   static List<Color> _extremes(List<Color> colours) {
     final sorted = [...colours]
@@ -359,11 +540,17 @@ class AlbumArtworkLight {
   bool operator ==(Object other) =>
       other is AlbumArtworkLight &&
       listEquals(other.extremes, extremes) &&
-      listEquals(other.topExtremes, topExtremes);
+      listEquals(other.topExtremes, topExtremes) &&
+      listEquals(other.bottomExtremes, bottomExtremes) &&
+      other.sample == sample;
 
   @override
-  int get hashCode =>
-      Object.hash(Object.hashAll(extremes), Object.hashAll(topExtremes));
+  int get hashCode => Object.hash(
+    Object.hashAll(extremes),
+    Object.hashAll(topExtremes),
+    Object.hashAll(bottomExtremes),
+    sample,
+  );
 }
 
 /// The cover's derived layer: the artwork, mirrored outward from the
@@ -387,7 +574,15 @@ class AlbumArtworkExtension extends StatefulWidget {
     required this.fadeTo,
     this.scrimRamp = 16,
     this.onLight,
+    this.dissolveAt,
   });
+
+  /// Under a cover with the page below it ([AlbumHeroFade]): the layer is
+  /// drawn as it is, with no scrim or fade of its own, and ends here,
+  /// where the page colour over it ([AlbumCoverDissolve]) is solid. Null
+  /// beside the cover (wide screens), where the layer keeps its own scrim
+  /// and fade.
+  final double? dissolveAt;
 
   final String path;
 
@@ -523,6 +718,40 @@ class _AlbumArtworkExtensionState extends State<AlbumArtworkExtension> {
     final image = _info?.image;
     final light = _light;
     if (image == null || light == null) return const SizedBox.shrink();
+    final dissolveAt = widget.dissolveAt;
+    if (dissolveAt != null) {
+      return ExcludeSemantics(
+        child: RepaintBoundary(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              key: const ValueKey<String>('album-profile-artwork-extension'),
+              height: math.max(0, dissolveAt),
+              width: double.infinity,
+              // Clipped to its own height: the mirrored tiles are painted
+              // well past it, for the blur.
+              child: ClipRect(
+                child: ColorFiltered(
+                  colorFilter: widget.tone.filter,
+                  child: ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(
+                      sigmaX: AlbumArtworkExtension.blurSigma,
+                      sigmaY: AlbumArtworkExtension.blurSigma,
+                    ),
+                    child: CustomPaint(
+                      painter: _MirroredArtworkPainter(
+                        image: image,
+                        cover: widget.cover,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final textAlpha = albumScrimAlpha(
       ground: widget.ground,
       texts: widget.texts,
@@ -706,11 +935,18 @@ class AlbumCoverArt extends StatelessWidget {
   final BoxBorder? border;
   final List<BoxShadow>? shadows;
 
-  static const double featherTop = 14;
-  static const double featherBottom = 32;
+  /// The feather at the top of a cover that starts under the toolbar (a
+  /// cover from the top of the screen has none).
+  static const double featherTop = 20;
 
-  /// The space from the cover's lower edge to the title, through which the
-  /// scrim rises (with [featherBottom]) to its full strength.
+  /// The feather at the bottom, through which the cover dissolves into
+  /// the derived layer and the page colour ([AlbumHeroFade]).
+  static const double featherBottom = 24;
+
+  /// The feather at the sides of a cover narrower than the page.
+  static const double featherSide = 14;
+
+  /// The space from a framed cover's lower edge to the title.
   static const double titleGap = 30;
 
   @override
@@ -733,10 +969,24 @@ class AlbumCoverArt extends StatelessWidget {
             errorBuilder: (context, error, stackTrace) => fallback,
           );
     if (feather && !framed && provider != null) {
-      final top = layout.composition == AlbumCoverComposition.poster
-          ? 0.0
-          : featherTop / size.height;
+      final top = layout.rect.top <= 0 ? 0.0 : featherTop / size.height;
       final bottom = 1 - featherBottom / size.height;
+      if (layout.rect.left > 0.5) {
+        final side = featherSide / size.width;
+        picture = ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) => LinearGradient(
+            colors: const [
+              Color(0x00FFFFFF),
+              Color(0xFFFFFFFF),
+              Color(0xFFFFFFFF),
+              Color(0x00FFFFFF),
+            ],
+            stops: [0, side, 1 - side, 1],
+          ).createShader(rect),
+          child: picture,
+        );
+      }
       picture = ShaderMask(
         blendMode: BlendMode.dstIn,
         shaderCallback: (rect) => LinearGradient(
@@ -809,13 +1059,16 @@ class AlbumArtworkStage extends StatefulWidget {
   /// Told the cover's light once it is measured (the toolbar uses it).
   final ValueChanged<AlbumArtworkLight>? onLight;
 
-  /// Builds the scrolling content over the layer, given the cover's layout
-  /// and its decoded image (null without artwork). Its vertical scroll
-  /// view (notification depth 0) moves the layer.
+  /// Builds the scrolling content over the layer, given the cover's layout,
+  /// its decoded image (null without artwork) and, for an immersive cover
+  /// above the details, where it dissolves into the page and the text
+  /// starts (null otherwise). Its vertical scroll view (notification depth
+  /// 0) moves the layer.
   final Widget Function(
     BuildContext context,
     AlbumCoverLayout layout,
     ImageProvider? image,
+    AlbumHeroFade? fade,
   )
   builder;
 
@@ -827,6 +1080,10 @@ class _AlbumArtworkStageState extends State<AlbumArtworkStage> {
   ImageStream? _stream;
   ImageProvider? _provider;
   double? _aspect;
+
+  /// The cover's light, once measured, with the path it was measured for.
+  AlbumArtworkLight? _light;
+  String? _lightPath;
 
   /// The content's scroll offset, which the layer follows.
   final ValueNotifier<double> _offset = ValueNotifier<double>(0);
@@ -904,12 +1161,37 @@ class _AlbumArtworkStageState extends State<AlbumArtworkStage> {
     }
   }
 
+  /// The dissolve for an immersive cover above the details: the page
+  /// colour under the text is just enough for every text colour to keep
+  /// 4.5:1 over this cover's lower edge, or, before the cover has been
+  /// measured, the full page colour.
+  AlbumHeroFade? _fade(AlbumCoverLayout layout, String? path) {
+    if (!widget.immersive ||
+        widget.wide ||
+        path == null ||
+        layout.composition == AlbumCoverComposition.framed) {
+      return null;
+    }
+    final light = _lightPath == path ? _light : null;
+    final coverage = light == null
+        ? 1.0
+        : albumScrimAlpha(
+            ground: widget.ground,
+            texts: widget.texts,
+            tone: AlbumToneMap.identity,
+            artwork: light.bottomExtremes,
+            minimum: 4.6,
+          );
+    return AlbumHeroFade.resolve(layout, coverage);
+  }
+
   @override
   Widget build(BuildContext context) {
     final path = _path;
     final layout = _layout(aspect: path == null ? null : (_aspect ?? 1));
     final extension = widget.immersive && path != null;
     final reach = layout.rect.bottom + widget.viewport.height * 1.15;
+    final fade = _fade(layout, path);
     return Stack(
       key: const ValueKey<String>('album-profile-stage'),
       children: [
@@ -929,7 +1211,17 @@ class _AlbumArtworkStageState extends State<AlbumArtworkStage> {
                 ground: widget.ground,
                 tone: widget.tone,
                 texts: widget.texts,
-                onLight: widget.onLight,
+                onLight: (light) {
+                  if (mounted && (_light != light || _lightPath != path)) {
+                    setState(() {
+                      _light = light;
+                      _lightPath = path;
+                    });
+                  }
+                  widget.onLight?.call(light);
+                },
+                // Ends inside the dissolve's solid overrun.
+                dissolveAt: fade?.fadeEnd,
                 // Beside the cover (wide screens) text starts under the
                 // toolbar, so the scrim rises over the status bar and the
                 // toolbar. Under the cover, it rises through the cover's
@@ -955,7 +1247,7 @@ class _AlbumArtworkStageState extends State<AlbumArtworkStage> {
               _follow(notification.metrics, notification.depth);
               return false;
             },
-            child: widget.builder(context, layout, _provider),
+            child: widget.builder(context, layout, _provider, fade),
           ),
         ),
       ],

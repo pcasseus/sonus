@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:sonus_next/core/design/sonus_contrast.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/features/library/application/repositories/library_query_repository.dart';
 import 'package:sonus_next/features/library/application/services/library_organization_service.dart';
@@ -43,8 +44,35 @@ String _cover(String name, int width, int height, (int, int, int) colour) {
   return file.path;
 }
 
+/// A square photo-like cover for the closure: bright sky above, a warm
+/// brown lower edge with a band of gold lettering.
+String _stageCover() {
+  final dir = Directory('${Directory.systemTemp.path}/sonus_album_v2_test')
+    ..createSync(recursive: true);
+  final file = File('${dir.path}/stage_closure.png');
+  if (file.existsSync()) return file.path;
+  const size = 120;
+  final rgb = Uint8List(size * size * 3);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final i = (y * size + x) * 3;
+      final (r, g, b) = y < 60
+          ? (200, 225, 240)
+          : y > 70 && y < 78 && x > 20 && x < 100 && x % 6 < 4
+          ? (242, 168, 26)
+          : (74 + (x % 3), 56, 40);
+      rgb[i] = r;
+      rgb[i + 1] = g;
+      rgb[i + 2] = b;
+    }
+  }
+  file.writeAsBytesSync(encodePngRgb(size, size, rgb), flush: true);
+  return file.path;
+}
+
 void main() {
   final square = _cover('square', 120, 120, (150, 60, 80));
+  final stage = _stageCover();
   final portrait = _cover('portrait', 80, 120, (40, 90, 110));
   final landscape = _cover('landscape', 160, 90, (90, 60, 140));
   final tall = _cover('tall', 40, 120, (120, 100, 40));
@@ -188,19 +216,25 @@ void main() {
   }
 
   group('composition by the cover\'s own shape', () {
-    testWidgets('square: edge to edge just under the controls, the derived '
-        'layer behind the status bar and toolbar', (tester) async {
+    testWidgets('square: edge to edge from the top of the screen, under the '
+        'status bar and the toolbar controls', (tester) async {
       await pump(tester, standard: square);
 
       final cover = coverRect(tester);
       expect(cover.left, 0);
       expect(cover.width, 384);
       expect(cover.height, closeTo(384, 0.5), reason: 'its own aspect');
-      // The toolbar ends 96 dp down (40 dp status bar + 56 dp toolbar).
-      expect(cover.top, 92);
+      // Closure: from the very top, behind the 40 dp status bar and the
+      // toolbar's glass controls, as in the owner's references.
+      expect(cover.top, 0);
+      // The derived layer runs only as far as the dissolve under the
+      // cover, where the page colour is solid.
       final layer = tester.getRect(byKey('album-profile-artwork-extension'));
+      final dissolve = tester.getRect(byKey('album-profile-dissolve'));
       expect(layer.top, lessThanOrEqualTo(0), reason: 'under the status bar');
-      expect(layer.bottom, greaterThan(cover.bottom + 300));
+      expect(layer.bottom, greaterThan(cover.bottom));
+      expect(layer.bottom, lessThanOrEqualTo(dissolve.bottom));
+      expect(dissolve.top, lessThan(cover.bottom));
       expect(shownCover(tester), square);
       expect(tester.takeException(), isNull);
     });
@@ -402,6 +436,88 @@ void main() {
 
       expect(byKey('album-profile-status-protection'), findsOneWidget);
       expect(byKey('album-profile-artwork-extension'), findsOneWidget);
+    });
+  });
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: the page continues the cover's lower edge
+  // and keeps that colour through the tracks and the scrolled toolbar.
+  group('the page takes the colour of the lower edge of the cover', () {
+    Color pageColour(WidgetTester tester) =>
+        tester.widget<Scaffold>(byKey('album-profile-page')).backgroundColor!;
+
+    testWidgets('the cover dissolves into it; text and accent read on it', (
+      tester,
+    ) async {
+      await pump(tester, standard: stage);
+
+      final ground = pageColour(tester);
+      // The warm brown of the lower edge (dark enough to keep as it is),
+      // not the sky, the gold, or a generic grey.
+      expect((ground.r * 255 - 75).abs(), lessThan(4));
+      expect((ground.g * 255 - 56).abs(), lessThan(4));
+      expect((ground.b * 255 - 40).abs(), lessThan(4));
+
+      // The dissolve starts within the cover and ends below it.
+      final cover = coverRect(tester);
+      final dissolve = tester.getRect(byKey('album-profile-dissolve'));
+      expect(dissolve.top, lessThan(cover.bottom));
+      expect(dissolve.bottom, greaterThan(cover.bottom));
+
+      // Metadata in the cover's gold, toned to 4.5:1 on the page; Play
+      // filled with it.
+      final summary = tester.widget<Text>(
+        find
+            .descendant(
+              of: byKey('album-profile-summary'),
+              matching: find.byType(Text),
+            )
+            .first,
+      );
+      final accent = summary.style!.color!;
+      expect(SonusContrast.ratio(accent, ground), greaterThan(4.5));
+      expect(HSLColor.fromColor(accent).hue, closeTo(39, 12));
+      final play = tester
+          .widget<IconButton>(byKey('album-profile-play-all-button'))
+          .style!
+          .backgroundColor!
+          .resolve(const {})!;
+      expect(play, accent);
+    });
+
+    testWidgets('scrolled, the toolbar is that same colour, with no line', (
+      tester,
+    ) async {
+      await pump(tester, standard: stage);
+      final ground = pageColour(tester);
+      page(tester).jumpTo(1400);
+      await tester.pumpAndSettle();
+
+      final fill = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: byKey('album-profile-toolbar-fill'),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      final decoration = fill.decoration as BoxDecoration;
+      expect(decoration.color!.withValues(alpha: 1), ground);
+      expect(decoration.color!.a, greaterThanOrEqualTo(0.9));
+      expect(decoration.border, isNull);
+    });
+
+    testWidgets('Low effects keeps the flat theme page', (tester) async {
+      await pump(
+        tester,
+        standard: stage,
+        spec: const SonusAppearanceSpec(lowEffects: true),
+      );
+      expect(byKey('album-profile-dissolve'), findsNothing);
+      final ground = pageColour(tester);
+      expect(
+        (ground.r * 255 - 75).abs() < 4 && (ground.g * 255 - 56).abs() < 4,
+        isFalse,
+      );
     });
   });
 

@@ -108,32 +108,47 @@ class AlbumToolbarDisc extends StatelessWidget {
     final decoration = tokens.decoration;
     final solid = decoration.highContrast || decoration.lowEffects;
     final measured = light ?? _unmeasured;
+    // Glass over the artwork where effects are allowed: the cover blurred
+    // through a translucent disc of the page colour, with a faint rim.
+    final glass = decoration.allowGradients && !solid;
+    final rim = tokens.colors.textPrimary.withValues(alpha: 0.18);
     return Center(
       child: ListenableBuilder(
         listenable: Listenable.merge([collapsed, measured]),
-        builder: (context, child) => AnimatedContainer(
-          duration: tokens.motion.reduced
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: background.withValues(
-              alpha: solid
-                  ? 1
-                  : collapsed.value
-                  ? 0
-                  : alphaFor(
-                      background,
-                      tokens.colors.textPrimary,
-                      measured.value,
-                    ),
+        builder: (context, child) {
+          final disc = AnimatedContainer(
+            duration: tokens.motion.reduced
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: background.withValues(
+                alpha: solid
+                    ? 1
+                    : collapsed.value
+                    ? 0
+                    : alphaFor(
+                        background,
+                        tokens.colors.textPrimary,
+                        measured.value,
+                      ),
+              ),
+              border: decoration.highContrast
+                  ? Border.all(color: tokens.colors.border)
+                  : glass && !collapsed.value
+                  ? Border.all(color: rim, width: 0.6)
+                  : null,
             ),
-            border: decoration.highContrast
-                ? Border.all(color: tokens.colors.border)
-                : null,
-          ),
-          child: child,
-        ),
+            child: child,
+          );
+          if (!glass || collapsed.value) return disc;
+          return ClipOval(
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+              child: disc,
+            ),
+          );
+        },
         child: child,
       ),
     );
@@ -223,7 +238,7 @@ class AlbumToolbarFill extends StatelessWidget {
     final frosted = decoration.allowGradients;
     final alpha = frosted
         ? math.max(
-            0.82,
+            0.9,
             albumScrimAlpha(
               ground: ground,
               texts: [profile.textPrimary],
@@ -242,14 +257,17 @@ class AlbumToolbarFill extends StatelessWidget {
           final fill = DecoratedBox(
             decoration: BoxDecoration(
               color: ground.withValues(alpha: alpha * t),
-              border: Border(
-                bottom: BorderSide(
-                  color: decoration.highContrast
-                      ? tokens.colors.border
-                      : profile.edge.withValues(alpha: 0.3 * t),
-                  width: decoration.highContrast ? 1.5 : 0.5,
-                ),
-              ),
+              // The page's own colour, with no line: the toolbar reads as
+              // the top of the page the tracks scroll under. High contrast
+              // keeps a solid edge.
+              border: decoration.highContrast
+                  ? Border(
+                      bottom: BorderSide(
+                        color: tokens.colors.border,
+                        width: 1.5,
+                      ),
+                    )
+                  : null,
             ),
             child: const SizedBox.expand(),
           );
@@ -298,6 +316,9 @@ class AlbumStatusProtection extends StatelessWidget {
   final double statusBar;
   final AlbumArtworkLight? light;
 
+  /// How far below the status bar the shade fades out.
+  static const double fadeBelow = 24;
+
   /// [ground] halfway to black under light icons, halfway to white under
   /// dark ones: a shade of the page that always sets the icons off, also
   /// where the page's own colour is lighter than the cover.
@@ -329,6 +350,11 @@ class AlbumStatusProtection extends StatelessWidget {
           final status = height <= 0
               ? 0.0
               : (statusBar / height).clamp(0.0, 1.0);
+          // Gone a little below the status bar: the toolbar's controls
+          // carry their own glass, so the cover stays bright under them.
+          final end = height <= 0
+              ? 1.0
+              : ((statusBar + fadeBelow) / height).clamp(status, 1.0);
           return DecoratedBox(
             key: const ValueKey<String>('album-profile-status-protection'),
             decoration: BoxDecoration(
@@ -340,7 +366,7 @@ class AlbumStatusProtection extends StatelessWidget {
                   solid.withValues(alpha: alpha * 0.85),
                   solid.withValues(alpha: 0),
                 ],
-                stops: [0, status, 1],
+                stops: [0, status, end],
               ),
             ),
             child: const SizedBox.expand(),

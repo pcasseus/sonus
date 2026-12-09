@@ -65,19 +65,27 @@ void main() {
       }
     });
 
-    test('portrait art is a poster from the top; square and landscape run '
-        'edge to edge under the controls', () {
+    // Closure: square art starts at the very top of the screen, as in the
+    // owner's references (status bar and glass controls over it); wider
+    // art keeps its place just under the toolbar.
+    test('portrait and square art start at the top of the screen; '
+        'landscape runs edge to edge under the controls', () {
       final poster = layout(2 / 3);
       expect(poster.composition, AlbumCoverComposition.poster);
       expect(poster.rect.top, 0);
       expect(poster.rect.width, 384);
 
-      for (final aspect in [1.0, 16 / 9]) {
-        final edge = layout(aspect);
-        expect(edge.composition, AlbumCoverComposition.edgeToEdge);
-        expect(edge.rect.top, 96 - AlbumCoverLayout.toolbarTuck);
-        expect(edge.rect.width, 384);
+      for (final aspect in [1.0, AlbumCoverLayout.squareUpTo]) {
+        final square = layout(aspect);
+        expect(square.composition, AlbumCoverComposition.edgeToEdge);
+        expect(square.rect.top, 0);
+        expect(square.rect.width, 384);
       }
+
+      final landscape = layout(16 / 9);
+      expect(landscape.composition, AlbumCoverComposition.edgeToEdge);
+      expect(landscape.rect.top, 96 - AlbumCoverLayout.toolbarTuck);
+      expect(landscape.rect.width, 384);
     });
 
     test('a very tall poster is narrowed and centred within its share', () {
