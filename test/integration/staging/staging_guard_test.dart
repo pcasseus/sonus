@@ -126,6 +126,9 @@ void main() {
   test('only known phases', () {
     expect(_check(phase: 'no-capability')!.phase, 'no-capability');
     expect(_check(phase: 'no-corrections')!.phase, 'no-corrections');
+    expect(_check(phase: 'no-moments')!.phase, 'no-moments');
+    expect(_check(phase: 'moments-forward')!.phase, 'moments-forward');
+    expect(_check(phase: 'moments-after-old')!.phase, 'moments-after-old');
     expect(() => _check(phase: 'production'), _refusedFor('unknown'));
   });
 }

@@ -135,6 +135,10 @@ StagingConfig? checkStagingTarget({
     'no-corrections',
     'old-b',
     'old-d',
+    // Stage 2 moment records (moment_records_staging_test.dart).
+    'no-moments',
+    'moments-forward',
+    'moments-after-old',
   }.contains(phase)) {
     reasons.add('unknown SONUS_STAGING_PHASE "$phase"');
   }
