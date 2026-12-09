@@ -23,7 +23,6 @@ import '../sections/homecoming_section_frame.dart';
 import '../sections/hot100_bulletin_section.dart';
 import '../sections/music_headlines_section.dart';
 import '../typography/homecoming_typography.dart';
-import '../home_experience/home_experience.dart';
 import '../../../shell/presentation/widgets/shell_top_inset.dart';
 
 /// SONUS — The Living Magazine (App Update 1.4 Phase 3): the new Home.
@@ -498,7 +497,9 @@ class _Built {
 }
 
 /// The cover's place while it loads, or if it failed: the ink page with
-/// the masthead, nothing invented.
+/// the masthead, nothing invented. (Its "Use Legacy Home" link is gone
+/// since App Update 1.5, EXPR-1.5-ACCEPTANCE item 18: the Living Magazine
+/// is the only Home.)
 class _CoverPlaceholder extends StatelessWidget {
   const _CoverPlaceholder({required this.failed});
 
@@ -506,8 +507,7 @@ class _CoverPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final experiences = failed ? HomeDestination.controllerOf(context) : null;
-    final placeholder = Semantics(
+    return Semantics(
       container: true,
       label: failed
           ? HomecomingSectionCopy.coverFailed
@@ -552,29 +552,6 @@ class _CoverPlaceholder extends StatelessWidget {
           ),
         ),
       ),
-    );
-    if (experiences == null) return placeholder;
-    // Rollback path: the Living Magazine could not load its cover, so
-    // Legacy Home is one tap away (also in Settings › Home).
-    return Stack(
-      children: [
-        Positioned.fill(child: placeholder),
-        Positioned(
-          left: 16,
-          bottom: 88,
-          child: TextButton.icon(
-            key: const ValueKey<String>('homecoming-use-legacy-home'),
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.white,
-              minimumSize: const Size(48, 48),
-            ),
-            onPressed: () =>
-                unawaited(experiences.select(HomeExperience.legacy)),
-            icon: const Icon(Icons.home_outlined),
-            label: const Text(HomeExperienceCopy.useLegacyHome),
-          ),
-        ),
-      ],
     );
   }
 }

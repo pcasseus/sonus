@@ -505,9 +505,9 @@ void main() {
       expect(find.byType(EditHomePage), findsOneWidget);
     });
 
-    testWidgets('with Legacy Home, Edit Home is shown disabled and says it '
-        'applies to the Living Magazine; choosing the Living Magazine '
-        'enables it', (tester) async {
+    testWidgets('Edit Home is always available, even with a stored Legacy '
+        'Home, and there is no Home Experience choice (EXPR-1.5-ACCEPTANCE '
+        'item 18)', (tester) async {
       final controller = HomePageSources().controller();
       addTearDown(controller.dispose);
       final store = await pumpSettings(
@@ -515,18 +515,13 @@ void main() {
         experience: HomeExperience.legacy,
         controller: controller,
       );
-      expect(find.text(HomeExperienceCopy.editHomeLegacyNote), findsOneWidget);
-      await tester.tap(_key('home-settings-edit-home'));
-      await tester.pumpAndSettle();
-      expect(find.byType(EditHomePage), findsNothing);
-
-      await tester.tap(_key('home-experience-living_magazine'));
-      await tester.pumpAndSettle();
-      expect(store.value, HomeExperience.livingMagazine.storageId);
       expect(find.text(HomeExperienceCopy.editHomeLegacyNote), findsNothing);
+      expect(_key('home-experience-living_magazine'), findsNothing);
+      expect(_key('home-experience-legacy'), findsNothing);
       await tester.tap(_key('home-settings-edit-home'));
       await tester.pumpAndSettle();
       expect(find.byType(EditHomePage), findsOneWidget);
+      expect(store.value, HomeExperience.legacy.storageId, reason: 'untouched');
     });
   });
 }

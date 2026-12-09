@@ -83,3 +83,28 @@ statistics are unchanged; only presentation was added.
 - No looping or flashing animation: every animation runs once and stops.
   Under Reduce motion every duration is zero, so the selection, the glow
   where allowed and the new total are simply there.
+
+## 3. Legacy Home retired as a choice (item 18)
+
+| Area | Before | After |
+|---|---|---|
+| Settings › Home | "Home Experience" radio pair (Living Magazine / Legacy Home); Customize footer "Edit Home applies to the Living Magazine." under Legacy Home, with Edit Home disabled | No Home Experience section. The page keeps Customize (Edit Home, always enabled when the magazine's controller is present, plus the caller's extra rows) and the Cover Archive. The Settings landing row still reads "Home · Living Magazine" |
+| Failed magazine cover | "Use Legacy Home" button over the placeholder | Removed; the placeholder and its "cover failed" line are unchanged |
+| Stored `home.experience = legacy` | Opened Legacy Home | `HomeExperience.resolveStored` maps it (and any unknown value, or a non-string) to the Living Magazine. The preference is **read, never rewritten**: reading Home never writes to the device, nothing can fail mid-write, and an older build would still find what the person chose. A later choice (none is offered now) would overwrite it as before |
+
+What remains, and why
+- `lib/features/home/**` (Legacy Home: `HomePage`, `HomeScope`,
+  `HomeController`, its data service and models) is protected and
+  untouched; its golden baselines pump `HomePage` directly.
+- `HomeExperience.legacy`, its storage id and `fromStorageId` stay, so a
+  stored value is understood (and safely resolved) rather than unknown.
+- `HomeExperienceController.select` still accepts `legacy`, and
+  `HomeDestination` / `LegacyHomeScope` still route to and scope Legacy
+  Home when code selects it: the shell integration and Legacy Home scope
+  tests use this, and it is the in-code rollback. No screen calls it, so in
+  normal use Legacy Home's controller is never created and nothing of it is
+  read.
+- The "settling" frame before the stored choice is read stays, unchanged.
+- `HomeExperienceCopy` keeps its Legacy Home lines, unused, beside the
+  code they describe. No historical magazine content, cover archive or
+  other Homecoming infrastructure was removed.

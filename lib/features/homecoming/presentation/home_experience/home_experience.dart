@@ -16,8 +16,14 @@ import '../pages/homecoming_page.dart';
 
 /// Which Home the Home tab shows (App Update 1.4, production).
 ///
-/// The Living Magazine is Sonus's Home. The previous Home stays available
-/// as Legacy Home, chosen in Settings › Home, and is its rollback path.
+/// The Living Magazine is Sonus's Home. Legacy Home is no longer offered
+/// (App Update 1.5, EXPR-1.5-ACCEPTANCE item 18): Settings › Home no longer
+/// lists it, the Living Magazine's cover fallback no longer links to it, and
+/// a stored Legacy Home choice resolves to the Living Magazine
+/// ([resolveStored]). Its code stays: `lib/features/home/**` is protected
+/// and its golden baselines pump `HomePage` directly, and [HomeDestination]
+/// and [LegacyHomeScope] still support [legacy] for tests and an in-code
+/// rollback.
 enum HomeExperience {
   livingMagazine('living_magazine'),
   legacy('legacy');
@@ -28,14 +34,29 @@ enum HomeExperience {
   final String storageId;
 
   /// The Home of a fresh install, and of every person updating to App
-  /// Update 1.4 (whatever a development preview stored before). Rollback in
-  /// code: set this to [legacy].
+  /// Update 1.4 (whatever a development preview stored before).
   static const HomeExperience productionDefault = livingMagazine;
 
+  /// Whether a person can be on this experience: Legacy Home is retired as
+  /// a choice (EXPR-1.5-ACCEPTANCE item 18).
+  bool get isOffered => this != legacy;
+
+  /// The stored value [id] as an experience; unknown values give
+  /// [productionDefault]. Parsing only: see [resolveStored] for what a
+  /// stored choice shows.
   static HomeExperience fromStorageId(Object? id) => values.firstWhere(
     (experience) => experience.storageId == id,
     orElse: () => productionDefault,
   );
+
+  /// What a stored choice shows: itself while it is offered, otherwise (a
+  /// stored `legacy`, or anything unknown) [productionDefault]. Never
+  /// throws. The stored value is left as it is, not rewritten, so reading
+  /// it never writes to the device.
+  static HomeExperience resolveStored(Object? id) {
+    final parsed = fromStorageId(id);
+    return parsed.isOffered ? parsed : productionDefault;
+  }
 }
 
 /// Where the choice is kept.
@@ -85,7 +106,9 @@ class HomeExperienceController extends ChangeNotifier {
     HomeExperience? stored;
     try {
       final id = await _store.read();
-      if (id != null) stored = HomeExperience.fromStorageId(id);
+      // A stored Legacy Home (retired as a choice) shows the Living
+      // Magazine; the preference itself is not touched.
+      if (id != null) stored = HomeExperience.resolveStored(id);
     } catch (error, stackTrace) {
       developer.log(
         'Could not read the Home experience',
@@ -100,6 +123,9 @@ class HomeExperienceController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Switches to [experience] and keeps it. No screen offers Legacy Home
+  /// any more; selecting it is for tests and an in-code rollback, and a
+  /// later start resolves it to the Living Magazine ([load]).
   Future<void> select(HomeExperience experience) async {
     // A choice made before the stored one was read wins over it.
     final wasSettled = _loaded;
@@ -167,11 +193,11 @@ class _HomeExperienceScopeState extends State<HomeExperienceScope> {
       );
 }
 
-/// The Home tab's page: the Living Magazine, or Legacy Home when chosen.
+/// The Home tab's page: the Living Magazine (Legacy Home only when code
+/// selects it, as tests do; no screen offers it since App Update 1.5).
 ///
 /// Until the stored choice is read (a moment at startup) it shows the
-/// page background, so a person who chose Legacy Home never sees the
-/// magazine flash first.
+/// page background, as before.
 class HomeDestination extends StatelessWidget {
   const HomeDestination({super.key, this.legacy, this.livingMagazine});
 
@@ -211,6 +237,9 @@ class HomeDestination extends StatelessWidget {
 
 /// Legacy Home's data scope ([HomeScope]), mounted at the app root below
 /// [HomeExperienceScope].
+///
+/// Since Legacy Home is no longer offered (App Update 1.5), its controller
+/// is never created in normal use: nothing of Legacy Home is read.
 ///
 /// Its controller is created (and reads the database) only once Legacy
 /// Home is the settled choice; while the Living Magazine is in use nothing
@@ -275,6 +304,11 @@ class _LegacyHomeScopeState extends State<LegacyHomeScope> {
 }
 
 /// Wording for the Home experience (App Update 1.4; awaiting review).
+///
+/// Since App Update 1.5 (EXPR-1.5-ACCEPTANCE item 18) the screens use only
+/// [settingsTitle], [livingMagazine] (the Settings row's summary),
+/// [customizeHeading] and [editHomeDetail]; the Legacy Home lines are kept
+/// with the code they describe, unused.
 abstract final class HomeExperienceCopy {
   static const String settingsTitle = 'Home';
   static const String experienceHeading = 'Home Experience';
