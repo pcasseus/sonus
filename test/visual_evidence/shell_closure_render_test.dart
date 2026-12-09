@@ -18,6 +18,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
@@ -735,6 +736,95 @@ void main() {
   // Each scene also records the dock's and the page's measurements in
   // dock7_metrics.jsonl.
   _dockSeven();
+
+  // Option A as the default (owner decision): the final comparison with
+  // today's dock, and the keyboard focus ring.
+  _dockAFinal();
+}
+
+const List<(String, Size, double, bool, List<AppDestination>)> _dockAScenes = [
+  ('s26', Size(384, 832), 1, false, AppDestination.values),
+  ('s26_text20', Size(384, 832), 2, false, AppDestination.values),
+  ('s26_text13', Size(384, 832), 1.3, false, _dockSevenFew),
+  ('w360', Size(360, 780), 1, false, _dockSevenFew),
+  ('w360_text13', Size(360, 780), 1.3, false, _dockSevenFew),
+  ('s26_hc', Size(384, 832), 1, true, _dockSevenFew),
+  ('s26_hc_text20', Size(384, 832), 2, true, _dockSevenFew),
+];
+
+void _dockAFinal() {
+  for (final MapEntry(key: candidate, value: chrome) in const {
+    'current': ShellChrome.overlayTray,
+    'A': ShellChrome.sevenSelectedLabel,
+  }.entries) {
+    for (final (scene, size, scale, highContrast, destinations)
+        in _dockAScenes) {
+      testWidgets('dockA $candidate $scene', (tester) async {
+        final art = BaselineArtworkFiles.ensure();
+        await _pump(
+          tester,
+          chrome: chrome,
+          size: size,
+          textScale: scale,
+          spec: SonusAppearanceSpec(highContrast: highContrast),
+          nowPlaying: ('Ember Season', art.path(BaselineArtwork.warmCover)),
+        );
+        for (final destination in destinations) {
+          await _dockSevenGo(tester, chrome, destination);
+          final name = 'dockA_${candidate}__${scene}__${destination.name}';
+          await _shot(tester, name);
+          _dockSevenMeasure(tester, name, destination);
+        }
+      });
+    }
+  }
+
+  // Keyboard focus: Library's dock tab focused (Sonus 100 selected), in
+  // normal and High contrast, at 1x and 2x text. The first Tab focuses the
+  // top (Search); Shift+Tab from there goes round into the dock's last tab
+  // and back along it (Sonus 100's list is long, so forward Tab would walk
+  // the whole chart first).
+  for (final (scene, scale, highContrast) in const [
+    ('s26', 1.0, false),
+    ('s26_hc', 1.0, true),
+    ('s26_text20', 2.0, false),
+    ('s26_hc_text20', 2.0, true),
+  ]) {
+    testWidgets('dockA focus $scene', (tester) async {
+      final art = BaselineArtworkFiles.ensure();
+      await _pump(
+        tester,
+        chrome: ShellChrome.sevenSelectedLabel,
+        textScale: scale,
+        spec: SonusAppearanceSpec(highContrast: highContrast),
+        nowPlaying: ('Ember Season', art.path(BaselineArtwork.warmCover)),
+      );
+      await _dockSevenGo(
+        tester,
+        ShellChrome.sevenSelectedLabel,
+        AppDestination.hot100,
+      );
+      final library = byKey('dock-destination-library');
+      var focused = false;
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      for (var i = 0; i < 20 && !focused; i++) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        final context = FocusManager.instance.primaryFocus?.context;
+        final target = library.evaluate().single;
+        context?.visitAncestorElements((e) {
+          if (e == target) focused = true;
+          return !focused;
+        });
+      }
+      expect(focused, isTrue, reason: 'Shift+Tab reaches the Library tab');
+      await _settle(tester);
+      await _shot(tester, 'dockA_focus__${scene}__library');
+    });
+  }
 }
 
 const Map<String, ShellChrome> _dockSevenChromes = {
