@@ -7,6 +7,43 @@ playback are unchanged. It builds on the B5 contract in
 [PROFILES.md](PROFILES.md). Where the two differ, this document replaces
 B5's Album rows. The Artist profile is unchanged.
 
+## 0. Closure refinement (EXPR-1.5-ACCEPTANCE-CLOSURE)
+
+The owner compared V2 with two saved inspiration references (a dark
+night-time photograph and a bright seaside photograph, local only, never
+in the repository). V2's remaining problems were abrupt switches from the
+cover into grey or uniform bands, visible image boundaries, empty space
+that weakened the artwork, small low-contrast metadata, a scrolled toolbar
+that looked detached, and tracklists that lost the header's atmosphere.
+The refinement keeps V2's structure and changes these points.
+
+| Area | V2 (c3b10b1) | Closure |
+|---|---|---|
+| Square cover | Under the toolbar, 92 dp down on the S26, with the derived layer above it | From the very top of the screen, full width, under the status bar and the toolbar's controls (about 45% of a 412x915 phone). Landscape art keeps its place under the toolbar, with the derived layer above it |
+| Page colour | The shared artwork palette's tint, which for a bright or colourless cover is a generic blue or grey | Read from the cover's own lower edge (`AlbumArtworkSample`: the bottom 18%, weighted by how much of it each colour covers, never the most saturated speck). It is toned only as far as the text needs (`AlbumPageTone`): the same amount comes off every channel, so the hue and colour strength stay the cover's own. A near-white edge becomes a near-neutral mid grey; sand becomes a rich brown; a dark edge is kept as it is. The scaffold, the tracklist, menus and sheets, and the scrolled toolbar all use this one colour |
+| Transition | A long blurred layer under a page-colour scrim, fading through the tracklist | The cover's lower edge dissolves through the derived layer into the page colour (`AlbumHeroFade`, `AlbumCoverDissolve`) and then stops. The page colour's coverage rises on one eased curve. Under the title it is just enough for every text colour to keep 4.5:1 over this cover's measured lower edge. On a dark edge the title sits in the dissolve, overlapping the cover by up to 28 dp. On a bright edge the title sits up to 52 dp below it, and the dissolve starts up to 40 dp higher, so the change stays soft. Only the last 24 dp of the cover is feathered: embedded cover typography stays visible |
+| Toolbar controls | Round grounds of the page colour | Glass: the cover blurred through a translucent disc of the page colour, with a faint rim. The disc keeps its 3:1 minimum. The status-bar shade (near-white tops only) now ends 24 dp below the status bar instead of at the toolbar's lower edge |
+| Scrolled toolbar | Frosted page colour at 82% or more, with a hairline | The page colour at 90% or more, frosted, with no line (High contrast keeps its solid 1.5 dp edge). The tracks scroll under the top of the same page |
+| Play | A round accent button | A pill named "Play", with the same button, key, tooltip and action. It is filled with the cover's accent where the lower half of the cover has a colour with character (chroma 0.4 or more and at least 0.6% of the area: gold, orange, vivid blue). Otherwise, for skin, stone, sand and greys, it is glass like Shuffle. The accent is toned to 4.5:1 on the page, and the pill's label keeps 4.5:1 on it. Shuffle is a 52 dp glass circle |
+| Hero order and type | Title, artist, two metadata lines, editions, Play | Title (12% larger), artist (letter-spaced, semi-bold), editions, Play and Shuffle, then the metadata. The metadata is 15 sp semi-bold and letter-spaced; its first line is in the accent |
+| Tracklist | Theme text on the tint | On the same page colour. Where Play is filled with the accent, track titles take the accent too (4.5:1 on the page) |
+| Edition selector | A quiet selected segment: accent at 22% over the surface | The same, made fainter where needed so the label keeps 4.5:1 (a light accent from the cover would otherwise wash it out) |
+
+Unchanged:
+
+- High contrast, Low effects and Decoration Off: no tone is applied, and
+  the flat theme page and framed cover stay.
+- The wide layout and missing artwork.
+- Edition switching (keys and behaviour).
+- Disc grouping, track rows and menus, Release actions, Studio access,
+  playback and every semantics label.
+- `sonus_artwork_palette.dart` and the shared profile widgets.
+
+Before the cover has been measured (its first frames), the page shows the
+palette's colours, as V2 did. The title sits where a bright edge would put
+it, then eases up (220 ms; at once under Reduce motion) once a dark edge
+is measured. After that, the measurement is cached per file.
+
 ## 1. What changed, and why
 
 | Area | B5 (before) | V2 (after) |
@@ -36,14 +73,18 @@ out at exactly that aspect, so it can never be cropped or stretched.
 | Cover | Composition | Placement |
 |---|---|---|
 | Portrait (aspect < 0.9) | `poster` | Full page width from the top of the screen (behind the status bar and toolbar). At most 70% of the page height; a narrower poster is centred (`after/05_portrait_s26.png`) |
-| Square and landscape | `edgeToEdge` | Full page width, its top tucked 4 dp under the toolbar's lower edge so the art meets the controls. At most 50% of the page height (`after/06_landscape_s26.png`) |
+| Square (aspect up to 1.25) | `edgeToEdge` | Full page width from the very top of the screen (closure), under the status bar and the toolbar's glass controls. At most 50% of the page height |
+| Landscape (wider than 1.25) | `edgeToEdge` | Full page width, its top tucked 4 dp under the toolbar's lower edge so the art meets the controls, with the derived layer above. At most 50% of the page height (`after/06_landscape_s26.png`) |
 | Missing artwork | `framed` | The established placeholder (`album-profile-artwork-fallback`), framed below the toolbar (`after/18_no_artwork_s26.png`) |
 | High contrast, Low effects, Decoration Off | `framed` | The cover at its own aspect in a framed box below the toolbar. High contrast adds a 1.5 dp border (`after/14_high_contrast_s26.png`, `after/16_low_effects_s26.png`) |
 | Screens 560 dp and wider | `framed` | The cover beside the details, as in B5 (`after/22_wide_landscape_phone.png`) |
 
 Edge-to-edge and poster covers have no frame, rim, radius or shadow: they
-are part of the page. Their top 14 dp and bottom 32 dp are feathered into
-the derived layer. A framed cover keeps B5's soft depth where glow is
+are part of the page. After the closure:
+
+- Their bottom 24 dp is feathered into the derived layer.
+- A cover that starts under the toolbar has its top 20 dp feathered.
+- A cover narrower than the page has its sides feathered over 14 dp. A framed cover keeps B5's soft depth where glow is
 allowed.
 
 ## 3. The derived layer (`AlbumArtworkExtension`)
@@ -60,11 +101,13 @@ view and moves with it.
 - **Tone map:** near-identity (`AlbumToneMap.dark` or `.light`, chosen
   from the page's brightness), so the extension matches the cover and
   shows no band.
-- **Scrim:** a page-colour scrim. It is clear down to the cover's
-  feathered lower edge, then rises over 58 dp to the strength the text
-  needs before the title.
-- **Fade:** the layer fades out over the tracklist, from 40% of a screen
-  below the cover to more than a screen below it.
+- **Scrim (closure):** above the details there is no scrim of its own.
+  `AlbumCoverDissolve`, drawn over both the cover and the layer, raises
+  the page colour from the cover's feathered edge to solid just below
+  the title. The layer ends where the dissolve is solid; below that is
+  the page colour.
+- **Wide layout:** beside the cover, the layer keeps V2's scrim and its
+  fade over the tracklist.
 
 ### Contrast: at least 4.5:1, measured on this cover
 
@@ -128,6 +171,13 @@ own cover).
   - `AlbumArtworkExtension`
   - `AlbumCoverArt`
   - `AlbumArtworkStage`
+- `lib/features/library/presentation/widgets/album_profile/album_page_tone.dart`
+  (closure, new): `AlbumArtworkSample` (the lower edge and accent, read
+  from the pixels) and `AlbumPageTone` (toned page, text, accent and
+  glass colours, applied to the page's `SonusProfileColors`).
+  `album_artwork_stage.dart` also gains `AlbumHeroFade` and
+  `AlbumCoverDissolve`. `AlbumArtworkLight` gains the cover's lower-edge
+  extremes and its sample.
 - `lib/features/library/presentation/widgets/album_profile/album_profile_chrome.dart`
   (new): the following classes.
   - `AlbumProfileBackdrop`
@@ -190,7 +240,45 @@ B5 tests updated to the new behaviour (the brief explicitly changes it):
   - the High contrast / Low effects / Bold text expectations
   - the contrast measurements are unchanged and pass
 
+Closure tests:
+
+- `album_page_tone_test.dart` (new) checks the following:
+  - the lower edge is chosen by population;
+  - the accent comes from the lower half, and colourless halves have none;
+  - every text colour keeps 4.5:1 on the toned page for 8 edges x 4
+    accents, in dark and light themes;
+  - a dark edge is kept, sand stays its hue, and near-white stays
+    neutral;
+  - the dissolve covers what the text needs, without steps.
+- `album_profile_v2_test.dart` checks the following:
+  - a square cover starts at the top;
+  - the page takes the brown of a cover's lower edge;
+  - the metadata and Play take its gold at 4.5:1;
+  - the scrolled toolbar is that colour, with no line;
+  - Low effects stays flat.
+- `album_profile_render_test.dart` measures rendered text contrast on
+  photo-like bright and dark covers, at rest and scrolled, at 412x915.
+- Tests updated to the new behaviour:
+  - the square-cover position (stage, design, render and v2 tests);
+  - the glass controls (a `BackdropFilter` on each control at rest; the
+    bar's own frost only once scrolled).
+
 ## 8. Evidence
+
+Closure evidence (412x915, 40 dp status bar), rendered with
+`--name closure_` and `SONUS_EVIDENCE_OUT`, is in
+`C:/dev/sonus/test_runs/2026-12-09-closure-evidence/album/`:
+
+- `before/`: V2 at c3b10b1.
+- `after/`: the refinement.
+- `iter1/`…`iter7/`: the design iterations.
+- `boards/`: comparison boards, with the owner's two references as a
+  column.
+
+The photo-like covers are generated from noise and shapes in
+`test/visual_lab/album_profile_v2/photo_covers.dart`.
+
+V2 evidence:
 
 All evidence is in
 `C:/dev/sonus/test_runs/2026-12-08-acceptance-evidence/renders/album_v2_agent/`.
@@ -248,6 +336,16 @@ S26-only cases:
 - **Status shade:** a near-white cover's top gets a dark status-bar
   shade, so the system icons keep 3:1. This is a deliberate trade-off;
   the alternative is dark icons, which would flip with every cover.
+- **Closure wording:** the Play pill shows the word "Play" on screen.
+  It is the button's existing tooltip and spoken label, now visible.
+  This needs owner wording approval.
+- **Closure trade-offs:**
+  - A bright lower edge in a dark theme becomes a mid tone of its own hue
+    under light text. Making the page light with dark text would flip the
+    theme per cover.
+  - The cover's last 24 dp is feathered, and on a bright lower edge the
+    page colour starts up to 64 dp above the bottom. Embedded typography
+    in that strip is softened, not removed.
 
 ## 10. Known limitations
 
@@ -255,6 +353,9 @@ S26-only cases:
   first frame), the scrim assumes the worst artwork. A dark cover can
   therefore lighten slightly once measured. After that, the result is
   cached.
+- **First view (closure):** on the first view of a cover, the page turns
+  from the palette's colour to the lower edge's colour once the cover is
+  measured. On a dark edge, the title also eases up into the dissolve.
 - **Short releases:** a release too short to scroll its title's middle
   under the toolbar keeps its hero title and never shows a toolbar title.
   This is deliberate.
