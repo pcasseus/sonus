@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -147,18 +148,30 @@ class PulseRankingRail extends StatelessWidget {
 
   /// Card width for [available] width: about two and a quarter portrait
   /// cards, or two and a half square ones, so the rail reads as scrollable.
-  static double cardWidth(PulseEntityKind kind, double available) {
+  /// Large text widens the cards (up to 1.5 times, never past most of the
+  /// rail) so words wrap whole instead of breaking.
+  static double cardWidth(
+    PulseEntityKind kind,
+    double available, {
+    double textScale = 1,
+  }) {
     final room = available - inset * 2 - gap;
-    return kind == PulseEntityKind.artist
+    final base = kind == PulseEntityKind.artist
         ? (room / 2.25).clamp(128.0, 184.0)
         : (room / 2.4).clamp(120.0, 176.0);
+    final widened = base * textScale.clamp(1.0, 1.5);
+    return math.max(base, math.min(widened, (available - inset * 2) * 0.8));
   }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = cardWidth(kind, constraints.maxWidth);
+        final width = cardWidth(
+          kind,
+          constraints.maxWidth,
+          textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
+        );
         return SonusHorizontalRail(
           // A new period or metric starts at #1; a Top N change keeps the
           // place.

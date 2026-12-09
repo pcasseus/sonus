@@ -32,7 +32,9 @@ Design notes
   and no height is guessed from the text scale.
 - Card widths come from the card's own width: about 2.25 portrait cards
   (128-184 dp) or 2.4 square cards (120-176 dp) per view, so a partial
-  next card always shows.
+  next card always shows. Large text widens the cards with the text scale
+  (up to 1.5 times, never past 80% of the rail), so names and "160
+  streams" wrap at word boundaries instead of breaking inside words.
 - Cards are opaque (`raisedSurface`) in every mode, outlined in high
   contrast; the portrait fade is drawn only where gradients are allowed
   (never under Low effects, High contrast or Decoration Off). No glow or

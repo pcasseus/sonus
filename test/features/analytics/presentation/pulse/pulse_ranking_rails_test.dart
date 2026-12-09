@@ -130,6 +130,22 @@ void main() {
     expect(data.songCountOfArtist('missing'), 0);
   });
 
+  test('card widths fit about two and a half cards; large text widens '
+      'them, never past most of the rail', () {
+    for (final kind in PulseEntityKind.values) {
+      for (final width in const [320.0, 344.0, 600.0]) {
+        final normal = PulseRankingRail.cardWidth(kind, width);
+        final large = PulseRankingRail.cardWidth(kind, width, textScale: 2);
+        expect(large, greaterThan(normal), reason: '$kind $width');
+        expect(large, lessThanOrEqualTo(normal * 1.5 + 0.001));
+        expect(
+          large,
+          lessThanOrEqualTo((width - PulseRankingRail.inset * 2) * 0.8 + 0.001),
+        );
+      }
+    }
+  });
+
   testWidgets('Top artists: a horizontal rail of portraits, the numbers '
       'below the artwork', (tester) async {
     await pump(tester, const _Host(kind: PulseEntityKind.artist));
