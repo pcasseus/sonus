@@ -842,6 +842,22 @@ void main() {
         expect(restored, hasLength(1), reason: table);
       }
 
+      // Profile Title Typography: the imported font's file comes back in
+      // the new phone's typography folder (never its artwork folder).
+      final fontRow = (await dbB.query(DatabaseTables.typographyAssets)).single;
+      final fontFile = File(
+        path.join(
+          phoneB.support.path,
+          'sonus',
+          'typography',
+          fontRow['file_name']! as String,
+        ),
+      );
+      expect(
+        sha256.convert(await fontFile.readAsBytes()).toString(),
+        fontRow['sha256'],
+      );
+
       // The named disc comes back on its edition and disc.
       final discLabels = await dbB.query(DatabaseTables.albumEditionDiscLabels);
       expect(discLabels.single['album_edition_id'], ids['deluxe']);

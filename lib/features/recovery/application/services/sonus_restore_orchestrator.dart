@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_tables.dart';
+import '../../../library/data/profile_title/sqlite_profile_title_style_repository.dart';
 import '../models/backup_table_coverage.dart';
 import '../models/recovery_sync_hold.dart';
 import '../models/restore_plan.dart';
@@ -23,6 +24,7 @@ import 'restore_journal_store.dart';
 import 'restore_planner.dart';
 import 'restore_preflight_service.dart';
 import 'restored_artwork_installer.dart';
+import 'restored_typography_installer.dart';
 import 'sonus_backup_orchestrator.dart';
 import 'sqlite_backup_exporter.dart';
 import 'sqlite_restore_executor.dart';
@@ -46,10 +48,12 @@ class SonusRestoreOrchestrator {
     required this.gate,
     required this.recoveryDirectory,
     RecoveryDirectoryProvider? artworkDirectory,
+    RecoveryDirectoryProvider? typographyDirectory,
     this._safetyBackupWriter,
     this.storageProbe = const PlatformStorageSpaceProbe(),
     this.verifier = const BackupArchiveVerifier(),
     this.installer = const RestoredArtworkInstaller(),
+    this.typographyInstaller = const RestoredTypographyInstaller(),
     this.executor = const SqliteRestoreExecutor(),
     this.fingerprints = const RecoveryFingerprintService(),
     this.assessment = const RecoverySyncAssessmentService(),
@@ -59,6 +63,8 @@ class SonusRestoreOrchestrator {
     DateTime Function()? now,
     String Function()? generateSessionId,
   }) : artworkDirectory = artworkDirectory ?? _applicationArtworkDirectory,
+       typographyDirectory =
+           typographyDirectory ?? applicationTypographyDirectory,
        _now = now ?? DateTime.now,
        _generateSessionId =
            generateSessionId ?? (() => const Uuid().v4().replaceAll('-', ''));
@@ -67,9 +73,14 @@ class SonusRestoreOrchestrator {
   final RecoverySyncGate gate;
   final RecoveryDirectoryProvider recoveryDirectory;
   final RecoveryDirectoryProvider artworkDirectory;
+
+  /// Profile Title Typography files (`sonus/typography/`, never the
+  /// artwork folder).
+  final RecoveryDirectoryProvider typographyDirectory;
   final StorageSpaceProbe? storageProbe;
   final BackupArchiveVerifier verifier;
   final RestoredArtworkInstaller installer;
+  final RestoredTypographyInstaller typographyInstaller;
   final SqliteRestoreExecutor executor;
   final RecoveryFingerprintService fingerprints;
   final RecoverySyncAssessmentService assessment;
@@ -279,6 +290,7 @@ class SonusRestoreOrchestrator {
     RecoveryFingerprint? baseline;
     late final RestorePlan plan;
     late final RestoredArtworkInstallation installation;
+    var typography = RestoredTypographyInstallation.none;
     var hold = switch (await _holdStore.read()) {
       ActiveRecoverySyncHold(:final hold) => hold,
       _ => throw StateError('Recovery sync hold was not persisted.'),
@@ -336,6 +348,12 @@ class SonusRestoreOrchestrator {
         journalStore: journalStore,
       );
 
+      // Fonts and wordmarks, by content: a file already here is kept.
+      typography = await typographyInstaller.install(
+        files: contents.typography,
+        directory: typographyDirectory,
+      );
+
       stage = RestoreStage.restoringDatabase;
       report(stage);
 
@@ -376,6 +394,8 @@ class SonusRestoreOrchestrator {
     } catch (error) {
       if (error is RestoreFailedException) rethrow;
 
+      // Only the typography files this restore created; never another.
+      await typography.discard();
       final verified = await _cleanUpAndVerifyRollback(baseline);
 
       var holdPreserved = !verified;
@@ -638,6 +658,7 @@ class SonusRestoreOrchestrator {
         _safetyBackupWriter ??
         (File target) => SonusBackupOrchestrator(
           exporter: SqliteBackupExporter(appDatabase: appDatabase),
+          typographyDirectory: typographyDirectory,
         ).createBackup(destination: target);
 
     return writer(destination);
