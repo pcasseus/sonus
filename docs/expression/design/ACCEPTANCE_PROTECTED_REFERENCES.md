@@ -1,0 +1,70 @@
+# EXPR-1.5-ACCEPTANCE: protected references awaiting named approval
+
+Status: **AWAITING OWNER APPROVAL. Nothing has been re-recorded.** The protected goldens,
+pinned geometry and `protected_manifest.json` are unchanged on `expr-1.5-acceptance`, so
+the protected suites fail on this branch until the owner approves (or rejects) the
+changes below. The brief: "Request named approval before updating protected references."
+
+Proposed approval name: **EXPR-1.5-ACCEPTANCE-SHELL** (navigation C+B, palette) and,
+separately, **EXPR-1.5-ACCEPTANCE-NOW-PLAYING** (Now Playing V2, below).
+
+## How the review was made
+
+- `test/visual_lab/expression_b4/shell_diff_lab_test.dart` (the B4 diff lab, unchanged)
+  rendered every protected scenario exactly as its baseline test does, through the code at
+  `ee75578`, and compared each with the committed golden ("before").
+- Output (not committed): `C:\dev\sonus\test_runs\2026-12-08-acceptance-evidence\protected_diff_lab_ee75578\`
+  (`STATS.md`, `REGIONS.md`, `B4_*_before_after.png`, `B4_focus_*.png`). Its `SHIFTED.md`
+  table assumes B4's 52 dp move and does not apply here.
+- Full protected run at `ee75578`: 60 pass, 39 fail (all listed below).
+
+## What changed, and what did not
+
+| Area | Result |
+|---|---|
+| Now Playing (8 goldens) | **Identical**, 0 changed pixels. The palette change (item 7) does not move it. |
+| Artist Roster (7) | The roster band itself is **unchanged** (the diff is dark over the whole roster). Only the header and the mini-player differ. |
+| Home (9), Navigation (9) | Header and mini-player only, as above. |
+| Pinned geometry (13 of 15 navigation scenarios) | The first reported move is the waveform S mark: 30x30 dp at top 51 becomes 28x28 dp at top 52 (it moves from the header bar into the transparent top overlay). The checker stops at the first mismatch per scenario; dock entries keep 48 dp targets (asserted in `app_shell_route_dedup_test.dart`). |
+| Manifest | Hashes of shell, dock, mini-player, `playback_host.dart` and the shared `sonus_artwork_palette.dart` changed; one dependency list changed (`material_color_utilities` import). |
+
+### The changes themselves
+
+1. **Navigation C+B** (item 4, commits `dc94440`, `50202b0`; decision AR-1). The header
+   bar becomes a transparent top overlay with the waveform S, Search and Imports (item 6:
+   the official mark, no new logo). Home runs full-bleed under it. More unfolds Tracks,
+   Playlists and Settings inline above the dock (no sheet, no page reflow). The roster's
+   composition is untouched. Alternatives A, B and C stay selectable (`ShellChrome`) and
+   are documented in `NAVIGATION_OPTIONS.md` with boards.
+2. **Mini-player palette** (item 7, `50fd3a5`). When an artwork's leading colour is
+   near-neutral, the scheme seeds from a distinctive secondary colour instead (cream/tan
+   cover with red: red progress and a faint warm wash instead of pale cream). Vivid covers
+   are identical; pure greys still take the theme. Board:
+   `boards_run2/06b_mini_player_palette_crops.png`.
+
+## Failing protected checks at `ee75578` (39)
+
+- `home_baseline_test.dart`: 360x780_track, 412x915_track, s26_high_contrast,
+  s26_monochrome, s26_no_track, s26_scrolled_no_track, s26_scrolled_track, s26_text_1_3,
+  s26_track.
+- `navigation_baseline_test.dart` goldens: 360x780_track, 412x915_track,
+  s26_high_contrast, s26_monochrome, s26_monochrome_no_track, s26_no_track, s26_text_1_3,
+  s26_text_2_0, s26_track.
+- `navigation_baseline_test.dart` pinned geometry: 360x780 and 384x832 and 412x915,
+  track and no-track, text 1.0 and 1.3, plus 384x832_track_text_2.0 (13).
+- `roster_baseline_test.dart`: 360x780_track, 412x915_track, s26_high_contrast,
+  s26_monochrome, s26_no_track, s26_text_1_3, s26_track.
+- `protected_manifest_test.dart`: the manifest records the current protected and shared
+  files.
+
+## If approved
+
+Re-record only the suites above (`flutter test --update-goldens` on the four baseline test
+files), refresh the manifest with `protected_manifest_tool.dart`, re-run the diff lab to
+confirm 33/33 match fresh renders, and record the approval name in the commit and in
+`DECISION_REGISTER.md`. Legacy Moments goldens are not involved and are never regenerated.
+
+## If rejected
+
+`ShellChrome.header` restores the previous header and the sheet-based More (still tested),
+and the palette change is one commit (`50fd3a5`) that can be reverted on its own.
