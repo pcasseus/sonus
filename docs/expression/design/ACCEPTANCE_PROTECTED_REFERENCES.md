@@ -8,6 +8,42 @@ changes below. The brief: "Request named approval before updating protected refe
 Proposed approval name: **EXPR-1.5-ACCEPTANCE-SHELL** (navigation C+B, palette) and,
 separately, **EXPR-1.5-ACCEPTANCE-NOW-PLAYING** (Now Playing V2, below).
 
+## Option A default and keyboard focus, 2026-12-09 (HEAD `57a6a3c`)
+
+**Option A is now the default** (`sevenSelectedLabel`): seven destinations
+in one row, only the current one labelled, with no More. The dock and
+mini-player styling is unchanged.
+
+**The dock and mini-player can be reached by keyboard.** The Tab order is:
+1. Search and Import;
+2. the page;
+3. the mini-player;
+4. the seven tabs;
+5. back to Search.
+
+The focus ring is drawn round the pill only, so it never crosses the
+selected label (tested at 320/360/384/412 dp × 1.0/1.3/2.0 text).
+
+**Protected status is unchanged, and nothing is re-recorded:**
+- `test/visual_baselines` has 53 failing: home 9, navigation 22 (9 goldens +
+  13 geometry), roster 7, now_playing 14, manifest 1.
+- The strict lab has 52 failing.
+- Logs: `C:/dev/sonus/test_runs/2026-12-09-closure-evidence/protected_status_57a6a3c/`.
+
+**What a re-record under the shell approval would write**, previewed
+without `--update-goldens` in `dock_a_final/protected_preview/`, with
+`diff_summary.md` and `geometry_diff.md` there:
+- **All 25 Home, Navigation and Roster PNGs.** Each carries both:
+  - Option A's navigation row, about 44 dp at 1.0x and 59 dp at 2.0x;
+  - the already-approved header and mini-player changes (Option C overlay,
+    restored tint).
+- **Navigation `geometry.json`:**
+  - homeEntry and insightsEntry move;
+  - moreEntry goes;
+  - appMark, appTitle, searchButton, importButton and pages change as in
+    the earlier diff.
+- **Home and Roster geometry:** unchanged.
+
 ## Navigation amendment, 2026-12-09: SHELL approval partly superseded
 
 **Step 1: approval granted.** The owner granted
