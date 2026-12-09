@@ -1,0 +1,199 @@
+# Moments milestones (App Update 1.5 Expression, acceptance items 29 to 32)
+
+Status: item 29 implemented and live behind its own write-once start.
+Items 30 and 31 implemented as domain detection with tests; their stories
+are not recorded or shown yet, because their wording (below) awaits owner
+approval and the story desk integration listed under "What remains" is not
+built. Item 32 is covered by tests for every rule, old and new.
+
+Nothing here edits a golden, re-tells a published story, migrates stored
+data or touches the cloud.
+
+## Item 29: song stream milestones 25, 50, then every 50, without end
+
+### Rule
+
+| Qualifying play                         | Song milestones                                   | Publisher (refined rules)          |
+|-----------------------------------------|---------------------------------------------------|------------------------------------|
+| Before the cadence start, or no start   | 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000 (unchanged) | Sonus Daily (unchanged)  |
+| At or after the cadence start           | 25, 50, 100, 150, 200, 250, … every 50, no upper limit     | PulsePop                 |
+
+- The cadence is judged at the instant of the play that reached the total
+  (`StreamMilestoneCadence.reaches(total, at)`), so a total reached before
+  the start keeps today's list: 150 or 200 reached before the start is
+  never told late.
+- Under the earlier (non-refined) rules a story's publisher is picked by a
+  hash, as before; after the start a song milestone is PulsePop's there
+  too. Stories before the start are word for word what they were (tested).
+- PulsePop uses its existing approved song milestone lines
+  (`song-streams-p1` … `song-streams-p6`; p6 stays excluded with a guest
+  credit under the refined catalog). No new wording.
+- Dedupe key unchanged: `alltime|songs|streamMilestone|<songId>|<n>`.
+  Story time is the qualifying play's `qualifiedAt`.
+- Stories are still recorded from the start of last chart week
+  (`AllTimeMomentService._storiesFrom`) and never before the D5 deletion
+  cutoff. No volume cap, no weekly stories (the weekly
+  `ChartMomentMilestoneDetector` is untouched, and `MomentFamily.of` tells
+  no weekly stream milestone).
+- A milestone below 1,000 that shares its play with another story stays
+  supporting text, as today (`MomentStoryPlanner.majorStreamMilestone`).
+
+### Start instant
+
+- `MomentMilestoneCadenceStore` (`readMilestoneCadenceStart` /
+  `writeMilestoneCadenceStart`), implemented by
+  `SharedPreferencesMomentRulesActivationStore` under
+  `charts.moments.milestone_cadence_1_5_from_utc`.
+- `MomentRulesActivation.milestoneCadenceFrom()` records it once on the
+  first run of a build that carries it (same `_startOnce` path as the
+  new-release debut start), never moves it, and retries on a later call
+  if it could not be read or saved (no start that run: today's cadence).
+- Carried as `ChartMomentRules.milestoneCadenceFromUtc`
+  (`withMilestoneCadence`, `opensMilestoneCadence(occurredAt)`).
+- Wired in `deviceMomentRulesActivation` on every build: the wording is
+  already approved.
+
+### Release and artist milestones
+
+Unchanged (`releaseStreamMilestones`, `artistStreamMilestones`). The brief
+asks for song milestones; an open-ended release or artist cadence would add
+new totals with their own publisher question, so it is not "trivially
+consistent" and is left for the owner to decide.
+
+### Corrections (B7)
+
+Unchanged rule, now tested for the open-ended cadence: a milestone fires
+only on a play that brings the total past its highest yet, so a correction
+down and back up never re-fires one, and a correction lowering a total
+never takes back a milestone already told (stored events are never
+deleted; corrections apply from their own instant).
+
+## Item 30: album-edition track milestones and completion
+
+Nothing like it existed (no "every track" or edition-order logic in
+Moments). Implemented in the domain:
+
+- `StreamThresholdReaches.of(events, thresholds)`: per song, the play at
+  which its total first reached each threshold, counted exactly as the
+  Sonus 100 and song milestones count it (corrections at their own
+  instant, a reach only on a new highest total). Tested to agree with the
+  all-time replay's song milestones, corrections included.
+- `EditionMilestoneDetector.detect(editions, reaches, fromUtc)`: for each
+  edition separately, its 1st, 2nd, … and final track to reach a
+  threshold; the final one `completes` the edition.
+  - Thresholds: **25, 50, 100** (each also a song milestone under both
+    cadences, so an edition story always matches the song's own count).
+  - Editions with fewer than 2 distinct songs are skipped (a one-track
+    edition's first track is its completion).
+  - A song on the Standard and the Deluxe counts once for each; a song
+    listed twice on one edition counts once there.
+  - Each edition has its own completion key, so the Deluxe completing never
+    re-tells the Standard's.
+  - Ordinals count the whole history; only milestones at or after
+    `fromUtc` are returned.
+  - Keys: `alltime|editions|trackMilestone|<editionId>|<threshold>|<ordinal>`
+    and `alltime|editions|editionComplete|<editionId>|<threshold>`. The
+    ordinal owns its key, so a recount that hands an ordinal to another
+    song (an undo of a correction, a merge) can never tell it twice.
+  - The final track's ordinal and the completion come from the same play;
+    the desk should tell it once, as the completion.
+
+## Item 31: artist fastest-to-threshold records
+
+`ArtistFastestRecordDetector.detect(reaches, artistOf, fromUtc)`:
+
+- Per artist (listening attribution, `ArtistAttributor.artistFor`) and
+  threshold (**25, 50, 100**), the record is the shortest time from a
+  song's first qualified play to the play that reached the threshold.
+- Decision: the artist's first song to reach a threshold only sets the
+  record and is **not** a story (nothing was beaten; it is already told as
+  the song's own milestone). A tie never beats the record.
+- Records count the whole history: a song after the start must beat every
+  earlier song, told or not.
+- Key: `alltime|artists|fastestToStreams|<artistId>|<threshold>|<songId>`
+  (a song beats its artist's record for a threshold at most once). Time is
+  the qualifying play; the record carries the song it beat.
+
+## Item 32: corrections never fabricate milestone histories
+
+Tests for each rule:
+
+- song milestones: down and back up never re-fires; a lowered total never
+  takes one back (replay and service level);
+- threshold reaches: a correction never reaches a threshold; a lowered
+  total never un-reaches it; brought back up never reaches it again; a
+  later correction never moves an earlier reach;
+- edition ordinals and completion: never at a correction; lowering a track
+  after completion takes nothing back and brings nothing back;
+- fastest records: a correction never makes a song faster or a record of
+  its own; a lowered total brought back up never breaks a record again; a
+  correction before the reach only delays it to the real play.
+
+No stored data is migrated; no production migration.
+
+## What remains for items 30 and 31 (needs owner approval first)
+
+1. Approve or rewrite the wording below.
+2. Record with their **own** write-once start (for example
+   `MomentMilestoneRecordsStore`), recorded only once the wording is
+   approved, as artist dominance does: using the item 29 start would tell
+   records from before approval as soon as it lands.
+3. New `ChartMomentEventType`s (`editionTrackMilestone`,
+   `editionComplete`, `artistFastestToStreams`; older builds skip unknown
+   types via `ChartMomentEventRowMapper.tryFromRow`). Suggested fields:
+   entity = the song (album title = edition title), related entity = the
+   edition (edition id, display title) or the record it beat; `threshold`
+   = N (fits the 1-200 check); `milestoneValue` = ordinal, track count or
+   elapsed minutes. The previous record's time has no column, so the
+   proposed lines do not state it.
+4. `AllTimeMomentService`: read editions and memberships
+   (`ReleaseEditionQueryRepository`, `SongEditionMembershipQueryRepository`),
+   leave out Singles and blocked songs, run the detectors from
+   max(stories start, records start), save with the keys above.
+5. New families, kept out of `MomentHeadlines._library` (the legacy catalog
+   golden iterates it) and out of `approvedFamilies` until approved; the
+   planner must keep them from hiding the song milestone story of the same
+   play; publisher, kicker, status, category, card format and visuals.
+6. Time wording for records: whole days from 2 days, otherwise whole hours
+   from 2 hours, otherwise minutes; never "0".
+
+### New wording awaiting owner approval (not in the app)
+
+Placeholders: `{work}` song title in quotes, `{artist}`, `{artist's}`,
+`{edition}` (edition title, with its type in parentheses when the release
+has several editions with the same title, e.g. "Album (Deluxe)"),
+`{ordinal}` (first, second, …), `{n}` (25, 50, 100), `{count}`,
+`{trackCount}`, `{remaining}`, `{time}`, `{previousWork}`.
+
+Edition track milestones (proposed publisher: Sonus Daily):
+
+- ED-d1: `{work} is the first track on {edition} to reach {n} streams.` (ordinal 1)
+- ED-d2: `{work} is the {ordinal} track on {edition} to reach {n} streams.`
+- ED-d3: `{edition} now has {count} of its {trackCount} tracks at {n} streams, with {work} the latest.`
+- ED-p1: `First one there: {work} leads {edition} to {n} streams.` (ordinal 1)
+- ED-p2: `Track number {count} at {n} streams: {work} keeps {edition} moving.`
+- ED-p3: `{count} down, {remaining} to go: {work} reaches {n} streams on {edition}.`
+
+Edition completion (proposed publisher: PulsePop):
+
+- EC-d1: `Every track on {edition} has now reached {n} streams, completed by {work}.`
+- EC-d2: `With {work} at {n} streams, all {trackCount} tracks on {edition} have reached the mark.`
+- EC-p1: `Clean sweep! Every track on {edition} has now hit {n} streams.`
+- EC-p2: `{work} completes the set: all {trackCount} tracks on {edition} are at {n} streams.`
+
+Artist fastest-to-threshold records (proposed publisher: PulsePop):
+
+- FR-d1: `{work} is the fastest {artist} song to reach {n} streams, in {time}.`
+- FR-d2: `{work} reaches {n} streams in {time}, a new record for {artist}, ahead of {previousWork}.`
+- FR-p1: `New record! {work} is {artist's} fastest song to {n} streams.`
+- FR-p2: `{time} flat: {work} passes {previousWork} as {artist's} quickest song to {n} streams.`
+
+## Evidence
+
+`test/visual_evidence/moments_milestones_render_test.dart` renders real
+Moments cards from the desk (`--dart-define=SONUS_EVIDENCE_OUT=<folder>`):
+before the start (Sonus Daily, 100 and 250 streams, unchanged) and after it
+(PulsePop, 150, 200 and 1,050 streams), on the S26 Ultra (384x832) and
+360x780 at 1x and 2x text. The "before" cards are rendered with the same
+code: stories before the start are proven word for word identical to
+stories with no start at all (moment_milestone_cadence_publisher_test).
