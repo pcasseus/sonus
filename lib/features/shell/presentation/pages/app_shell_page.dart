@@ -90,6 +90,25 @@ class _AppShellPageState extends State<AppShellPage> {
   ShellDockController? _dock;
   ModalRoute<dynamic>? _route;
 
+  /// The colour of the area around the floating dock: the Library's own
+  /// bottom colour while the Library is on screen, blended across a swipe
+  /// by how much of it shows; null (the page background) elsewhere
+  /// (EXPR-1.5-REFINEMENT).
+  final ValueNotifier<Color?> _dockBackdrop = ValueNotifier<Color?>(null);
+  Color? _pageBackground;
+
+  void _updateDockBackdrop() {
+    final index = _pages.indexOf(AppDestination.library);
+    final bottom = _backgrounds[AppDestination.library]?.bottom;
+    final base = _pageBackground;
+    if (index < 0 || bottom == null || base == null) {
+      _dockBackdrop.value = null;
+      return;
+    }
+    final share = _shareOf(index);
+    _dockBackdrop.value = share <= 0 ? null : Color.lerp(base, bottom, share);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -115,6 +134,11 @@ class _AppShellPageState extends State<AppShellPage> {
       _dock = dock;
     }
     _route = ModalRoute.of(context);
+    _pageBackground = SonusTheme.pageBackgroundOf(context);
+    _backgroundsOf(AppDestination.library)
+      ..removeListener(_updateDockBackdrop)
+      ..addListener(_updateDockBackdrop);
+    _updateDockBackdrop();
     _publishDock();
   }
 
@@ -130,6 +154,7 @@ class _AppShellPageState extends State<AppShellPage> {
         onSearch: widget.chrome == ShellChrome.dockSearch ? _openSearch : null,
         tray: _trayOpen ? _trayItems() : null,
         sevenLayout: _sevenLayout,
+        backdrop: _dockBackdrop,
       ),
       owner: this,
     );
@@ -150,6 +175,7 @@ class _AppShellPageState extends State<AppShellPage> {
 
   void _handlePagesMoved() {
     _transition.update(_pagePosition);
+    _updateDockBackdrop();
     _updateHeaderFraction();
   }
 
@@ -966,11 +992,15 @@ class _AppShellPageState extends State<AppShellPage> {
       scrolled.dispose();
     }
     for (final backgrounds in _backgrounds.values) {
+      backgrounds.removeListener(_updateDockBackdrop);
       backgrounds.dispose();
     }
     _homeInner.dispose();
     _homeTop.dispose();
     _dock?.detach(this);
+    // The dock lets go of the colour when it next rebuilds; free it after.
+    final dockBackdrop = _dockBackdrop;
+    WidgetsBinding.instance.addPostFrameCallback((_) => dockBackdrop.dispose());
     _shellController.detachNavigator(_selectDestination);
     _shellController.removeListener(_publishDock);
     _pageController.removeListener(_handlePagesMoved);

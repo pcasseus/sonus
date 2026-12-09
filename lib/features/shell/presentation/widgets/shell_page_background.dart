@@ -46,12 +46,36 @@ class ShellPageFrame extends InheritedWidget {
       oldWidget.backgrounds != backgrounds;
 }
 
-/// Counts the [ShellPageBackground]s in one root page.
+/// Counts the [ShellPageBackground]s in one root page, and keeps the
+/// colour its background ends with at the bottom ([bottom]).
 class ShellPageBackgrounds extends ChangeNotifier {
   int _count = 0;
+  Color? _bottom;
 
   /// Whether the page paints a background of its own.
   bool get any => _count > 0;
+
+  /// The colour the page's own background ends with at its bottom edge,
+  /// or null when it paints none. The area around the floating dock below
+  /// the page takes it, so the page's atmosphere continues behind the
+  /// dock with no band (EXPR-1.5-REFINEMENT); the dock itself keeps its
+  /// own look.
+  Color? get bottom => _bottom;
+
+  bool _disposed = false;
+
+  void _setBottom(Color? value) {
+    // Handed over after a frame, by when the shell may have gone.
+    if (_disposed || value == _bottom) return;
+    _bottom = value;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   void _add() {
     _count++;
@@ -78,10 +102,15 @@ class ShellPageBackground extends StatefulWidget {
     super.key,
     required this.background,
     required this.child,
+    this.bottomColor,
   });
 
   final Widget background;
   final Widget child;
+
+  /// The colour [background] ends with at its bottom edge, for the area
+  /// around the floating dock below the page ([ShellPageBackgrounds.bottom]).
+  final Color? bottomColor;
 
   @override
   State<ShellPageBackground> createState() => _ShellPageBackgroundState();
@@ -95,15 +124,40 @@ class _ShellPageBackgroundState extends State<ShellPageBackground> {
     super.didChangeDependencies();
     final backgrounds = ShellPageFrame.maybeOf(context)?.backgrounds;
     if (identical(backgrounds, _counted)) return;
-    _counted?._remove();
+    final previous = _counted;
     _counted = backgrounds?.._add();
+    if (previous != null) {
+      previous._remove();
+      _publishBottom(previous, null);
+    }
+    _publishBottom(_counted, widget.bottomColor);
+  }
+
+  @override
+  void didUpdateWidget(ShellPageBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bottomColor != widget.bottomColor) {
+      _publishBottom(_counted, widget.bottomColor);
+    }
   }
 
   @override
   void dispose() {
-    _counted?._remove();
+    final counted = _counted;
     _counted = null;
+    counted?._remove();
+    _publishBottom(counted, null);
     super.dispose();
+  }
+
+  /// Hands [color] to [backgrounds] after this frame: its listeners (the
+  /// dock's area) rebuild, which must not happen while this page builds.
+  static void _publishBottom(ShellPageBackgrounds? backgrounds, Color? color) {
+    if (backgrounds == null) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      backgrounds._setBottom(color);
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
   }
 
   @override

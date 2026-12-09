@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -16,7 +17,16 @@ class ShellDockNavigation {
     this.onSearch,
     this.tray,
     this.sevenLayout,
+    this.backdrop,
   });
+
+  /// The colour of the area around the floating dock while the shell is on
+  /// screen, or null for the page background (EXPR-1.5-REFINEMENT): the
+  /// Library's atmosphere ends in its own colour, and the area below it
+  /// continues it, so there is no band above the dock. The dock surface
+  /// itself keeps its look. Pushed pages fold back to the page background
+  /// with [covered].
+  final ValueListenable<Color?>? backdrop;
 
   /// The seven-destination candidates (EXPR-1.5-ACCEPTANCE-CLOSURE
   /// navigation amendment): how the dock arranges all seven destinations,

@@ -351,6 +351,7 @@ class _HostLayoutState extends State<_HostLayout>
             routes.nowPlayingCoverage,
             _tuck,
             ?covered,
+            ?navigation?.backdrop,
           ]),
           builder: (context, _) {
             final coverage = routes.nowPlayingCoverage.value;
@@ -409,7 +410,19 @@ class _HostLayoutState extends State<_HostLayout>
               );
             }
 
-            final background = SonusTheme.pageBackgroundOf(context);
+            // The area around the dock continues the page above it: the
+            // shell's backdrop colour (the Library's atmosphere) while the
+            // shell shows, folding back to the page background as a pushed
+            // page covers it (EXPR-1.5-REFINEMENT). The dock keeps its look.
+            final pageBackground = SonusTheme.pageBackgroundOf(context);
+            final backdrop = navigation?.backdrop?.value;
+            final background = backdrop == null
+                ? pageBackground
+                : Color.lerp(
+                    backdrop,
+                    pageBackground,
+                    (covered?.value ?? 0).clamp(0.0, 1.0),
+                  )!;
             final Widget bottom;
             if (showBar) {
               bottom = ColoredBox(

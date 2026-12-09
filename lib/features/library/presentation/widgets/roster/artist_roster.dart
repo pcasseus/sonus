@@ -376,6 +376,7 @@ class _ArtistRosterState extends State<ArtistRoster> {
         // the floating controls to the screen's top edge; the roster itself
         // stays where it is.
         child: ShellPageBackground(
+          bottomColor: colors.backgroundDeep,
           background: ColoredBox(
             color: colors.background,
             child: ValueListenableBuilder<String?>(
