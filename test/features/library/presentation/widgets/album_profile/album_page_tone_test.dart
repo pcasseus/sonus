@@ -3,7 +3,7 @@
 // cover dissolves into it.
 import 'dart:typed_data';
 
-import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_contrast.dart';
 import 'package:sonus_next/core/design/sonus_profile_colors.dart';
@@ -373,6 +373,68 @@ void main() {
         AlbumHeroFade.resolve(layout, 1).textTop,
         greaterThan(layout.rect.bottom),
       );
+    });
+
+    // EXPR-1.5-REFINEMENT (2026-12-09): the organic transition.
+    test('a dark lower edge dissolves exactly as before; a light one starts '
+        'up to organicReach higher', () {
+      for (final c in const [0.0, 0.1, 0.25]) {
+        final fade = AlbumHeroFade.resolve(layout, c);
+        expect(fade.organicStrength, 0, reason: '$c');
+        expect(fade.dissolveTop, fade.fadeStart, reason: '$c');
+      }
+      final light = AlbumHeroFade.resolve(layout, 1);
+      expect(light.organicStrength, 1);
+      expect(light.dissolveTop, light.fadeStart - AlbumHeroFade.organicReach);
+      var last = 0.0;
+      for (var step = 0; step <= 20; step++) {
+        final now = AlbumHeroFade.resolve(layout, step / 20).organicStrength;
+        expect(now, greaterThanOrEqualTo(last));
+        last = now;
+      }
+    });
+
+    testWidgets('the dissolve rises without steps, and from the title down '
+        'keeps the coverage the text needs', (tester) async {
+      const ground = Color(0xFF862D2F);
+      for (final c in const [0.0, 0.6, 1.0]) {
+        final fade = AlbumHeroFade.resolve(layout, c);
+        await tester.pumpWidget(AlbumCoverDissolve(fade: fade, ground: ground));
+        final box = tester.widget<DecoratedBox>(find.byType(DecoratedBox));
+        final gradient =
+            (box.decoration as BoxDecoration).gradient! as LinearGradient;
+        final top = fade.dissolveTop;
+        final total = fade.fadeEnd - top + AlbumCoverDissolve.overrun;
+        double alphaAt(double y) {
+          final t = (y - top) / total;
+          final stops = gradient.stops!;
+          for (var i = 1; i < stops.length; i++) {
+            if (t <= stops[i]) {
+              final span = stops[i] - stops[i - 1];
+              final f = span == 0 ? 1.0 : (t - stops[i - 1]) / span;
+              return gradient.colors[i - 1].a +
+                  (gradient.colors[i].a - gradient.colors[i - 1].a) * f;
+            }
+          }
+          return gradient.colors.last.a;
+        }
+
+        expect(gradient.colors.first.a, 0, reason: '$c');
+        var last = 0.0;
+        for (var y = top; y <= fade.fadeEnd; y += 1) {
+          final now = alphaAt(y);
+          expect(now, greaterThanOrEqualTo(last - 1e-9), reason: '$c at $y');
+          last = now;
+        }
+        for (var y = fade.textTop; y <= fade.fadeEnd; y += 4) {
+          expect(
+            alphaAt(y),
+            closeTo(fade.coverageAt(y), 0.02),
+            reason: '$c at $y',
+          );
+        }
+        expect(alphaAt(fade.fadeEnd), closeTo(1, 1e-9), reason: '$c');
+      }
     });
 
     test('the measured lower edge is part of the cover\'s light', () {

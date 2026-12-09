@@ -229,6 +229,25 @@ class AlbumHeroFade {
     return t * t * (3 - 2 * t);
   }
 
+  /// How much higher up the cover the organic dissolve starts, at full
+  /// [organicStrength] ([AlbumCoverDissolve]).
+  static const double organicReach = 32;
+
+  /// How strongly the organic dissolve applies: 0 (the plain eased rise
+  /// from [fadeStart]) where the text needs at most a quarter of the page
+  /// colour over the cover's lower edge (dark lower edges), 1 from three
+  /// quarters (light and busy ones), eased between.
+  double get organicStrength => _smooth((textCoverage - 0.25) / 0.5);
+
+  /// Where the page colour starts to rise over the cover: [fadeStart], or
+  /// up to [organicReach] higher for a lighter lower edge.
+  double get dissolveTop => fadeStart - organicReach * organicStrength;
+
+  static double _smooth(double t) {
+    final c = t.clamp(0.0, 1.0);
+    return c * c * (3 - 2 * c);
+  }
+
   static double _inverseSmoothstep(double v) {
     // smoothstep is monotonic on [0, 1]: bisect.
     var low = 0.0, high = 1.0;
@@ -258,7 +277,20 @@ class AlbumHeroFade {
 /// The page colour rising over the cover's lower edge and the derived
 /// layer under it ([AlbumHeroFade]), drawn over both, so the artwork
 /// dissolves into the page with no visible boundary. Spans
-/// [AlbumHeroFade.fadeStart] to a little past [AlbumHeroFade.fadeEnd].
+/// [AlbumHeroFade.dissolveTop] to a little past [AlbumHeroFade.fadeEnd].
+///
+/// Organic transition (EXPR-1.5-REFINEMENT, owner-approved 2026-12-09):
+/// where the page colour has to hide a lighter or busier lower edge
+/// ([AlbumHeroFade.organicStrength] above 0), it starts a little higher
+/// and rises on a slower curve, so the cover's soft derived layer stays
+/// visible longer in the seam under the cover before it settles into the
+/// page colour, reaching the title's coverage exactly where the title
+/// starts. The cover itself is never blurred beyond its usual lower
+/// feather ([AlbumCoverArt.featherBottom]), so type printed near the
+/// cover's lower edge stays sharp. From the title down the dissolve is
+/// the plain eased rise, so text contrast is unchanged, and a cover whose
+/// lower edge needs no page colour (dark covers) is drawn exactly as
+/// before.
 class AlbumCoverDissolve extends StatelessWidget {
   const AlbumCoverDissolve({
     super.key,
@@ -275,10 +307,51 @@ class AlbumCoverDissolve extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final span = fade.fadeEnd - fade.fadeStart;
     final solid = ground.withValues(alpha: 1);
-    const steps = 10;
-    final total = span + overrun;
+    final k = fade.organicStrength;
+    final top = fade.dissolveTop;
+    final colors = <Color>[];
+    final stops = <double>[];
+    final total = fade.fadeEnd - top + overrun;
+    if (k == 0) {
+      final span = fade.fadeEnd - fade.fadeStart;
+      const steps = 10;
+      for (var i = 0; i <= steps; i++) {
+        colors.add(
+          solid.withValues(
+            alpha: fade.coverageAt(fade.fadeStart + span * i / steps),
+          ),
+        );
+        stops.add(span * i / steps / total);
+      }
+    } else {
+      // Organic: from [top] to the title the page colour rises on a
+      // slower curve (the soft derived layer stays visible longer),
+      // reaching the title's coverage exactly where the title starts.
+      // From the title down, exactly the plain eased rise.
+      final textTop = math.max(fade.textTop, top + 8);
+      final c = fade.coverageAt(textTop);
+      final exponent = 1 + 0.5 * k;
+      const steps = 24;
+      for (var i = 0; i <= steps; i++) {
+        final u = i / steps;
+        final y = top + (textTop - top) * u;
+        final alpha =
+            c * math.pow(AlbumHeroFade._smooth(u), exponent).toDouble();
+        colors.add(solid.withValues(alpha: alpha));
+        stops.add((y - top) / total);
+      }
+      if (fade.fadeEnd > textTop) {
+        const tail = 8;
+        for (var i = 1; i <= tail; i++) {
+          final y = textTop + (fade.fadeEnd - textTop) * i / tail;
+          colors.add(solid.withValues(alpha: fade.coverageAt(y)));
+          stops.add((y - top) / total);
+        }
+      }
+    }
+    colors.add(solid);
+    stops.add(1);
     return IgnorePointer(
       child: ExcludeSemantics(
         child: DecoratedBox(
@@ -287,17 +360,8 @@ class AlbumCoverDissolve extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                for (var i = 0; i <= steps; i++)
-                  solid.withValues(
-                    alpha: fade.coverageAt(fade.fadeStart + span * i / steps),
-                  ),
-                solid,
-              ],
-              stops: [
-                for (var i = 0; i <= steps; i++) span * i / steps / total,
-                1,
-              ],
+              colors: colors,
+              stops: stops,
             ),
           ),
           child: const SizedBox.expand(),

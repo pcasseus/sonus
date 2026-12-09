@@ -1283,10 +1283,10 @@ class _AlbumHero extends StatelessWidget {
                 Positioned(
                   left: 0,
                   right: 0,
-                  top: fade.fadeStart,
+                  top: fade.dissolveTop,
                   height:
                       fade.fadeEnd -
-                      fade.fadeStart +
+                      fade.dissolveTop +
                       AlbumCoverDissolve.overrun,
                   child: AlbumCoverDissolve(
                     fade: fade,

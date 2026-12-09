@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -25,6 +26,7 @@ import '../../domain/models/pending_possible_recording.dart';
 import '../controllers/import_review_controller.dart';
 import '../widgets/import_help.dart';
 import '../widgets/import_release_review_sheet.dart';
+import '../widgets/import_review_pager_layout.dart';
 import '../widgets/import_review_reason_label.dart';
 
 class ImportReviewPage extends StatefulWidget {
@@ -132,16 +134,8 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                 ),
                 const SizedBox(height: 16),
                 _ReviewNavigation(
-                  position: Text(
-                    'Song ${_controller.currentPosition} of '
-                    '${_controller.remainingCount}',
-                    key: const ValueKey<String>('import-review-position'),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
+                  current: _controller.currentPosition,
+                  total: _controller.remainingCount,
                   previous: OutlinedButton.icon(
                     key: const ValueKey<String>(
                       'import-review-previous-button',
@@ -149,6 +143,7 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                     onPressed: _controller.isBusy || !_controller.canGoPrevious
                         ? null
                         : _controller.goPrevious,
+                    style: _ReviewNavigation.buttonStyle(context),
                     icon: const Icon(Icons.chevron_left_rounded),
                     label: const Text('Previous'),
                   ),
@@ -157,6 +152,7 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                     onPressed: _controller.isBusy || !_controller.canGoNext
                         ? null
                         : _controller.goNext,
+                    style: _ReviewNavigation.buttonStyle(context),
                     icon: const Icon(Icons.chevron_right_rounded),
                     label: const Text('Next'),
                   ),
@@ -199,16 +195,10 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
+                        _ReasonChips(
+                          labels: [
                             for (final reason in item.review.reasons)
-                              Chip(
-                                label: Text(
-                                  importReviewReasonLabelFor(reason, item),
-                                ),
-                              ),
+                              importReviewReasonLabelFor(reason, item),
                           ],
                         ),
                         const SizedBox(height: 20),
@@ -934,50 +924,148 @@ class _ReleaseReviewCard extends StatelessWidget {
   }
 }
 
+/// Why this song needs review: one chip per reason, side by side while
+/// they fit and on new lines when they do not.
+///
+/// A chip's label wraps onto more lines instead of being cut off (device
+/// QA 2026-12-09: at large text "Metadata guessed from file or folder" was
+/// clipped at the card's edge). A Material chip keeps its label on one
+/// line and measures it against the chip's whole width, so each label is
+/// limited to the width the chip actually gives it: the width less the
+/// chip's padding and label padding (set explicitly, Material's values)
+/// and its outline.
+class _ReasonChips extends StatelessWidget {
+  const _ReasonChips({required this.labels});
+
+  final List<String> labels;
+
+  /// Material's chip padding.
+  static const EdgeInsets _padding = EdgeInsets.all(8);
+
+  @override
+  Widget build(BuildContext context) {
+    // Material's chip label padding: 8 a side at 1x, easing to 4 at 2x.
+    final fontSize = Theme.of(context).textTheme.labelLarge?.fontSize ?? 14;
+    final scale = MediaQuery.textScalerOf(context).scale(fontSize) / 14;
+    final labelPadding = EdgeInsets.lerp(
+      const EdgeInsets.symmetric(horizontal: 8),
+      const EdgeInsets.symmetric(horizontal: 4),
+      (scale - 1).clamp(0.0, 1.0),
+    )!;
+    // The chip's outline (Material's is 1 dp) is drawn inside it.
+    final outline = ChipTheme.of(context).side?.width ?? 1;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final labelWidth = math.max(
+          0.0,
+          constraints.maxWidth -
+              _padding.horizontal -
+              labelPadding.horizontal -
+              2 * outline,
+        );
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final label in labels)
+              Chip(
+                padding: _padding,
+                labelPadding: labelPadding,
+                label: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: labelWidth),
+                  // Lifts the chip's one-line label style: the text wraps.
+                  child: Builder(
+                    builder: (context) => DefaultTextStyle(
+                      style: DefaultTextStyle.of(context).style,
+                      child: Text(label),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// Previous, the position and Next in one row; the position moves above
 /// the buttons on narrow screens or at large text so nothing overflows.
+///
+/// The arrangement is measured ([ImportReviewPagerLayout]), so neither
+/// label ever wraps: the position also moves above whenever the row would
+/// squeeze a button below its one-line width (device QA 2026-12-09, Bold
+/// text on a 384 dp screen), and the buttons go full width only when they
+/// cannot sit side by side. The position reserves the width of its widest
+/// text for this queue, so paging never shifts the layout.
 class _ReviewNavigation extends StatelessWidget {
   const _ReviewNavigation({
+    required this.current,
+    required this.total,
     required this.previous,
-    required this.position,
     required this.next,
   });
 
+  final int current;
+  final int total;
   final Widget previous;
-  final Widget position;
   final Widget next;
+
+  /// Material's icon-button padding at 1x is 16 before the icon and 24
+  /// after the label; the pager uses 12 and 16 so a one-line Previous fits
+  /// beside the position on a 384 dp screen. Larger text keeps Material's
+  /// scaled padding.
+  static ButtonStyle buttonStyle(BuildContext context) {
+    final fontSize = Theme.of(context).textTheme.labelLarge?.fontSize ?? 14;
+    final scale = MediaQuery.textScalerOf(context).scale(fontSize) / 14;
+    return OutlinedButton.styleFrom(
+      padding: ButtonStyleButton.scaledPadding(
+        const EdgeInsetsDirectional.fromSTEB(12, 0, 16, 0),
+        const EdgeInsetsDirectional.fromSTEB(8, 0, 12, 0),
+        const EdgeInsetsDirectional.fromSTEB(4, 0, 6, 0),
+        scale,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final stacked =
         MediaQuery.textScalerOf(context).scale(1) > sonusLargeTextScale ||
         MediaQuery.sizeOf(context).width < 380;
+    final style = Theme.of(context).textTheme.labelLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
-    if (stacked) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          position,
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: previous),
-              const SizedBox(width: 12),
-              Expanded(child: next),
-            ],
-          ),
-        ],
-      );
+    // The widest this queue's position can read ("Song 354 of 354"), as
+    // the Text below will draw it.
+    var effective = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
     }
+    final widest = TextPainter(
+      text: TextSpan(text: 'Song $total of $total', style: effective),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final positionWidth = widest.width.ceilToDouble();
+    widest.dispose();
 
-    return Row(
-      children: [
-        Expanded(child: previous),
-        const SizedBox(width: 12),
-        position,
-        const SizedBox(width: 12),
-        Expanded(child: next),
-      ],
+    return ImportReviewPagerLayout(
+      key: const ValueKey<String>('import-review-pager'),
+      stacked: stacked,
+      positionWidth: positionWidth,
+      previous: previous,
+      position: Text(
+        'Song $current of $total',
+        key: const ValueKey<String>('import-review-position'),
+        textAlign: TextAlign.center,
+        style: style,
+      ),
+      next: next,
     );
   }
 }
