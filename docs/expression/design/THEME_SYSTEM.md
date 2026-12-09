@@ -153,6 +153,59 @@ The nine historical themes are rebuilt from the reviewed B1 lab library (plan se
 - **Archive:** finalized issues in the Sonus Cover Archive are drawn in the theme's colours, never the cover inks, so they are not recoloured. Their wording is unchanged. A test guards it.
 - **Statistics, headlines and archived wording:** untouched.
 
+## Artwork palette selection (EXPR-1.5-ACCEPTANCE item 7, CLOSURE item 6)
+
+One upstream point, `SonusArtworkPalette.extractFromImage`, gives the
+artwork colours used by the mini-player and dock, the profile atmospheres
+and the player.
+
+1. **Greyscale gate (unchanged).** Artwork where fewer than 5% of the
+   pixels carry colour returns no artwork colour. Black, white and grey
+   covers take the theme.
+2. **Candidates.** The visible pixels are quantized once (Celebi, 128
+   colours, the same as Material). Each candidate has a share of the
+   artwork and an HCT chroma.
+3. **Material's lead first.** Material's `Score` picks the leading colour.
+   If it has chroma 24 or more, the result is exactly Material's. A vivid
+   cover is never changed (a test pins equality).
+4. **A better colour for a near-neutral lead.** When the lead is a cream,
+   beige, tan, brown, grey or black (chroma below 24), Sonus looks for a
+   distinctive candidate:
+   - chroma at least 36, **and**
+   - at least 3% of the artwork.
+
+   Of those, the one with the most presence wins: share × chroma. Ties go
+   to the larger share, then the lower ARGB. It seeds a fidelity scheme. A
+   speck of colour never tints the player: a 2% cluster is ignored, and a
+   test pins that.
+5. **Downstream safeguards (unchanged).**
+   - `strongestReadable` and `distinctAccent` keep contrast.
+   - High Contrast, Low Effects and Decoration Off keep their own
+     treatments.
+   - A track change keeps the previous colours until the new ones arrive,
+     so there is no flicker.
+
+**Evidence.** In `C:/dev/sonus/test_runs/2026-12-09-closure-evidence/palette/`:
+- `board_palette_before_after.png`: before `50202b0`, after, and after in
+  High Contrast.
+- `*__candidates.txt`: each cover's candidate list.
+
+**What the evidence shows.**
+- **Drawn "Housewife-like" cover** (cream wall, tan furniture, a red dress
+  and green foliage): before, a neutral; after, the red.
+- **Real Housewife artwork**, cropped locally from the owner's saved
+  references (never committed). It is sky blue (chroma 19–25), white,
+  grey and tan skin (chroma 23), with no red or green region. Material's
+  choice, the sky blue, is kept. It is representative, and nothing
+  changes.
+- **So Close To What:** dark browns with a gold title. The amber accent
+  comes from Material's own choice.
+- **Vivid covers:** identical before and after.
+
+The evidence harness (`test/visual_evidence/mini_player_palette_render_test.dart`)
+takes `--dart-define=SONUS_EVIDENCE_COVERS=<folder>` to render local cover
+images and write their candidate lists. The folder is never committed.
+
 ## Pending
 
 - Theme names and per-theme treatments (TH-02).

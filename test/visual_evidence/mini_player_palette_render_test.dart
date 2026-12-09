@@ -9,6 +9,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_color_utilities/material_color_utilities.dart';
+import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/widgets/playback/sonus_mini_player.dart';
@@ -18,6 +20,12 @@ import '../support/device_layout.dart';
 import '../visual_baselines/support/baseline_app.dart';
 
 const String _out = String.fromEnvironment('SONUS_EVIDENCE_OUT');
+
+/// Optional folder of real cover images on this machine (never committed;
+/// EXPR-1.5-ACCEPTANCE-CLOSURE item 6). Each PNG/JPG in it is rendered like
+/// the drawn covers, and its quantized candidates are written beside the
+/// renders so the chosen colour can be checked against the artwork.
+const String _localCovers = String.fromEnvironment('SONUS_EVIDENCE_COVERS');
 
 /// Covers drawn as bands of flat colour: (colour, share of the height).
 const Map<String, List<(Color, double)>> _covers = {
@@ -73,11 +81,56 @@ void main() {
   });
   tearDownAll(() => dir.deleteSync(recursive: true));
 
-  for (final cover in _covers.keys) {
+  final local = <String, String>{
+    if (_localCovers.isNotEmpty)
+      for (final f in Directory(_localCovers).listSync().whereType<File>())
+        if (RegExp(r'\.(png|jpe?g)$', caseSensitive: false).hasMatch(f.path))
+          f.uri.pathSegments.last.split('.').first: f.path,
+  };
+
+  for (final MapEntry(key: name, value: path) in local.entries) {
+    test('candidates: $name', () async {
+      if (_out.isEmpty) return;
+      final codec = await ui.instantiateImageCodec(
+        File(path).readAsBytesSync(),
+        targetWidth: 128,
+      );
+      final frame = await codec.getNextFrame();
+      final data = (await frame.image.toByteData())!;
+      final pixels = <int>[];
+      for (var i = 0; i + 3 < data.lengthInBytes; i += 4) {
+        final r = data.getUint8(i), g = data.getUint8(i + 1);
+        final b = data.getUint8(i + 2), a = data.getUint8(i + 3);
+        if (a < 255) continue;
+        pixels.add((a << 24) | (r << 16) | (g << 8) | b);
+      }
+      final quantized = await QuantizerCelebi().quantize(pixels, 128);
+      final total = quantized.colorToCount.values.fold<int>(0, (a, b) => a + b);
+      final rows = quantized.colorToCount.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      final seed = SonusArtworkPalette.expressiveSeed(quantized.colorToCount);
+      final lines = <String>[
+        'cover: $name',
+        'expressive seed: ${seed == null ? 'none (Material unchanged)' : '#${(seed & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}'}',
+        'top candidates (share, HCT chroma, hue):',
+        for (final e in rows.take(14))
+          '  #${(e.key & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}  '
+              '${(100 * e.value / total).toStringAsFixed(1)}%  '
+              'C${Hct.fromInt(e.key).chroma.toStringAsFixed(0)}  '
+              'H${Hct.fromInt(e.key).hue.toStringAsFixed(0)}',
+      ];
+      File('$_out/${name}__candidates.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('${lines.join('\n')}\n');
+    });
+  }
+
+  for (final cover in [..._covers.keys, ...local.keys]) {
     for (final MapEntry(key: theme, value: spec) in specs.entries) {
       testWidgets('mini-player: $cover, $theme', (tester) async {
         setDevice(tester, size: const Size(384, 200), ratio: 2);
-        final path = (await tester.runAsync(() => _cover(dir, cover)))!;
+        final path =
+            local[cover] ?? (await tester.runAsync(() => _cover(dir, cover)))!;
         await tester.pumpWidget(
           MaterialApp(
             debugShowCheckedModeBanner: false,
