@@ -17,6 +17,7 @@ import '../../../../../core/design/widgets/sonus_glass_panel.dart';
 import '../../../../../core/design/widgets/playback/sonus_mini_player.dart';
 import '../../../application/models/library_artist.dart';
 import '../../../../player/presentation/controllers/playback_state_controller.dart';
+import '../../../../shell/presentation/widgets/shell_page_background.dart';
 import '../../models/alphabet_index.dart';
 import '../../models/artist_library_statistics.dart';
 import '../../models/artist_roster_view.dart';
@@ -371,10 +372,13 @@ class _ArtistRosterState extends State<ArtistRoster> {
       builder: (context, colors) => Material(
         key: const ValueKey<String>('artist-roster'),
         color: colors.background,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ValueListenableBuilder<String?>(
+        // EXPR-1.5-REFINEMENT: in the shell the atmosphere reaches up behind
+        // the floating controls to the screen's top edge; the roster itself
+        // stays where it is.
+        child: ShellPageBackground(
+          background: ColoredBox(
+            color: colors.background,
+            child: ValueListenableBuilder<String?>(
               valueListenable: _previewArtwork,
               builder: (context, path, _) => SonusArtworkBackdrop(
                 artworkPath: path,
@@ -382,16 +386,16 @@ class _ArtistRosterState extends State<ArtistRoster> {
                 bottom: colors.backgroundDeep,
               ),
             ),
-            SafeArea(
-              bottom: false,
-              child: Column(
-                children: [
-                  Expanded(child: _body(colors, _miniPlayerAllowance(context))),
-                  _SelectButton(colors: colors, onPressed: _openPreview),
-                ],
-              ),
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                Expanded(child: _body(colors, _miniPlayerAllowance(context))),
+                _SelectButton(colors: colors, onPressed: _openPreview),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

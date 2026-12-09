@@ -21,6 +21,7 @@ import '../../application/controllers/shell_dock_controller.dart';
 import '../../application/controllers/shell_home_coordination.dart';
 import '../../domain/models/app_destination.dart';
 import '../widgets/playback_host.dart';
+import '../widgets/shell_page_background.dart';
 import '../widgets/shell_top_inset.dart';
 import '../widgets/sonus_dock.dart';
 
@@ -595,10 +596,21 @@ class _AppShellPageState extends State<AppShellPage> {
   /// behind the status bar.
   ///
   /// EXPR-1.5-REFINEMENT: every other page, once its content scrolls,
-  /// dissolves into what is behind it over its top [_TopDissolve.fade] dp
-  /// ([_TopDissolve]) instead of being covered by a colour, so content
-  /// disappears beneath the top controls with no edge across the screen. At
-  /// rest the page is painted exactly as it is, with no extra layer.
+  /// dissolves into what is behind it over its top [ShellTopDissolve.fade]
+  /// dp ([ShellTopDissolve]) instead of being covered by a colour, so
+  /// content disappears beneath the top controls with no edge across the
+  /// screen. At rest the page is painted exactly as it is, with no extra
+  /// layer.
+  ///
+  /// The page's box starts below [inset], but the page itself is not cut
+  /// off there: a page with a background of its own (the Library's artwork
+  /// atmosphere) paints it through a [ShellPageBackground], which the
+  /// [ShellPageFrame] lets reach up behind the controls to the screen's top
+  /// edge, and then dissolves only its content, over that background. (Device
+  /// defect at 20c4247: the shell's backdrop showed as a full-width strip
+  /// behind the controls, with a hard edge where the roster began.) Pages
+  /// without one are transparent, so the route's backdrop behind them is
+  /// already continuous.
   Widget _placed(AppDestination destination, Widget page, double inset) {
     if (widget.chrome == ShellChrome.header) return page;
     final scrolled = _scrolledUnderOf(destination);
@@ -637,23 +649,36 @@ class _AppShellPageState extends State<AppShellPage> {
         ],
       );
     }
+    final backgrounds = _backgroundsOf(destination);
     return Padding(
       padding: EdgeInsets.only(top: inset),
       child: MediaQuery.removePadding(
         context: context,
         removeTop: true,
-        child: ValueListenableBuilder<double>(
-          valueListenable: scrolled,
-          child: tracked,
-          builder: (context, amount, page) => _TopDissolve(
-            key: ValueKey<String>('shell-top-dissolve-${destination.name}'),
-            amount: amount,
-            child: page,
+        child: ShellPageFrame(
+          bleed: inset,
+          scrolled: scrolled,
+          backgrounds: backgrounds,
+          child: ValueListenableBuilder<double>(
+            valueListenable: scrolled,
+            child: tracked,
+            builder: (context, amount, page) => ShellTopDissolve(
+              key: ValueKey<String>('shell-top-dissolve-${destination.name}'),
+              amount: amount,
+              unless: backgrounds,
+              child: page,
+            ),
           ),
         ),
       ),
     );
   }
+
+  /// Each destination's [ShellPageBackground]s ([_placed]).
+  final Map<AppDestination, ShellPageBackgrounds> _backgrounds = {};
+
+  ShellPageBackgrounds _backgroundsOf(AppDestination destination) =>
+      _backgrounds.putIfAbsent(destination, ShellPageBackgrounds.new);
 
   /// How far each destination's page has scrolled its own content under
   /// the top: 0 at rest, 1 once [_TopEdge.fade] dp have passed. Kept per
@@ -939,6 +964,9 @@ class _AppShellPageState extends State<AppShellPage> {
   void dispose() {
     for (final scrolled in _scrolledUnder.values) {
       scrolled.dispose();
+    }
+    for (final backgrounds in _backgrounds.values) {
+      backgrounds.dispose();
     }
     _homeInner.dispose();
     _homeTop.dispose();
@@ -1312,7 +1340,7 @@ class _TopOverlay extends StatelessWidget {
 /// content has scrolled, the page colour over the status bar: [solid] dp
 /// opaque (so nothing beneath the status bar is legible), then a fade to
 /// clear over [fade] dp. Nothing is drawn at rest. (Every other page
-/// dissolves instead: [_TopDissolve].)
+/// dissolves instead: [ShellTopDissolve].)
 class _TopEdge extends StatelessWidget {
   const _TopEdge({super.key, required this.scrolled, required this.solid});
 
@@ -1347,94 +1375,6 @@ class _TopEdge extends StatelessWidget {
         },
       ),
     );
-  }
-}
-
-/// EXPR-1.5-REFINEMENT: a scrolled page's content dissolves over its top
-/// [fade] dp, an alpha fade, so whatever is behind the page (the theme's
-/// backdrop) shows through unchanged: no colour is painted over the content
-/// and there is no edge. [amount] is how far the page has scrolled under
-/// the top (0 at rest, 1 once [_TopEdge.fade] dp have passed).
-///
-/// Cost: at rest ([amount] 0) the page is painted directly, with no layer
-/// of its own; the widget stays in the tree, so starting to scroll never
-/// rebuilds the page. Once scrolled, the page is painted into one shader
-/// mask layer (an offscreen pass the page's size, masked by one gradient
-/// rectangle) on each frame that repaints it.
-class _TopDissolve extends SingleChildRenderObjectWidget {
-  const _TopDissolve({super.key, required this.amount, super.child});
-
-  /// How far the dissolve runs into the page.
-  static const double fade = 48;
-
-  final double amount;
-
-  @override
-  _RenderTopDissolve createRenderObject(BuildContext context) =>
-      _RenderTopDissolve(amount);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderTopDissolve renderObject,
-  ) {
-    renderObject.amount = amount;
-  }
-}
-
-class _RenderTopDissolve extends RenderProxyBox {
-  _RenderTopDissolve(this._amount);
-
-  double _amount;
-
-  /// How far the page has scrolled under the top, 0–1.
-  double get amount => _amount;
-  set amount(double value) {
-    if (value == _amount) return;
-    final masked = _masks;
-    _amount = value;
-    if (_masks != masked) markNeedsCompositingBitsUpdate();
-    markNeedsPaint();
-  }
-
-  bool get _masks => _amount > 0;
-
-  @override
-  bool get alwaysNeedsCompositing => child != null && _masks;
-
-  @override
-  ShaderMaskLayer? get layer => super.layer as ShaderMaskLayer?;
-
-  /// The mask: nearly clear over the first third, so a row cut at the edge
-  /// is gone rather than half legible, then opaque from [_TopDissolve.fade].
-  Shader _shader(Size size) {
-    final end = size.height <= 0
-        ? 1.0
-        : (_TopDissolve.fade / size.height).clamp(0.0, 1.0);
-    Color keep(double alpha) =>
-        const Color(0xFFFFFFFF).withValues(alpha: 1 - _amount * alpha);
-    return LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [keep(1), keep(0.92), keep(0.5), keep(0)],
-      stops: [0, end * 0.35, end * 0.7, end],
-    ).createShader(Offset.zero & size);
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final child = this.child;
-    if (child == null || !_masks) {
-      layer = null;
-      if (child != null) context.paintChild(child, offset);
-      return;
-    }
-    layer ??= ShaderMaskLayer();
-    layer!
-      ..shader = _shader(size)
-      ..maskRect = offset & size
-      ..blendMode = BlendMode.dstIn;
-    context.pushLayer(layer!, super.paint, offset);
   }
 }
 
