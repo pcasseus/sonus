@@ -25,6 +25,7 @@ import 'package:sonus_next/features/player/presentation/controllers/playback_sta
 import 'package:sonus_next/features/settings/application/controllers/appearance_controller.dart';
 import 'package:sonus_next/features/settings/data/appearance_preferences_store.dart';
 import 'package:sonus_next/features/settings/domain/models/appearance_preferences.dart';
+import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
 
 class FakePlaybackEngine implements PlaybackEngine {
   final StreamController<PlaybackState> _controller =
@@ -167,10 +168,12 @@ void main() {
       ),
     );
 
-    expect(find.text('Sonus'), findsOneWidget);
+    // EXPR-1.5-ACCEPTANCE: the shell's top overlay shows the waveform S
+    // mark, not the "Sonus" wordmark; the app is found by its shell.
+    expect(find.byType(AppShellPage), findsOneWidget);
     expect(factoryCalls, 1);
 
-    final sonusContext = tester.element(find.text('Sonus'));
+    final sonusContext = tester.element(find.byType(AppShellPage));
 
     final coordinator = Provider.of<PlaybackCoordinator>(
       sonusContext,
@@ -205,7 +208,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    final sonusContext = tester.element(find.text('Sonus'));
+    final sonusContext = tester.element(find.byType(AppShellPage));
 
     final providedDatabase = Provider.of<AppDatabase>(
       sonusContext,
@@ -300,19 +303,20 @@ void main() {
     await tester.pump();
 
     final kickflip = SonusThemeCatalog.of(SonusThemeId.kickflip).palette;
-    SonusColors colors() =>
-        Theme.of(tester.element(find.text('Sonus'))).extension<SonusColors>()!;
+    SonusColors colors() => Theme.of(
+      tester.element(find.byType(AppShellPage)),
+    ).extension<SonusColors>()!;
 
     expect(colors().background, kickflip.background);
 
-    AppRestartScope.restart(tester.element(find.text('Sonus')));
+    AppRestartScope.restart(tester.element(find.byType(AppShellPage)));
     await tester.pump();
     await tester.pump();
 
     expect(colors().background, kickflip.background);
     expect(
       Provider.of<AppearanceController>(
-        tester.element(find.text('Sonus')),
+        tester.element(find.byType(AppShellPage)),
         listen: false,
       ),
       same(appearance),
@@ -336,7 +340,7 @@ void main() {
     await tester.pump();
 
     final coordinator = Provider.of<PlaybackCoordinator>(
-      tester.element(find.text('Sonus')),
+      tester.element(find.byType(AppShellPage)),
       listen: false,
     );
     expect(mediaSession.coordinator, same(coordinator));
@@ -366,12 +370,12 @@ void main() {
 
     // SN-42: a restore reloads everything below AppRestartScope, which
     // recreates the playback engine and coordinator.
-    AppRestartScope.restart(tester.element(find.text('Sonus')));
+    AppRestartScope.restart(tester.element(find.byType(AppShellPage)));
     await tester.pump();
     await tester.pump();
 
     final after = Provider.of<PlaybackCoordinator>(
-      tester.element(find.text('Sonus')),
+      tester.element(find.byType(AppShellPage)),
       listen: false,
     );
     expect(engines, hasLength(2));
