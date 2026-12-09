@@ -255,30 +255,128 @@ class AlbumHeroFade {
   int get hashCode => Object.hash(fadeStart, textTop, textCoverage, fadeEnd);
 }
 
+/// How an immersive cover dissolves into the page ([AlbumCoverDissolve]).
+enum AlbumDissolveStyle {
+  /// The page colour rising over the cover's lower edge (shipped).
+  standard,
+
+  /// Refinement proposal (2026-12-09, opt-in). Where the page colour has
+  /// to hide a lighter or busier lower edge (light and mid-tone covers),
+  /// the seam becomes two gentle stages instead of one short one: the
+  /// crisp cover first melts into its own soft derived layer over a
+  /// longer feather ([AlbumCoverDissolve.organicFeather]), then that soft
+  /// colour settles into the page colour on a slower curve that starts a
+  /// little higher ([AlbumCoverDissolve.organicReach]). Nothing is blurred
+  /// beyond the seam, the title does not move, and from the title down the
+  /// dissolve is exactly [standard], so text contrast is unchanged. Covers
+  /// whose lower edge needs no cover (dark covers) are drawn exactly as
+  /// [standard].
+  organic,
+}
+
 /// The page colour rising over the cover's lower edge and the derived
 /// layer under it ([AlbumHeroFade]), drawn over both, so the artwork
-/// dissolves into the page with no visible boundary. Spans
-/// [AlbumHeroFade.fadeStart] to a little past [AlbumHeroFade.fadeEnd].
+/// dissolves into the page with no visible boundary. Spans [topFor] (for
+/// the standard dissolve [AlbumHeroFade.fadeStart]) to a little past
+/// [AlbumHeroFade.fadeEnd].
 class AlbumCoverDissolve extends StatelessWidget {
   const AlbumCoverDissolve({
     super.key,
     required this.fade,
     required this.ground,
+    this.style = AlbumDissolveStyle.standard,
   });
 
   final AlbumHeroFade fade;
   final Color ground;
 
+  /// [AlbumDissolveStyle.standard] unless the organic proposal is chosen.
+  final AlbumDissolveStyle style;
+
   /// The solid page colour drawn past [AlbumHeroFade.fadeEnd], so the
   /// derived layer's clipped end never shows.
   static const double overrun = 4;
 
+  /// How much higher up the cover the organic dissolve starts, at full
+  /// strength ([organicStrength]).
+  static const double organicReach = 32;
+
+  /// How much longer the cover's lower feather into its derived layer is
+  /// in the organic dissolve, at full strength.
+  static const double organicFeather = 64;
+
+  /// How strongly the organic dissolve applies to [fade]: 0 (exactly
+  /// standard) where the text needs at most a quarter of the page colour
+  /// over the cover's lower edge (dark lower edges), 1 from three
+  /// quarters (light and busy ones), eased between.
+  static double organicStrength(AlbumHeroFade fade, AlbumDissolveStyle style) {
+    if (style == AlbumDissolveStyle.standard) return 0;
+    return _smooth((fade.textCoverage - 0.25) / 0.5);
+  }
+
+  /// The cover's lower feather ([AlbumCoverArt.featherBottom], longer in
+  /// the organic dissolve).
+  static double featherFor(AlbumHeroFade? fade, AlbumDissolveStyle style) {
+    if (fade == null) return AlbumCoverArt.featherBottom;
+    return AlbumCoverArt.featherBottom +
+        organicFeather * organicStrength(fade, style);
+  }
+
+  /// Where the dissolve starts, in page coordinates.
+  static double topFor(AlbumHeroFade fade, AlbumDissolveStyle style) =>
+      fade.fadeStart - organicReach * organicStrength(fade, style);
+
+  static double _smooth(double t) {
+    final c = t.clamp(0.0, 1.0);
+    return c * c * (3 - 2 * c);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final span = fade.fadeEnd - fade.fadeStart;
     final solid = ground.withValues(alpha: 1);
-    const steps = 10;
-    final total = span + overrun;
+    final k = organicStrength(fade, style);
+    final top = topFor(fade, style);
+    final colors = <Color>[];
+    final stops = <double>[];
+    final total = fade.fadeEnd - top + overrun;
+    final textTop = math.max(fade.textTop, top + 8);
+    if (k == 0) {
+      final span = fade.fadeEnd - fade.fadeStart;
+      const steps = 10;
+      for (var i = 0; i <= steps; i++) {
+        colors.add(
+          solid.withValues(
+            alpha: fade.coverageAt(fade.fadeStart + span * i / steps),
+          ),
+        );
+        stops.add(span * i / steps / total);
+      }
+    } else {
+      // Organic: from [top] to the title the page colour rises on a
+      // slower curve (the soft derived layer stays visible longer),
+      // reaching the title's coverage exactly where the title starts.
+      // From the title down, exactly the standard dissolve.
+      final c = fade.coverageAt(textTop);
+      final exponent = 1 + 0.5 * k;
+      const steps = 24;
+      for (var i = 0; i <= steps; i++) {
+        final u = i / steps;
+        final y = top + (textTop - top) * u;
+        final alpha = c * math.pow(_smooth(u), exponent).toDouble();
+        colors.add(solid.withValues(alpha: alpha));
+        stops.add((y - top) / total);
+      }
+      if (fade.fadeEnd > textTop) {
+        const tail = 8;
+        for (var i = 1; i <= tail; i++) {
+          final y = textTop + (fade.fadeEnd - textTop) * i / tail;
+          colors.add(solid.withValues(alpha: fade.coverageAt(y)));
+          stops.add((y - top) / total);
+        }
+      }
+    }
+    colors.add(solid);
+    stops.add(1);
     return IgnorePointer(
       child: ExcludeSemantics(
         child: DecoratedBox(
@@ -287,17 +385,8 @@ class AlbumCoverDissolve extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                for (var i = 0; i <= steps; i++)
-                  solid.withValues(
-                    alpha: fade.coverageAt(fade.fadeStart + span * i / steps),
-                  ),
-                solid,
-              ],
-              stops: [
-                for (var i = 0; i <= steps; i++) span * i / steps / total,
-                1,
-              ],
+              colors: colors,
+              stops: stops,
             ),
           ),
           child: const SizedBox.expand(),
@@ -920,6 +1009,7 @@ class AlbumCoverArt extends StatelessWidget {
     this.borderRadius = 10,
     this.border,
     this.shadows,
+    this.bottomFeather = featherBottom,
   });
 
   final AlbumCoverLayout layout;
@@ -934,6 +1024,11 @@ class AlbumCoverArt extends StatelessWidget {
   final double borderRadius;
   final BoxBorder? border;
   final List<BoxShadow>? shadows;
+
+  /// The feather at the bottom of an immersive cover: [featherBottom]
+  /// unless the organic dissolve proposal lengthens it
+  /// ([AlbumCoverDissolve.featherFor]).
+  final double bottomFeather;
 
   /// The feather at the top of a cover that starts under the toolbar (a
   /// cover from the top of the screen has none).
@@ -970,7 +1065,7 @@ class AlbumCoverArt extends StatelessWidget {
           );
     if (feather && !framed && provider != null) {
       final top = layout.rect.top <= 0 ? 0.0 : featherTop / size.height;
-      final bottom = 1 - featherBottom / size.height;
+      final bottom = 1 - bottomFeather / size.height;
       if (layout.rect.left > 0.5) {
         final side = featherSide / size.width;
         picture = ShaderMask(

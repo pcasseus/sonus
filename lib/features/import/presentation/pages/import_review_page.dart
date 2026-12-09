@@ -25,6 +25,7 @@ import '../../domain/models/pending_possible_recording.dart';
 import '../controllers/import_review_controller.dart';
 import '../widgets/import_help.dart';
 import '../widgets/import_release_review_sheet.dart';
+import '../widgets/import_review_pager_layout.dart';
 import '../widgets/import_review_reason_label.dart';
 
 class ImportReviewPage extends StatefulWidget {
@@ -132,16 +133,8 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                 ),
                 const SizedBox(height: 16),
                 _ReviewNavigation(
-                  position: Text(
-                    'Song ${_controller.currentPosition} of '
-                    '${_controller.remainingCount}',
-                    key: const ValueKey<String>('import-review-position'),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
+                  current: _controller.currentPosition,
+                  total: _controller.remainingCount,
                   previous: OutlinedButton.icon(
                     key: const ValueKey<String>(
                       'import-review-previous-button',
@@ -149,6 +142,7 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                     onPressed: _controller.isBusy || !_controller.canGoPrevious
                         ? null
                         : _controller.goPrevious,
+                    style: _ReviewNavigation.buttonStyle(context),
                     icon: const Icon(Icons.chevron_left_rounded),
                     label: const Text('Previous'),
                   ),
@@ -157,6 +151,7 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                     onPressed: _controller.isBusy || !_controller.canGoNext
                         ? null
                         : _controller.goNext,
+                    style: _ReviewNavigation.buttonStyle(context),
                     icon: const Icon(Icons.chevron_right_rounded),
                     label: const Text('Next'),
                   ),
@@ -936,48 +931,80 @@ class _ReleaseReviewCard extends StatelessWidget {
 
 /// Previous, the position and Next in one row; the position moves above
 /// the buttons on narrow screens or at large text so nothing overflows.
+///
+/// The arrangement is measured ([ImportReviewPagerLayout]), so neither
+/// label ever wraps: the position also moves above whenever the row would
+/// squeeze a button below its one-line width (device QA 2026-12-09, Bold
+/// text on a 384 dp screen), and the buttons go full width only when they
+/// cannot sit side by side. The position reserves the width of its widest
+/// text for this queue, so paging never shifts the layout.
 class _ReviewNavigation extends StatelessWidget {
   const _ReviewNavigation({
+    required this.current,
+    required this.total,
     required this.previous,
-    required this.position,
     required this.next,
   });
 
+  final int current;
+  final int total;
   final Widget previous;
-  final Widget position;
   final Widget next;
+
+  /// Material's icon-button padding at 1x is 16 before the icon and 24
+  /// after the label; the pager uses 12 and 16 so a one-line Previous fits
+  /// beside the position on a 384 dp screen. Larger text keeps Material's
+  /// scaled padding.
+  static ButtonStyle buttonStyle(BuildContext context) {
+    final fontSize = Theme.of(context).textTheme.labelLarge?.fontSize ?? 14;
+    final scale = MediaQuery.textScalerOf(context).scale(fontSize) / 14;
+    return OutlinedButton.styleFrom(
+      padding: ButtonStyleButton.scaledPadding(
+        const EdgeInsetsDirectional.fromSTEB(12, 0, 16, 0),
+        const EdgeInsetsDirectional.fromSTEB(8, 0, 12, 0),
+        const EdgeInsetsDirectional.fromSTEB(4, 0, 6, 0),
+        scale,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final stacked =
         MediaQuery.textScalerOf(context).scale(1) > sonusLargeTextScale ||
         MediaQuery.sizeOf(context).width < 380;
+    final style = Theme.of(context).textTheme.labelLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
-    if (stacked) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          position,
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: previous),
-              const SizedBox(width: 12),
-              Expanded(child: next),
-            ],
-          ),
-        ],
-      );
+    // The widest this queue's position can read ("Song 354 of 354"), as
+    // the Text below will draw it.
+    var effective = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
     }
+    final widest = TextPainter(
+      text: TextSpan(text: 'Song $total of $total', style: effective),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final positionWidth = widest.width.ceilToDouble();
+    widest.dispose();
 
-    return Row(
-      children: [
-        Expanded(child: previous),
-        const SizedBox(width: 12),
-        position,
-        const SizedBox(width: 12),
-        Expanded(child: next),
-      ],
+    return ImportReviewPagerLayout(
+      key: const ValueKey<String>('import-review-pager'),
+      stacked: stacked,
+      positionWidth: positionWidth,
+      previous: previous,
+      position: Text(
+        'Song $current of $total',
+        key: const ValueKey<String>('import-review-position'),
+        textAlign: TextAlign.center,
+        style: style,
+      ),
+      next: next,
     );
   }
 }
