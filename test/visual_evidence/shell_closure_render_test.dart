@@ -588,14 +588,17 @@ void main() {
     }
   });
 
+  // The More scenes record the earlier 4 + More dock (ShellChrome.overlayTray)
+  // for comparison; Option A, the default since the navigation amendment,
+  // has no More.
   testWidgets('More opened on Home', (tester) async {
-    await _pump(tester);
+    await _pump(tester, chrome: ShellChrome.overlayTray);
     await _openMore(tester);
     await _shot(tester, '3_1_home_more');
   });
 
   testWidgets('More opened on Sonus 100', (tester) async {
-    await _pump(tester);
+    await _pump(tester, chrome: ShellChrome.overlayTray);
     await _go(tester, AppDestination.hot100);
     await _openMore(tester);
     await _shot(tester, '3_2_hot100_more');
@@ -617,8 +620,8 @@ void main() {
     await _shot(tester, '4_4_hot100_high_contrast_scrolled');
   });
 
-  testWidgets('2x text: Home and Sonus 100', (tester) async {
-    await _pump(tester, textScale: 2);
+  testWidgets('2x text: Home and Sonus 100 (4 + More dock)', (tester) async {
+    await _pump(tester, textScale: 2, chrome: ShellChrome.overlayTray);
     await _shot(tester, '5_1_home_text2');
     await _go(tester, AppDestination.hot100);
     await _shot(tester, '5_2_hot100_text2');
@@ -645,7 +648,12 @@ void main() {
   }
 
   testWidgets('2x text at 360x780: Sonus 100 with More', (tester) async {
-    await _pump(tester, textScale: 2, size: const Size(360, 780));
+    await _pump(
+      tester,
+      textScale: 2,
+      size: const Size(360, 780),
+      chrome: ShellChrome.overlayTray,
+    );
     await _go(tester, AppDestination.hot100);
     await _openMore(tester);
     await _shot(tester, '5_4_hot100_text2_more_360');
