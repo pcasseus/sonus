@@ -1,13 +1,13 @@
 # Moments milestones (App Update 1.5 Expression, acceptance items 29 to 32)
 
 Status: item 29 implemented and live behind its own write-once start.
-Items 30 and 31 implemented as domain detection with tests; their stories
-are not recorded or shown yet, because their wording (below) awaits owner
-approval and the story desk integration listed under "What remains" is not
-built. Item 32 is covered by tests for every rule, old and new.
+Items 30 and 31 **implemented end to end** (closure item 12): wording
+APPROVED by the owner on 2026-12-09, recorded from their own write-once
+start and told as Sonus Daily stories ("Milestone records" below). Item 32
+is covered by tests for every rule, old and new.
 
 Nothing here edits a golden, re-tells a published story, migrates stored
-data or touches the cloud.
+data, changes the local schema or touches the cloud.
 
 ## Closure item 11: Top 20 and Top 15 chart milestones (verified, no new rule)
 
@@ -162,14 +162,18 @@ Moments). Implemented in the domain:
   keeps every holder in order (the song that set the record, then each
   one that broke it, with the record it broke), so earlier holders and
   their stories are never taken back or re-told.
-- Decision: the artist's first song to reach a threshold only sets the
-  record and is **not** a story (nothing was beaten; it is already told as
-  the song's own milestone). A tie never beats the record.
+- Owner decision (2026-12-09), replacing the earlier "first song only
+  sets the record": the artist's **first** eligible song to reach a
+  threshold establishes the benchmark and **is** a story (FR-d1), told
+  beside the song's own milestone from the same play, without waiting for
+  another song to beat it. A later, faster song is a new record (FR-d2,
+  naming the song it beat). A tie never beats the record.
 - Records count the whole history: a song after the start must beat every
   earlier song, told or not.
 - Key: `alltime|artists|fastestToStreams|<artistId>|<threshold>|<songId>`
-  (a song beats its artist's record for a threshold at most once). Time is
-  the qualifying play; the record carries the song it beat.
+  (a song holds its artist's record for a threshold at most once: the
+  benchmark or a later beat, never both). Time is the qualifying play; a
+  beat carries the song it beat, the benchmark none.
 
 ## Item 32: corrections never fabricate milestone histories
 
@@ -198,97 +202,132 @@ Atlas (Deluxe)". An edition whose own title already differs ("Midnight
 Atlas (Deluxe Edition)") keeps it. `label` gives the word for
 "Deluxe-exclusive".
 
-## What remains for items 30 and 31 (needs owner approval first)
+## Milestone records: items 30 and 31 in the app (closure item 12)
 
-1. Approve or rewrite the wording below.
-2. Record with their **own** write-once start (for example
-   `MomentMilestoneRecordsStore`), recorded only once the wording is
-   approved, as artist dominance does: using the item 29 start would tell
-   records from before approval as soon as it lands.
-3. New `ChartMomentEventType`s (`editionTrackMilestone`,
-   `editionComplete`, `artistFastestToStreams`; older builds skip unknown
-   types via `ChartMomentEventRowMapper.tryFromRow`). Suggested fields:
-   entity = the song (album title = edition title), related entity = the
-   edition (edition id, display title) or the record it beat. With the
-   open-ended thresholds (closure item 12) N can pass 200, so it no longer
-   fits `threshold` (CHECK 1 to 200 in `chart_schema.dart`): N belongs in
-   `milestoneValue`, as song stream milestones store it, and the ordinal,
-   track count and elapsed time need a home of their own (a local schema
-   step, or derived from the key and the plays). The previous record's
-   time has no column, so the proposed lines do not state it.
-4. `AllTimeMomentService`: read editions and memberships
-   (`ReleaseEditionQueryRepository`, `SongEditionMembershipQueryRepository`),
-   leave out Singles and blocked songs, run the detectors from
-   max(stories start, records start), save with the keys above.
-5. New families, kept out of `MomentHeadlines._library` (the legacy catalog
-   golden iterates it) and out of `approvedFamilies` until approved; the
-   planner must keep them from hiding the song milestone story of the same
-   play; publisher, kicker, status, category, card format and visuals.
-6. Time wording for records: whole days from 2 days, otherwise whole hours
-   from 2 hours, otherwise minutes; never "0".
+Owner decision, 2026-12-09: approve the informative (Sonus Daily) lines
+ED-d1, ED-d2, EC-d1, EC-d2, EX-d1, EX-d2, EXC-d1, FR-d1 and FR-d2 and the
+four badges; the first song to a threshold sets a benchmark that is told;
+every threshold (25, 50, 100, 150, 200, then every 50) is kept; Standard,
+Deluxe and Deluxe-exclusive stay apart; historical publication integrity,
+real timestamps and stable deduplication are kept.
 
-### PROPOSED wording (NOT APPROVED; not in the app)
+### Start instant
 
-Status: **PROPOSED, awaiting owner approval** (closure item 12, revised
-2026-12-09). Publication of every line below is OFF: the detectors run in
-tests only, nothing is recorded or told, and no line is in
-`MomentHeadlines`, `RefinedHeadlineCatalog` or `approvedFamilies`. The
-lines also live, word for word, in
+`MomentRulesActivation.milestoneRecordsFrom()` records its **own**
+write-once start in `SharedPreferences`
+(`charts.moments.milestone_records_1_5_from_utc`, through
+`MomentMilestoneRecordsStore`), the first time a build with the four
+families in `MomentHeadlines.approvedFamilies` runs
+(`MomentHeadlines.milestoneRecordsApproved`). It is never moved, also not
+by a later build; the other starts are untouched. `ChartMomentRules
+.milestoneRecordsFromUtc` carries it. Nothing that happened before it is
+told, then or later; ordinals and records still count the whole history,
+so the first record after the start may be the 7th track or a song that
+beat an untold earlier one. Without a start (wording not approved, or the
+store unreadable) nothing is recorded.
+
+### Recording and storage (no schema change)
+
+`AllTimeMomentService.record` runs the detectors from max(stories start,
+records start) when the records start is set:
+
+- Reaches: `StreamThresholdReaches.atMilestones` over the qualified plays
+  and count corrections (corrections never reach a threshold).
+- Editions: `getReleaseEditions` and `getSongEditionMemberships`
+  (only when the library implements both), for releases kept in the
+  all-time album entities (so Singles, `ReleaseChartEligibility`, are left
+  out), memberships of non-blocked library songs only. Each edition is
+  named by `EditionMilestoneNames`; the exclusive set by its label.
+- Artists: `ArtistFastestRecordDetector` with the song's library artist
+  (blocked songs and songs without an artist are not eligible; a Single
+  is, as an artist's song).
+
+Three new `ChartMomentEventType`s, stored in the existing
+`chart_moment_events` columns:
+
+| Fact | Column |
+|---|---|
+| event type | `editionTrackMilestone` (ordinal, edition or exclusive), `editionComplete` (edition or exclusive completion), `artistFastestToStreams` |
+| key and id | the detector's key (above); the kind (edition, exclusive, completion) and the ordinal are read from it |
+| N (threshold, no maximum) | `milestone_value` (`threshold` stays null: its CHECK stops at 200) |
+| track count of the set | `qualified_stream_count` (edition records) |
+| elapsed time to N | `qualified_stream_count`, in seconds (speed records) |
+| song | `entity` |
+| edition or exclusive set | `related_entity` (id = edition id, title = edition name or the label, album title = release title) |
+| song the record beat | `related_entity` (FR-d2; none for the benchmark FR-d1) |
+| time | `occurred_at` = the real play that reached N; `source_id` = its play id |
+
+`MilestoneRecordFact.of(event)` reads these back. The final track's play
+is stored once, as the completion (no ordinal key), so it is told once. A
+second run writes nothing (keys dedupe). Corrections never re-tell.
+Known edge: if an edition's track list is edited later, a recount can
+place a completion or ordinal at a past play; keys dedupe and nothing
+before the start is told, but a new key after the start can appear.
+
+Older builds: Sonus 1.1 and later skip unknown event types
+(`ChartMomentEventRowMapper.tryFromRow`). Sonus 1.0 would not, so the
+records are **local only**: `SqliteCloudArchiveStore.collect` leaves the
+three types out of the `all_time_moment` upload (no cloud migration, no
+upload can fail on them). They are therefore not in the cloud backup; a
+restore re-records them only from plays after the start.
+
+### Stories
+
+Four families (`MomentFamily.editionMilestone`, `editionComplete`,
+`deluxeExtras`, `artistSpeedRecord`), all in `approvedFamilies`, out of the
+legacy catalog. `MilestoneRecordStories` splits a play's record events
+from its other events before planning, so the song milestone (and any
+other story of the play) is told exactly as without them, under the
+earlier, refined and chronicle rules; each record is its own mandatory
+story (`<item id>#record:<key>`), shown after the play's other stories.
+Publisher Sonus Daily; kicker "Streaming milestone"; card format
+spotlight (MILESTONE) led by "N STREAMS" with the status badge; category
+Milestones (edition families) or Artist records (speed records); visuals
+song and artist, or song and song for FR-d2. EC-d1 or EC-d2 is picked
+from the story's id (stable), never the same as the previous completion
+told.
+
+`{time}`: whole days from 2 days, otherwise whole hours from 2 hours,
+otherwise minutes, **rounded up** (so "within" is always true), never "0"
+("1 minute"). `{n}` and `{trackCount}` with thousands separators.
+
+### APPROVED wording (2026-12-09)
+
+Status: **APPROVED (2026-12-09)**, in the app as
+`MilestoneRecordHeadlines` (`lib/features/charts/presentation/editorial/
+milestone_record_stories.dart`); also word for word in
 `test/visual_evidence/moments_milestones_render_test.dart`
-(`proposedLines`), which checks every example below.
+(`approvedLines`), which checks every example below against the app.
 
-Changes from the first draft (14 lines): FR-d1, FR-d2 and FR-p2 now say
-"within {time} of its first play" (FR-p2 dropped "{time} flat"), because
-`{time}` is rounded and "flat" or a bare "in 3 days" could overstate it;
-five Deluxe-exclusive lines (EX-*, EXC-*) are new. The other eleven are
-unchanged.
+Placeholders: `{work}` song title in quotes; `{artist}`; `{edition}` the
+edition's name (`EditionMilestoneNames`: "Locket (Standard)", "Locket
+(Deluxe)" when both would read "Locket"); `{release}` the release title;
+`{label}` the edition label ("Deluxe"); `{ordinal}` first … tenth in
+words, then 11th, 12th, …; `{n}` the threshold with thousands separators
+(25, 650, 1,050); `{trackCount}` tracks in the set (edition or exclusive
+tracks); `{time}` as above; `{previousWork}` the record it broke.
 
-Placeholders: `{work}` song title in quotes; `{artist}`, `{artist's}`;
-`{edition}` the edition's name (`EditionMilestoneNames`: "Locket
-(Standard)", "Locket (Deluxe)" when both would read "Locket"); `{release}`
-the release title; `{label}` the edition label ("Deluxe"); `{ordinal}`
-first … tenth in words, then 11th, 12th, …; `{n}` the threshold with
-thousands separators (25, 650, 1,050); `{count}` tracks there now;
-`{trackCount}` tracks in the set (edition or exclusive tracks);
-`{remaining}`; `{time}` whole days from 2 days, otherwise whole hours from 2
-hours, otherwise minutes, **rounded up** (so "within" is always true),
-never "0"; `{previousWork}` the record it broke.
+| Line | Status | When |
+|---|---|---|
+| ED-d1: `{work} is the first track on {edition} to reach {n} streams.` | APPROVED (2026-12-09) | edition, ordinal 1 |
+| ED-d2: `{work} is the {ordinal} track on {edition} to reach {n} streams.` | APPROVED (2026-12-09) | edition, ordinal 2 to the last but one |
+| EC-d1: `Every track on {edition} has now reached {n} streams, completed by {work}.` | APPROVED (2026-12-09) | edition completion (one of the two, by story id) |
+| EC-d2: `With {work} at {n} streams, all {trackCount} tracks on {edition} have reached the mark.` | APPROVED (2026-12-09) | edition completion (the other) |
+| EX-d1: `{work} is the first of the {trackCount} {label}-exclusive tracks from {release} to reach {n} streams.` | APPROVED (2026-12-09) | exclusive set, ordinal 1 |
+| EX-d2: `{work} is the {ordinal} {label}-exclusive track from {release} to reach {n} streams.` | APPROVED (2026-12-09) | exclusive set, ordinal 2 to the last but one |
+| EXC-d1: `All {trackCount} {label}-exclusive tracks from {release} have now reached {n} streams, completed by {work}.` | APPROVED (2026-12-09) | exclusive set completion |
+| FR-d1: `{work} is the fastest {artist} song to reach {n} streams, within {time} of its first play.` | APPROVED (2026-12-09) | the artist's first song to N (benchmark) |
+| FR-d2: `{work} reaches {n} streams within {time} of its first play, a new record for {artist}, ahead of {previousWork}.` | APPROVED (2026-12-09) | a later, faster song |
 
-Edition track milestones (Sonus Daily d, PulsePop p):
+Not adopted (never in the app): ED-d3, ED-p1, ED-p2, ED-p3, EC-p1 (the
+"Clean sweep!" line), EC-p2, EX-p1, EXC-p1, FR-p1, FR-p2. PulsePop tells
+none of these records.
 
-- ED-d1: `{work} is the first track on {edition} to reach {n} streams.` (ordinal 1)
-- ED-d2: `{work} is the {ordinal} track on {edition} to reach {n} streams.`
-- ED-d3: `{edition} now has {count} of its {trackCount} tracks at {n} streams, with {work} the latest.`
-- ED-p1: `First one there: {work} leads {edition} to {n} streams.` (ordinal 1)
-- ED-p2: `Track number {count} at {n} streams: {work} keeps {edition} moving.`
-- ED-p3: `{count} down, {remaining} to go: {work} reaches {n} streams on {edition}.`
+Badges (approved): `EDITION MILESTONE` (ED-d1, ED-d2), `EDITION COMPLETE`
+(EC-d1, EC-d2), `DELUXE EXTRAS` (EX-d1, EX-d2, EXC-d1), `SPEED RECORD`
+(FR-d1, FR-d2).
 
-Edition completion, told once for the final track's play:
-
-- EC-d1: `Every track on {edition} has now reached {n} streams, completed by {work}.`
-- EC-d2: `With {work} at {n} streams, all {trackCount} tracks on {edition} have reached the mark.`
-- EC-p1: `Clean sweep! Every track on {edition} has now hit {n} streams.`
-- EC-p2: `{work} completes the set: all {trackCount} tracks on {edition} are at {n} streams.`
-
-Deluxe-exclusive tracks (new):
-
-- EX-d1: `{work} is the first of the {trackCount} {label}-exclusive tracks from {release} to reach {n} streams.` (ordinal 1)
-- EX-d2: `{work} is the {ordinal} {label}-exclusive track from {release} to reach {n} streams.`
-- EX-p1: `{count} of {trackCount} {label} extras at {n} streams: {work} is the latest.`
-- EXC-d1: `All {trackCount} {label}-exclusive tracks from {release} have now reached {n} streams, completed by {work}.`
-- EXC-p1: `Extras complete! {work} brings every {label}-exclusive track from {release} to {n} streams.`
-
-Artist fastest-to-threshold records:
-
-- FR-d1: `{work} is the fastest {artist} song to reach {n} streams, within {time} of its first play.`
-- FR-d2: `{work} reaches {n} streams within {time} of its first play, a new record for {artist}, ahead of {previousWork}.`
-- FR-p1: `New record! {work} is {artist's} fastest song to {n} streams.`
-- FR-p2: `Within {time}: {work} passes {previousWork} as {artist's} quickest song to {n} streams.`
-
-Proposed card badges (also wording): `EDITION MILESTONE`,
-`EDITION COMPLETE`, `DELUXE EXTRAS`, `SPEED RECORD`.
-
-### PROPOSED filled examples (NOT APPROVED)
+### Filled examples (as the app tells them)
 
 Fixture: "Locket" by Ayo Nova; Standard 11 tracks, Deluxe 15 (adds "Clasp
 (Acoustic)", "Open Locket", "Late Bloom", "Silver Thread (Live at the
@@ -297,43 +336,37 @@ Harbour Hall)"); "Night Swim" a later single.
 | Case | Line | Example |
 |---|---|---|
 | First Standard track | ED-d1 | "Silver Thread" is the first track on Locket (Standard) to reach 25 streams. |
-| First Standard track | ED-p1 | First one there: "Silver Thread" leads Locket (Standard) to 25 streams. |
 | Second Standard track | ED-d2 | "Keep It Close" is the second track on Locket (Standard) to reach 25 streams. |
-| Second Standard track | ED-d3 | Locket (Standard) now has 2 of its 11 tracks at 25 streams, with "Keep It Close" the latest. |
-| Second Standard track | ED-p2 | Track number 2 at 25 streams: "Keep It Close" keeps Locket (Standard) moving. |
 | Last Standard track | EC-d1 | Every track on Locket (Standard) has now reached 25 streams, completed by "The Long Way Home". |
-| Last Standard track | EC-p2 | "The Long Way Home" completes the set: all 11 tracks on Locket (Standard) are at 25 streams. |
 | Standard edition completion | EC-d2 | With "The Long Way Home" at 25 streams, all 11 tracks on Locket (Standard) have reached the mark. |
-| Standard edition completion | EC-p1 | Clean sweep! Every track on Locket (Standard) has now hit 25 streams. |
 | Deluxe edition order | ED-d2 | "Small Hours" is the third track on Locket (Deluxe) to reach 50 streams. |
-| Deluxe edition order | ED-p3 | 3 down, 12 to go: "Small Hours" reaches 50 streams on Locket (Deluxe). |
 | Deluxe-exclusive tracks | EX-d1 | "Open Locket" is the first of the 4 Deluxe-exclusive tracks from Locket to reach 25 streams. |
 | Deluxe-exclusive tracks | EX-d2 | "Late Bloom" is the second Deluxe-exclusive track from Locket to reach 25 streams. |
-| Deluxe-exclusive tracks | EX-p1 | 2 of 4 Deluxe extras at 25 streams: "Late Bloom" is the latest. |
 | Deluxe-exclusive complete | EXC-d1 | All 4 Deluxe-exclusive tracks from Locket have now reached 25 streams, completed by "Clasp (Acoustic)". |
-| Deluxe-exclusive complete | EXC-p1 | Extras complete! "Clasp (Acoustic)" brings every Deluxe-exclusive track from Locket to 25 streams. |
 | Deluxe edition completion | EC-d2 | With "Silver Thread (Live at the Harbour Hall)" at 100 streams, all 15 tracks on Locket (Deluxe) have reached the mark. |
 | Deluxe edition completion | EC-d1 | Every track on Locket (Deluxe) has now reached 100 streams, completed by "Silver Thread (Live at the Harbour Hall)". |
-| Fastest Ayo Nova song to 25 | FR-d1 | "Late Bloom" is the fastest Ayo Nova song to reach 25 streams, within 3 days of its first play. |
-| Fastest Ayo Nova song to 50 | FR-p1 | New record! "Open Locket" is Ayo Nova's fastest song to 50 streams. |
-| Fastest Ayo Nova song to 100 | FR-d1 | "Photograph in Gold" is the fastest Ayo Nova song to reach 100 streams, within 12 days of its first play. |
-| A later song breaks the record | FR-d2 | "Night Swim" reaches 50 streams within 2 days of its first play, a new record for Ayo Nova, ahead of "Open Locket". |
-| A later song breaks the record | FR-p2 | Within 2 days: "Night Swim" passes "Open Locket" as Ayo Nova's quickest song to 50 streams. |
-| Large threshold (no maximum) | ED-d1 | "Silver Thread" is the first track on Locket (Standard) to reach 650 streams. |
+| First Ayo Nova song to 25 (benchmark) | FR-d1 | "Late Bloom" is the fastest Ayo Nova song to reach 25 streams, within 3 days of its first play. |
+| First Ayo Nova song to 100 (benchmark) | FR-d1 | "Photograph in Gold" is the fastest Ayo Nova song to reach 100 streams, within 12 days of its first play. |
+| A later song breaks the record | FR-d2 | "Night Swim" reaches 50 streams within 47 hours of its first play, a new record for Ayo Nova, ahead of "Open Locket". |
+| Large milestone (no maximum) | ED-d1 | "Silver Thread" is the first track on Locket (Standard) to reach 650 streams. |
+| Large milestone (no maximum) | FR-d1 | "Silver Thread" is the fastest Ayo Nova song to reach 1,050 streams, within 40 days of its first play. |
 
-Notes for the owner: a "fastest" story is only told when a song beats an
-earlier one (the first song to a threshold only sets the record, already
-told as its own stream milestone); the last track's milestone and the
-completion are one play, told once as the completion; the cards in the
-evidence reuse the song milestone card (its category chip reads
-"STREAMING MILESTONE"), the category and visuals for the new families are
-also open.
+Open for the owner (wording not covered by the approval): the kicker
+"Streaming milestone" (reused from song milestones), the "N STREAMS"
+badge, the card body texts (reused from song milestones), the categories
+above, and `DELUXE EXTRAS` for an exclusive set whose label is not
+"Deluxe" (for example "Expanded").
 
 ## Evidence
 
 Closure item 12: `moments_milestones_render_test.dart` also renders every
-PROPOSED example above on the real Moments card, each under a "PROPOSED,
-NOT APPROVED" band (S26 Ultra 1x and 2x text, 360x780), evidence only.
+APPROVED example above as the app tells it (real recorded records, the
+real desk and the Charts page's Moments feed card, `MomentFeedCard`:
+spotlight number, "N STREAMS" and the approved badge), each under an
+"APPROVED 2026-12-09" band, on the S26 Ultra at 1x and 2x text. Renders
+and boards (`board_s26_1.0x.png`, `board_s26_2.0x.png`):
+`C:/dev/sonus/test_runs/2026-12-09-closure-evidence/moments/approved_run2/`
+(`approved_run1/` holds the same stories on the older `MomentPostCard`).
 
 `test/visual_evidence/moments_milestones_render_test.dart` renders real
 Moments cards from the desk (`--dart-define=SONUS_EVIDENCE_OUT=<folder>`):
