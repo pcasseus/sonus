@@ -6,7 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_tables.dart';
-import '../../../library/data/profile_title/sqlite_profile_title_style_repository.dart';
+import '../../../../core/typography/typography_files.dart';
 import '../models/backup_table_coverage.dart';
 import '../models/recovery_sync_hold.dart';
 import '../models/restore_plan.dart';

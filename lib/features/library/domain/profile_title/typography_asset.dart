@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../../core/typography/typography_files.dart';
+
 /// What an imported typography file is.
 enum TypographyAssetKind {
   /// A TTF/OTF font, drawing any title.
@@ -78,7 +80,7 @@ class TypographyAsset {
       (pixelWidth ?? 1) / ((pixelHeight ?? 1) == 0 ? 1 : pixelHeight!);
 
   /// The only file names a typography asset may have.
-  static final RegExp fileNamePattern = RegExp(r'^[0-9a-f]{64}\.(ttf|otf|png)$');
+  static final RegExp fileNamePattern = typographyFileNamePattern;
 
   /// The content-addressed file name for [sha256] with [extension]
   /// (`ttf`, `otf` or `png`).

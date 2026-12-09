@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as path;
 
-import '../../../library/data/profile_title/sqlite_profile_title_style_repository.dart';
+import '../../../../core/typography/typography_files.dart';
 import 'backup_archive_verifier.dart';
 
 /// What a restore placed in the typography folder.

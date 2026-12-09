@@ -5,22 +5,15 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_tables.dart';
+import '../../../../core/typography/typography_files.dart';
 import '../../application/profile_title/profile_title_style_repository.dart';
 import '../../application/profile_title/typography_asset_library.dart';
 import '../../domain/profile_title/profile_title_style.dart';
 import '../../domain/profile_title/typography_asset.dart';
-
-/// The typography folder: `<app support>/sonus/typography/`, beside (never
-/// inside) `sonus/artwork/`, which is synced.
-Future<Directory> applicationTypographyDirectory() async {
-  final support = await getApplicationSupportDirectory();
-  return Directory(path.join(support.path, 'sonus', 'typography'));
-}
 
 /// Imported fonts and wordmarks in `typography_assets`, with their files in
 /// the typography folder. Local only: nothing here touches the artwork
@@ -94,36 +87,6 @@ class SqliteTypographyAssetStore implements TypographyAssetStore {
       await file.delete();
     }
   }
-}
-
-/// Writes [bytes] as [fileName] in the typography folder: through a
-/// temporary file renamed into place, so a file is either whole or absent.
-/// A file already there with the same content is kept as it is (content
-/// addressing: no duplicates). Returns whether a new file was created.
-Future<bool> writeTypographyFile(
-  Future<Directory> Function() directory,
-  String fileName,
-  Uint8List bytes,
-) async {
-  if (!TypographyAsset.fileNamePattern.hasMatch(fileName)) {
-    throw ArgumentError.value(fileName, 'fileName', 'Not a typography file');
-  }
-  final folder = await directory();
-  await folder.create(recursive: true);
-  final target = File(path.join(folder.path, fileName));
-  final sha = crypto.sha256.convert(bytes).toString();
-  if (await FileSystemEntity.type(target.path, followLinks: false) ==
-      FileSystemEntityType.file) {
-    final existing = await target.readAsBytes();
-    if (crypto.sha256.convert(existing).toString() == sha) return false;
-    // Damaged: replaced below by the right content.
-  }
-  final temporary = File(
-    '${target.path}.part${DateTime.now().microsecondsSinceEpoch}',
-  );
-  await temporary.writeAsBytes(bytes, flush: true);
-  await temporary.rename(target.path);
-  return true;
 }
 
 /// Title styles in `entity_title_styles`, loaded once into memory and

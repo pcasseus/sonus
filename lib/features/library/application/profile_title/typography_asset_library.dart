@@ -81,6 +81,7 @@ class TypographyAssetLibrary extends ChangeNotifier {
   }
 
   final TypographyAssetStore _store;
+
   /// How a font's bytes are registered (Flutter's FontLoader in the app).
   final TypographyFontRegistrar registerFont;
   final DateTime Function() _now;
