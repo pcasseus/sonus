@@ -34,15 +34,37 @@ SonusAppearanceSpec deviceReviewSpec({
   highContrast: highContrast,
 );
 
-/// [count] songs in review, all on one release.
-ImportReviewService manySongsReviewService({int count = 354}) {
+/// [count] songs in review, all on one release, each for [reasons].
+/// With [artistAndAlbumConfirmed], the release was marked as reviewed
+/// without the titles, so a guessed-metadata reason reads as the title
+/// alone.
+ImportReviewService manySongsReviewService({
+  int count = 354,
+  List<ImportReviewReason> reasons = const [
+    ImportReviewReason.fallbackMetadata,
+  ],
+  bool artistAndAlbumConfirmed = false,
+}) {
   final reviews = InMemoryReviewRepository();
   for (var i = 1; i <= count; i++) {
     final id = 'song-$i';
     reviews.byId[id] = SongImportReview(
       songId: id,
       metadataSource: MetadataSource.fallback,
-      reasons: const [ImportReviewReason.fallbackMetadata],
+      reasons: reasons,
+      payload: artistAndAlbumConfirmed
+          ? ImportReviewPayload(
+              identityConfirmation: ImportReviewIdentityConfirmation(
+                confirmedAt: _imported,
+                albumId: 'album-1',
+                albumTitle: 'Revival',
+                albumArtistId: 'artist-1',
+                albumArtistName: 'Mara Vale',
+                artistId: 'artist-1',
+                artistName: 'Mara Vale',
+              ),
+            )
+          : null,
       createdAt: _imported,
       updatedAt: _imported,
     );
