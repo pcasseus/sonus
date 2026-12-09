@@ -14,6 +14,14 @@ class AllTimeRankedEntity {
     this.priorPeakRank,
     this.firstChartedAt,
     this.firstHot100At,
+    this.entryRank,
+    this.debutRank,
+    this.debutAt,
+    this.firstHot100EverAt,
+    this.observedRank,
+    this.observedAt,
+    this.priorObservedRank,
+    this.priorObservedAt,
   });
 
   final String entityId;
@@ -40,6 +48,25 @@ class AllTimeRankedEntity {
   final int? priorPeakRank;
   final DateTime? firstChartedAt;
   final DateTime? firstHot100At;
+
+  /// The chart journey (EXPR-1.5-ACCEPTANCE item 20), each with its own
+  /// baseline, never folded into one movement number:
+  /// - [entryRank]: the rank at [firstChartedAt], where a song that entered
+  ///   the standings after the comparison start began this period;
+  /// - [debutRank] / [debutAt]: its first-ever position in the Top 200,
+  ///   where its whole journey began (outside the Hot 100 counts);
+  /// - [firstHot100EverAt]: its first-ever Hot 100 position;
+  /// - [observedRank] / [observedAt]: the latest position observed on one of
+  ///   its own plays, and [priorObservedRank] / [priorObservedAt] the
+  ///   observation before it. Falls (others passing it) are not observed.
+  final int? entryRank;
+  final int? debutRank;
+  final DateTime? debutAt;
+  final DateTime? firstHot100EverAt;
+  final int? observedRank;
+  final DateTime? observedAt;
+  final int? priorObservedRank;
+  final DateTime? priorObservedAt;
 
   /// Compared with [previousRank]: up, down or same. Without a previous
   /// rank: re-entry if the entity had been in the standings before and was

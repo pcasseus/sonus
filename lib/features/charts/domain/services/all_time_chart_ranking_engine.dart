@@ -74,12 +74,35 @@ class AllTimeChartRankingEngine {
       // Everyone else on this total reached it no later than now, so they
       // stay ahead; only this play can improve this entity's rank.
       final rankNow = totals.atLeast(state.count);
+      // EXPR-1.5-ACCEPTANCE item 20: the chart journey, from every play
+      // (not only those after the cutoff). A position is observed on the
+      // entity's own play; a fall (others passing it) is not an observation.
+      if (rankNow <= ChartRankingEngine.extendedStandingsLimit) {
+        if (state.debutRank == null) {
+          state
+            ..debutRank = rankNow
+            ..debutAt = at;
+        }
+        if (rankNow <= ChartRankingEngine.officialChartLimit) {
+          state.firstHot100EverAt ??= at;
+        }
+        if (state.observedRank != rankNow) {
+          state
+            ..priorObservedRank = state.observedRank
+            ..priorObservedAt = state.observedAt
+            ..observedRank = rankNow
+            ..observedAt = at;
+        }
+      }
       // Ranks only improve on an entity's own plays, so its first play at
       // or after the cutoff with a Top 200 / Top 100 rank is when it
       // appeared there.
       if (!at.isBefore(cutoff)) {
-        if (rankNow <= ChartRankingEngine.extendedStandingsLimit) {
-          state.firstChartedAt ??= at;
+        if (rankNow <= ChartRankingEngine.extendedStandingsLimit &&
+            state.firstChartedAt == null) {
+          state
+            ..firstChartedAt = at
+            ..entryRank = rankNow;
         }
         if (rankNow <= ChartRankingEngine.officialChartLimit) {
           state.firstHot100At ??= at;
@@ -129,6 +152,14 @@ class AllTimeChartRankingEngine {
       priorPeakRank: state.priorPeakRank,
       firstChartedAt: state.firstChartedAt,
       firstHot100At: state.firstHot100At,
+      entryRank: state.entryRank,
+      debutRank: state.debutRank,
+      debutAt: state.debutAt,
+      firstHot100EverAt: state.firstHot100EverAt,
+      observedRank: state.observedRank,
+      observedAt: state.observedAt,
+      priorObservedRank: state.priorObservedRank,
+      priorObservedAt: state.priorObservedAt,
       movement: _movementFor(
         rank: rank,
         previousRank: previousRank,
@@ -246,6 +277,22 @@ class _LifetimeState {
   int? priorPeakRank;
   DateTime? firstChartedAt;
   DateTime? firstHot100At;
+
+  /// Rank at [firstChartedAt].
+  int? entryRank;
+
+  /// The first position it ever held in the standings, and when.
+  int? debutRank;
+  DateTime? debutAt;
+
+  /// When it first reached the Hot 100, at any time.
+  DateTime? firstHot100EverAt;
+
+  /// The latest position observed on its own play, and the one before it.
+  int? observedRank;
+  DateTime? observedAt;
+  int? priorObservedRank;
+  DateTime? priorObservedAt;
 }
 
 /// Fenwick tree of how many entities hold each total.

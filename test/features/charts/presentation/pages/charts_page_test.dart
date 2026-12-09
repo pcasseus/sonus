@@ -121,9 +121,11 @@ void main() {
     expect(find.text('Top 200'), findsNothing);
     expect(find.text('Bubbling Under'), findsOneWidget);
 
-    expect(find.text('CURRENT'), findsOneWidget);
+    // EXPR-1.5-ACCEPTANCE item 23: LIVE once, as the chart's status, and
+    // never on a row's badge.
+    expect(find.text('LIVE'), findsOneWidget);
     expect(find.text('Career standings'), findsOneWidget);
-    expect(find.text('LIVE'), findsNothing);
+    expect(find.textContaining('· LIVE'), findsNothing);
     expect(find.textContaining('Last week'), findsNothing);
     expect(find.text('Song 1'), findsOneWidget);
     expect(find.text('Artist 1 • Album 1'), findsOneWidget);
@@ -170,7 +172,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('FINAL'), findsOneWidget);
-    expect(find.text('CURRENT'), findsNothing);
+    expect(find.text('LIVE'), findsNothing);
   });
 
   testWidgets('album segment switches chart type', (tester) async {
@@ -690,14 +692,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('September 20–26, 2026'), findsOneWidget);
-    expect(find.text('NEW'), findsOneWidget);
+    // EXPR-1.5-ACCEPTANCE item 23: a Hot 100 debut's badge.
+    expect(find.text('TOP 100 DEBUT'), findsOneWidget);
     // #80's details open under its row.
     await tester.tap(
       find.byKey(const ValueKey<String>('charts-row-expand-songs_1')),
     );
     await tester.pumpAndSettle();
     expect(_facts('songs_1'), contains('Last week #150 (Bubbling Under)'));
-    expect(find.text('NEW'), findsOneWidget);
+    expect(find.text('TOP 100 DEBUT'), findsOneWidget);
     expect(_facts('songs_1'), contains('Debut #80 · Sep 20, 2026'));
   });
 
@@ -1700,7 +1703,7 @@ void main() {
       await _pumpPage(tester, await withThisWeek());
 
       expect(find.text('Career standings'), findsOneWidget);
-      expect(find.text('CURRENT'), findsOneWidget);
+      expect(find.text('LIVE'), findsOneWidget);
       expect(find.text('IN PROGRESS'), findsNothing);
       expect(find.textContaining('Best so far'), findsNothing);
     });
@@ -1754,7 +1757,7 @@ void main() {
       );
       expect(find.text('This week'), findsOneWidget);
       expect(find.text('IN PROGRESS'), findsOneWidget);
-      expect(find.text('CURRENT'), findsNothing);
+      expect(find.text('LIVE'), findsNothing);
       expect(find.text('FINAL'), findsNothing);
       expect(
         find.text('Updates as you listen. Final after Oct 3, 2026.'),
@@ -3251,7 +3254,7 @@ void main() {
       await _pumpPage(tester, controller);
 
       expect(_text('charts-week-label'), 'Current standings');
-      expect(find.text('CURRENT'), findsOneWidget);
+      expect(find.text('LIVE'), findsOneWidget);
       expect(_text('charts-dateline'), startsWith('As of '));
       expect(
         _text('charts-lifetime-context'),

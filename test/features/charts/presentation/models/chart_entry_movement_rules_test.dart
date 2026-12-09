@@ -404,7 +404,14 @@ void main() {
       final m = await career.movement(song, week: 1);
       expect(m.zone, ChartZone.hot100);
       expect(m.kind, ChartMoveKind.debut);
-      expect(m.shortLabel, 'NEW');
+      expect(m.badgeLabel, 'TOP 100 DEBUT');
+      // EXPR-1.5-ACCEPTANCE item 22: it entered the standings this week and
+      // climbed on its own plays, so its move shows at once, measured from
+      // where it entered, not NEW until Sunday.
+      expect(m.sinceEntry, isNotNull);
+      expect(m.sinceEntry, greaterThan(0));
+      expect(m.shortLabel, '+${m.sinceEntry}');
+      expect(m.sinceEntryNote, 'since entering at #${m.entryRank}');
     });
 
     test('a Hot 100 song back from outside the Top 200 is RE-ENTRY', () async {

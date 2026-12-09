@@ -1774,8 +1774,8 @@ String _provisionalNote(DateTime weekEndUtc) {
 
 enum _ChartStatus { current, inProgress, finalized, recorded, reconstructed }
 
-/// CURRENT for the career standings, IN PROGRESS for This Week, FINAL for
-/// a finalized weekly chart.
+/// LIVE for the career standings, IN PROGRESS for This Week, FINAL for a
+/// finalized weekly chart.
 class _ChartStatusBadge extends StatelessWidget {
   const _ChartStatusBadge({required this.status});
 
@@ -1794,7 +1794,7 @@ class _ChartStatusBadge extends StatelessWidget {
         ? colors.textPrimary
         : colors.textSecondary;
 
-    // CURRENT is filled with the accent, IN PROGRESS is outlined in the
+    // LIVE is filled with the accent, IN PROGRESS is outlined in the
     // accent with a clock, and FINAL is outlined plainly, so the three read
     // differently by shape and text as well as colour.
     return Container(
@@ -1826,7 +1826,9 @@ class _ChartStatusBadge extends StatelessWidget {
           Flexible(
             child: Text(
               switch (status) {
-                _ChartStatus.current => 'CURRENT',
+                // EXPR-1.5-ACCEPTANCE item 23: the live standings say LIVE once,
+                // here, instead of on every badge.
+                _ChartStatus.current => 'LIVE',
                 _ChartStatus.inProgress => 'IN PROGRESS',
                 _ChartStatus.finalized => 'FINAL',
                 _ChartStatus.recorded => 'RECORDED',

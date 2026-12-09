@@ -1,5 +1,6 @@
 // ignore_for_file: prefer_initializing_formals
 
+import '../../domain/models/chart_journey_facts.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../../analytics/domain/entities/qualified_play.dart';
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
@@ -132,7 +133,11 @@ class AllTimeChartService {
       comparisonStartUtc: comparisonStartUtc,
       entries: List<ChartEntry>.unmodifiable([
         for (final result in shown)
-          _entryFor(result, entities[result.entityId]!),
+          _entryFor(
+            result,
+            entities[result.entityId]!,
+            comparisonStartUtc: comparisonStartUtc,
+          ),
       ]),
       stats: includeStats
           ? _statsFor(
@@ -237,8 +242,9 @@ class AllTimeChartService {
 
   static ChartEntry _entryFor(
     AllTimeRankedEntity result,
-    ChartEntitySnapshot entity,
-  ) {
+    ChartEntitySnapshot entity, {
+    DateTime? comparisonStartUtc,
+  }) {
     return ChartEntry(
       entity: entity,
       rank: result.rank,
@@ -254,6 +260,18 @@ class AllTimeChartService {
       peakAchievedAt: result.peakAchievedAt,
       weeksOnChart: 0,
       movement: result.movement,
+      journey: ChartJourneyFacts(
+        currentRank: result.rank,
+        entryRank: result.entryRank,
+        debutRank: result.debutRank,
+        debutAt: result.debutAt,
+        firstHot100EverAt: result.firstHot100EverAt,
+        observedRank: result.observedRank,
+        observedAt: result.observedAt,
+        priorObservedRank: result.priorObservedRank,
+        priorObservedAt: result.priorObservedAt,
+        comparisonStartUtc: comparisonStartUtc,
+      ),
     );
   }
 }

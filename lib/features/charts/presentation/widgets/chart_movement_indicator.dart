@@ -85,23 +85,25 @@ class ChartMovementIndicator extends StatelessWidget {
       ),
     );
 
+    // One word per achievement (EXPR-1.5-ACCEPTANCE item 23): TOP 100
+    // DEBUT, BUBBLING UNDER DEBUT, RE-ENTRY or PEAK. A live chart says
+    // LIVE once, in its header, never on each badge.
+    final label = m.badgeLabel;
     final achievement = switch (m.achievement) {
-      // Provisional until the week is finalized, like a live peak (App
-      // Update 1.3: live status is told apart from finalized events).
-      ChartAchievement.newEntry => badge(
-        m.provisional ? 'NEW · LIVE' : 'NEW',
+      ChartAchievement.newEntry || ChartAchievement.top100Debut => badge(
+        label!,
         Icons.star_rounded,
         colors.chartNew,
         m.highlighted,
       ),
       ChartAchievement.reentry => badge(
-        m.provisional ? 'RE-ENTRY · LIVE' : 'RE-ENTRY',
+        label!,
         Icons.replay_rounded,
         blue,
         m.highlighted,
       ),
       ChartAchievement.newPeak => badge(
-        m.provisional ? 'PEAK · LIVE' : 'NEW PEAK',
+        label!,
         Icons.workspace_premium_rounded,
         gold,
         true,
@@ -112,7 +114,14 @@ class ChartMovementIndicator extends StatelessWidget {
       return achievement ?? const SizedBox.shrink();
     }
 
+    final entered = m.sinceEntry;
     final (IconData? icon, Color colour) = switch (m.kind) {
+      // A debut or re-entry that moved since it entered shows that move at
+      // once (EXPR-1.5-ACCEPTANCE item 22).
+      ChartMoveKind.debut || ChartMoveKind.reentry when entered != null =>
+        entered > 0
+            ? (Icons.arrow_upward_rounded, colors.chartUp)
+            : (Icons.arrow_downward_rounded, colors.chartDown),
       ChartMoveKind.up ||
       ChartMoveKind.promoted => (Icons.arrow_upward_rounded, colors.chartUp),
       ChartMoveKind.down ||
@@ -121,11 +130,12 @@ class ChartMovementIndicator extends StatelessWidget {
       _ => (null, colors.textSecondary),
     };
     final showMove =
-        m.kind != ChartMoveKind.debut &&
-        m.kind != ChartMoveKind.reentry &&
-        m.kind != ChartMoveKind.unknown;
+        entered != null ||
+        (m.kind != ChartMoveKind.debut &&
+            m.kind != ChartMoveKind.reentry &&
+            m.kind != ChartMoveKind.unknown);
     final percent = m.percentLabel;
-    final note = m.crossChartNote;
+    final note = m.crossChartNote ?? m.sinceEntryNote;
 
     return Semantics(
       key: ValueKey<String>('charts-movement-${entry.entity.entityId}'),
