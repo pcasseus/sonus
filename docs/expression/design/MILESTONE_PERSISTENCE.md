@@ -523,13 +523,76 @@ because (a) cannot sync anything without (c):
 
 ## 7. Exact changes, risks and tests
 
-### Stage 1 (1.5): tests only
+### Stage 1 (1.5): tests only (owner approval 2026-12-09; done)
 
-| Change | Risk |
-|---|---|
-| `test/features/recovery/...`: export a backup with all three record types, restore into a fresh database, check identical rows (key, `occurred_at`, `source_id`, related snapshot, counts) and identical desk headlines | none (test) |
-| `test/features/sync/...`: `collect()` never offers the three types (exists: `milestone_record_archive_test.dart`); add: a pulled `all_time_moment` carrying one of them still inserts nothing harmful for a 1.1+ reader (`tryFromRow` skips) | none (test) |
-| Optional owner guidance: "take a local backup before replacing a phone" (new wording, needs owner approval) | wording only |
+Owner (2026-12-09, verbatim): "Add the test-only persistence safeguards to
+Expression 1.5. Verify: Local backup and restore preserve every eligible
+published milestone story. Original wording, timestamps and stable
+identifiers survive restoration. Stories do not duplicate after repeated
+restoration. New story types remain excluded from incompatible legacy
+cloud record uploads. Starting-point behavior is documented and tested
+where the current backup architecture supports it. Do not change app
+behavior merely to make these tests pass without reporting the underlying
+issue."
+
+There are no `lib/` changes.
+
+**The new test file.**
+`test/features/recovery/milestone_persistence_restore_test.dart` uses the
+app's own backup and restore path: `BackupRestoreController` over
+`DefaultRecoveryService`.
+1. Back up the old phone.
+2. Save the file to a "Downloads" document provider; it is verified by
+   reading it back.
+3. On a second phone (a fresh database, its own files and preferences),
+   pick the file, preview it, then confirm the restore.
+
+**The fixture.**
+- Locket by Ayo Nova, with the same plays as the service test.
+- `AllTimeMomentService` records, on a file database:
+  - all 30 milestone records across the three new types (Standard and
+    Deluxe ordinals, both completions, four Deluxe-exclusive stories, two
+    speed records);
+  - the songs' item 29 stream milestones;
+  - the other all-time Moments.
+- `ChartMomentArtistDominanceDetector` records a weekly dominance story.
+
+| Test | Pins | Result |
+|---|---|---|
+| every published milestone record, song milestone and dominance story comes back as the same row: ids, keys, timestamps and every fact | whole `chart_moment_events` rows identical after restore onto a new phone | pass |
+| every story reads word for word the same, with the same byline, id and time, under the same starts | desk output (id, family, publisher, headline, body, time) identical, all 30 records, song milestones and the dominance story included | pass |
+| restoring twice, then recording again, duplicates and re-tells nothing | two restores give the same rows. Running the detector again with the old starts, and with a new install's own starts, adds no row | pass |
+| a restored phone still never offers the three new types; every other all-time Moment still uploads; weekly Moments never did | `SqliteCloudArchiveStore.collect()` on the restored phone: `all_time_moment` keys equal every `allTime` row except the 30 records; no `finalized` (dominance) key | pass |
+| start instants are device-local: no backup carries a start instant | no value in any table of the verified backup equals a start instant | pass |
+| … a restore never touches this phone's starts | same-device restore leaves preferences as they were | pass |
+| … a fresh install records new starts at its first run: nothing restored is lost or told again | the new phone's records and cadence starts are its first run. The restore keeps them and brings every row back; recording again adds nothing | pass |
+| … milestone record wording does not depend on the starts: a new install tells every restored record word for word | all 30 record stories identical under the new install's own starts | pass |
+| … known gap: an item 29 song milestone byline follows the device-local cadence start, so a new install tells restored ones as from before it | original bylines are all PulsePop; on the new install they differ (section 2) | pass (pins today's behaviour) |
+| … a new install tells every restored song milestone with its original byline | the desired property | **skipped**, known pre-existing gap (section 2), for Stage 2 |
+
+Existing safeguards still pass:
+- `test/features/sync/data/services/milestone_record_archive_test.dart`:
+  collect excludes the three types.
+- The 1.1+ readers skip unknown types (`tryFromRow`, existing charts
+  tests).
+
+Results, 2026-12-09 (branch `acc5-stage1-tests`):
+- `flutter test --no-pub -j 2 test/features/recovery test/features/sync
+  test/features/charts`: **2,647 passed, 1 skipped (the known gap above),
+  0 failed**.
+- `flutter analyze` on the new file: no issues.
+
+**No defect was found in the 1.5 code under test.** The one failing
+property is the pre-existing start-instant gap. It is reported and
+skipped, not fixed.
+
+Not covered in Stage 1:
+- A restore through the cloud. It cannot preserve the records today
+  (section 1.5); that is Stage 2.
+- Android Auto Backup. It is outside Sonus's control.
+
+Still open: owner guidance "take a local backup before replacing a
+phone". It is new wording and needs owner approval.
 
 ### Stage 2 (compatibility release)
 
