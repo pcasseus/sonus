@@ -56,6 +56,54 @@ enum ShellChrome {
   bool get hasTray => this == expandedDock || this == overlayTray;
 }
 
+/// How the shell's top controls (the waveform mark, Search and Imports)
+/// meet the pages under the overlay [ShellChrome]s (2026-12-09 header
+/// refinement prototype; render evidence in
+/// `test/visual_evidence/refine_header_render_test.dart`).
+///
+/// Only [standard] is shipped. The others are opt-in proposals: each keeps
+/// every page exactly where it sits today (no title moves), draws no strip
+/// across the top, and lets the destinations that painted their own opaque
+/// colour (Settings) show the theme's backdrop like the rest
+/// ([ShellIntegratedTop]).
+enum ShellTopTreatment {
+  /// Today: the controls float with no scrim except over Home's artwork;
+  /// a scrolled page's top edge is covered by the page colour, fading out
+  /// over 24 dp.
+  standard,
+
+  /// Home's discs on every destination: the same 48 dp disc behind the
+  /// mark, Search and Imports everywhere, quieter over a plain page and
+  /// as dark as Home's once content has scrolled up to them. Scrolled
+  /// content dissolves into the page's own background (an alpha fade, so
+  /// nothing is painted over it) instead of being covered by a colour.
+  discs,
+
+  /// A transparent bar that gains a soft veil on scroll: the controls stay
+  /// bare at rest (Home keeps its discs); once a page is scrolled, a
+  /// frosted, page-toned veil fades in behind the status bar and the
+  /// controls and feathers out into the page, where content dissolves.
+  veil;
+
+  /// Whether the treatment is one of the integrated proposals.
+  bool get integrated => this != standard;
+}
+
+/// Present above every destination page when the shell uses an integrated
+/// [ShellTopTreatment]: a page that paints its own opaque page colour
+/// (Settings) leaves it out so the theme's backdrop runs unbroken from the
+/// status bar down, as it does behind every other destination. Absent (and
+/// [of] false) everywhere else, so nothing changes by default.
+class ShellIntegratedTop extends InheritedWidget {
+  const ShellIntegratedTop({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellIntegratedTop>() != null;
+
+  @override
+  bool updateShouldNotify(ShellIntegratedTop oldWidget) => false;
+}
+
 /// The space at the top of a full-bleed shell page that the status bar and
 /// the shell's own controls occupy. A page that draws to the top edge
 /// (Homecoming's cover) keeps its text below [extent]; every other page is
