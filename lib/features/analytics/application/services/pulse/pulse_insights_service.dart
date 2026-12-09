@@ -150,8 +150,17 @@ class PulseInsightsService implements PulsePeriodLoader, PulseLifetimeLoader {
       releasesOffRankings: excluded,
       trackArtists: Map.unmodifiable(acc.trackArtists),
       trackReleases: Map.unmodifiable(acc.trackReleases),
+      artistSongs: _frozen(acc.artistSongs),
+      artistReleases: _frozen(acc.artistReleases),
+      releaseSongs: _frozen(acc.releaseSongs),
     );
   }
+
+  static Map<String, Set<String>> _frozen(Map<String, Set<String>> sets) =>
+      Map.unmodifiable({
+        for (final entry in sets.entries)
+          entry.key: Set<String>.unmodifiable(entry.value),
+      });
 
   /// [id]'s qualified streams across all recorded history, with the same
   /// attribution as the rankings (a release counts across its editions).
@@ -402,6 +411,12 @@ class _Accumulator {
   final trackArtists = <String, String>{};
   final trackReleases = <String, String>{};
 
+  /// Distinct songs and releases heard, as sets, so a song played from two
+  /// editions of one release (one album id) is counted once.
+  final artistSongs = <String, Set<String>>{};
+  final artistReleases = <String, Set<String>>{};
+  final releaseSongs = <String, Set<String>>{};
+
   void addListening({
     required PulseSegmentRecord segment,
     required DateTime day,
@@ -457,6 +472,9 @@ class _Accumulator {
     );
     trackArtists[songId] = leadArtist;
     trackReleases[songId] = albumId;
+    artistSongs.putIfAbsent(leadArtist, () => <String>{}).add(songId);
+    artistReleases.putIfAbsent(leadArtist, () => <String>{}).add(albumId);
+    releaseSongs.putIfAbsent(albumId, () => <String>{}).add(songId);
     final ids = {
       PulseEntityKind.track: songId,
       PulseEntityKind.artist: leadArtist,

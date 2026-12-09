@@ -268,8 +268,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Minutes').last);
     await tester.pumpAndSettle();
-    final first = tester.getTopLeft(find.text('Song t8')).dy;
-    final second = tester.getTopLeft(find.text('Song t1')).dy;
+    // The rail reads left to right (EXPR-1.5 acceptance item 16).
+    final first = tester.getTopLeft(find.text('Song t8')).dx;
+    final second = tester.getTopLeft(find.text('Song t1')).dx;
     expect(first, lessThan(second), reason: 't8 has the most minutes');
     expect(find.text('500 min'), findsOneWidget);
   });
@@ -381,6 +382,8 @@ void main() {
     expect(find.text('Releases'), findsOneWidget);
     expect(find.text('The LP'), findsOneWidget);
 
+    // The detail opens under the rail.
+    await tester.ensureVisible(find.byKey(const ValueKey('pulse-detail-play')));
     await tester.tap(find.byKey(const ValueKey('pulse-detail-play')));
     expect(played, [
       ['t1'],
@@ -388,6 +391,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('pulse-detail-open-artist')));
     expect(openedArtists, ['a1 Artist One']);
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('pulse-detail-close')),
+    );
     await tester.tap(find.byKey(const ValueKey('pulse-detail-close')));
     await tester.pumpAndSettle();
     expect(focusLog.last, isNull);

@@ -377,6 +377,9 @@ void main() {
     await pumpPage(tester);
     final row = find.byKey(const ValueKey('pulse-row-artist-a1'));
     await tester.scrollUntilVisible(row, 300, scrollable: pageScroll);
+    // A rail card is taller than the row it replaced (EXPR-1.5 item 15).
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
     await tester.tap(row);
     await tester.pumpAndSettle();
     expect(find.text('In October 2026'), findsOneWidget);
@@ -399,6 +402,9 @@ void main() {
     await pumpPage(tester);
     final row = find.byKey(const ValueKey('pulse-row-artist-a1'));
     await tester.scrollUntilVisible(row, 300, scrollable: pageScroll);
+    // A rail card is taller than the row it replaced (EXPR-1.5 item 15).
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
     await tester.tap(row);
     await tester.pumpAndSettle();
     final open = find.byKey(const ValueKey('pulse-detail-open-artist'));

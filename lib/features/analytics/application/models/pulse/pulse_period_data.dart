@@ -207,8 +207,14 @@ class PulsePeriodData {
     required Set<String> releasesOffRankings,
     Map<String, String> trackArtists = const {},
     Map<String, String> trackReleases = const {},
+    Map<String, Set<String>>? artistSongs,
+    Map<String, Set<String>>? artistReleases,
+    Map<String, Set<String>>? releaseSongs,
   }) : _trackArtists = trackArtists,
        _trackReleases = trackReleases,
+       _artistSongs = artistSongs,
+       _artistReleases = artistReleases,
+       _releaseSongs = releaseSongs,
        _entityTotals = entityTotals,
        _entityLastActivity = entityLastActivity,
        _entityDays = entityDays,
@@ -240,6 +246,37 @@ class PulsePeriodData {
   /// Each track's lead artist (after attribution) and release, as played.
   final Map<String, String> _trackArtists;
   final Map<String, String> _trackReleases;
+
+  /// The distinct songs and releases heard in the period, as the service
+  /// gathered them play by play: songs per lead artist, releases (album ids)
+  /// per lead artist, and songs per release. Null where the data was built
+  /// without them; the counts are then derived from [_trackArtists] and
+  /// [_trackReleases].
+  final Map<String, Set<String>>? _artistSongs;
+  final Map<String, Set<String>>? _artistReleases;
+  final Map<String, Set<String>>? _releaseSongs;
+
+  /// How many distinct songs counting for [artistId] were heard in the
+  /// period. A song heard on several editions of a release counts once.
+  int songCountOfArtist(String artistId) =>
+      _artistSongs?[artistId]?.length ??
+      _trackArtists.values.where((a) => a == artistId).length;
+
+  /// How many distinct releases (album ids, so editions of one release are
+  /// one) [artistId]'s songs were heard on in the period. Singles count:
+  /// this is what was heard, not the Albums & EPs ranking.
+  int releaseCountOfArtist(String artistId) =>
+      _artistReleases?[artistId]?.length ??
+      {
+        for (final MapEntry(key: song, value: artist) in _trackArtists.entries)
+          if (artist == artistId) ?_trackReleases[song],
+      }.length;
+
+  /// How many distinct songs of release [albumId] were heard in the period;
+  /// a song on two editions of the release counts once.
+  int songCountOfRelease(String albumId) =>
+      _releaseSongs?[albumId]?.length ??
+      _trackReleases.values.where((r) => r == albumId).length;
 
   /// The lead artist a track's plays count for, or null if not heard.
   String? artistOfTrack(String songId) => _trackArtists[songId];

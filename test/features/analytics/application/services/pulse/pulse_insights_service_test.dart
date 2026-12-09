@@ -494,6 +494,50 @@ void main() {
       );
     });
 
+    test(
+      'song and release counts for the rails: a song on two editions '
+      'of one release counts once (EXPR-1.5 acceptance items 15-17)',
+      () async {
+        // song_a on the standard and the deluxe edition; song_b only on the
+        // deluxe; song_c on the artist's Single.
+        for (final edition in ['standard', 'deluxe']) {
+          await play(
+            startLocal: DateTime(2026, 10, 3, 10),
+            listened: const Duration(minutes: 3),
+            album: 'album_lp',
+            edition: edition,
+          );
+        }
+        await play(
+          startLocal: DateTime(2026, 10, 3, 11),
+          listened: const Duration(minutes: 3),
+          song: 'song_b',
+          album: 'album_lp',
+          edition: 'deluxe',
+        );
+        await play(
+          startLocal: DateTime(2026, 10, 4, 10),
+          listened: const Duration(minutes: 3),
+          song: 'song_c',
+          album: 'album_single',
+        );
+
+        final data = await service().load(PulsePeriod.month(2026, 10));
+
+        expect(data.songCountOfRelease('album_lp'), 2);
+        expect(data.songCountOfRelease('album_single'), 1);
+        expect(data.songCountOfArtist('artist_a'), 3);
+        expect(
+          data.releaseCountOfArtist('artist_a'),
+          2,
+          reason: 'one album id for both editions, plus the Single',
+        );
+        // The release's own totals are not doubled by its editions.
+        expect(data.totalsFor(PulseEntityKind.release, 'album_lp').streams, 3);
+        expect(data.totalsFor(PulseEntityKind.track, 'song_a').streams, 2);
+      },
+    );
+
     test('rank by each measure; ties go to the most recent', () async {
       // song_long: 1 stream, 30 minutes. song_many: 3 short streams.
       await play(
