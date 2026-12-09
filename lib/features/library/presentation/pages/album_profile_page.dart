@@ -74,7 +74,6 @@ class AlbumProfilePage extends StatefulWidget {
     this.initialEditionId,
     this.artworkPalette,
     this.changes,
-    this.dissolveStyle = AlbumDissolveStyle.standard,
   });
 
   final String albumId;
@@ -90,11 +89,6 @@ class AlbumProfilePage extends StatefulWidget {
   /// Reloads after library edits, imports and recorded listening; the
   /// shared signal if null.
   final LibraryChangeSignal? changes;
-
-  /// How an immersive cover dissolves into the page: the shipped dissolve
-  /// unless the 2026-12-09 refinement proposal is chosen
-  /// ([AlbumDissolveStyle.organic]).
-  final AlbumDissolveStyle dissolveStyle;
 
   @override
   State<AlbumProfilePage> createState() => _AlbumProfilePageState();
@@ -502,7 +496,6 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
                     image: image,
                     fade: fade,
                     tone: tone,
-                    dissolveStyle: widget.dissolveStyle,
                     immersive: immersive,
                     wide: wide,
                     releaseFormat: _releaseFormat,
@@ -1183,15 +1176,11 @@ class _AlbumHero extends StatelessWidget {
     this.releaseFormat,
     this.fade,
     this.tone,
-    this.dissolveStyle = AlbumDissolveStyle.standard,
   });
 
   /// Where an immersive cover dissolves into the page and the text starts
   /// (null for framed and wide layouts).
   final AlbumHeroFade? fade;
-
-  /// How the cover dissolves (see [AlbumCoverDissolve]).
-  final AlbumDissolveStyle dissolveStyle;
 
   /// The page's colours from the cover (null before it is measured and
   /// without effects): the metadata takes its accent, Play its fill.
@@ -1229,7 +1218,6 @@ class _AlbumHero extends StatelessWidget {
       layout: layout,
       image: image,
       feather: immersive,
-      bottomFeather: AlbumCoverDissolve.featherFor(this.fade, dissolveStyle),
       borderRadius: tokens.metrics.artworkRadius,
       fallback: const _ArtworkFallback(),
       // A framed cover keeps a soft depth in the page's deep tone, where
@@ -1274,7 +1262,6 @@ class _AlbumHero extends StatelessWidget {
       // colour; the title starts in the dissolve, as far down as this
       // cover's lower edge needs for the text to read.
       final reduced = tokens.motion.reduced;
-      final dissolveTop = AlbumCoverDissolve.topFor(fade, dissolveStyle);
       return Column(
         key: const ValueKey<String>('album-profile-hero'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1294,13 +1281,14 @@ class _AlbumHero extends StatelessWidget {
                 Positioned(
                   left: 0,
                   right: 0,
-                  top: dissolveTop,
+                  top: fade.dissolveTop,
                   height:
-                      fade.fadeEnd - dissolveTop + AlbumCoverDissolve.overrun,
+                      fade.fadeEnd -
+                      fade.dissolveTop +
+                      AlbumCoverDissolve.overrun,
                   child: AlbumCoverDissolve(
                     fade: fade,
                     ground: profile.background,
-                    style: dissolveStyle,
                   ),
                 ),
               ],
