@@ -227,15 +227,34 @@ Atlas (Deluxe Edition)") keeps it. `label` gives the word for
 6. Time wording for records: whole days from 2 days, otherwise whole hours
    from 2 hours, otherwise minutes; never "0".
 
-### New wording awaiting owner approval (not in the app)
+### PROPOSED wording (NOT APPROVED; not in the app)
 
-Placeholders: `{work}` song title in quotes, `{artist}`, `{artist's}`,
-`{edition}` (edition title, with its type in parentheses when the release
-has several editions with the same title, e.g. "Album (Deluxe)"),
-`{ordinal}` (first, second, …), `{n}` (25, 50, 100), `{count}`,
-`{trackCount}`, `{remaining}`, `{time}`, `{previousWork}`.
+Status: **PROPOSED, awaiting owner approval** (closure item 12, revised
+2026-12-09). Publication of every line below is OFF: the detectors run in
+tests only, nothing is recorded or told, and no line is in
+`MomentHeadlines`, `RefinedHeadlineCatalog` or `approvedFamilies`. The
+lines also live, word for word, in
+`test/visual_evidence/moments_milestones_render_test.dart`
+(`proposedLines`), which checks every example below.
 
-Edition track milestones (proposed publisher: Sonus Daily):
+Changes from the first draft (14 lines): FR-d1, FR-d2 and FR-p2 now say
+"within {time} of its first play" (FR-p2 dropped "{time} flat"), because
+`{time}` is rounded and "flat" or a bare "in 3 days" could overstate it;
+five Deluxe-exclusive lines (EX-*, EXC-*) are new. The other eleven are
+unchanged.
+
+Placeholders: `{work}` song title in quotes; `{artist}`, `{artist's}`;
+`{edition}` the edition's name (`EditionMilestoneNames`: "Locket
+(Standard)", "Locket (Deluxe)" when both would read "Locket"); `{release}`
+the release title; `{label}` the edition label ("Deluxe"); `{ordinal}`
+first … tenth in words, then 11th, 12th, …; `{n}` the threshold with
+thousands separators (25, 650, 1,050); `{count}` tracks there now;
+`{trackCount}` tracks in the set (edition or exclusive tracks);
+`{remaining}`; `{time}` whole days from 2 days, otherwise whole hours from 2
+hours, otherwise minutes, **rounded up** (so "within" is always true),
+never "0"; `{previousWork}` the record it broke.
+
+Edition track milestones (Sonus Daily d, PulsePop p):
 
 - ED-d1: `{work} is the first track on {edition} to reach {n} streams.` (ordinal 1)
 - ED-d2: `{work} is the {ordinal} track on {edition} to reach {n} streams.`
@@ -244,21 +263,77 @@ Edition track milestones (proposed publisher: Sonus Daily):
 - ED-p2: `Track number {count} at {n} streams: {work} keeps {edition} moving.`
 - ED-p3: `{count} down, {remaining} to go: {work} reaches {n} streams on {edition}.`
 
-Edition completion (proposed publisher: PulsePop):
+Edition completion, told once for the final track's play:
 
 - EC-d1: `Every track on {edition} has now reached {n} streams, completed by {work}.`
 - EC-d2: `With {work} at {n} streams, all {trackCount} tracks on {edition} have reached the mark.`
 - EC-p1: `Clean sweep! Every track on {edition} has now hit {n} streams.`
 - EC-p2: `{work} completes the set: all {trackCount} tracks on {edition} are at {n} streams.`
 
-Artist fastest-to-threshold records (proposed publisher: PulsePop):
+Deluxe-exclusive tracks (new):
 
-- FR-d1: `{work} is the fastest {artist} song to reach {n} streams, in {time}.`
-- FR-d2: `{work} reaches {n} streams in {time}, a new record for {artist}, ahead of {previousWork}.`
+- EX-d1: `{work} is the first of the {trackCount} {label}-exclusive tracks from {release} to reach {n} streams.` (ordinal 1)
+- EX-d2: `{work} is the {ordinal} {label}-exclusive track from {release} to reach {n} streams.`
+- EX-p1: `{count} of {trackCount} {label} extras at {n} streams: {work} is the latest.`
+- EXC-d1: `All {trackCount} {label}-exclusive tracks from {release} have now reached {n} streams, completed by {work}.`
+- EXC-p1: `Extras complete! {work} brings every {label}-exclusive track from {release} to {n} streams.`
+
+Artist fastest-to-threshold records:
+
+- FR-d1: `{work} is the fastest {artist} song to reach {n} streams, within {time} of its first play.`
+- FR-d2: `{work} reaches {n} streams within {time} of its first play, a new record for {artist}, ahead of {previousWork}.`
 - FR-p1: `New record! {work} is {artist's} fastest song to {n} streams.`
-- FR-p2: `{time} flat: {work} passes {previousWork} as {artist's} quickest song to {n} streams.`
+- FR-p2: `Within {time}: {work} passes {previousWork} as {artist's} quickest song to {n} streams.`
+
+Proposed card badges (also wording): `EDITION MILESTONE`,
+`EDITION COMPLETE`, `DELUXE EXTRAS`, `SPEED RECORD`.
+
+### PROPOSED filled examples (NOT APPROVED)
+
+Fixture: "Locket" by Ayo Nova; Standard 11 tracks, Deluxe 15 (adds "Clasp
+(Acoustic)", "Open Locket", "Late Bloom", "Silver Thread (Live at the
+Harbour Hall)"); "Night Swim" a later single.
+
+| Case | Line | Example |
+|---|---|---|
+| First Standard track | ED-d1 | "Silver Thread" is the first track on Locket (Standard) to reach 25 streams. |
+| First Standard track | ED-p1 | First one there: "Silver Thread" leads Locket (Standard) to 25 streams. |
+| Second Standard track | ED-d2 | "Keep It Close" is the second track on Locket (Standard) to reach 25 streams. |
+| Second Standard track | ED-d3 | Locket (Standard) now has 2 of its 11 tracks at 25 streams, with "Keep It Close" the latest. |
+| Second Standard track | ED-p2 | Track number 2 at 25 streams: "Keep It Close" keeps Locket (Standard) moving. |
+| Last Standard track | EC-d1 | Every track on Locket (Standard) has now reached 25 streams, completed by "The Long Way Home". |
+| Last Standard track | EC-p2 | "The Long Way Home" completes the set: all 11 tracks on Locket (Standard) are at 25 streams. |
+| Standard edition completion | EC-d2 | With "The Long Way Home" at 25 streams, all 11 tracks on Locket (Standard) have reached the mark. |
+| Standard edition completion | EC-p1 | Clean sweep! Every track on Locket (Standard) has now hit 25 streams. |
+| Deluxe edition order | ED-d2 | "Small Hours" is the third track on Locket (Deluxe) to reach 50 streams. |
+| Deluxe edition order | ED-p3 | 3 down, 12 to go: "Small Hours" reaches 50 streams on Locket (Deluxe). |
+| Deluxe-exclusive tracks | EX-d1 | "Open Locket" is the first of the 4 Deluxe-exclusive tracks from Locket to reach 25 streams. |
+| Deluxe-exclusive tracks | EX-d2 | "Late Bloom" is the second Deluxe-exclusive track from Locket to reach 25 streams. |
+| Deluxe-exclusive tracks | EX-p1 | 2 of 4 Deluxe extras at 25 streams: "Late Bloom" is the latest. |
+| Deluxe-exclusive complete | EXC-d1 | All 4 Deluxe-exclusive tracks from Locket have now reached 25 streams, completed by "Clasp (Acoustic)". |
+| Deluxe-exclusive complete | EXC-p1 | Extras complete! "Clasp (Acoustic)" brings every Deluxe-exclusive track from Locket to 25 streams. |
+| Deluxe edition completion | EC-d2 | With "Silver Thread (Live at the Harbour Hall)" at 100 streams, all 15 tracks on Locket (Deluxe) have reached the mark. |
+| Deluxe edition completion | EC-d1 | Every track on Locket (Deluxe) has now reached 100 streams, completed by "Silver Thread (Live at the Harbour Hall)". |
+| Fastest Ayo Nova song to 25 | FR-d1 | "Late Bloom" is the fastest Ayo Nova song to reach 25 streams, within 3 days of its first play. |
+| Fastest Ayo Nova song to 50 | FR-p1 | New record! "Open Locket" is Ayo Nova's fastest song to 50 streams. |
+| Fastest Ayo Nova song to 100 | FR-d1 | "Photograph in Gold" is the fastest Ayo Nova song to reach 100 streams, within 12 days of its first play. |
+| A later song breaks the record | FR-d2 | "Night Swim" reaches 50 streams within 2 days of its first play, a new record for Ayo Nova, ahead of "Open Locket". |
+| A later song breaks the record | FR-p2 | Within 2 days: "Night Swim" passes "Open Locket" as Ayo Nova's quickest song to 50 streams. |
+| Large threshold (no maximum) | ED-d1 | "Silver Thread" is the first track on Locket (Standard) to reach 650 streams. |
+
+Notes for the owner: a "fastest" story is only told when a song beats an
+earlier one (the first song to a threshold only sets the record, already
+told as its own stream milestone); the last track's milestone and the
+completion are one play, told once as the completion; the cards in the
+evidence reuse the song milestone card (its category chip reads
+"STREAMING MILESTONE"), the category and visuals for the new families are
+also open.
 
 ## Evidence
+
+Closure item 12: `moments_milestones_render_test.dart` also renders every
+PROPOSED example above on the real Moments card, each under a "PROPOSED,
+NOT APPROVED" band (S26 Ultra 1x and 2x text, 360x780), evidence only.
 
 `test/visual_evidence/moments_milestones_render_test.dart` renders real
 Moments cards from the desk (`--dart-define=SONUS_EVIDENCE_OUT=<folder>`):
