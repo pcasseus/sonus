@@ -1,5 +1,4 @@
 import 'package:sonus_next/core/design/context/sonus_context_theme.dart';
-import 'package:sonus_next/core/design/widgets/profile/sonus_immersive_profile.dart';
 import '../../../../support/profile_meta.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -653,10 +652,6 @@ void main() {
           .first,
     );
 
-    bool scrolledUnder(WidgetTester tester) => tester
-        .widget<SonusProfileTopScrim>(find.byType(SonusProfileTopScrim))
-        .scrolledUnder;
-
     testWidgets('the page runs from the artwork\'s colour to the theme', (
       tester,
     ) async {
@@ -673,11 +668,17 @@ void main() {
       expect(tracksSurface(tester), profile.surface);
     });
 
-    // B5 (spec 11.1, 11.5): the large cover leads the hero and scrolls
-    // away naturally under a clear toolbar that never pins a title; its
-    // scrim deepens once the cover has gone under it.
-    testWidgets('phones: a large cover in a hero that scrolls away under a '
-        'clear, untitled toolbar', (tester) async {
+    double toolbarTitleOpacity(WidgetTester tester) =>
+        tester.widget<Opacity>(byKey('album-profile-toolbar-title')).opacity;
+
+    // Album Profile V2 (acceptance item 11), after B5 spec 11.1 and 11.5:
+    // the cover runs edge to edge just under the toolbar's controls and
+    // scrolls away with the hero; once the title has gone under the
+    // toolbar, the toolbar fills in and names the release, compact.
+    testWidgets('phones: an edge-to-edge cover under the controls; once the '
+        'title scrolls away the toolbar fills in and names the release', (
+      tester,
+    ) async {
       // A release long enough to scroll its cover away.
       final long = base.FakeEditionAwareLibraryQueryRepository(
         album: base.createAlbum(
@@ -711,42 +712,55 @@ void main() {
         ),
         findsOneWidget,
       );
-      final art = tester.getSize(byKey('album-profile-artwork-album-1'));
-      expect(art.width, greaterThan(340), reason: 'prominent on 411dp');
-      expect(byKey('album-profile-toolbar-title'), findsNothing);
-      expect(
-        tester.widget<AppBar>(byKey('album-profile-app-bar')).title,
-        isNull,
-      );
-      expect(scrolledUnder(tester), isFalse);
+      final art = tester.getRect(byKey('album-profile-artwork-album-1'));
+      // The page's full width, its top tucked just under the toolbar's
+      // controls (the toolbar ends 56 dp down here: no status bar).
+      expect(art.width, 411);
+      expect(art.left, 0);
+      expect(art.top, kToolbarHeight - 4);
+      // At rest: no fill, the toolbar's title invisible and not read.
+      expect(byKey('album-profile-toolbar-fill'), findsNothing);
+      expect(toolbarTitleOpacity(tester), 0);
+      expect(find.bySemanticsLabel('Concept Album'), findsOneWidget);
 
-      page(tester).position.jumpTo(art.height + 40);
+      page(tester).position.jumpTo(art.bottom + 160);
       await tester.pumpAndSettle();
 
-      expect(scrolledUnder(tester), isTrue);
+      expect(byKey('album-profile-toolbar-fill'), findsOneWidget);
+      expect(toolbarTitleOpacity(tester), 1);
       expect(
-        tester.widget<AppBar>(byKey('album-profile-app-bar')).title,
-        isNull,
+        find.descendant(
+          of: byKey('album-profile-app-bar'),
+          matching: find.text('Concept Album'),
+        ),
+        findsOneWidget,
       );
       expect(
         tester.getRect(byKey('album-profile-app-bar')).height,
         lessThanOrEqualTo(kToolbarHeight + 1),
         reason: 'a compact toolbar',
       );
-      expect(byKey('album-profile-artwork-menu'), findsOneWidget);
+      expect(byKey('album-profile-artwork-menu').hitTestable(), findsOneWidget);
+
+      // Back at the top, the toolbar is clear again.
+      page(tester).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(byKey('album-profile-toolbar-fill'), findsNothing);
+      expect(toolbarTitleOpacity(tester), 0);
     });
 
-    testWidgets('reduced motion: the toolbar scrim changes at once', (
-      tester,
-    ) async {
+    testWidgets('reduced motion: the toolbar fills in and names the '
+        'release at once', (tester) async {
       await pump(tester, spec: const SonusAppearanceSpec(reduceMotion: true));
+      final art = tester.getRect(byKey('album-profile-artwork-album-1'));
 
-      expect(
-        tester
-            .widget<AnimatedContainer>(byKey('sonus-profile-top-scrim'))
-            .duration,
-        Duration.zero,
-      );
+      page(tester).position.jumpTo(art.bottom + 160);
+      // One frame, no settling.
+      await tester.pump();
+      await tester.pump();
+
+      expect(toolbarTitleOpacity(tester), 1);
+      expect(byKey('album-profile-toolbar-fill'), findsOneWidget);
     });
 
     testWidgets('wide screens keep the cover beside the details, no '
@@ -807,6 +821,7 @@ void main() {
         expect(background(tester).color, colors.background);
         expect(byKey('sonus-frosted-glass-surface'), findsNothing);
         expect(byKey('sonus-artwork-bleed'), findsNothing);
+        expect(byKey('album-profile-artwork-extension'), findsNothing);
       });
     }
 
@@ -911,10 +926,11 @@ void main() {
       });
     }
 
-    // B5 (spec 11.5): no pinned bar fills in. The page's light shows
-    // behind the hero, and the toolbar's scrim only deepens once scrolled.
-    testWidgets('the page\'s light shows behind the hero; the toolbar only '
-        'deepens its scrim once scrolled', (tester) async {
+    // Album Profile V2: the artwork itself carries the top of the page
+    // (no light pools); the toolbar is clear over it and fills in, frosted,
+    // only once the hero's title has scrolled under it.
+    testWidgets('the artwork, not light pools, carries the page; the '
+        'toolbar fills in, frosted, only once scrolled', (tester) async {
       final long = base.FakeEditionAwareLibraryQueryRepository(
         album: base.createAlbum(
           title: 'Concept Album',
@@ -939,11 +955,15 @@ void main() {
       );
       await pump(tester, repository: long);
 
-      expect(byKey('sonus-profile-light-high'), findsOneWidget);
-      bool scrolled() => tester
-          .widget<SonusProfileTopScrim>(find.byType(SonusProfileTopScrim))
-          .scrolledUnder;
-      expect(scrolled(), isFalse);
+      expect(byKey('sonus-profile-light-high'), findsNothing);
+      expect(byKey('album-profile-toolbar-fill'), findsNothing);
+      expect(
+        find.descendant(
+          of: byKey('album-profile-app-bar'),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
 
       tester
           .state<ScrollableState>(
@@ -959,14 +979,13 @@ void main() {
           .position
           .jumpTo(900);
       await tester.pumpAndSettle();
-      expect(scrolled(), isTrue);
-      expect(byKey('album-profile-toolbar-fill'), findsNothing);
+      expect(byKey('album-profile-toolbar-fill'), findsOneWidget);
       expect(
         find.descendant(
           of: byKey('album-profile-app-bar'),
           matching: find.byType(BackdropFilter),
         ),
-        findsNothing,
+        findsOneWidget,
       );
     });
 
@@ -983,27 +1002,36 @@ void main() {
                 .decoration
             as BoxDecoration;
 
-    // B5: a soft depth under the cover where glow is allowed; no rim.
-    testWidgets('the cover carries a soft depth', (tester) async {
+    // Album Profile V2: an edge-to-edge cover is part of the page, with
+    // no frame, rim or shadow; a framed cover (wide screens) keeps B5's
+    // soft depth where glow is allowed.
+    testWidgets('an edge-to-edge cover has no frame; a framed cover keeps '
+        'its soft depth', (tester) async {
       await pump(tester);
 
+      expect(coverFrame(tester).border, isNull);
+      expect(coverFrame(tester).boxShadow, isNull);
+      expect(coverFrame(tester).borderRadius, BorderRadius.zero);
+
+      await pump(tester, size: const Size(800, 900));
       expect(coverFrame(tester).border, isNull);
       expect(coverFrame(tester).boxShadow, isNotEmpty);
     });
 
-    // B5 (spec 11.1): the cover's atmosphere runs out of the hero.
-    testWidgets('the artwork bleeds from the hero into the page', (
-      tester,
-    ) async {
+    // Album Profile V2: the hero sits on the artwork stage, whose derived
+    // layer replaces B5's bleed (drawn once the cover is decoded and
+    // measured: see album_profile_v2_test.dart, with real files).
+    testWidgets('the hero sits on the artwork stage', (tester) async {
       await pump(tester);
 
       expect(
         find.descendant(
-          of: byKey('album-profile-hero'),
-          matching: byKey('sonus-artwork-bleed'),
+          of: byKey('album-profile-stage'),
+          matching: byKey('album-profile-hero'),
         ),
         findsOneWidget,
       );
+      expect(byKey('sonus-artwork-bleed'), findsNothing);
     });
 
     testWidgets('Low effects: no light pools, the plain cover', (tester) async {

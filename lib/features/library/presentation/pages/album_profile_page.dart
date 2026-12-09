@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import '../../domain/services/genre_catalog.dart';
 import '../../domain/entities/album_edition_disc_label.dart';
 import '../../domain/repositories/album_edition_disc_label_repository.dart';
@@ -17,13 +16,10 @@ import 'package:provider/provider.dart';
 import '../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../core/design/sonus_contrast.dart';
 import '../../../../core/design/sonus_profile_colors.dart';
-import '../../../../core/design/widgets/sonus_profile_surfaces.dart';
-import '../../../../core/design/widgets/sonus_artwork_environment.dart';
 import '../../../../core/design/widgets/profile/sonus_immersive_profile.dart';
 import '../../../../core/design/widgets/sonus_secondary_text_scope.dart';
 import '../../../../core/design/widgets/sonus_profile_atmosphere_builder.dart';
 import '../../../../core/design/sonus_atmosphere_colors.dart';
-import '../../../../core/design/sonus_profile_effects.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/sonus_text_scale.dart';
 import '../../../../core/design/sonus_tokens.dart';
@@ -59,6 +55,10 @@ import '../widgets/permanent_deletion/permanent_deletion_sheet.dart';
 import '../../domain/deletion/permanent_deletion_impact.dart';
 import '../widgets/track_selection_bar.dart';
 import '../widgets/track_studio_launcher.dart';
+import '../widgets/album_profile/album_artwork_stage.dart';
+import '../widgets/album_profile/album_profile_chrome.dart';
+import '../../../shell/presentation/widgets/sonus_system_bars.dart';
+import '../../domain/entities/library_organization.dart';
 import 'artist_profile_page.dart';
 import 'release_studio_page.dart';
 import 'track_studio_page.dart';
@@ -103,9 +103,26 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
   bool _compactCredits = false;
   int _releaseKindRequest = 0;
 
-  /// Whether the cover has scrolled under the toolbar, so its scrim
-  /// deepens (B5: no pinned title, spec 11.5).
-  final ValueNotifier<bool> _scrolledUnder = ValueNotifier<bool>(false);
+  /// The release's stated format ("Album", "EP", "Single"); null while
+  /// none is stated or it could not be read.
+  ReleaseFormat? _releaseFormat;
+
+  /// Whether the hero's title has scrolled under the toolbar (Album
+  /// Profile V2): the toolbar then fills in behind its controls and shows
+  /// a compact title.
+  final ValueNotifier<bool> _collapsed = ValueNotifier<bool>(false);
+
+  /// The hero's title, measured to know when it has gone under the
+  /// toolbar.
+  final GlobalKey _heroTitleKey = GlobalKey();
+
+  /// The hero, the start of the scrolled content.
+  final GlobalKey _heroKey = GlobalKey();
+
+  /// The cover's light as measured by the artwork stage: the toolbar's
+  /// shade and control grounds adapt to it.
+  final ValueNotifier<AlbumArtworkLight?> _artworkLight =
+      ValueNotifier<AlbumArtworkLight?>(null);
 
   /// The artwork the page's atmosphere comes from. Updated as soon as the
   /// controller changes (it notifies without rebuilding this State), so
@@ -194,9 +211,32 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       );
     }
 
+    // Album Profile V2: the stated format leads the metadata. Only a
+    // stated format is named; nothing is inferred here.
+    ReleaseFormat? format;
+    try {
+      for (final stated in await service.organization.getFormats()) {
+        if (stated.albumId == widget.albumId) {
+          format = stated.format;
+          break;
+        }
+      }
+    } catch (error, stackTrace) {
+      developer.log(
+        'Release format could not be read (${error.runtimeType})',
+        name: 'sonus.library.album_profile',
+        level: 900,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+
     if (!mounted || request != _releaseKindRequest) return;
-    if (compact != _compactCredits) {
-      setState(() => _compactCredits = compact);
+    if (compact != _compactCredits || format != _releaseFormat) {
+      setState(() {
+        _compactCredits = compact;
+        _releaseFormat = format;
+      });
     }
   }
 
@@ -248,30 +288,13 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       // B5: the cover's atmosphere runs to the top of the screen, under a
       // clear toolbar.
       extendBodyBehindAppBar: true,
-      appBar: _toolbar(context, controller, userId, atmosphere),
-      // V2: the selected edition's colour and light behind the whole page,
-      // still while the content scrolls over it.
-      body: SonusProfileBackdrop(
+      appBar: _toolbar(context, controller, userId, profile),
+      // Album Profile V2: the page's own ground is the cover's colour,
+      // still behind the content; the artwork itself is the stage's
+      // derived layer, which scrolls with the hero and the tracks
+      // (AlbumArtworkStage). No light pools: the artwork carries the page.
+      body: AlbumProfileBackdrop(
         profile: profile,
-        baseKey: const ValueKey<String>('album-profile-background'),
-        // Profile Lab: the selected edition's cover itself behind the page,
-        // blurred and tone-mapped (also for neutral covers).
-        environment: ValueListenableBuilder<String?>(
-          valueListenable: _atmosphereArtwork,
-          builder: (context, path, _) => SonusArtworkEnvironment(
-            artworkPath: path,
-            light: profile.light,
-            deep: profile.backgroundDeep,
-            // High contrast keeps a restrained backdrop behind its solid
-            // panels; Low effects and Decoration Off draw none.
-            enabled:
-                sonusProfileBackdropMode(SonusTheme.of(context).decoration) !=
-                SonusProfileBackdropMode.none,
-            restrained:
-                sonusProfileBackdropMode(SonusTheme.of(context).decoration) ==
-                SonusProfileBackdropMode.restrained,
-          ),
-        ),
         child: controller == null
             ? const CustomScrollView(
                 slivers: [
@@ -327,13 +350,49 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     LibraryAlbum album,
     BoxConstraints constraints,
   ) {
+    final tokens = SonusTheme.of(context);
     final wide = constraints.maxWidth >= _AlbumHero.wideLayoutWidth;
     final artworkPath = _presentationArtworkPath(controller);
-    final cover = _AlbumHero.coverBox(
-      context,
-      width: constraints.maxWidth,
-      height: constraints.maxHeight,
-      wide: wide,
+    final padding = MediaQuery.paddingOf(context);
+    // The body extends behind the toolbar, so its top inset already runs
+    // to the toolbar's lower edge (the status bar plus the toolbar).
+    final toolbarBottom = padding.top;
+    final bottomInset = 32 + padding.bottom;
+    // The artwork environment where the appearance allows gradients; High
+    // contrast, Low effects and Decoration Off keep a flat page and a
+    // framed cover, with nothing blurred.
+    final immersive = tokens.decoration.allowGradients;
+    final tone = profile.background.computeLuminance() < 0.5
+        ? AlbumToneMap.dark
+        : AlbumToneMap.light;
+
+    final tracks = _TracksSection(
+      unavailableCount: controller.tracks
+          .where((track) => !_hasAvailableMedia(track))
+          .length,
+      onReviewUnavailable: controller.canEditAlbumStudio(userId)
+          ? () => _openAlbumStudio(controller, userId)
+          : null,
+      child: _TracksList(
+        controller: controller,
+        selection: _selection,
+        profile: profile,
+        compactCredits: _compactCredits,
+        onGoToArtist: _openArtist,
+        canEditTrack: controller.canEditTrack(userId),
+        canSetBlocked: controller.canSetTrackBlocked(userId),
+        onEditTrack: (track) => _editTrack(controller, track, userId),
+        onChangeArtwork: (track) => _changeTrackArtwork(controller, track),
+        onClearArtwork: (track) => _clearTrackArtwork(controller, track),
+        onSetBlocked: (track, isBlocked) =>
+            _setTrackBlocked(controller, track, userId, isBlocked),
+        onDeletePermanently: (track) => _deletePermanently(
+          PermanentDeletionTarget.song(track.songId),
+          track.displayTitle,
+          artworkPath: track.artworkPath,
+          leaveProfile: false,
+        ),
+      ),
     );
 
     return TrackSelectionScope(
@@ -341,122 +400,164 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       visibleTracks: controller.tracks
           .where(_hasAvailableMedia)
           .toList(growable: false),
-      child: RefreshIndicator(
-        onRefresh: controller.refresh,
-        // Below the toolbar, not under the status bar.
-        edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
-        child: NotificationListener<ScrollUpdateNotification>(
-          onNotification: (notification) {
-            if (notification.depth == 0 &&
-                notification.metrics.axis == Axis.vertical) {
-              // The scrim deepens once half the cover has gone under the
-              // toolbar.
-              _scrolledUnder.value =
-                  notification.metrics.pixels > cover.height * 0.5;
-            }
-            return false;
-          },
-          child: CustomScrollView(
-            key: const PageStorageKey<String>('album-profile-scroll'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(
-                child: _AlbumHero(
-                  album: album,
-                  controller: controller,
-                  artworkPath: artworkPath,
-                  profile: profile,
-                  cover: cover,
-                  wide: wide,
-                ),
-              ),
-              SliverPadding(
-                // The bottom inset keeps the last track clear of anything
-                // anchored at the bottom of the app, such as a persistent
-                // mini-player that reserves its space.
-                // Close to the edges, so titles keep their width on small
-                // screens and with large text.
-                padding: EdgeInsets.fromLTRB(
-                  8,
-                  0,
-                  8,
-                  32 + MediaQuery.paddingOf(context).bottom,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: _TracksSection(
-                    unavailableCount: controller.tracks
-                        .where((track) => !_hasAvailableMedia(track))
-                        .length,
-                    onReviewUnavailable: controller.canEditAlbumStudio(userId)
-                        ? () => _openAlbumStudio(controller, userId)
-                        : null,
-                    child: _TracksList(
-                      controller: controller,
-                      selection: _selection,
-                      profile: profile,
-                      compactCredits: _compactCredits,
-                      onGoToArtist: _openArtist,
-                      canEditTrack: controller.canEditTrack(userId),
-                      canSetBlocked: controller.canSetTrackBlocked(userId),
-                      onEditTrack: (track) =>
-                          _editTrack(controller, track, userId),
-                      onChangeArtwork: (track) =>
-                          _changeTrackArtwork(controller, track),
-                      onClearArtwork: (track) =>
-                          _clearTrackArtwork(controller, track),
-                      onSetBlocked: (track, isBlocked) => _setTrackBlocked(
-                        controller,
-                        track,
-                        userId,
-                        isBlocked,
-                      ),
-                      onDeletePermanently: (track) => _deletePermanently(
-                        PermanentDeletionTarget.song(track.songId),
-                        track.displayTitle,
-                        artworkPath: track.artworkPath,
-                        leaveProfile: false,
-                      ),
-                    ),
+      // Album Profile V2: the artwork stage lays the cover out and draws
+      // its derived layer behind the scrolling hero and tracks.
+      child: AlbumArtworkStage(
+        path: artworkPath,
+        viewport: Size(constraints.maxWidth, constraints.maxHeight),
+        toolbarBottom: toolbarBottom,
+        immersive: immersive,
+        wide: wide,
+        gutter: tokens.metrics.pageGutter,
+        ground: profile.background,
+        tone: tone,
+        texts: [profile.textPrimary, profile.textSecondary],
+        onLight: (light) => _artworkLight.value = light,
+        builder: (context, layout, image) => RefreshIndicator(
+          onRefresh: controller.refresh,
+          // Below the toolbar, not under the status bar.
+          edgeOffset: toolbarBottom,
+          child: NotificationListener<ScrollUpdateNotification>(
+            onNotification: (notification) {
+              if (notification.depth == 0 &&
+                  notification.metrics.axis == Axis.vertical) {
+                _updateCollapsed(toolbarBottom, notification.metrics.pixels);
+              }
+              return false;
+            },
+            child: CustomScrollView(
+              key: const PageStorageKey<String>('album-profile-scroll'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: _AlbumHero(
+                    key: _heroKey,
+                    album: album,
+                    controller: controller,
+                    profile: profile,
+                    layout: layout,
+                    image: image,
+                    immersive: immersive,
+                    wide: wide,
+                    releaseFormat: _releaseFormat,
+                    titleKey: _heroTitleKey,
                   ),
                 ),
-              ),
-            ],
+                SliverPadding(
+                  // The bottom inset keeps the last track clear of anything
+                  // anchored at the bottom of the app, such as a persistent
+                  // mini-player that reserves its space.
+                  // Close to the edges, so titles keep their width on small
+                  // screens and with large text.
+                  padding: EdgeInsets.fromLTRB(8, 0, 8, bottomInset),
+                  sliver: SliverToBoxAdapter(child: tracks),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  /// The minimal toolbar (B5, spec 11.5): clear over the cover, with no
-  /// title; the back and release actions on small scrims, and a soft scrim
-  /// for the status bar that deepens once the cover has scrolled under it.
-  /// The release's title is the page's heading, in the hero.
+  /// Whether the hero's title has gone under the toolbar at scroll offset
+  /// [pixels]: the middle of the title within the scrolled content
+  /// (measured against the hero, which starts the content, so it does not
+  /// depend on a layout that has not caught up with the scroll yet) less
+  /// the offset, above the toolbar's lower edge.
+  void _updateCollapsed(double toolbarBottom, double pixels) {
+    final title = _heroTitleKey.currentContext?.findRenderObject();
+    final hero = _heroKey.currentContext?.findRenderObject();
+    if (title is! RenderBox || hero is! RenderBox) return;
+    if (!title.attached || !title.hasSize || !hero.attached) return;
+    // Once most of the title is under the toolbar (its middle has passed
+    // the toolbar's lower edge), also where a short release can only
+    // scroll that far.
+    final middle = title
+        .localToGlobal(Offset(0, title.size.height / 2), ancestor: hero)
+        .dy;
+    _collapsed.value = middle - pixels < toolbarBottom;
+  }
+
+  /// The toolbar (Album Profile V2): clear over the artwork at first, its
+  /// back and release actions on small round grounds and a soft scrim for
+  /// the status bar. Once the hero's title has scrolled under it, it fills
+  /// in behind the controls (frosted where effects are allowed, solid and
+  /// bordered under High contrast, solid under Low effects) and shows the
+  /// release's title, compact, so the page stays named and the controls
+  /// stay readable over the tracks.
   PreferredSizeWidget _toolbar(
     BuildContext context,
     AlbumProfileController? controller,
     String? userId,
-    SonusAtmosphereColors atmosphere,
+    SonusProfileColors profile,
   ) {
+    final atmosphere = profile.atmosphere;
+    final route = ModalRoute.of(context);
     return AppBar(
       key: const ValueKey<String>('album-profile-app-bar'),
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       automaticallyImplyLeading: false,
-      leading: sonusProfileBackButton(context, atmosphere.background),
-      flexibleSpace: ValueListenableBuilder<bool>(
-        valueListenable: _scrolledUnder,
-        builder: (context, scrolled, _) => SonusProfileTopScrim(
-          background: atmosphere.background,
-          scrolledUnder: scrolled,
+      centerTitle: true,
+      titleSpacing: 0,
+      // System icons in the page's text tone (light over a dark page),
+      // whatever is under the clear toolbar.
+      systemOverlayStyle: SonusSystemBars.styleFor(
+        profile.background.computeLuminance() < 0.5
+            ? Brightness.dark
+            : Brightness.light,
+      ),
+      leading: route == null || !route.impliesAppBarDismissal
+          ? null
+          : AlbumToolbarDisc(
+              key: const ValueKey<String>('album-profile-back'),
+              background: atmosphere.background,
+              collapsed: _collapsed,
+              light: _artworkLight,
+              child: const BackButton(),
+            ),
+      title: controller == null
+          ? null
+          : AnimatedBuilder(
+              animation: controller,
+              builder: (context, _) {
+                final album = controller.album;
+                if (album == null) return const SizedBox.shrink();
+                return AlbumToolbarTitle(
+                  title: _presentationAlbumTitle(
+                    album,
+                    controller.selectedEdition,
+                  ),
+                  collapsed: _collapsed,
+                );
+              },
+            ),
+      flexibleSpace: ListenableBuilder(
+        listenable: Listenable.merge([_collapsed, _artworkLight]),
+        builder: (context, _) => Stack(
+          fit: StackFit.expand,
+          children: [
+            if (!_collapsed.value)
+              AlbumStatusProtection(
+                ground: atmosphere.background,
+                icon: profile.textPrimary,
+                statusBar: MediaQuery.paddingOf(context).top,
+                light: _artworkLight.value,
+              ),
+            AlbumToolbarFill(profile: profile, visible: _collapsed.value),
+          ],
         ),
       ),
       actions: [
         if (controller != null)
           AnimatedBuilder(
             animation: controller,
-            builder: (context, _) => SonusProfileNavScrim(
+            builder: (context, _) => AlbumToolbarDisc(
               background: atmosphere.background,
+              collapsed: _collapsed,
+              light: _artworkLight,
               child: PopupMenuButton<_AlbumMenuAction>(
                 key: const ValueKey<String>('album-profile-artwork-menu'),
                 enabled:
@@ -951,77 +1052,70 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     _refresher?.dispose();
     _controller?.dispose();
     _atmosphereArtwork.dispose();
-    _scrolledUnder.dispose();
+    _collapsed.dispose();
+    _artworkLight.dispose();
     super.dispose();
   }
 }
 
 bool _hasAvailableMedia(LibraryTrack track) => track.hasAvailableFile;
 
-/// The release's hero (B5, spec 11.1 to 11.3, 11.6): the cover large and
-/// at its own shape, over a bleed of the artwork that runs down into the
-/// page, and one info area under it (beside it on wide screens): title,
-/// artist, two interpunct metadata lines, the edition selector when there
-/// are editions to choose from, and compact playback. Nothing is repeated.
+/// The release's hero (Album Profile V2, after B5 spec 11.1 to 11.3,
+/// 11.6): the cover as laid out by its own shape ([AlbumCoverLayout]),
+/// part of the page's artwork stage rather than a picture on it, and one
+/// info area under it (beside it on wide screens): title, artist, two
+/// interpunct metadata lines, the edition selector when there are editions
+/// to choose from, and compact playback. Nothing is repeated.
 class _AlbumHero extends StatelessWidget {
   const _AlbumHero({
+    super.key,
     required this.album,
     required this.controller,
-    required this.artworkPath,
     required this.profile,
-    required this.cover,
+    required this.layout,
+    required this.image,
+    required this.immersive,
     required this.wide,
+    required this.titleKey,
+    this.releaseFormat,
   });
 
   final LibraryAlbum album;
   final AlbumProfileController controller;
-  final String? artworkPath;
   final SonusProfileColors profile;
+  final AlbumCoverLayout layout;
 
-  /// The box the cover is fitted into ([coverBox]).
-  final Size cover;
+  /// The decoded cover; null without artwork.
+  final ImageProvider? image;
+
+  /// Whether the artwork environment is drawn (see [AlbumArtworkStage]).
+  final bool immersive;
   final bool wide;
+
+  /// On the title, so the page knows when it has scrolled away.
+  final GlobalKey titleKey;
+
+  /// The release's stated format, named first in the metadata.
+  final ReleaseFormat? releaseFormat;
 
   /// Page width from which the artwork sits beside the details
   /// (landscape and tablets), keeping the track list in view.
   static const double wideLayoutWidth = 560;
 
-  /// The box the cover fits in, at its own shape. Phones: the page's width
-  /// less its gutters, and up to 46% of its height, so the cover and title
-  /// fill about the upper half of the first screen. Wide screens: beside
-  /// the details.
-  static Size coverBox(
-    BuildContext context, {
-    required double width,
-    required double height,
-    required bool wide,
-  }) {
-    final page = !height.isFinite || height <= 0 ? 800.0 : height;
-    if (wide) {
-      final side = math.min(width * 0.4, page * 0.62).clamp(160.0, 420.0);
-      return Size(side, side);
-    }
-    final gutter = SonusTheme.of(context).metrics.pageGutter;
-    return Size(
-      (width - 2 * gutter).clamp(140.0, 560.0),
-      (page * 0.46).clamp(180.0, 520.0),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = SonusTheme.of(context);
     final gutter = tokens.metrics.pageGutter;
-    final top = MediaQuery.paddingOf(context).top + kToolbarHeight;
-    final art = SonusShapedArtwork(
+    final art = AlbumCoverArt(
       key: ValueKey<String>('album-profile-artwork-${album.albumId}'),
       imageKey: const ValueKey<String>('album-profile-artwork-image'),
-      path: artworkPath,
-      maxWidth: cover.width,
-      maxHeight: cover.height,
+      layout: layout,
+      image: image,
+      feather: immersive,
       borderRadius: tokens.metrics.artworkRadius,
       fallback: const _ArtworkFallback(),
-      // A soft depth in the page's deep tone, where glow is allowed.
+      // A framed cover keeps a soft depth in the page's deep tone, where
+      // glow is allowed, and a solid border under High contrast.
       shadows: tokens.decoration.allowGlow
           ? [
               BoxShadow(
@@ -1032,38 +1126,51 @@ class _AlbumHero extends StatelessWidget {
             ]
           : null,
       border: tokens.decoration.highContrast
-          ? Border.all(color: tokens.colors.border)
+          ? Border.all(color: tokens.colors.border, width: 1.5)
           : null,
     );
 
-    return Stack(
+    if (wide) {
+      return Padding(
+        key: const ValueKey<String>('album-profile-hero'),
+        padding: EdgeInsets.fromLTRB(
+          layout.rect.left,
+          layout.rect.top,
+          gutter,
+          28,
+        ),
+        child: Row(
+          children: [
+            art,
+            const SizedBox(width: 28),
+            Expanded(child: _info(context, centered: false)),
+          ],
+        ),
+      );
+    }
+
+    return Column(
       key: const ValueKey<String>('album-profile-hero'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Only over the artwork's own lit page: on a plain page the text
-        // colours are not meant for the toned artwork.
-        if (profile.isTinted)
-          Positioned.fill(child: SonusArtworkBleed(artworkPath: artworkPath)),
-        Padding(
-          padding: EdgeInsets.fromLTRB(gutter, top + 8, gutter, 28),
-          // The page's full width, so the cover and info centre on it.
-          child: SizedBox(
-            width: double.infinity,
-            child: wide
-                ? Row(
-                    children: [
-                      art,
-                      const SizedBox(width: 28),
-                      Expanded(child: _info(context, centered: false)),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      art,
-                      const SizedBox(height: 22),
-                      _info(context, centered: true),
-                    ],
-                  ),
+        // The cover at its place on the page: from the very top for a
+        // poster, just under the toolbar's controls otherwise.
+        SizedBox(
+          height: layout.rect.bottom,
+          child: Stack(
+            children: [Positioned.fromRect(rect: layout.rect, child: art)],
           ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            layout.composition == AlbumCoverComposition.framed
+                ? 22
+                : AlbumCoverArt.titleGap,
+            gutter,
+            24,
+          ),
+          child: _info(context, centered: true),
         ),
       ],
     );
@@ -1080,14 +1187,15 @@ class _AlbumHero extends StatelessWidget {
           ? CrossAxisAlignment.center
           : CrossAxisAlignment.start,
       children: [
-        SonusProfileTitle(
-          _presentationAlbumTitle(album, controller.selectedEdition),
-          textKey: ValueKey<String>('album-profile-title-${album.albumId}'),
-          textAlign: align,
-          maxLines: 4,
-          style: (theme.textTheme.headlineLarge ?? const TextStyle()).copyWith(
-            color: colors.textPrimary,
-            height: 1.06,
+        KeyedSubtree(
+          key: titleKey,
+          child: SonusProfileTitle(
+            _presentationAlbumTitle(album, controller.selectedEdition),
+            textKey: ValueKey<String>('album-profile-title-${album.albumId}'),
+            textAlign: align,
+            maxLines: 4,
+            style: (theme.textTheme.headlineLarge ?? const TextStyle())
+                .copyWith(color: colors.textPrimary, height: 1.06),
           ),
         ),
         const SizedBox(height: 4),
@@ -1137,7 +1245,8 @@ class _AlbumHero extends StatelessWidget {
   bool get _hasSelector =>
       controller.editions.length > 1 && controller.chosenEditionId != null;
 
-  /// "[edition] · 11 tracks · 33 min": the songs this edition shows.
+  /// "[format] · [edition] · 11 tracks · 33 min": the songs this edition
+  /// shows, after the release's stated format ("EP · 6 tracks · 20 min").
   List<String?> _summaryItems() {
     final visible = controller.tracks
         .where(_hasAvailableMedia)
@@ -1151,7 +1260,12 @@ class _AlbumHero extends StatelessWidget {
         ),
       ),
     );
-    return [_editionItem(), count == 1 ? '1 track' : '$count tracks', runtime];
+    return [
+      releaseFormat?.label,
+      _editionItem(),
+      count == 1 ? '1 track' : '$count tracks',
+      runtime,
+    ];
   }
 
   /// The edition, only where nothing else names it: the selector names the
