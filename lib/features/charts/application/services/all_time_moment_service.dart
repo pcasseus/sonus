@@ -20,6 +20,7 @@ import '../../domain/services/all_time_history_replay.dart';
 import '../../domain/services/chart_ranking_engine.dart';
 import '../../domain/services/chart_week_resolver.dart';
 import '../../domain/services/release_chart_eligibility.dart';
+import '../../domain/services/stream_milestone_cadence.dart';
 import 'chart_finalization_service.dart' show ChartRestoreGeneration;
 import 'play_time_identity.dart';
 
@@ -102,7 +103,10 @@ class AllTimeMomentService {
   /// Which artist each play counts for; its stored artist without one.
   final ListeningArtistAttribution? _artistAttribution;
 
-  /// Stream totals worth a story, sized for a personal library.
+  /// Song stream totals worth a story before the App Update 1.5 cadence
+  /// starts on this install (and for every play before its start): sized
+  /// for a personal library. From the start, [songStreamMilestoneCadence]
+  /// adds 150, 200 and every 50 after, without end.
   static const List<int> songStreamMilestones = [
     25,
     50,
@@ -114,6 +118,18 @@ class AllTimeMomentService {
     5000,
     10000,
   ];
+
+  /// Song milestones by the instant of the play that reached them: the
+  /// earlier [songStreamMilestones] before [fromUtc] (or with no start),
+  /// 25, 50 and then every 50 from it (App Update 1.5).
+  static StreamMilestoneCadence songStreamMilestoneCadence(DateTime? fromUtc) =>
+      StreamMilestoneCadence.songs(
+        earlier: songStreamMilestones,
+        openEndedFromUtc: fromUtc,
+      );
+
+  /// Release and artist milestones keep their published lists (App Update
+  /// 1.5 changes song milestones only).
   static const List<int> releaseStreamMilestones = [
     50,
     100,
@@ -262,6 +278,11 @@ class AllTimeMomentService {
         ChartType.songs => songStreamMilestones,
         ChartType.albums => releaseStreamMilestones,
       },
+      // App Update 1.5: song milestones follow the open-ended cadence from
+      // its recorded start, by the instant of the play that reached them.
+      streamMilestoneCadence: chartType == ChartType.songs
+          ? songStreamMilestoneCadence(rules.milestoneCadenceFromUtc)
+          : null,
       groupOf: (entityId) => entities[entityId]?.artistId,
     );
 

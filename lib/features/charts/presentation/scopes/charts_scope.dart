@@ -100,6 +100,10 @@ MomentRulesActivation deviceMomentRulesActivation(
         ? store
         : null,
     newReleaseDebuts: newReleaseDebutsApproved ? store : null,
+    // App Update 1.5: song milestones 25, 50, then every 50, told with the
+    // approved song milestone lines; their own start, so no earlier total
+    // is told late.
+    milestoneCadence: store,
   );
 }
 

@@ -58,7 +58,14 @@ void main() {
     expect(rules.newReleaseDebutsFromUtc, isNull);
     expect(await activation.newReleaseDebutsFrom(), isNull);
     expect(preferences.values, isNot(contains(_key)));
-    expect(preferences.values, _earlier);
+    // App Update 1.5: the song milestone cadence records its own start on
+    // every build; nothing else is written.
+    expect(
+      {...preferences.values}..remove(
+        SharedPreferencesMomentRulesActivationStore.milestoneCadenceKey,
+      ),
+      _earlier,
+    );
   });
 
   test('approved: recorded once on the first run, read back after a '

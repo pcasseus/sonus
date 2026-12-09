@@ -463,7 +463,14 @@ class MomentEditorialDesk {
               : MomentHeadlines.legacyOf(family))
         if (!excluded.contains(variant.id)) variant,
     ];
-    final publisher = facts.refined
+    // App Update 1.5: a song milestone reached under the open-ended cadence
+    // (from its recorded start, by the play's own instant) is PulsePop's,
+    // under either rules; earlier milestones keep their publisher.
+    final publisher =
+        family == MomentFamily.songStreamMilestone &&
+            rules.opensMilestoneCadence(item.occurredAt)
+        ? MomentPublisher.pulsePop
+        : facts.refined
         ? publisherFor(family)
         : _hash('${item.id}|publisher').isEven
         ? MomentPublisher.sonusDaily
@@ -811,6 +818,9 @@ class MomentEditorialDesk {
   ///   self-replacements, Top 10 debuts, new peaks, big climbs, the biggest
   ///   gainer, Hot 100 breakthroughs, an artist's first Top 10 or #1, and a
   ///   new top artist.
+  ///
+  /// App Update 1.5: a song milestone reached from the open-ended cadence's
+  /// start ([ChartMomentRules.opensMilestoneCadence]) is PulsePop's instead.
   static MomentPublisher publisherFor(MomentFamily family) => switch (family) {
     MomentFamily.songDebut ||
     MomentFamily.songBubblingUnderDebut ||
