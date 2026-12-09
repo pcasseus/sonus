@@ -22,6 +22,10 @@ import 'package:sonus_next/features/homecoming/application/sources/current_chart
 import 'package:sonus_next/features/homecoming/application/sources/finalized_chart_weeks.dart';
 import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
 import 'package:sonus_next/features/homecoming/presentation/pages/homecoming_page.dart';
+import 'package:sonus_next/features/homecoming/presentation/sections/continue_listening_section.dart';
+import 'package:sonus_next/features/homecoming/presentation/sections/heavy_rotation_section.dart';
+import 'package:sonus_next/features/homecoming/presentation/sections/hot100_bulletin_section.dart';
+import 'package:sonus_next/features/homecoming/presentation/sections/music_headlines_section.dart';
 
 import '../features/homecoming/support/homecoming_chart_fixtures.dart';
 import '../features/homecoming/support/homecoming_cover_fixtures.dart';
@@ -203,13 +207,79 @@ void main() {
         tester,
       ) async {
         setDevice(tester, size: size, ratio: ratio);
-        await _pumpHome(tester, scale: scale, current: _thisWeek(songs: 2));
+        // No song ranked this week yet (EXPR-1.5-ACCEPTANCE-CLOSURE item 7).
+        await _pumpHome(tester, scale: scale, current: _thisWeek(songs: 0));
         await _toSection(tester);
         expect(find.textContaining('Last week'), findsOneWidget);
         await _shot(tester, '${tag}_last_week_collapsed');
       });
+
+      for (final songs in const [1, 2]) {
+        testWidgets("This Week's Top 10, $songs song(s) this week: $tag", (
+          tester,
+        ) async {
+          setDevice(tester, size: size, ratio: ratio);
+          await _pumpHome(
+            tester,
+            scale: scale,
+            current: _thisWeek(songs: songs),
+          );
+          await _toSection(tester);
+          expect(find.textContaining('This week so far'), findsOneWidget);
+          expect(find.textContaining('Last week'), findsNothing);
+          await _shot(tester, '${tag}_this_week_${songs}_song');
+        });
+      }
     }
   }
+
+  // Section numbers and their order around This Week's Top 10, read while
+  // scrolling the whole magazine (the cover fills any viewport, so one tall
+  // render cannot show them).
+  testWidgets('Magazine section numbers run 01-04 in order', (tester) async {
+    setDevice(tester);
+    await _pumpHome(tester, scale: 1, current: _thisWeek(songs: 12));
+    final seen = <String, int>{};
+    void record() {
+      for (final w in tester.widgetList<ContinueListeningSection>(
+        find.byType(ContinueListeningSection),
+      )) {
+        seen['Continue Listening'] = w.number;
+      }
+      for (final w in tester.widgetList<Hot100BulletinSection>(
+        find.byType(Hot100BulletinSection),
+      )) {
+        seen["This Week's Top 10"] = w.number;
+      }
+      for (final w in tester.widgetList<HeavyRotationSection>(
+        find.byType(HeavyRotationSection),
+      )) {
+        seen['Heavy Rotation'] = w.number;
+      }
+      for (final w in tester.widgetList<MusicHeadlinesSection>(
+        find.byType(MusicHeadlinesSection),
+      )) {
+        seen['Headlines'] = w.number;
+      }
+    }
+
+    final scrollable = find.byType(Scrollable).first;
+    for (var step = 0; step < 40; step++) {
+      record();
+      await tester.drag(scrollable, const Offset(0, -500));
+      await tester.pumpAndSettle();
+    }
+    record();
+    expect(seen, {
+      'Continue Listening': 1,
+      "This Week's Top 10": 2,
+      'Heavy Rotation': 3,
+      'Headlines': 4,
+    });
+    if (_out.isNotEmpty) {
+      File('$_out/section_order.txt').writeAsStringSync('$seen');
+    }
+  });
 
   // A new Song cover teases the section by its new name (shown on the
   // artwork-safe field, where a side line is always readable).

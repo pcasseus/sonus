@@ -102,9 +102,27 @@ void main() {
       expect(bulletin.showsMovement, isTrue);
     });
 
-    test("fewer than five songs this week: last week's final chart, "
-        'labelled last week', () {
-      for (final songs in [null, 0, 1, 4]) {
+    test('one to four songs this week: exactly those songs, this week '
+        '(EXPR-1.5-ACCEPTANCE-CLOSURE item 7, no five-song minimum)', () {
+      for (final songs in [1, 2, 3, 4]) {
+        final bulletin = Hot100BulletinAdapter.weeklyTopTen([
+          lastWeek,
+        ], current: _current(songs: songs))!;
+        expect(
+          bulletin.basis,
+          WeeklyTopTenBasis.thisWeekSoFar,
+          reason: '$songs',
+        );
+        expect(bulletin.weekStartUtc, _thisWeekStart);
+        expect(bulletin.rows, hasLength(songs), reason: '$songs');
+        // Never last week's ranking under this week's label.
+        expect(bulletin.finalizedAt, isNull, reason: '$songs');
+      }
+    });
+
+    test("no song this week yet: last week's final chart, labelled last "
+        'week', () {
+      for (final songs in [null, 0]) {
         final bulletin = Hot100BulletinAdapter.weeklyTopTen([
           lastWeek,
         ], current: _current(songs: songs))!;

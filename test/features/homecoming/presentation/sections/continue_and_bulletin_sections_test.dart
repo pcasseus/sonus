@@ -64,7 +64,7 @@ Hot100Bulletin _lastWeek() => Hot100BulletinAdapter.weeklyTopTen(
       startUtc: DateTime.utc(2026, 11, 29),
       endUtc: DateTime.utc(2026, 12, 6),
     ),
-    snapshot: chartWeek(DateTime.utc(2026, 11, 29), ranks: 2, live: true),
+    snapshot: chartWeek(DateTime.utc(2026, 11, 29), ranks: 0, live: true),
   ),
 )!;
 

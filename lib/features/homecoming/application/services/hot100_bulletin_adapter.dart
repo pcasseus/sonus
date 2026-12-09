@@ -14,18 +14,18 @@ import '../sources/current_chart_week.dart';
 ///
 /// Which week (see docs/expression/design/HOMECOMING_WEEKLY_TOP10.md):
 ///
-/// 1. The week in progress, once at least [minimumCurrentWeekSongs] songs
-///    are ranked in it.
+/// 1. The week in progress, as soon as one song is ranked in it, with
+///    exactly the songs it has (one to ten; EXPR-1.5-ACCEPTANCE-CLOSURE
+///    item 7 removed the five-song minimum).
 /// 2. Otherwise the previous week's finalized chart, labelled "Last week".
-/// 3. Otherwise the week in progress with the songs it has (one to four).
-/// 4. Otherwise nothing (the empty state).
+/// 3. Otherwise nothing (the empty state).
 ///
 /// Without a [CurrentChartWeek] (no current-week source) the latest
 /// finalized week is shown with its own dates.
 abstract final class Hot100BulletinAdapter {
-  /// The week in progress takes over from last week's final chart once it
-  /// can fill the collapsed Top 5.
-  static const int minimumCurrentWeekSongs = Hot100Bulletin.collapsedLength;
+  /// The week in progress takes over from last week's final chart once a
+  /// single song is ranked in it (EXPR-1.5-ACCEPTANCE-CLOSURE item 7).
+  static const int minimumCurrentWeekSongs = 1;
 
   /// This Week's Top 10 from the finalized weekly Songs charts in
   /// [finalized] and the week in progress [current], or null when there is
@@ -134,9 +134,6 @@ abstract final class Hot100BulletinAdapter {
     }
     if (previous != null && previous.officialEntries.isNotEmpty) {
       return (previous, WeeklyTopTenBasis.lastWeek, true);
-    }
-    if (live != null && liveSongs > 0) {
-      return (live, WeeklyTopTenBasis.thisWeekSoFar, comparable);
     }
     return null;
   }

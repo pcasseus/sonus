@@ -47,17 +47,20 @@ Item 9 (Heavy Rotation) was approved as it is. It is untouched.
 
 ## 2. Which week is shown (the fallback rule)
 
-1. **The week in progress**, once at least 5 songs are ranked in it, so it
-   fills the collapsed Top 5. Its caption is "This week so far · November
+Owner decision, EXPR-1.5-ACCEPTANCE-CLOSURE item 7: there is no minimum
+number of songs. The earlier five-song rule is withdrawn.
+
+1. **The week in progress, as soon as one song is ranked in it**, with
+   exactly the songs it has: one song shows one row, two songs show two,
+   and so on up to the Top 10. Its caption is "This week so far · November
    29 – December 5, 2026". It changes as you listen, because Home reloads
    on `listeningRecorded`.
-2. **Otherwise last week's final chart.** This applies when the week ending
-   at this week's Sunday 00:00 is finalized. Its caption is "Last week ·
-   November 22–28, 2026 · Final" (or "· Reconstructed" for an unverified
-   week). This covers early Sunday and the start of a quiet week.
-3. **Otherwise the week in progress with the songs it has** (one to four),
-   labelled "This week so far".
-4. **Otherwise the empty state:** "Songs you stream this week appear here,
+2. **Otherwise (no song ranked this week yet) last week's final chart.**
+   This applies when the week ending at this week's Sunday 00:00 is
+   finalized. Its caption is "Last week · November 22–28, 2026 · Final" (or
+   "· Reconstructed" for an unverified week). Last week's ranking is never
+   shown under the "This week so far" label.
+3. **Otherwise the empty state:** "Songs you stream this week appear here,
    ranked by their streams."
 
 Only the week immediately before counts as "Last week". An older finalized

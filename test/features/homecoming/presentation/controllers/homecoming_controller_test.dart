@@ -370,8 +370,16 @@ void main() {
       expect(bulletin.rows.first.songId, 'song-41');
       expect(bulletin.rows, hasLength(9));
 
-      // A new week with too few songs yet: last week's final Top 10.
+      // Two songs ranked: exactly those two, this week (no five-song
+      // minimum, EXPR-1.5-ACCEPTANCE-CLOSURE item 7).
       current = week(2);
+      await controller.refresh();
+      bulletin = controller.bulletin.value!;
+      expect(bulletin.basis, WeeklyTopTenBasis.thisWeekSoFar);
+      expect(bulletin.rows, hasLength(2));
+
+      // A new week with no song ranked yet: last week's final Top 10.
+      current = week(0);
       await controller.refresh();
       bulletin = controller.bulletin.value!;
       expect(bulletin.basis, WeeklyTopTenBasis.lastWeek);
