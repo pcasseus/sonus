@@ -138,7 +138,9 @@ void main() {
 
     testWidgets('where the page scrolls, it scrolls first and pulls only '
         'from the top', (tester) async {
-      await openPlayer(tester, size: const Size(320, 480));
+      // V2's tighter layout fits 320x480 without scrolling; a shorter
+      // screen still scrolls.
+      await openPlayer(tester, size: const Size(320, 400));
       final scrollable = tester.state<ScrollableState>(
         find
             .descendant(

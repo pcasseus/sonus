@@ -414,6 +414,168 @@ void main() {
       );
       expect(title.left, greaterThan(art.right));
     });
+
+    // EXPR-1.5-ACCEPTANCE item 12 (Now Playing V2).
+    group('V2 artwork environment', () {
+      final environment = find.byKey(
+        const ValueKey<String>('sonus-now-playing-environment'),
+      );
+      final topScrim = find.byKey(
+        const ValueKey<String>('sonus-now-playing-top-scrim'),
+      );
+
+      testWidgets('extends behind the status bar, across the screen, and '
+          'fades into the details where the title begins', (tester) async {
+        const size = Size(384, 832);
+        await pump(tester, withInsets(view()), size: size);
+        await tester.pumpAndSettle();
+
+        expect(environment, findsOneWidget);
+        expect(topScrim, findsOneWidget);
+        final rect = tester.getRect(environment);
+        expect(rect.top, 0, reason: 'behind the status bar');
+        expect(rect.left, 0);
+        expect(rect.width, size.width);
+
+        final geometry = tester
+            .widget<NowPlayingEnvironment>(environment)
+            .geometry
+            .value!;
+        final title = tester.getRect(
+          find.byKey(const ValueKey<String>('sonus-now-playing-title')),
+        );
+        final artwork = tester.getRect(
+          find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
+        );
+        // The fade reaches its text-safe opacity exactly where the title
+        // starts, and the cover sits in the layer's slot.
+        expect(rect.top + geometry.contentStart, closeTo(title.top, 0.01));
+        expect(geometry.slot.shift(rect.topLeft).bottom, artwork.bottom);
+        expect(geometry.slot.shift(rect.topLeft).center.dx, artwork.center.dx);
+        // It runs on past the title, into the controls, rather than
+        // stopping in an edge above them.
+        expect(rect.bottom, greaterThan(title.bottom));
+      });
+
+      for (final (name, spec) in const [
+        ('High contrast', SonusAppearanceSpec(highContrast: true)),
+        ('Low effects', SonusAppearanceSpec(lowEffects: true)),
+        (
+          'Decoration Off',
+          SonusAppearanceSpec(decoration: SonusDecorationIntensity.off),
+        ),
+      ]) {
+        testWidgets('$name: no extension, no blur, no scrim', (tester) async {
+          await pump(tester, view(), spec: spec);
+          await tester.pumpAndSettle();
+
+          expect(environment, findsNothing);
+          expect(topScrim, findsNothing);
+          expect(find.byType(BackdropFilter), findsNothing);
+          expect(find.byType(ImageFiltered), findsNothing);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('no artwork, no extension', (tester) async {
+        await pump(
+          tester,
+          const SonusNowPlayingView(
+            title: 'Fixture',
+            artist: 'Fixture Artist',
+            position: Duration.zero,
+            duration: minute,
+            isPlaying: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(environment, findsNothing);
+      });
+
+      testWidgets('High contrast borders the cover and Queue and Lyrics', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          view(onQueue: () {}, onLyrics: () {}),
+          spec: const SonusAppearanceSpec(highContrast: true),
+        );
+        await tester.pumpAndSettle();
+
+        for (final name in ['queue', 'lyrics']) {
+          final button = tester.widget<TextButton>(
+            find.byKey(ValueKey<String>('sonus-now-playing-$name')),
+          );
+          final shape =
+              button.style!.shape!.resolve(<WidgetState>{})! as StadiumBorder;
+          expect(shape.side.style, BorderStyle.solid, reason: name);
+          expect(
+            button.style!.backgroundColor!.resolve(<WidgetState>{})!.a,
+            1,
+            reason: '$name is opaque',
+          );
+        }
+      });
+    });
+
+    testWidgets('Queue and Lyrics are compact: 48dp tall, quieter than the '
+        'transport', (tester) async {
+      await pump(tester, view(onQueue: () {}, onLyrics: () {}));
+      await tester.pumpAndSettle();
+
+      final play = tester.getSize(
+        find.byKey(const ValueKey<String>('sonus-play-pause-button')),
+      );
+      for (final name in ['queue', 'lyrics']) {
+        final size = tester.getSize(
+          find.byKey(ValueKey<String>('sonus-now-playing-$name')),
+        );
+        expect(size.height, 48, reason: name);
+        expect(size.height, lessThan(play.height), reason: name);
+        final button = tester.widget<TextButton>(
+          find.byKey(ValueKey<String>('sonus-now-playing-$name')),
+        );
+        // No filled capsule competing with the play button.
+        expect(
+          button.style!.backgroundColor?.resolve(<WidgetState>{}),
+          isNull,
+          reason: name,
+        );
+      }
+    });
+
+    testWidgets('without lyrics, Lyrics is gone and Queue keeps its place', (
+      tester,
+    ) async {
+      Widget withLyrics(bool show) => SonusNowPlayingView(
+        title: 'Fixture',
+        artist: 'Fixture Artist',
+        position: Duration.zero,
+        duration: minute,
+        isPlaying: false,
+        onOpenQueue: () {},
+        onOpenLyrics: () {},
+        showLyrics: show,
+      );
+      final queue = find.byKey(
+        const ValueKey<String>('sonus-now-playing-queue'),
+      );
+      final lyrics = find.byKey(
+        const ValueKey<String>('sonus-now-playing-lyrics'),
+      );
+
+      await pump(tester, withLyrics(true));
+      await tester.pumpAndSettle();
+      expect(lyrics, findsOneWidget);
+      final withRect = tester.getRect(queue);
+
+      await pump(tester, withLyrics(false));
+      await tester.pumpAndSettle();
+      expect(lyrics, findsNothing);
+      expect(find.text('Lyrics'), findsNothing);
+      expect(tester.getRect(queue), withRect);
+    });
   });
 
   group('SonusLyricsView', () {

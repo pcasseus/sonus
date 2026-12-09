@@ -13,6 +13,7 @@ import '../../application/controllers/playback_coordinator.dart';
 import '../../domain/models/playback_repeat_mode.dart';
 import '../../domain/models/playback_state.dart';
 import '../../domain/models/playback_track.dart';
+import '../controllers/lyrics_controller.dart';
 import '../controllers/playback_state_controller.dart';
 import 'lyrics_page.dart';
 import 'playback_queue_page.dart';
@@ -266,6 +267,11 @@ class _NowPlayingContent extends StatelessWidget {
     final knownDuration = state.duration > Duration.zero
         ? state.duration
         : null;
+    // Lyrics shows only for a song that has them (LyricsState.hasLyrics),
+    // or when reading them failed, so the Lyrics screen can offer a retry.
+    // Without a lyrics controller nothing is known, and Lyrics stays.
+    final lyrics = context.watch<LyricsController?>()?.state;
+    final showLyrics = lyrics == null || lyrics.hasLyrics || lyrics.hasError;
 
     return SonusNowPlayingView(
       keyPrefix: 'now-playing',
@@ -307,6 +313,7 @@ class _NowPlayingContent extends StatelessWidget {
           MaterialPageRoute<void>(builder: (_) => const PlaybackQueuePage()),
         );
       },
+      showLyrics: showLyrics,
       onOpenLyrics: () {
         Navigator.of(
           context,
