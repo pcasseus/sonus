@@ -323,7 +323,7 @@ Future<void> _pump(
   final library = BaselineLibrary(art);
   setDevice(tester, size: size);
   await tester.runAsync(() async {
-    for (final path in [...art.allPaths, ..._drawn.values]) {
+    for (final path in {...art.allPaths, ..._drawn.values, ?nowPlaying?.$2}) {
       await SonusArtworkPalette.shared.colorsFor(
         path,
         brightness: Brightness.dark,
@@ -503,6 +503,27 @@ const Map<String, List<(Color, double)>> _drawnCovers = {
   ],
   // A dark photo with a vivid pink title.
   'black_pink_title': [(Color(0xFF0A0A0A), 0.84), (Color(0xFFE91E63), 0.16)],
+  // Near-white paper with a thin warm-grey title band.
+  'near_white': [(Color(0xFFF6F3EC), 0.86), (Color(0xFFB9B2A6), 0.14)],
+  // Pure greyscale: no colour to take.
+  'greyscale': [
+    (Color(0xFF2B2B2B), 0.4),
+    (Color(0xFF8A8A8A), 0.35),
+    (Color(0xFFDADADA), 0.25),
+  ],
+};
+
+/// Optional folders of real cover images on this machine, comma
+/// separated (never committed). Each PNG/JPG is rendered as a now-playing
+/// cover in the mini-player scenes.
+const String _localCovers = String.fromEnvironment('SONUS_EVIDENCE_COVERS');
+
+Map<String, String> _localCoverFiles() => {
+  if (_localCovers.isNotEmpty)
+    for (final folder in _localCovers.split(','))
+      for (final file in Directory(folder).listSync().whereType<File>())
+        if (RegExp(r'\.(png|jpe?g)$', caseSensitive: false).hasMatch(file.path))
+          'local_${file.uri.pathSegments.last.split('.').first}': file.path,
 };
 
 Future<void> _drawCovers(Directory dir) async {
@@ -644,5 +665,53 @@ void main() {
       await _go(tester, AppDestination.library);
       await _shot(tester, '6_${name}_library');
     });
+  }
+
+  // The mini-player's per-song colour (EXPR-1.5-ACCEPTANCE-CLOSURE, owner
+  // decision): every cover over Home, Sonus 100 and the Library, then in
+  // High contrast and Low effects over Sonus 100.
+  final covers = <String>[
+    'cool',
+    'warm',
+    'housewife_like',
+    'black_pink_title',
+    'near_white',
+    'greyscale',
+    ..._localCoverFiles().keys,
+  ];
+  String coverPath(String name) {
+    final art = BaselineArtworkFiles.ensure();
+    return switch (name) {
+      'cool' => art.path(BaselineArtwork.coolCover),
+      'warm' => art.path(BaselineArtwork.warmCover),
+      _ when name.startsWith('local_') => _localCoverFiles()[name]!,
+      _ => _drawn[name]!,
+    };
+  }
+
+  for (final name in covers) {
+    testWidgets('mini-player per-song colour: $name', (tester) async {
+      await _pump(tester, nowPlaying: ('Now Playing Song', coverPath(name)));
+      await _shot(tester, '8_${name}__home');
+      await _go(tester, AppDestination.hot100);
+      await _shot(tester, '8_${name}__hot100');
+      await _go(tester, AppDestination.library);
+      await _shot(tester, '8_${name}__library');
+    });
+
+    for (final (label, spec) in const [
+      ('high_contrast', SonusAppearanceSpec(highContrast: true)),
+      ('low_effects', SonusAppearanceSpec(lowEffects: true)),
+    ]) {
+      testWidgets('mini-player per-song colour: $name, $label', (tester) async {
+        await _pump(
+          tester,
+          spec: spec,
+          nowPlaying: ('Now Playing Song', coverPath(name)),
+        );
+        await _go(tester, AppDestination.hot100);
+        await _shot(tester, '8_${name}__hot100_$label');
+      });
+    }
   }
 }
