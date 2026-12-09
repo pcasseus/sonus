@@ -1,12 +1,15 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/events/library_change_signal.dart';
 import '../../application/models/chart_moment_feed_item.dart';
 import '../../domain/moments/chart_moment_scope.dart';
 import '../../application/services/moment_chart_journey_service.dart';
+import '../../data/services/chart_journey_jump_threshold.dart';
 import '../../domain/models/chart_type.dart';
 import '../../domain/services/all_time_history_replay.dart';
 import '../editorial/moment_editorial_desk.dart';
@@ -236,6 +239,7 @@ class _MomentStoryPageState extends State<MomentStoryPage> {
                   journey: journey,
                   loading: loading,
                   palette: palette,
+                  now: widget.now,
                   unavailableReason: _unavailableReason,
                 ),
                 if (journey != null) ...[
@@ -647,6 +651,7 @@ class _JourneyCard extends StatelessWidget {
     required this.journey,
     required this.loading,
     required this.palette,
+    required this.now,
     this.unavailableReason,
   });
 
@@ -654,6 +659,7 @@ class _JourneyCard extends StatelessWidget {
   final MomentChartJourney? journey;
   final bool loading;
   final MomentEditorialPalette palette;
+  final DateTime now;
 
   /// Set when no journey on this story's own chart can be reconstructed.
   final String? unavailableReason;
@@ -671,6 +677,7 @@ class _JourneyCard extends StatelessWidget {
     );
 
     Widget content;
+    var ready = false;
     final reason = unavailableReason;
     if (reason != null) {
       content = Padding(
@@ -705,26 +712,14 @@ class _JourneyCard extends StatelessWidget {
         ),
       );
     } else {
-      final live = journey.currentRank;
-      content = Semantics(
-        label: [
-          for (final day in days)
-            '${_date(day.dayStartLocal)}: '
-                '${day.rank == null ? 'off the chart' : '#${day.rank}'}',
-          live == null
-              ? 'Live now: not on the chart'
-              : 'Live now, provisional: #$live',
-        ].join(', '),
-        excludeSemantics: true,
-        child: _JourneyChart(
-          key: ValueKey<String>('moment-story-journey-${story.id}'),
-          days: days,
-          liveRank: live,
-          palette: palette,
-          textColor: colors.textPrimary,
-          labelColor: colors.textSecondary,
-          gridColor: colors.divider,
-        ),
+      ready = true;
+      content = _JourneyViews(
+        story: story,
+        journey: journey,
+        days: days,
+        chartName: chartName,
+        palette: palette,
+        now: now,
       );
     }
 
@@ -744,21 +739,338 @@ class _JourneyCard extends StatelessWidget {
               ),
             ),
           ),
-          if (reason == null) ...[
+          if (reason == null && !ready) ...[
             const SizedBox(height: 4),
             Text(
-              'Rank at the close of each completed day on the $chartName. '
-              "LIVE is today's position so far: provisional, and never "
-              'added to the finalized history.',
+              _dailyExplanation(chartName),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.textSecondary,
               ),
             ),
           ],
-          const SizedBox(height: 10),
+          SizedBox(height: ready ? 4 : 10),
           content,
         ],
       ),
+    );
+  }
+}
+
+String _dailyExplanation(String chartName) =>
+    'Rank at the close of each completed day on the $chartName. '
+    "LIVE is today's position so far: provisional, and never added to the "
+    'finalized history.';
+
+enum _JourneyView { daily, intraday }
+
+/// Daily History and Intraday Movement (EXPR-1.5-ACCEPTANCE items 24-26),
+/// with gold rings on notable climbs. Pink is finalized history, cyan is
+/// live and provisional, gold marks a climb of at least the chosen number
+/// of positions (5, 10 or 15). Every point is a real close or a position
+/// observed on one of its own plays; an empty view says so.
+class _JourneyViews extends StatefulWidget {
+  const _JourneyViews({
+    required this.story,
+    required this.journey,
+    required this.days,
+    required this.chartName,
+    required this.palette,
+    required this.now,
+  });
+
+  final MomentStory story;
+  final MomentChartJourney journey;
+  final List<ChartDayStanding> days;
+  final String chartName;
+  final MomentEditorialPalette palette;
+  final DateTime now;
+
+  /// The most intraday moves drawn; earlier ones are counted, not drawn.
+  static const int intradayShown = 7;
+
+  @override
+  State<_JourneyViews> createState() => _JourneyViewsState();
+}
+
+class _JourneyViewsState extends State<_JourneyViews> {
+  _JourneyView _view = _JourneyView.daily;
+
+  /// Used when no shared threshold is provided (tests, previews).
+  int _localThreshold = ChartJourneyJumpThreshold.defaultValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final colors = tokens.colors;
+    final theme = Theme.of(context);
+    final shared = context.watch<ChartJourneyJumpThreshold?>();
+    final threshold = shared?.value ?? _localThreshold;
+    final journey = widget.journey;
+    final days = widget.days;
+    final palette = widget.palette;
+    final id = widget.story.id;
+    final gold = palette.highContrast ? colors.textPrimary : palette.gold;
+
+    final Widget body;
+    final String explanation;
+    switch (_view) {
+      case _JourneyView.daily:
+        explanation = _dailyExplanation(widget.chartName);
+        final live = journey.currentRank;
+        final ranks = [for (final day in days) day.rank];
+        final climbs = <int, int>{};
+        for (var i = 1; i < ranks.length; i++) {
+          final a = ranks[i - 1];
+          final b = ranks[i];
+          if (a != null && b != null && a - b >= threshold) climbs[i] = a - b;
+        }
+        final last = ranks.isEmpty ? null : ranks.last;
+        if (live != null && last != null && last - live >= threshold) {
+          climbs[ranks.length] = last - live;
+        }
+        body = Semantics(
+          label: [
+            for (final (i, day) in days.indexed)
+              '${_date(day.dayStartLocal)}: '
+                  '${day.rank == null ? 'off the chart' : '#${day.rank}'}'
+                  '${_climbWords(climbs[i])}',
+            live == null
+                ? 'Live now: not on the chart'
+                : 'Live now, provisional: #$live'
+                      '${_climbWords(climbs[ranks.length])}',
+          ].join(', '),
+          excludeSemantics: true,
+          child: _JourneyChart(
+            key: ValueKey<String>('moment-story-journey-$id'),
+            days: days,
+            liveRank: live,
+            palette: palette,
+            textColor: colors.textPrimary,
+            labelColor: colors.textSecondary,
+            gridColor: colors.divider,
+            climbs: climbs.keys.toSet(),
+            gold: gold,
+          ),
+        );
+      case _JourneyView.intraday:
+        explanation =
+            'Each position it took today on the ${widget.chartName}, '
+            'observed when it was played: live and provisional until the '
+            'day closes. A fall, when others pass it, is not an observation.';
+        final today = journey.intraday(widget.now);
+        if (today.isEmpty) {
+          body = Padding(
+            key: ValueKey<String>('moment-journey-intraday-empty-$id'),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'No position changes observed today. A move appears here the '
+              'moment one of its plays changes its position.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+          );
+        } else {
+          final shown = today.length <= _JourneyViews.intradayShown
+              ? today
+              : today.sublist(today.length - _JourneyViews.intradayShown);
+          final climbs = {
+            for (final (i, o) in shown.indexed)
+              if ((o.gain ?? 0) >= threshold) i,
+          };
+          final localizations = MaterialLocalizations.of(context);
+          String time(DateTime at) => localizations.formatTimeOfDay(
+            TimeOfDay.fromDateTime(at.toLocal()),
+          );
+          body = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                label: [
+                  for (final o in shown)
+                    '${time(o.at)}: #${o.rank}'
+                        '${o.previousRank == null ? ', entered the chart' : ''}'
+                        '${_climbWords((o.gain ?? 0) >= threshold ? o.gain : null)}',
+                ].join(', '),
+                excludeSemantics: true,
+                child: _IntradayChart(
+                  key: ValueKey<String>('moment-journey-intraday-$id'),
+                  observations: shown,
+                  climbs: climbs,
+                  palette: palette,
+                  gold: gold,
+                  textColor: colors.textPrimary,
+                  labelColor: colors.textSecondary,
+                  gridColor: colors.divider,
+                  time: time,
+                ),
+              ),
+              if (today.length > shown.length) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'The last ${shown.length} of ${today.length} moves today.',
+                  key: ValueKey<String>('moment-journey-intraday-count-$id'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ],
+          );
+        }
+    }
+
+    final chipStyle = theme.textTheme.labelMedium;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          explanation,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        SegmentedButton<_JourneyView>(
+          key: ValueKey<String>('moment-journey-views-$id'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: _JourneyView.daily, label: Text('Daily')),
+            ButtonSegment(
+              value: _JourneyView.intraday,
+              label: Text('Intraday'),
+            ),
+          ],
+          selected: {_view},
+          onSelectionChanged: (selection) =>
+              setState(() => _view = selection.first),
+        ),
+        const SizedBox(height: 12),
+        body,
+        const SizedBox(height: 12),
+        Wrap(
+          key: ValueKey<String>('moment-journey-threshold-$id'),
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: gold, width: 2),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Mark climbs of',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+            for (final choice in ChartJourneyJumpThreshold.choices)
+              ChoiceChip(
+                key: ValueKey<String>('moment-journey-threshold-$choice'),
+                label: Text('$choice+', style: chipStyle),
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Mark climbs of $choice or more positions',
+                selected: threshold == choice,
+                onSelected: (_) {
+                  if (shared != null) {
+                    shared.choose(choice);
+                  } else {
+                    setState(() => _localThreshold = choice);
+                  }
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+String _climbWords(int? gain) => gain == null
+    ? ''
+    : ', climbed $gain ${gain == 1 ? 'position' : 'positions'}';
+
+/// Today's observed positions, oldest first, in cyan (live and
+/// provisional), with gold rings on notable climbs.
+class _IntradayChart extends StatelessWidget {
+  const _IntradayChart({
+    super.key,
+    required this.observations,
+    required this.climbs,
+    required this.palette,
+    required this.gold,
+    required this.textColor,
+    required this.labelColor,
+    required this.gridColor,
+    required this.time,
+  });
+
+  final List<ChartRankObservation> observations;
+  final Set<int> climbs;
+  final MomentEditorialPalette palette;
+  final Color gold;
+  final Color textColor;
+  final Color labelColor;
+  final Color gridColor;
+  final String Function(DateTime) time;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final liveColor = palette.highContrast ? textColor : palette.live;
+    final liveText = palette.highContrast ? textColor : palette.liveText;
+    final rankStyle = theme.textTheme.labelLarge?.copyWith(
+      color: liveText,
+      fontWeight: FontWeight.w800,
+    );
+    final timeStyle = theme.textTheme.labelSmall?.copyWith(color: labelColor);
+    return Column(
+      children: [
+        SizedBox(
+          height: 96,
+          child: CustomPaint(
+            key: const ValueKey<String>('moment-journey-intraday-paint'),
+            size: Size.infinite,
+            painter: _JourneyPainter(
+              ranks: [for (final o in observations) o.rank],
+              liveRank: null,
+              liveColumn: false,
+              line: liveColor,
+              point: liveColor,
+              live: liveColor,
+              grid: gridColor,
+              glow: palette.glow,
+              pulse: 0,
+              climbs: climbs,
+              gold: gold,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            for (final o in observations)
+              Expanded(
+                child: Column(
+                  children: [
+                    FittedBox(child: Text('#${o.rank}', style: rankStyle)),
+                    FittedBox(child: Text(time(o.at), style: timeStyle)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -775,9 +1087,16 @@ class _JourneyChart extends StatefulWidget {
     required this.textColor,
     required this.labelColor,
     required this.gridColor,
+    this.climbs = const {},
+    this.gold,
   });
 
   final List<ChartDayStanding> days;
+
+  /// Columns (days, then the live column) that climbed at least the
+  /// chosen threshold: ringed in gold.
+  final Set<int> climbs;
+  final Color? gold;
 
   /// The rank now; null when it is not on the chart now.
   final int? liveRank;
@@ -880,6 +1199,8 @@ class _JourneyChartState extends State<_JourneyChart>
                 grid: widget.gridColor,
                 glow: palette.glow,
                 pulse: _pulse.value,
+                climbs: widget.climbs,
+                gold: widget.gold ?? palette.gold,
               ),
             ),
           ),
@@ -954,7 +1275,18 @@ class _JourneyPainter extends CustomPainter {
     required this.grid,
     required this.glow,
     required this.pulse,
+    this.liveColumn = true,
+    this.climbs = const {},
+    this.gold = const Color(0xFFFFC94D),
   });
+
+  /// Whether the last column is kept for the live position (the daily
+  /// view); the intraday view draws its observations only.
+  final bool liveColumn;
+
+  /// Columns ringed in gold: notable climbs (EXPR-1.5-ACCEPTANCE item 24).
+  final Set<int> climbs;
+  final Color gold;
 
   /// The completed days' ranks; null is a day off the chart.
   final List<int?> ranks;
@@ -973,8 +1305,12 @@ class _JourneyPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final known = [...ranks.whereType<int>(), ?liveRank];
-    final columns = ranks.length + 1;
-    final step = size.width / columns;
+    final columns = ranks.length + (liveColumn ? 1 : 0);
+    final step = size.width / math.max(columns, 1);
+    final ring = Paint()
+      ..color = gold
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5;
 
     final gridPaint = Paint()
       ..color = grid
@@ -1013,6 +1349,7 @@ class _JourneyPainter extends CustomPainter {
       if (rank == null) continue;
       if (glow) canvas.drawCircle(at(i, rank), 9, halo);
       canvas.drawCircle(at(i, rank), 5, dot);
+      if (climbs.contains(i)) canvas.drawCircle(at(i, rank), 10, ring);
     }
 
     final now = liveRank;
@@ -1048,6 +1385,7 @@ class _JourneyPainter extends CustomPainter {
       );
     }
     canvas.drawCircle(liveAt, 6, Paint()..color = live);
+    if (climbs.contains(ranks.length)) canvas.drawCircle(liveAt, 11, ring);
   }
 
   static void _dashed(Canvas canvas, Offset from, Offset to, Paint paint) {
@@ -1071,7 +1409,10 @@ class _JourneyPainter extends CustomPainter {
       old.live != live ||
       old.grid != grid ||
       old.glow != glow ||
-      old.pulse != pulse;
+      old.pulse != pulse ||
+      old.liveColumn != liveColumn ||
+      old.gold != gold ||
+      !setEquals(old.climbs, climbs);
 
   static bool _sameRanks(List<int?> a, List<int?> b) {
     if (a.length != b.length) return false;

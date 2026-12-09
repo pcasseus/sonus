@@ -23,10 +23,16 @@ class AllTimeChartRankingEngine {
   /// [comparisonStartUtc] is when movement is measured from: the standings
   /// just before it are each entity's previous rank. [eligibleEntityIds]
   /// limits who is ranked now, not the history peaks are replayed from.
+  /// [onObserved] hears every Top 200 position change observed on an
+  /// entity's own play, oldest first (EXPR-1.5-ACCEPTANCE, the intraday
+  /// journey): its rank, when, and the position observed before (null for
+  /// its first). Falls caused by others are never observed.
   List<AllTimeRankedEntity> rank({
     required Iterable<ChartRankingEvent> events,
     required DateTime comparisonStartUtc,
     Set<String>? eligibleEntityIds,
+    void Function(String entityId, int rank, DateTime at, int? previousRank)?
+    onObserved,
   }) {
     final ordered = events.toList(growable: false)..sort(_compareEvents);
 
@@ -87,6 +93,7 @@ class AllTimeChartRankingEngine {
           state.firstHot100EverAt ??= at;
         }
         if (state.observedRank != rankNow) {
+          onObserved?.call(state.entityId, rankNow, at, state.observedRank);
           state
             ..priorObservedRank = state.observedRank
             ..priorObservedAt = state.observedAt

@@ -31,6 +31,7 @@ class MomentChartJourney {
     this.peakRank,
     this.firstChartedAt,
     this.currentRank,
+    this.observations = const [],
   });
 
   final ChartType chartType;
@@ -50,12 +51,45 @@ class MomentChartJourney {
   /// Provisional and never stored.
   final int? currentRank;
 
+  /// Every Top 200 position observed on its own plays, oldest first
+  /// (EXPR-1.5-ACCEPTANCE item 25): replayed from the stored qualified
+  /// plays, exactly as the chart ranks them. A fall caused by others is
+  /// never an observation, so none is drawn.
+  final List<ChartRankObservation> observations;
+
+  /// The observations since local midnight of [nowLocal], oldest first.
+  List<ChartRankObservation> intraday(DateTime nowLocal) {
+    final local = nowLocal.toLocal();
+    final start = DateTime(local.year, local.month, local.day);
+    return [
+      for (final observation in observations)
+        if (!observation.at.toLocal().isBefore(start)) observation,
+    ];
+  }
+
   /// The last [count] completed days.
   List<ChartDayStanding> recent(int count) =>
       days.length <= count ? days : days.sublist(days.length - count);
 
   /// Whether there is anything to draw: two completed days with a rank.
   bool get hasJourney => days.where((day) => day.rank != null).length >= 2;
+}
+
+/// One observed position: [rank] at [at], after [previousRank] (null: its
+/// first appearance in the Top 200).
+class ChartRankObservation {
+  const ChartRankObservation({
+    required this.rank,
+    required this.at,
+    this.previousRank,
+  });
+
+  final int rank;
+  final DateTime at;
+  final int? previousRank;
+
+  /// Positions gained (positive) since the previous observation.
+  int? get gain => previousRank == null ? null : previousRank! - rank;
 }
 
 /// Loads [MomentChartJourney]s. Read-only: nothing is written.
@@ -106,6 +140,17 @@ class MomentChartJourneyService {
       collectDayStandings: {entityId},
     );
     if (!result.trackedRanks.containsKey(entityId)) return null;
+    final observations = <ChartRankObservation>[];
+    _rankingEngine.rank(
+      events: events,
+      comparisonStartUtc: now.toUtc(),
+      onObserved: (id, rank, at, previous) {
+        if (id != entityId) return;
+        observations.add(
+          ChartRankObservation(rank: rank, at: at, previousRank: previous),
+        );
+      },
+    );
     return MomentChartJourney(
       chartType: chartType,
       entityId: entityId,
@@ -113,6 +158,7 @@ class MomentChartJourneyService {
       totals: result.daysOf(entityId),
       peakRank: result.trackedPeaks[entityId],
       firstChartedAt: result.trackedFirstCharted[entityId],
+      observations: List.unmodifiable(observations),
       currentRank: await _rankNow(
         chartType: chartType,
         entityId: entityId,

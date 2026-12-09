@@ -412,6 +412,125 @@ void main() {
       semantics.dispose();
     });
 
+    group('Daily History and Intraday (EXPR-1.5-ACCEPTANCE items 24-26)', () {
+      MomentChartJourney withMoves(List<ChartRankObservation> moves) =>
+          MomentChartJourney(
+            chartType: ChartType.songs,
+            entityId: 'song-angel',
+            days: [
+              ChartDayStanding(dayStartLocal: DateTime(2026, 11, 4), rank: 20),
+              ChartDayStanding(dayStartLocal: DateTime(2026, 11, 5), rank: 8),
+            ],
+            totals: const ChartDayTotals(chartDays: 2, hot100Days: 2),
+            peakRank: 3,
+            currentRank: 3,
+            observations: moves,
+          );
+      final today = DateTime(_at.year, _at.month, _at.day);
+
+      testWidgets('the daily view rings a notable climb in gold, at the '
+          'chosen threshold', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await open(tester, allTime, (_, _) async => withMoves(const []));
+        expect(find.text('Daily'), findsOneWidget);
+        // 20 -> 8 is a climb of 12: marked at 10+, the default.
+        expect(
+          find.bySemanticsLabel(RegExp(r'#8, climbed 12 positions')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('moment-journey-threshold-15')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(RegExp('climbed 12')), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('moment-journey-threshold-5')),
+        );
+        await tester.pumpAndSettle();
+        // 8 -> LIVE 3 is a climb of 5.
+        expect(
+          find.bySemanticsLabel(RegExp(r'provisional: #3, climbed 5')),
+          findsOneWidget,
+        );
+        semantics.dispose();
+      });
+
+      testWidgets("intraday: today's observed positions, with times and gold "
+          "on a big climb", (tester) async {
+        final semantics = tester.ensureSemantics();
+        await open(
+          tester,
+          allTime,
+          (_, _) async => withMoves([
+            ChartRankObservation(
+              rank: 8,
+              at: today.subtract(const Duration(hours: 3)).toUtc(),
+              previousRank: 20,
+            ),
+            ChartRankObservation(
+              rank: 16,
+              at: today.add(const Duration(minutes: 30)).toUtc(),
+              previousRank: 20,
+            ),
+            ChartRankObservation(
+              rank: 3,
+              at: today.add(const Duration(hours: 1)).toUtc(),
+              previousRank: 16,
+            ),
+          ]),
+        );
+        await tester.tap(find.text('Intraday'));
+        await tester.pumpAndSettle();
+        final chart = find.byKey(
+          ValueKey<String>('moment-journey-intraday-${allTime.id}'),
+        );
+        expect(chart, findsOneWidget);
+        // Yesterday's move is not today's.
+        expect(
+          find.descendant(of: chart, matching: find.text('#8')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: chart, matching: find.text('#16')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: chart, matching: find.text('#3')),
+          findsOneWidget,
+        );
+        // 16 -> 3 is gold at 10+; 20 -> 16 is not.
+        expect(
+          find.bySemanticsLabel(RegExp(r'#3, climbed 13 positions')),
+          findsOneWidget,
+        );
+        expect(find.bySemanticsLabel(RegExp('climbed 4')), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('moment-journey-threshold-15')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(RegExp('climbed')), findsNothing);
+        semantics.dispose();
+      });
+
+      testWidgets('intraday with nothing observed today says so', (
+        tester,
+      ) async {
+        await open(tester, allTime, (_, _) async => withMoves(const []));
+        await tester.tap(find.text('Intraday'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            ValueKey<String>('moment-journey-intraday-empty-${allTime.id}'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('No position changes observed today'),
+          findsOneWidget,
+        );
+      });
+    });
+
     testWidgets('not charting now: an explicit unranked live state', (
       tester,
     ) async {
