@@ -7,6 +7,7 @@ import '../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_segmented_selector.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
+import '../../../../core/design/widgets/sonus_word_fit_text.dart';
 import '../../../../core/design/widgets/sonus_display_text.dart';
 import '../../../library/presentation/pages/album_profile_page.dart';
 import '../../../library/presentation/pages/artist_profile_page.dart';
@@ -528,9 +529,9 @@ class _Header extends StatelessWidget {
                   header: true,
                   child: Column(
                     children: [
-                      Text(
+                      SonusWordFitText(
                         PulseFormat.periodTitle(period),
-                        key: const ValueKey('pulse-period-title'),
+                        textKey: const ValueKey('pulse-period-title'),
                         textAlign: TextAlign.center,
                         style: theme.text.sectionHeading,
                       ),

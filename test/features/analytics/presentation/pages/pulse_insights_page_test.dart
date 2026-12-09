@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -14,6 +15,9 @@ import 'package:sonus_next/features/analytics/application/services/pulse/pulse_i
 import 'package:sonus_next/features/analytics/presentation/controllers/pulse_insights_controller.dart';
 import 'package:sonus_next/features/analytics/presentation/pages/pulse_insights_page.dart';
 import 'package:sonus_next/features/library/presentation/pages/artist_profile_page.dart';
+import '../../../../support/bundled_fonts.dart';
+import '../../../../support/device_faithful_theme.dart';
+import '../../../../support/device_layout.dart';
 
 final now = DateTime(2026, 10, 31, 15);
 
@@ -192,6 +196,7 @@ Future<PulseInsightsController> pumpPage(
   Size size = const Size(400, 900),
   double textScale = 1,
   bool provide = true,
+  ThemeData? theme,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -210,7 +215,7 @@ Future<PulseInsightsController> pumpPage(
         disableAnimations: spec.reduceMotion,
       ),
       child: MaterialApp(
-        theme: SonusThemeFactory.build(spec),
+        theme: theme ?? SonusThemeFactory.build(spec),
         home: Scaffold(
           body: provide
               ? ChangeNotifierProvider<PulseInsightsController?>.value(
@@ -422,6 +427,56 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(ArtistProfilePage), findsOneWidget);
+  });
+
+  // EXPR-1.5-REFINEMENT: at 2x text the month title wrapped inside
+  // "November" ("Novembe / r 2026"). It now wraps only between words and
+  // shrinks just enough for its longest word to fit.
+  group('period title in real faces', () {
+    setUpAll(() async {
+      await loadRealRoboto();
+      await loadBundledSonusFonts();
+    });
+    for (final id in SonusThemeId.values) {
+      testWidgets('${id.label}: the period title never breaks inside a word', (
+        tester,
+      ) async {
+        for (final (size, scale) in [
+          (const Size(320, 900), 2.0),
+          (const Size(384, 900), 2.0),
+          (const Size(320, 900), 1.3),
+        ]) {
+          final spec = SonusAppearanceSpec(themeId: id);
+          await pumpPage(
+            tester,
+            spec: spec,
+            theme: deviceFaithfulTheme(spec),
+            size: size,
+            textScale: scale,
+          );
+          final title = find.byKey(const ValueKey('pulse-period-title'));
+          final paragraph = tester.renderObject<RenderParagraph>(title);
+          final text = paragraph.text.toPlainText();
+          var start = 0;
+          for (final word in text.split(' ')) {
+            final boxes = paragraph.getBoxesForSelection(
+              TextSelection(
+                baseOffset: start,
+                extentOffset: start + word.length,
+              ),
+            );
+            final tops = boxes.map((b) => b.top.round()).toSet();
+            expect(
+              tops,
+              hasLength(1),
+              reason: '"$word" split across lines at $size, text $scale',
+            );
+            start += word.length + 1;
+          }
+          expect(tester.takeException(), isNull);
+        }
+      });
+    }
   });
 
   for (final id in SonusThemeId.values) {
