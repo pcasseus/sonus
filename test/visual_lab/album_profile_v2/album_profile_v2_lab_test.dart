@@ -37,6 +37,7 @@ import '../../visual_baselines/support/generated_artwork.dart';
 import '../support/lab_board.dart';
 import '../support/lab_harness.dart';
 import '../support/lab_shaped_artwork.dart';
+import 'photo_covers.dart';
 
 const String _out = String.fromEnvironment('SONUS_EVIDENCE_OUT');
 const String _before = String.fromEnvironment('SONUS_EVIDENCE_BEFORE');
@@ -156,6 +157,10 @@ class _Art {
       if (d < 0.22) return (0.96, 0.52, 0.18);
       return (0.30 + 0.1 * x, 0.16, 0.46 + 0.1 * y);
     });
+    // Closure (EXPR-1.5-ACCEPTANCE-CLOSURE): photo-like covers.
+    write('photo_bright', 600, 600, photoBright);
+    write('photo_bright_tall', 400, 600, photoBright);
+    write('photo_dark', 600, 600, photoDark);
     return _instance = _Art._(paths);
   }
 }
@@ -554,6 +559,132 @@ void main() {
       '22_wide_landscape_phone',
       'Locket, 800x400 (wide layout)',
       album(_Release.locket, device: wideDevice),
+    ),
+  ]);
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: the refinement toward the owner's two
+  // references, on a 412x915 phone with a 40 dp status bar. Run with
+  // `--name closure_` to render only these.
+  const phone = LabDevice.large;
+  cases.addAll([
+    (
+      'closure_01_standard',
+      'Locket, Standard',
+      album(_Release.locket, device: phone),
+    ),
+    (
+      'closure_02_deluxe',
+      'Locket, Deluxe selected',
+      album(_Release.locket, deluxe: true, device: phone),
+    ),
+    (
+      'closure_03_bright_photo',
+      'Bright photographic cover',
+      album(_Release.cover, cover: art['photo_bright'], device: phone),
+    ),
+    (
+      'closure_04_dark_photo',
+      'Dark photographic cover',
+      album(_Release.cover, cover: art['photo_dark'], device: phone),
+    ),
+    (
+      'closure_05_bright_photo_scrolled',
+      'Bright photographic cover, scrolled (toolbar)',
+      album(
+        _Release.cover,
+        cover: art['photo_bright'],
+        device: phone,
+        scroll: 520,
+      ),
+    ),
+    (
+      'closure_06_standard_scrolled',
+      'Locket, scrolled (toolbar)',
+      album(_Release.locket, device: phone, scroll: 760),
+    ),
+    (
+      'closure_07_scrolled_mid',
+      'Dark photographic cover, scrolled 300',
+      album(
+        _Release.cover,
+        cover: art['photo_dark'],
+        device: phone,
+        scroll: 300,
+      ),
+    ),
+    (
+      'closure_08_portrait',
+      'Portrait (2:3)',
+      album(_Release.cover, cover: art['portrait'], device: phone),
+    ),
+    (
+      'closure_09_bright_portrait',
+      'Bright photographic portrait (2:3)',
+      album(_Release.cover, cover: art['photo_bright_tall'], device: phone),
+    ),
+    (
+      'closure_10_landscape',
+      'Landscape (16:9)',
+      album(_Release.cover, cover: art['landscape'], device: phone),
+    ),
+    (
+      'closure_11_multidisc',
+      'Three discs, 30 tracks',
+      album(_Release.anthology, device: phone),
+    ),
+    (
+      'closure_12_multidisc_scrolled',
+      'Three discs, scrolled to disc 2',
+      album(_Release.anthology, device: phone, scroll: 1100),
+    ),
+    (
+      'closure_13_single',
+      'Single-track release',
+      album(_Release.single, device: phone),
+    ),
+    (
+      'closure_14_text2x',
+      'Locket, 2x text',
+      album(_Release.locket, device: phone.withText(2.0)),
+    ),
+    (
+      'closure_15_text2x_scrolled',
+      'Locket, 2x text, scrolled',
+      album(_Release.locket, device: phone.withText(2.0), scroll: 900),
+    ),
+    (
+      'closure_16_dark_photo_text2x',
+      'Dark photographic cover, 2x text',
+      album(
+        _Release.cover,
+        cover: art['photo_dark'],
+        device: phone.withText(2.0),
+      ),
+    ),
+    (
+      'closure_17_high_contrast',
+      'Locket, High contrast',
+      album(_Release.locket, spec: contrast, device: phone),
+    ),
+    (
+      'closure_18_low_effects',
+      'Locket, Low effects',
+      album(_Release.locket, spec: lowEffects, device: phone),
+    ),
+    (
+      'closure_19_daylight_bright',
+      'Bright photographic cover, Daylight',
+      album(
+        _Release.cover,
+        cover: art['photo_bright'],
+        spec: daylight,
+        device: phone,
+      ),
+    ),
+    (
+      'closure_20_near_white',
+      'Near-white cover',
+      album(_Release.cover, cover: art['bright'], device: phone),
     ),
   ]);
 
