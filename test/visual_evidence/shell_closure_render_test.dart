@@ -1,0 +1,610 @@
+// Render evidence for the shell change (navigation option "C+B",
+// EXPR-1.5-ACCEPTANCE-CLOSURE): the real AppShellPage, PlaybackHost, dock
+// and mini-player around the REAL destination pages, each fed by existing
+// test fixtures: Homecoming (HomePageSources with the generated baseline
+// covers), Sonus 100 (ChartsPage over a fixture lifetime chart), the Library
+// roster (the protected baselines' fixture library) and Insights
+// (PulseInsightsPage over the Insights rails fixture month).
+//
+// The same file renders the code before the change (a63a37d) and after it,
+// so it uses only API both have: where the after-only Home full-bleed flag
+// or the expanded dock's `dock-tray-<name>` keys are missing it falls back
+// to what the earlier shell offers.
+//
+// Writes PNGs only with --dart-define=SONUS_EVIDENCE_OUT=<folder>; never a
+// golden, and it asserts only that nothing throws or overflows.
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
+import 'package:sonus_next/core/design/sonus_theme_factory.dart';
+import 'package:sonus_next/features/analytics/presentation/controllers/pulse_insights_controller.dart';
+import 'package:sonus_next/features/analytics/presentation/pages/pulse_insights_page.dart';
+import 'package:sonus_next/features/charts/application/services/sonus100_history_service.dart';
+import 'package:sonus_next/features/charts/domain/entities/chart_entry.dart';
+import 'package:sonus_next/features/charts/domain/entities/chart_snapshot.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_entity_snapshot.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_movement.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
+import 'package:sonus_next/features/charts/domain/models/sonus100_week.dart';
+import 'package:sonus_next/features/charts/domain/moments/chart_moment_rules.dart';
+import 'package:sonus_next/features/charts/presentation/controllers/charts_controller.dart';
+import 'package:sonus_next/features/charts/presentation/pages/charts_page.dart';
+import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
+import 'package:sonus_next/features/homecoming/presentation/pages/homecoming_page.dart';
+import 'package:sonus_next/features/library/application/models/library_track.dart';
+import 'package:sonus_next/features/library/application/repositories/library_query_repository.dart';
+import 'package:sonus_next/features/library/domain/entities/album_edition.dart';
+import 'package:sonus_next/features/library/presentation/models/artist_library_statistics.dart';
+import 'package:sonus_next/features/library/presentation/pages/library_page.dart';
+import 'package:sonus_next/features/library/presentation/services/artist_library_statistics_service.dart';
+import 'package:sonus_next/features/player/application/controllers/playback_coordinator.dart';
+import 'package:sonus_next/features/player/domain/models/playback_track.dart';
+import 'package:sonus_next/features/player/presentation/controllers/lyrics_controller.dart';
+import 'package:sonus_next/features/player/presentation/controllers/playback_state_controller.dart';
+import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
+import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
+import 'package:sonus_next/features/song_stats/application/song_stats_service.dart';
+
+import '../features/analytics/presentation/support/pulse_rails_fixtures.dart';
+import '../features/charts/presentation/pages/charts_page_test.dart' as charts;
+import '../features/homecoming/support/homecoming_cover_fixtures.dart';
+import '../features/homecoming/support/homecoming_page_fixtures.dart';
+import '../features/library/presentation/pages/library_page_test.dart'
+    as library_fixtures;
+import '../support/device_layout.dart';
+import '../visual_baselines/support/baseline_app.dart';
+import '../visual_baselines/support/generated_artwork.dart';
+
+const String _out = String.fromEnvironment('SONUS_EVIDENCE_OUT');
+
+class _Statistics implements ArtistLibraryStatisticsService {
+  _Statistics(this.snapshot);
+
+  final ArtistLibraryStatisticsSnapshot snapshot;
+
+  @override
+  Future<ArtistLibraryStatisticsSnapshot> load() async => snapshot;
+}
+
+// ---------------------------------------------------------------------------
+// Sonus 100: a fixture lifetime chart of 30 songs (fictional titles, the
+// baseline library's artists and generated covers).
+
+const List<String> _chartTitles = [
+  'Glass Horizon',
+  'Afterglow',
+  'Slow Motion',
+  'City Rain',
+  'Gold Line',
+  'Outrun',
+  'Satellite',
+  'Midnight Drive',
+  'Paper Suns',
+  'Low Tide',
+  'Static Bloom',
+  'Velvet Hours',
+  'Ember Season',
+  'Quiet Machines',
+  'Northern Lights',
+  'Harbour Lights',
+  'Copper Moon',
+  'Signal Fire',
+  'Small Hours',
+  'Overpass',
+  'Night Bus',
+  'Silver Lining',
+  'Long Way Home',
+  'Neon Garden',
+  'Polaroid',
+  'Undertow',
+  'Daybreak',
+  'Wildfire',
+  'Blue Hour',
+  'Echo Chamber',
+];
+
+final DateTime _chartNow = DateTime(2026, 11, 16, 12);
+final DateTime _chartWeek = DateTime.utc(2026, 11, 15);
+
+String _songId(int i) => 'songs_${i + 1}';
+
+ChartEntitySnapshot _chartEntity(BaselineLibrary library, int i) =>
+    ChartEntitySnapshot(
+      entityId: _songId(i),
+      title: _chartTitles[i],
+      artistId: library.artists[i % 12].artistId,
+      artistName: library.artists[i % 12].name,
+      albumTitle: library.albums[i % 8].title,
+    );
+
+int? _lastWeek(int i) => switch (i % 7) {
+  0 => i + 2,
+  1 => i,
+  2 => null,
+  3 => i + 1,
+  4 => i + 5,
+  5 => i - 1 < 1 ? 1 : i - 1,
+  _ => i + 1,
+};
+
+ChartMovement _movement(int rank, int? last) => last == null
+    ? ChartMovement.newEntry
+    : last > rank
+    ? ChartMovement.up
+    : last < rank
+    ? ChartMovement.down
+    : ChartMovement.same;
+
+ChartSnapshot _chartSnapshot(BaselineLibrary library) => ChartSnapshot(
+  id: 'shell_live',
+  chartType: ChartType.songs,
+  weekStartUtc: _chartWeek,
+  weekEndUtc: _chartWeek.add(const Duration(days: 7)),
+  finalizedAt: null,
+  entries: [
+    for (var i = 0; i < _chartTitles.length; i++)
+      ChartEntry(
+        entity: _chartEntity(library, i),
+        rank: i + 1,
+        qualifiedStreamCount: 412 - i * 11,
+        lastQualifiedAt: _chartWeek.add(const Duration(hours: 20)),
+        previousFinalRank: _lastWeek(i),
+        peakRank: (_lastWeek(i) ?? i + 1) < i + 1 ? _lastWeek(i)! : i + 1,
+        peakAchievedAt: DateTime.utc(2026, 10, 25),
+        weeksOnChart: 6,
+        movement: _movement(i + 1, _lastWeek(i)),
+      ),
+  ],
+);
+
+LibraryTrack _chartTrack(BaselineLibrary library, int i) => LibraryTrack(
+  songId: _songId(i),
+  title: _chartTitles[i],
+  artistId: library.artists[i % 12].artistId,
+  artistName: library.artists[i % 12].name,
+  albumId: library.albums[i % 8].albumId,
+  albumTitle: library.albums[i % 8].title,
+  albumEditionId: 'edition-${i % 8}',
+  albumEditionTitle: 'Standard',
+  albumEditionType: AlbumEditionType.standard,
+  trackNumber: i + 1,
+  durationSeconds: 180 + i,
+  isSingle: i % 5 == 0,
+  featuredArtists: const [],
+  dateAdded: DateTime.utc(2026, 9, 1),
+  isAvailable: true,
+  filePath: 'C:/Music/${_songId(i)}.mp3',
+  artworkPath: library.albums[i % 8].artworkPath,
+);
+
+/// Two closed weeks, both recorded at their close.
+class _History implements Sonus100HistoryService {
+  _History(this.library);
+
+  final BaselineLibrary library;
+
+  DateTime _start(int w) => _chartWeek.subtract(Duration(days: 7 * (2 - w)));
+
+  @override
+  int get maxWeeksPerRun => 26;
+
+  @override
+  Future<int> recordDueWeeks() async => 0;
+
+  @override
+  Future<Sonus100Calendar> calendar(ChartType chartType) async =>
+      Sonus100Calendar(
+        weeks: [
+          for (var w = 1; w >= 0; w--)
+            Sonus100CalendarWeek(
+              weekStartUtc: _start(w),
+              weekEndUtc: _start(w + 1),
+              source: Sonus100WeekSource.recorded,
+            ),
+        ],
+        historyStartUtc: _start(0),
+        firstListeningWeekStartUtc: _start(0),
+      );
+
+  @override
+  Future<Sonus100Week?> latestWeek(ChartType chartType) =>
+      week(chartType, _start(1));
+
+  @override
+  Future<Sonus100Week?> week(
+    ChartType chartType,
+    DateTime weekStartUtc, {
+    bool corrected = false,
+  }) async {
+    if (chartType != ChartType.songs) return null;
+    final start = weekStartUtc.toUtc();
+    if (start != _start(0) && start != _start(1)) return null;
+    return Sonus100Week(
+      chartType: chartType,
+      weekStartUtc: start,
+      weekEndUtc: start.add(const Duration(days: 7)),
+      source: Sonus100WeekSource.recorded,
+      recordedAtUtc: start.add(const Duration(days: 7, hours: 6)),
+      entries: [
+        for (var i = 0; i < _chartTitles.length; i++)
+          Sonus100WeekEntry(
+            rank: i + 1,
+            entity: _chartEntity(library, i),
+            lifetimeStreams: 380 - i * 10,
+            previousRank: _lastWeek(i),
+            movement: _movement(i + 1, _lastWeek(i)),
+            peakRank: i + 1,
+            weeksOnChart: 5,
+          ),
+      ],
+    );
+  }
+}
+
+Future<ChartsController> _charts(BaselineLibrary library) async {
+  final controller = ChartsController(
+    allTimeCharts: charts.ChartsTestAllTime(
+      songs: _chartSnapshot(library),
+      albums: ChartSnapshot(
+        id: 'shell_albums',
+        chartType: ChartType.albums,
+        weekStartUtc: _chartWeek,
+        weekEndUtc: _chartWeek.add(const Duration(days: 7)),
+        finalizedAt: null,
+        entries: const [],
+      ),
+    ),
+    finalization: charts.ChartsTestFinalization(),
+    charts: charts.ChartsTestChartRepository(),
+    library: charts.ChartsTestLibrary(
+      tracks: [
+        for (var i = 0; i < _chartTitles.length; i++) _chartTrack(library, i),
+      ],
+      albums: library.albums,
+      artists: library.artists,
+    ),
+    moments: charts.ChartsTestMoments(),
+    lifetimeHistory: _History(library),
+    now: () => _chartNow,
+    momentRules: () async =>
+        ChartMomentRules(activatedAtUtc: DateTime.utc(2026, 11, 1)),
+  );
+  await controller.load();
+  return controller;
+}
+
+// ---------------------------------------------------------------------------
+// The app.
+
+/// Home draws to the top edge in the app (the Living Magazine is Sonus's
+/// Home). After the change a custom page builder has to say so through
+/// `homeFullBleed`; before it, that parameter does not exist and the header
+/// sits above every page. Resolved at run time so one file renders both.
+Widget _shell(Widget Function(AppDestination destination) pageBuilder) {
+  try {
+    return Function.apply(AppShellPage.new, const [], {
+          #pageBuilder: pageBuilder,
+          #homeFullBleed: true,
+        })
+        as Widget;
+  } on NoSuchMethodError {
+    return AppShellPage(pageBuilder: pageBuilder);
+  }
+}
+
+/// The track queued, so the mini-player shows: [art] as its cover.
+PlaybackTrack _queued(BaselineLibrary library, String title, String art) =>
+    PlaybackTrack(
+      songId: 'song-0',
+      title: title,
+      artistId: library.artists[0].artistId,
+      artistName: library.artists[0].name,
+      albumId: library.albums[0].albumId,
+      albumTitle: library.albums[0].title,
+      filePath: 'C:/Music/song-0.mp3',
+      duration: const Duration(minutes: 3, seconds: 30),
+      artworkPath: art,
+    );
+
+Future<void> _pump(
+  WidgetTester tester, {
+  SonusAppearanceSpec spec = const SonusAppearanceSpec(),
+  double textScale = 1,
+  (String, String)? nowPlaying,
+}) async {
+  final art = BaselineArtworkFiles.ensure();
+  final library = BaselineLibrary(art);
+  setDevice(tester);
+  await tester.runAsync(() async {
+    for (final path in [...art.allPaths, ..._drawn.values]) {
+      await SonusArtworkPalette.shared.colorsFor(
+        path,
+        brightness: Brightness.dark,
+      );
+    }
+  });
+  final track = nowPlaying == null
+      ? library.playingTrack
+      : _queued(library, nowPlaying.$1, nowPlaying.$2);
+  final engine = FixtureEngine(track);
+  final coordinator = PlaybackCoordinator(engine: engine);
+  final playback = PlaybackStateController(coordinator: coordinator);
+  addTearDown(engine.dispose);
+
+  final sources = HomePageSources()
+    ..issue = issueOf([
+      artistCover(artworkPath: art.path(BaselineArtwork.warmPortrait)),
+      songCover(artworkPath: art.path(BaselineArtwork.coolCover)),
+      albumCover(artworkPath: art.path(BaselineArtwork.neutralCover)),
+    ]);
+  final home = sources.controller();
+  addTearDown(home.dispose);
+  await tester.runAsync(home.load);
+
+  final chartsController = (await tester.runAsync(() => _charts(library)))!;
+  addTearDown(chartsController.dispose);
+
+  final insights = PulseInsightsController(
+    loader: RailsPulseLoader(),
+    directory: RailsDirectory(cover: art.coverFor, portrait: art.portraitFor),
+    nowLocal: () => railsNow,
+  );
+  addTearDown(insights.dispose);
+  await tester.runAsync(insights.initialize);
+
+  final navigatorKey = GlobalKey<NavigatorState>();
+  final routes = PlaybackHostRouteObserver();
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        Provider<PlaybackCoordinator>.value(value: coordinator),
+        Provider<PlaybackCoordinator?>.value(value: coordinator),
+        ChangeNotifierProvider<PlaybackStateController>.value(value: playback),
+        ChangeNotifierProvider<LyricsController?>.value(value: null),
+        Provider<SongStatsLoader?>.value(value: null),
+        Provider<LibraryQueryRepository?>.value(
+          value: library_fixtures.FakeLibraryQueryRepository(
+            artists: library.artists,
+            albums: library.albums,
+          ),
+        ),
+        Provider<ArtistLibraryStatisticsService?>.value(
+          value: _Statistics(library.statistics),
+        ),
+      ],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: baselineTheme(spec),
+        themeAnimationDuration: Duration.zero,
+        navigatorKey: navigatorKey,
+        navigatorObservers: [routes],
+        builder: (context, navigator) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: PlaybackHost(
+            navigatorKey: navigatorKey,
+            routes: routes,
+            child: navigator!,
+          ),
+        ),
+        home: _shell(
+          (destination) => switch (destination) {
+            AppDestination.home =>
+              ChangeNotifierProvider<HomecomingController?>.value(
+                value: home,
+                child: HomecomingPage(
+                  now: () => DateTime.utc(2026, 12, 4, 21),
+                  toLocal: (instant) => instant.toUtc(),
+                ),
+              ),
+            AppDestination.hot100 =>
+              ChangeNotifierProvider<ChartsController?>.value(
+                value: chartsController,
+                child: const ChartsPage(),
+              ),
+            AppDestination.library => const LibraryPage(),
+            AppDestination.insights =>
+              ChangeNotifierProvider<PulseInsightsController?>.value(
+                value: insights,
+                child: PulseInsightsPage(nowLocal: () => railsNow),
+              ),
+            _ => Center(child: Text('${destination.label} page')),
+          },
+        ),
+      ),
+    ),
+  );
+  await settleArtwork(tester);
+}
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  expect(tester.takeException(), isNull, reason: name);
+  if (_out.isEmpty) return;
+  final element = tester.element(find.byType(MaterialApp));
+  await tester.runAsync(() async {
+    final image = await captureImage(element);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    File('$_out/$name.png')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(bytes!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 600));
+  await settleArtwork(tester);
+}
+
+Future<void> _go(WidgetTester tester, AppDestination destination) async {
+  await tester.tap(byKey('dock-destination-${destination.name}'));
+  await _settle(tester);
+}
+
+Type _pageType(AppDestination destination) => switch (destination) {
+  AppDestination.home => HomecomingPage,
+  AppDestination.hot100 => ChartsPage,
+  AppDestination.library => LibraryPage,
+  _ => PulseInsightsPage,
+};
+
+/// A finger drag of [distance] up the page's main (vertical) scroll view,
+/// slow enough that it barely flings: header over content.
+Future<void> _scroll(
+  WidgetTester tester,
+  AppDestination destination,
+  double distance,
+) async {
+  final page = find.byType(_pageType(destination));
+  Finder along(Axis axis) => find.descendant(
+    of: page,
+    matching: find.byWidgetPredicate(
+      (w) => w is Scrollable && axisDirectionToAxis(w.axisDirection) == axis,
+    ),
+  );
+  // The Library roster has no vertical scroll: it pages sideways, so its
+  // "scrolled" state is the next roster page.
+  final vertical = along(Axis.vertical);
+  final sideways = vertical.evaluate().isEmpty;
+  await tester.timedDrag(
+    sideways ? along(Axis.horizontal).first : vertical.first,
+    sideways ? Offset(-distance, 0) : Offset(0, -distance),
+    const Duration(milliseconds: 1200),
+  );
+  await _settle(tester);
+}
+
+Future<void> _openMore(WidgetTester tester) async {
+  await tester.tap(byKey('dock-more'));
+  await _settle(tester);
+}
+
+/// Drawn covers for the mini-player's colours (as in
+/// mini_player_palette_render_test.dart): name -> file.
+final Map<String, String> _drawn = {};
+
+const Map<String, List<(Color, double)>> _drawnCovers = {
+  // Cream wall, tan furniture, a red dress and green foliage.
+  'housewife_like': [
+    (Color(0xFFE8DCC4), 0.46),
+    (Color(0xFF8B6B4A), 0.28),
+    (Color(0xFFC62828), 0.14),
+    (Color(0xFF2E7D32), 0.12),
+  ],
+  // A dark photo with a vivid pink title.
+  'black_pink_title': [(Color(0xFF0A0A0A), 0.84), (Color(0xFFE91E63), 0.16)],
+};
+
+Future<void> _drawCovers(Directory dir) async {
+  for (final MapEntry(key: name, value: bands) in _drawnCovers.entries) {
+    const size = 400.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    var top = 0.0;
+    for (final (colour, share) in bands) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, top, size, size * share),
+        Paint()..color = colour,
+      );
+      top += size * share;
+    }
+    final image = await recorder.endRecording().toImage(400, 400);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    final file = File('${dir.path}/$name.png')
+      ..writeAsBytesSync(bytes!.buffer.asUint8List());
+    _drawn[name] = file.path;
+  }
+}
+
+void main() {
+  late Directory dir;
+  setUpAll(() async {
+    dir = Directory.systemTemp.createTempSync('sonus_shell_evidence');
+    await _drawCovers(dir);
+  });
+  tearDownAll(() => dir.deleteSync(recursive: true));
+
+  const scrolls = <AppDestination, double>{
+    AppDestination.home: 560,
+    AppDestination.hot100: 360,
+    AppDestination.library: 320,
+    AppDestination.insights: 420,
+  };
+
+  testWidgets('the four destinations at rest and scrolled', (tester) async {
+    await _pump(tester);
+    for (final (i, destination) in scrolls.keys.indexed) {
+      if (destination != AppDestination.home) await _go(tester, destination);
+      await _shot(tester, '1_${i + 1}_${destination.name}_rest');
+      await _scroll(tester, destination, scrolls[destination]!);
+      await _shot(tester, '2_${i + 1}_${destination.name}_scrolled');
+      // Back to the top, which also brings a hidden dock back.
+      await _scroll(tester, destination, -scrolls[destination]! - 200);
+    }
+  });
+
+  testWidgets('More opened on Home', (tester) async {
+    await _pump(tester);
+    await _openMore(tester);
+    await _shot(tester, '3_1_home_more');
+  });
+
+  testWidgets('More opened on Sonus 100', (tester) async {
+    await _pump(tester);
+    await _go(tester, AppDestination.hot100);
+    await _openMore(tester);
+    await _shot(tester, '3_2_hot100_more');
+  });
+
+  testWidgets('High contrast: Home and Sonus 100', (tester) async {
+    await _pump(tester, spec: const SonusAppearanceSpec(highContrast: true));
+    await _shot(tester, '4_1_home_high_contrast');
+    await _scroll(tester, AppDestination.home, scrolls[AppDestination.home]!);
+    await _shot(tester, '4_2_home_high_contrast_scrolled');
+    await _scroll(tester, AppDestination.home, -760);
+    await _go(tester, AppDestination.hot100);
+    await _shot(tester, '4_3_hot100_high_contrast');
+    await _scroll(
+      tester,
+      AppDestination.hot100,
+      scrolls[AppDestination.hot100]!,
+    );
+    await _shot(tester, '4_4_hot100_high_contrast_scrolled');
+  });
+
+  testWidgets('2x text: Home and Sonus 100', (tester) async {
+    await _pump(tester, textScale: 2);
+    await _shot(tester, '5_1_home_text2');
+    await _go(tester, AppDestination.hot100);
+    await _shot(tester, '5_2_hot100_text2');
+    await _openMore(tester);
+    await _shot(tester, '5_3_hot100_text2_more');
+  });
+
+  for (final (name, title) in const [
+    ('cool', 'Glass Horizon'),
+    ('warm', 'Ember Season'),
+    ('housewife_like', 'Cream and Red'),
+    ('black_pink_title', 'Pink on Black'),
+  ]) {
+    testWidgets('mini-player colours: $name', (tester) async {
+      final art = BaselineArtworkFiles.ensure();
+      final path = switch (name) {
+        'cool' => art.path(BaselineArtwork.coolCover),
+        'warm' => art.path(BaselineArtwork.warmCover),
+        _ => _drawn[name]!,
+      };
+      await _pump(tester, nowPlaying: (title, path));
+      await _go(tester, AppDestination.hot100);
+      await _shot(tester, '6_${name}_hot100');
+      await _go(tester, AppDestination.library);
+      await _shot(tester, '6_${name}_library');
+    });
+  }
+}
