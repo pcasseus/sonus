@@ -57,11 +57,42 @@ separately, **EXPR-1.5-ACCEPTANCE-NOW-PLAYING** (Now Playing V2, below).
 - `protected_manifest_test.dart`: the manifest records the current protected and shared
   files.
 
+## Now Playing V2 (proposed approval EXPR-1.5-ACCEPTANCE-NOW-PLAYING)
+
+Item 12, commits `c8c2866` and `0358c3c` (design note `NOW_PLAYING_V2.md`). Only the two
+files Now Playing owns changed (`sonus_now_playing_view.dart`, `now_playing_page.dart`); no
+shared protected file, no engine, queue, seek, qualification or media-session code.
+
+- Artwork environment: an NP-only layer draws the cover's own shape with its edges
+  extended, blurred, from behind the status bar, fading without a band into the controls;
+  its opacity under text is capped so text keeps 4.5:1 on every theme (tested against
+  1,200+ sampled colours).
+- Tighter rhythm: cover 313 to 339 dp on the S26 (261 to 305 at 360x780), transport
+  10-22 dp lower; play 76 dp and every target 48 dp kept.
+- Queue and Lyrics become quiet icon-and-label buttons at the row ends; Lyrics shows only
+  when lyrics exist (or reading them failed, so retry stays reachable).
+- High Contrast: no layer, opaque ground, bordered cover and buttons (before: a restrained
+  blurred bleed). Low Effects / Decoration Off / no artwork: flat theme ground.
+- Close chevron, More menu, swipe-down (140 dp / 900 dp/s) and transitions unchanged.
+
+Board: `test_runs/2026-12-08-acceptance-evidence/boards_run3/15_now_playing_v2.png`. Golden
+tool diffs: `renders/now_playing_agent/after/golden_failures/`. Full after set:
+`renders/now_playing_agent/after/final/` (34 PNGs).
+
+Failing protected checks this adds (all in `now_playing_baseline_test.dart`):
+- goldens (8): s26_track (31.3% of pixels), s26_monochrome (35.8%), s26_high_contrast
+  (42.8%), s26_text_1_3 (36.8%), 360x780_track (37.0%), 412x915_track (30.6%),
+  s26_text_2_0 (57.0%), s26_monochrome_high_contrast (50.3%);
+- pinned geometry (6): 384x832, 412x915, 360x780 at text 1.0 and 1.3 (cover, title and
+  transport move; Queue and Lyrics move to the row ends);
+- manifest hashes of the two owned files; `strict_protected_goldens_test.dart` fails on
+  the same 8 goldens.
+
 ## If approved
 
-Re-record only the suites above (`flutter test --update-goldens` on the four baseline test
-files), refresh the manifest with `protected_manifest_tool.dart`, re-run the diff lab to
-confirm 33/33 match fresh renders, and record the approval name in the commit and in
+Re-record only the suites above (`flutter test --update-goldens` on the four shell baseline
+test files, and `now_playing_baseline_test.dart` only under the Now Playing approval), refresh the manifest with `protected_manifest_tool.dart`, re-run the diff lab to
+confirm every protected image matches a fresh render, and record the approval name in the commit and in
 `DECISION_REGISTER.md`. Legacy Moments goldens are not involved and are never regenerated.
 
 ## If rejected

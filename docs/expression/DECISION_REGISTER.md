@@ -272,6 +272,7 @@ Newest entries are last within each section. Working proposals, renders and meas
 | AR-9 | **Compact help** (items 14, 39): shared `SonusInfoButton` / `showSonusInfoSheet`; Imports instructions and the review explanation moved into sheets; errors and warnings stay on the page | IMPLEMENTED (wording AWAITING OWNER) |
 | AR-10 | **Insights rails and Pulse** (items 15-17, 19): artwork rails replace ranking bars (metric menu, Top 5/10/25 and detail kept; editions never double-counted; "N songs · M releases" counts what was heard); Pulse selection glow/marker, cross-faded total, "Open {month}" action, all gated by accessibility settings (`design/INSIGHTS_RAILS.md`) | IMPLEMENTED (wording AWAITING OWNER) |
 | AR-11 | **Legacy Home retired** (item 18): Settings and the failed-cover fallback no longer offer it; a stored `legacy` (or unknown) value opens the Living Magazine and is left unrewritten; the Legacy Home code is kept for tests and rollback | IMPLEMENTED |
+| AR-12 | **Now Playing V2** (item 12): artwork environment fading into the controls with a contrast-capped scrim, larger cover, quiet Queue/Lyrics at the row ends (Lyrics only with lyrics), High Contrast opaque and bordered; close, swipe-down, transitions and all playback behaviour unchanged (`design/NOW_PLAYING_V2.md`) | IMPLEMENTED; AWAITING OWNER (protected references) |
 
 ## Standing rules
 
