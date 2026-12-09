@@ -949,6 +949,7 @@ class _ReleaseStudioPageState extends State<ReleaseStudioPage> {
         styles,
         subject.key,
         follows: subject.follows,
+        title: subject.title,
       ),
       onTap: () => openProfileTitleStyleEditor(
         context,

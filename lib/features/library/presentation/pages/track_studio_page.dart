@@ -391,6 +391,7 @@ class _TrackStudioPageState extends State<TrackStudioPage> {
                           profileTitleStyleSummary(
                             styles,
                             ProfileTitleStyleKey.song(widget.track.songId),
+                            title: widget.track.displayTitle,
                           ),
                         ),
                         onTap: () => unawaited(
