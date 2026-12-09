@@ -83,6 +83,87 @@ class ArtworkFraming {
       '${confident ? '' : ' (not confident)'}';
 }
 
+/// A cover's artwork measured in [count] equal horizontal bands, top to
+/// bottom, over the width the cover shows (device-QA refinement,
+/// EXPR-1.5-REFINEMENT 2026-12-09): what the hero needs to decide whether
+/// the picture may start at the cover's top edge, under the issue line and
+/// the SONUS masthead, and how much scrim the letters need over it. Read
+/// in the same 48 px pass as [ArtworkFraming]; the artwork is only
+/// measured, never changed.
+@immutable
+class ArtworkRows {
+  const ArtworkRows({
+    required this.luminance,
+    required this.detail,
+    required this.skin,
+    required this.subject,
+    required this.aspect,
+  });
+
+  /// How many bands each list holds.
+  static const int count = 16;
+
+  /// Mean relative luminance (WCAG) of each band.
+  final List<double> luminance;
+
+  /// The edge energy of each band's busiest row, over its busiest stretch
+  /// (an eighth of the width): the measure
+  /// [CoverArtworkAnalysis.quietMaxPeak] judges. Type, a face's features
+  /// and a subject's outline all raise it; sky, studio paper and soft
+  /// gradients do not.
+  final List<double> detail;
+
+  /// The largest share of skin-like pixels in any of each band's rows (a
+  /// smooth forehead or cheek is quiet by [detail], but it is the subject).
+  final List<double> skin;
+
+  /// Each band's share of the artwork's subject: the coarse cells that
+  /// stand out by detail and by colour from the artwork's border, as
+  /// [ArtworkFraming]'s focus. Sums to 1, or all 0 when nothing stands out.
+  final List<double> subject;
+
+  /// The artwork's height over its width.
+  final double aspect;
+
+  /// The bands that rows [from] to [to] (shares of the height, 0 top)
+  /// touch, whole: a band partly inside counts.
+  Iterable<int> _bands(double from, double to) sync* {
+    if (to <= from) return;
+    final first = (from.clamp(0.0, 1.0) * count).floor().clamp(0, count - 1);
+    final last = (to.clamp(0.0, 1.0) * count).ceil().clamp(1, count);
+    for (var i = first; i < last; i++) {
+      yield i;
+    }
+  }
+
+  double _max(List<double> values, double from, double to) =>
+      _bands(from, to).fold(0.0, (m, i) => math.max(m, values[i]));
+
+  /// The busiest [detail] between [from] and [to].
+  double detailIn(double from, double to) => _max(detail, from, to);
+
+  /// The largest [skin] share between [from] and [to].
+  double skinIn(double from, double to) => _max(skin, from, to);
+
+  /// The brightest band between [from] and [to].
+  double luminanceIn(double from, double to) => _max(luminance, from, to);
+
+  /// The share of the subject between [from] and [to] (bands partly inside
+  /// count by the share of them that is).
+  double subjectIn(double from, double to) {
+    var sum = 0.0;
+    for (final i in _bands(from, to)) {
+      final lo = math.max(from, i / count), hi = math.min(to, (i + 1) / count);
+      sum += subject[i] * ((hi - lo) * count).clamp(0.0, 1.0);
+    }
+    return sum;
+  }
+
+  /// The luminance of the band at [share] of the height (0 top, 1 bottom).
+  double luminanceAt(double share) =>
+      luminance[(share.clamp(0.0, 0.9999) * count).floor()];
+}
+
 /// Measurements of a cover's artwork, read once per file. The artwork is
 /// only measured, never changed.
 class CoverArtworkAnalysis {
@@ -92,7 +173,12 @@ class CoverArtworkAnalysis {
     required this.rightSide,
     required this.baseColor,
     this.framing = ArtworkFraming.unknown,
+    this.rows,
   });
+
+  /// The artwork in horizontal bands (null when not measured: a hero then
+  /// keeps its safe placement and a scrim for unknown artwork).
+  final ArtworkRows? rows;
 
   /// Where the artwork can be framed (adaptive framing).
   final ArtworkFraming framing;
@@ -171,12 +257,115 @@ class CoverArtworkAnalysis {
     }
     n = math.max(n, 1);
 
+    final pixels = _Pixels.read(rgba, width, height);
     return CoverArtworkAnalysis(
       mastheadBand: region(0, 0, 1, 0.24),
       leftSide: region(0, 0.3, 0.38, 0.55),
       rightSide: region(0.62, 0.42, 1, 0.66),
       baseColor: ui.Color.fromARGB(255, r ~/ n, g ~/ n, b ~/ n),
-      framing: frame(rgba, width, height),
+      framing: pixels == null ? ArtworkFraming.unknown : _frame(pixels),
+      rows: pixels == null ? null : _rows(pixels, x0, x1),
+    );
+  }
+
+  /// [ArtworkRows] over the columns [x0] to [x1] of [p] (the width a cover
+  /// shows): per band, its luminance, its busiest row's peak energy and
+  /// skin share (as the quiet-top rule reads them), and its share of the
+  /// subject, scored as [ArtworkFraming]'s focus on a grid of the bands and
+  /// eight columns.
+  static ArtworkRows _rows(_Pixels p, int x0, int x1) {
+    const count = ArtworkRows.count;
+    final width = p.width, height = p.height;
+    final span = x1 - x0;
+    final window = math.max(2, (span / 8).round());
+    final rowPeak = Float64List(height);
+    final rowSkin = Float64List(height);
+    for (var y = 0; y < height; y++) {
+      var run = 0.0, best = 0.0;
+      var skins = 0;
+      for (var x = x0; x < x1; x++) {
+        final q = y * width + x;
+        run += p.energy[q];
+        if (x - x0 >= window) run -= p.energy[q - window];
+        if (x - x0 >= window - 1) best = math.max(best, run / window);
+        skins += p.skin[q];
+      }
+      rowPeak[y] = span < window ? run / span : best;
+      rowSkin[y] = skins / span;
+    }
+
+    // The span's border colour: usually background.
+    var bl = 0.0, ba = 0.0, bb = 0.0, bn = 0;
+    for (var y = 0; y < height; y++) {
+      for (var x = x0; x < x1; x++) {
+        if (x != x0 && y != 0 && x != x1 - 1 && y != height - 1) continue;
+        final q = y * width + x;
+        bl += p.luma[q];
+        ba += p.rg[q];
+        bb += p.by[q];
+        bn++;
+      }
+    }
+    bl /= bn;
+    ba /= bn;
+    bb /= bn;
+
+    final luminance = Float64List(count);
+    final detail = Float64List(count);
+    final skin = Float64List(count);
+    const columns = 8;
+    final score = Float64List(count * columns);
+    for (var band = 0; band < count; band++) {
+      final y0 = (band * height / count).floor();
+      final y1 = math.max(y0 + 1, ((band + 1) * height / count).ceil());
+      var lum = 0.0;
+      var k = 0;
+      for (var y = y0; y < math.min(y1, height); y++) {
+        detail[band] = math.max(detail[band], rowPeak[y]);
+        skin[band] = math.max(skin[band], rowSkin[y]);
+        for (var x = x0; x < x1; x++) {
+          lum += p.linear[y * width + x];
+          k++;
+        }
+      }
+      luminance[band] = k == 0 ? 0 : lum / k;
+      for (var c = 0; c < columns; c++) {
+        final cx0 = x0 + (c * span / columns).floor();
+        final cx1 = math.max(cx0 + 1, x0 + ((c + 1) * span / columns).ceil());
+        var e = 0.0, l = 0.0, a = 0.0, b = 0.0, m = 0;
+        for (var y = y0; y < math.min(y1, height); y++) {
+          for (var x = cx0; x < math.min(cx1, x1); x++) {
+            final q = y * width + x;
+            e += p.energy[q];
+            l += p.luma[q];
+            a += p.rg[q];
+            b += p.by[q];
+            m++;
+          }
+        }
+        if (m == 0) continue;
+        final dl = l / m - bl, da = a / m - ba, db = b / m - bb;
+        score[band * columns + c] =
+            e / m + 0.5 * math.sqrt(dl * dl + da * da + db * db);
+      }
+    }
+    final floor = _median(score);
+    final subject = Float64List(count);
+    var mass = 0.0;
+    for (var i = 0; i < score.length; i++) {
+      final d = math.max(0.0, score[i] - floor);
+      subject[i ~/ columns] += d * d;
+      mass += d * d;
+    }
+    for (var band = 0; band < count; band++) {
+      subject[band] = mass <= 1e-6 ? 0 : subject[band] / mass;
+    }
+    return ArtworkRows(
+      luminance: List.unmodifiable(luminance),
+      detail: List.unmodifiable(detail),
+      skin: List.unmodifiable(skin),
+      subject: List.unmodifiable(subject),
+      aspect: height / width,
     );
   }
 
@@ -230,54 +419,14 @@ class CoverArtworkAnalysis {
   ///   the rest, and a focus that is gathered, not spread all over.
   @visibleForTesting
   static ArtworkFraming frame(Uint8List rgba, int width, int height) {
-    if (width < 4 || height < 4 || rgba.length < width * height * 4) {
-      return ArtworkFraming.unknown;
-    }
-    final n = width * height;
-    // Perceptual luma and two opponent-colour channels, 0..1 / -1..1.
-    final luma = Float64List(n);
-    final rg = Float64List(n);
-    final by = Float64List(n);
-    final skin = Uint8List(n);
-    for (var p = 0; p < n; p++) {
-      final i = p * 4;
-      final r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
-      luma[p] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-      rg[p] = (r - g) / 255;
-      by[p] = ((r + g) / 2 - b) / 255;
-      final hi = math.max(r, math.max(g, b));
-      final lo = math.min(r, math.min(g, b));
-      // A broad skin rule (light to deep tones); pinks and oranges also
-      // pass, which only makes the quiet band smaller.
-      if (r > 60 &&
-          g > 30 &&
-          b > 15 &&
-          r > g &&
-          r > b &&
-          r - g > 10 &&
-          hi - lo > 15 &&
-          g > b * 0.7 &&
-          r < 250) {
-        skin[p] = 1;
-      }
-    }
-    // Edge energy: change towards the right and lower neighbours.
-    final energy = Float64List(n);
-    for (var y = 0; y < height; y++) {
-      for (var x = 0; x < width; x++) {
-        final p = y * width + x;
-        final px = x + 1 < width ? p + 1 : p - 1;
-        final py = y + 1 < height ? p + width : p - width;
-        energy[p] =
-            (luma[px] - luma[p]).abs() +
-            (luma[py] - luma[p]).abs() +
-            0.5 *
-                ((rg[px] - rg[p]).abs() +
-                    (rg[py] - rg[p]).abs() +
-                    (by[px] - by[p]).abs() +
-                    (by[py] - by[p]).abs());
-      }
-    }
+    final pixels = _Pixels.read(rgba, width, height);
+    return pixels == null ? ArtworkFraming.unknown : _frame(pixels);
+  }
+
+  static ArtworkFraming _frame(_Pixels pixels) {
+    final width = pixels.width, height = pixels.height;
+    final luma = pixels.luma, rg = pixels.rg, by = pixels.by;
+    final skin = pixels.skin, energy = pixels.energy;
 
     // Rows: busiest stretch, colour spread, skin share.
     final window = math.max(2, (width / 8).round());
@@ -494,6 +643,86 @@ class CoverArtworkAnalysis {
   ]);
 
   static double _linear(int channel) => _linearTable[channel];
+}
+
+/// One pass over a small copy of the artwork, shared by [ArtworkFraming]
+/// and [ArtworkRows]: perceptual (gamma-encoded) luma, two opponent-colour
+/// channels, relative luminance (WCAG), a broad skin rule and the edge
+/// energy towards each pixel's right and lower neighbours.
+class _Pixels {
+  _Pixels._(this.width, this.height)
+    : luma = Float64List(width * height),
+      rg = Float64List(width * height),
+      by = Float64List(width * height),
+      linear = Float64List(width * height),
+      skin = Uint8List(width * height),
+      energy = Float64List(width * height);
+
+  final int width;
+  final int height;
+
+  /// Perceptual luma and two opponent-colour channels, 0..1 / -1..1.
+  final Float64List luma;
+  final Float64List rg;
+  final Float64List by;
+
+  /// Relative luminance (WCAG).
+  final Float64List linear;
+  final Uint8List skin;
+  final Float64List energy;
+
+  /// Null when [rgba] is too small to measure.
+  static _Pixels? read(Uint8List rgba, int width, int height) {
+    if (width < 4 || height < 4 || rgba.length < width * height * 4) {
+      return null;
+    }
+    final p = _Pixels._(width, height);
+    final n = width * height;
+    for (var q = 0; q < n; q++) {
+      final i = q * 4;
+      final r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      p.luma[q] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      p.rg[q] = (r - g) / 255;
+      p.by[q] = ((r + g) / 2 - b) / 255;
+      p.linear[q] =
+          0.2126 * CoverArtworkAnalysis._linear(r) +
+          0.7152 * CoverArtworkAnalysis._linear(g) +
+          0.0722 * CoverArtworkAnalysis._linear(b);
+      final hi = math.max(r, math.max(g, b));
+      final lo = math.min(r, math.min(g, b));
+      // A broad skin rule (light to deep tones); pinks and oranges also
+      // pass, which only makes the quiet band smaller.
+      if (r > 60 &&
+          g > 30 &&
+          b > 15 &&
+          r > g &&
+          r > b &&
+          r - g > 10 &&
+          hi - lo > 15 &&
+          g > b * 0.7 &&
+          r < 250) {
+        p.skin[q] = 1;
+      }
+    }
+    // Edge energy: change towards the right and lower neighbours.
+    final luma = p.luma, rg = p.rg, by = p.by;
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        final q = y * width + x;
+        final px = x + 1 < width ? q + 1 : q - 1;
+        final py = y + 1 < height ? q + width : q - width;
+        p.energy[q] =
+            (luma[px] - luma[q]).abs() +
+            (luma[py] - luma[q]).abs() +
+            0.5 *
+                ((rg[px] - rg[q]).abs() +
+                    (rg[py] - rg[q]).abs() +
+                    (by[px] - by[q]).abs() +
+                    (by[py] - by[q]).abs());
+      }
+    }
+    return p;
+  }
 }
 
 /// Reads and caches [CoverArtworkAnalysis] per artwork file.

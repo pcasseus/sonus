@@ -6,7 +6,7 @@
 // stamps each stage from the first pump to the cover's artwork on screen:
 // the Living Magazine page mounted, its first load asked for, the finalized
 // charts read, the cover issue ready, the first cover frame with text, the
-// artwork and its blur decoded, and the other sections. Every SQL statement
+// artwork decoded, and the other sections. Every SQL statement
 // is stamped too, so the work competing with the cover shows by time.
 //
 // Skipped unless a database is named:
@@ -167,9 +167,6 @@ Future<void> _coldStart(
     }
     if (_decoded(MagazineCoverView.artworkKey)) {
       stage('cover artwork decoded and drawn');
-    }
-    if (_decoded(MagazineCoverView.backdropKey)) {
-      stage('cover blur copy decoded and drawn');
     }
     final coverAt = stages['first cover frame with text'];
     // The database copy's artwork paths are the phone's: on a desktop the

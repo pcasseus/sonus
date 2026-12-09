@@ -194,11 +194,6 @@ void main() {
         expected,
         reason: 'artwork of cover $index',
       );
-      expect(
-        await cached(MagazineCoverView.backdropProvider(path)),
-        expected,
-        reason: 'small copy of cover $index',
-      );
       final key = CoverArtworkInsights.keyFor(
         path,
         MagazineCoverView.visibleWidthFor(kind, size),
