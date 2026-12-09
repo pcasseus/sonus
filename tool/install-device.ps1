@@ -49,6 +49,10 @@ if (-not ($Adb -and $Aapt -and $Apksigner)) {
 if (-not $CheckOnly -and -not $Apk) { throw 'Name the APK to install with -Apk (or use -CheckOnly).' }
 if ($CheckOnly -and $Apk) { throw '-CheckOnly installs nothing; leave out -Apk.' }
 if ($Baseline -and -not $CheckOnly) { throw '-Baseline is for -CheckOnly.' }
+# Checked before anything touches the phone: a wrong path used to surface
+# only after Sonus had been force-stopped and copied (EXPR-1.5 item 40).
+if ($PSBoundParameters.ContainsKey('Baseline') -and -not $Baseline.Trim()) { throw '-Baseline is empty; give the full path to the install''s report.json.' }
+if ($Baseline -and -not (Test-Path -LiteralPath $Baseline -PathType Leaf)) { throw "-Baseline not found: $Baseline" }
 if (-not $Serial.Trim()) { throw 'Name the device with -Serial.' }
 
 $checker = Join-Path $PSScriptRoot 'sonus_db_check.py'
