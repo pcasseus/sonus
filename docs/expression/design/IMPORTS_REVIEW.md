@@ -211,3 +211,106 @@ were moved verbatim where possible.
 with fixture services (one saved folder, 312 songs in review) at the S26
 Ultra (384x832) and 360x780, at 1x and 2x text. Before and after PNGs are in
 `test_runs/2026-12-08-acceptance-evidence/renders/imports_agent/`.
+
+## Closure: "Mark release as reviewed" (EXPR-1.5-ACCEPTANCE-CLOSURE, imports)
+
+Owner-approved direction (option 3 above, placed in Import Review): one
+explicit, release-level confirmation of a release's artist and album
+identity. Not a mass dismissal: one release per action, and there is no
+"mark all releases".
+
+### Where and what
+
+- Import Review page, below the current song: a "This release" card (album
+  title, album artist, "N songs from this release need review") with **Mark
+  release as reviewed**. It shows only when at least one of the release's
+  songs in the queue has an identity reason. For Unknown Album or Unknown
+  Artist the button is replaced by "Name this album and its artist before
+  marking the release as reviewed."
+- The button opens a confirmation sheet listing the release, the exact
+  values confirmed (Album, Album artist, Artist), and every song of the
+  release in review with what happens to it: "Leaves Import Review",
+  "Clears: ... / Stays in review: ...", or "Not changed. Stays in review:
+  ..." for songs without an identity reason. A live summary counts songs
+  leaving and staying. The sheet scrolls at 2x text with the buttons pinned.
+- A release is an album (all its editions), keyed by album id.
+
+### What it resolves
+
+Only the reasons about the release's artist and album identity
+(`ImportReviewReconciliationRules.releaseIdentityReasons`):
+
+- `fallbackMetadata`: the confirmation settles the artist and the album.
+  The title is a separate guess (from the file name); the reason clears
+  only if the title is from the file's tags, user-confirmed, an accepted
+  MusicBrainz recording, or the user switched on "Song titles are correct
+  too" (default off) in the sheet. When only the title is left, the chip
+  reads "Song title guessed from file name".
+- `looseFolder`: the confirmation is a confirmed album placement.
+
+Every other reason stays: missing track number or duration, unknown
+artist or album (the action is unavailable then), ambiguous artist credit
+(credits are not shown or confirmed in the sheet), possibly a different
+recording, tags naming another release.
+
+### Provenance
+
+No schema change. Each affected review's `review_payload` JSON gains
+`identityConfirmation` (confirmedAt, albumId, albumTitle, albumArtistId,
+albumArtistName, artistId, artistName, and title only when titles were
+included); each cleared reason is appended to `clearedReasons` with basis
+`releaseReviewed`. Older versions skip the unknown basis and key. Review
+rows are never deleted. Nothing else is written: no song, artist or album
+value, no `metadata_field_states` row (so no sync record and no change to
+how later tag edits or MusicBrainz lookups treat the fields), no listening
+history or play count. The confirmation counts in later reconciliation only
+while the song is still by that artist on that album (so a release
+confirmed without titles finishes when the title is later fixed in Track
+Studio, and stops counting if the song is moved).
+
+The write is one transaction with restore admission. It re-reads the
+release and refuses (writing nothing) if the album title or artist, the
+songs in review, their titles, artists or reasons differ from what the
+sheet showed. A repeated confirmation writes nothing.
+
+### MusicBrainz
+
+The identity workflow records an applied MusicBrainz match in
+`metadata_field_states`: Artist, Release and Track Studio's search writes
+`external` / `musicBrainz` with `musicbrainz:artist:<id>`,
+`musicbrainz:release-group:<id>` or `musicbrainz:recording:<id>` (only on a
+user's apply; nothing applies MusicBrainz automatically), and a reviewed
+match writes `confirmed` / `review` (already a user confirmation). The
+reconciler now treats an `external` MusicBrainz value with a well-formed
+identifier, applied after the song was flagged, as settling that field
+(album, artist or title) of `fallbackMetadata`. It is not itself a user
+confirmation of the song, so it never resolves a review alone; at least one
+user confirmation (including a release confirmation) is still required.
+
+### Track Studio saves
+
+Unchanged: a Track Studio save records provenance only for fields it
+changes, so saving without changes confirms nothing (tested).
+
+### Real-data dry run
+
+Read-only (`mode=ro&immutable=1`) on a copy of the 2026-12-08 audit copy
+(`test_runs/2026-12-09-closure-evidence/imports/dryrun/`; script and output
+there; source and copy hashes unchanged).
+
+| | Count |
+| --- | --- |
+| Unresolved reviews | 353 |
+| Releases with reviews | 26 (none Unknown Album or Unknown Artist) |
+| Resolve if every release is confirmed, artist and album only | 6 |
+| Resolve if every release is confirmed with "Song titles are correct too" | 298 |
+| Remain with titles included | 55, all for missing track number (YHLQMDLG 18, Under The Mistletoe 15, X 100PRE 14, OASIS 8) |
+| Album titles from an accepted MusicBrainz match | 257 (255 applied after the song was flagged) |
+| Artist names or song titles from MusicBrainz | 0 |
+| Reviews MusicBrainz resolves on its own | 0 |
+
+Artist and album only resolves just the 6 songs whose title the user
+already set: 347 of 353 titles are guessed from file names. MusicBrainz
+settles the album of 255 songs but changes no count, because the release
+confirmation already confirms the album and no title has a MusicBrainz
+recording match.
