@@ -10,6 +10,7 @@ import 'package:sonus_next/features/charts/data/repositories/sqlite_chart_moment
 import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_event.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_event_type.dart';
+import 'package:sonus_next/features/charts/domain/moments/milestone_record_fact.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_rules.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_scope.dart';
 import 'package:sonus_next/features/library/application/models/library_album.dart';
@@ -456,10 +457,21 @@ void main() {
       'artistStreamMilestone',
     };
 
-    test('no event type is added beyond those Sonus 1.0 reads', () {
+    test('no event type is added beyond those Sonus 1.0 reads, except the '
+        'App Update 1.5 milestone records, which never leave the device', () {
+      // Owner approval 2026-12-09 (MOMENTS_MILESTONES.md): three new types,
+      // skipped by App Update 1.1 and later (tryFromRow) and kept out of
+      // the cloud archive, so a Sonus 1.0 build never reads one
+      // (milestone_record_archive_test).
+      expect(ChartMomentEventType.values.map((type) => type.name).toSet(), {
+        ...sonus10Types,
+        'editionTrackMilestone',
+        'editionComplete',
+        'artistFastestToStreams',
+      });
       expect(
-        ChartMomentEventType.values.map((type) => type.name).toSet(),
-        sonus10Types,
+        {for (final type in MilestoneRecordFact.localOnlyTypes) type.name},
+        {'editionTrackMilestone', 'editionComplete', 'artistFastestToStreams'},
       );
     });
 

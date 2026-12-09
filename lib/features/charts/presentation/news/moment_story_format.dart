@@ -41,7 +41,12 @@ enum MomentStoryFormat {
     MomentFamily.songWeeksMilestone ||
     MomentFamily.releaseWeeksMilestone ||
     MomentFamily.songNumberOneHold ||
-    MomentFamily.releaseNumberOneHold => spotlight,
+    MomentFamily.releaseNumberOneHold ||
+    // App Update 1.5: milestone records lead with their stream milestone.
+    MomentFamily.editionMilestone ||
+    MomentFamily.editionComplete ||
+    MomentFamily.deluxeExtras ||
+    MomentFamily.artistSpeedRecord => spotlight,
     _ => bulletin,
   };
 }
@@ -125,6 +130,21 @@ class MomentBadge {
         family == MomentFamily.songStreamMilestone ||
         family == MomentFamily.releaseStreamMilestone ||
         family == MomentFamily.artistStreamMilestone;
+
+    if (family.isMilestoneRecord) {
+      // App Update 1.5: the milestone, then the approved badge.
+      final value = first.milestoneValue;
+      if (value != null) {
+        badges.add(
+          MomentBadge(
+            '${_grouped(value)} ${value == 1 ? 'STREAM' : 'STREAMS'}',
+            MomentBadgeTone.neutral,
+          ),
+        );
+      }
+      badges.add(MomentBadge(story.status, MomentBadgeTone.accent));
+      return badges;
+    }
 
     if (milestone) {
       final value = first.milestoneValue ?? facts.milestone;

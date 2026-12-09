@@ -11,6 +11,7 @@ import '../../../../core/database/schema/sync_schema.dart';
 import '../../../../core/events/library_change_signal.dart';
 import '../../application/services/cloud_archive_sync_service.dart';
 import '../../domain/models/cloud_archive_record.dart';
+import '../../../charts/domain/moments/milestone_record_fact.dart';
 import '../../domain/models/lyrics_archive_sync_gate.dart';
 import '../../../../core/lyrics/lyrics_provenance.dart';
 import '../../../../core/lyrics/sqlite_lyrics_provenance_store.dart';
@@ -29,6 +30,11 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
   final DateTime Function() _now;
 
   static const _cursorEntity = 'archive';
+
+  /// Moment event types never uploaded to the cloud archive.
+  static final List<String> _localOnlyMomentTypes = [
+    for (final type in MilestoneRecordFact.localOnlyTypes) type.name,
+  ];
 
   /// The table each kind's main row lives in.
   static const _tables = {
@@ -73,10 +79,15 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
           row['artist_id']! as String,
           row,
         ),
+      // App Update 1.5 milestone records stay on the device: a Sonus 1.0
+      // build sharing the account would fail to load Moments on an event
+      // type it does not know (MilestoneRecordFact.localOnlyTypes).
       for (final row in await db.query(
         DatabaseTables.chartMomentEvents,
-        where: 'scope = ?',
-        whereArgs: ['allTime'],
+        where:
+            'scope = ? AND event_type NOT IN '
+            '(${List.filled(_localOnlyMomentTypes.length, '?').join(', ')})',
+        whereArgs: ['allTime', ..._localOnlyMomentTypes],
       ))
         _record(
           CloudArchiveKind.allTimeMoment,

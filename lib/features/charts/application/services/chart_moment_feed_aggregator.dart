@@ -4,6 +4,7 @@ import '../../domain/moments/chart_moment_artist_joint_control.dart';
 import '../../domain/moments/chart_moment_event.dart';
 import '../../domain/moments/chart_moment_event_type.dart';
 import '../../domain/moments/chart_moment_scope.dart';
+import '../../domain/moments/milestone_record_fact.dart';
 
 class ChartMomentFeedAggregator {
   const ChartMomentFeedAggregator();
@@ -55,8 +56,16 @@ class ChartMomentFeedAggregator {
         .map((event) => event.occurredAt.toUtc())
         .reduce((a, b) => a.isAfter(b) ? a : b);
 
+    // App Update 1.5: a milestone record's related entity (an edition, or
+    // the song whose record it broke) belongs to its own story, which the
+    // desk tells apart; the play's other stories keep theirs.
     final relatedEntity = ordered
-        .where((event) => event.relatedEntity != null)
+        .where(
+          (event) =>
+              event.relatedEntity != null &&
+              (!MilestoneRecordFact.isRecord(event) ||
+                  ordered.every(MilestoneRecordFact.isRecord)),
+        )
         .map((event) => event.relatedEntity!)
         .cast()
         .firstOrNull;
@@ -215,6 +224,13 @@ class ChartMomentFeedAggregator {
       ChartMomentEventType.losesNumberOne => 400,
       ChartMomentEventType.thresholdExit => 390,
       ChartMomentEventType.chartExit => 380,
+
+      // App Update 1.5 milestone records: always after every earlier fact,
+      // so a play's other story keeps its lead fact (the desk tells these
+      // as stories of their own).
+      ChartMomentEventType.artistFastestToStreams => 120,
+      ChartMomentEventType.editionComplete => 110,
+      ChartMomentEventType.editionTrackMilestone => 100,
     };
   }
 }

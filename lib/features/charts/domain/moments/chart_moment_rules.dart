@@ -21,6 +21,7 @@ class ChartMomentRules {
     this.chronicleFromUtc,
     this.newReleaseDebutsFromUtc,
     this.milestoneCadenceFromUtc,
+    this.milestoneRecordsFromUtc,
   });
 
   /// No activation: every Moment follows the earlier rules.
@@ -72,6 +73,28 @@ class ChartMomentRules {
   /// total is told late. Null: the earlier cadence everywhere.
   final DateTime? milestoneCadenceFromUtc;
 
+  /// Where App Update 1.5 milestone records start on this install:
+  /// album-edition track milestones and completions, Deluxe-exclusive
+  /// tracks and artist speed records (owner approval 2026-12-09). Recorded
+  /// once, on the first run of a build whose lines are approved, and never
+  /// moved (MomentRulesActivation), so nothing that happened before it is
+  /// told late with today's date. Null: none are recorded.
+  final DateTime? milestoneRecordsFromUtc;
+
+  /// These rules with milestone records starting at [fromUtc].
+  ChartMomentRules withMilestoneRecords(DateTime? fromUtc) =>
+      fromUtc == milestoneRecordsFromUtc
+      ? this
+      : ChartMomentRules(
+          activatedAtUtc: activatedAtUtc,
+          catalogStarts: catalogStarts,
+          devicePolishFromUtc: devicePolishFromUtc,
+          chronicleFromUtc: chronicleFromUtc,
+          newReleaseDebutsFromUtc: newReleaseDebutsFromUtc,
+          milestoneCadenceFromUtc: milestoneCadenceFromUtc,
+          milestoneRecordsFromUtc: fromUtc,
+        );
+
   /// Whether a song stream milestone reached by a play at [occurredAt]
   /// follows the open-ended cadence, told by PulsePop (App Update 1.5).
   bool opensMilestoneCadence(DateTime occurredAt) {
@@ -90,6 +113,7 @@ class ChartMomentRules {
           chronicleFromUtc: chronicleFromUtc,
           newReleaseDebutsFromUtc: fromUtc,
           milestoneCadenceFromUtc: milestoneCadenceFromUtc,
+          milestoneRecordsFromUtc: milestoneRecordsFromUtc,
         );
 
   /// These rules with the open-ended song milestone cadence starting at
@@ -104,6 +128,7 @@ class ChartMomentRules {
           chronicleFromUtc: chronicleFromUtc,
           newReleaseDebutsFromUtc: newReleaseDebutsFromUtc,
           milestoneCadenceFromUtc: fromUtc,
+          milestoneRecordsFromUtc: milestoneRecordsFromUtc,
         );
 
   /// Whether a story that happened at [occurredAt] is told by the
@@ -124,6 +149,7 @@ class ChartMomentRules {
           chronicleFromUtc: fromUtc,
           newReleaseDebutsFromUtc: newReleaseDebutsFromUtc,
           milestoneCadenceFromUtc: milestoneCadenceFromUtc,
+          milestoneRecordsFromUtc: milestoneRecordsFromUtc,
         );
 
   /// Whether a story that happened at [occurredAt] follows the device

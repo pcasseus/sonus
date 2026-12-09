@@ -256,10 +256,13 @@ void main() {
     test('every family has twelve distinct headlines, six per publisher', () {
       final ids = <String>{};
       for (final family in MomentFamily.values) {
-        // App Update 1.1: MomentChronicle writes the chronicle families.
+        // App Update 1.1: MomentChronicle writes the chronicle families;
+        // App Update 1.5: MilestoneRecordStories the milestone records
+        // (their approved lines: milestone_record_stories_test).
         if (refinedOnlyFamilies.contains(family) ||
             devicePolishFamilies.contains(family) ||
-            family.isChronicle) {
+            family.isChronicle ||
+            family.isMilestoneRecord) {
           expect(MomentHeadlines.of(family), isEmpty);
           continue;
         }

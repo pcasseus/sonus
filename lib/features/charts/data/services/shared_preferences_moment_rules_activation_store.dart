@@ -17,7 +17,8 @@ class SharedPreferencesMomentRulesActivationStore
         MomentDominanceStore,
         MomentJointControlStore,
         MomentNewReleaseDebutStore,
-        MomentMilestoneCadenceStore {
+        MomentMilestoneCadenceStore,
+        MomentMilestoneRecordsStore {
   SharedPreferencesMomentRulesActivationStore([
     SharedPreferencesAsync? preferences,
   ]) : _preferences = preferences;
@@ -49,6 +50,11 @@ class SharedPreferencesMomentRulesActivationStore
   /// started.
   static const String milestoneCadenceKey =
       'charts.moments.milestone_cadence_1_5_from_utc';
+
+  /// Where App Update 1.5 milestone records (album editions, Deluxe
+  /// extras, artist speed records) started.
+  static const String milestoneRecordsKey =
+      'charts.moments.milestone_records_1_5_from_utc';
 
   SharedPreferencesAsync? _preferences;
 
@@ -115,4 +121,12 @@ class SharedPreferencesMomentRulesActivationStore
   @override
   Future<void> writeMilestoneCadenceStart(String fromUtc) =>
       _platform.setString(milestoneCadenceKey, fromUtc);
+
+  @override
+  Future<String?> readMilestoneRecordsStart() =>
+      _platform.getString(milestoneRecordsKey);
+
+  @override
+  Future<void> writeMilestoneRecordsStart(String fromUtc) =>
+      _platform.setString(milestoneRecordsKey, fromUtc);
 }

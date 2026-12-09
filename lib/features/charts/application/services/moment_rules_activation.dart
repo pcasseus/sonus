@@ -74,6 +74,18 @@ abstract interface class MomentMilestoneCadenceStore {
   Future<void> writeMilestoneCadenceStart(String fromUtc);
 }
 
+/// Where App Update 1.5 milestone records (album-edition track milestones
+/// and completions, Deluxe-exclusive tracks, artist speed records) start:
+/// their own start, recorded on the first run of a build whose lines are
+/// approved (owner approval 2026-12-09), so nothing that happened before
+/// that build is told late.
+abstract interface class MomentMilestoneRecordsStore {
+  /// Null until a build carrying them has recorded one.
+  Future<String?> readMilestoneRecordsStart();
+
+  Future<void> writeMilestoneRecordsStart(String fromUtc);
+}
+
 /// Decides which Moments rules this run uses (SN-50 R2).
 ///
 /// Only a build compiled with
@@ -99,8 +111,10 @@ class MomentRulesActivation {
     MomentJointControlStore? jointControl,
     MomentNewReleaseDebutStore? newReleaseDebuts,
     MomentMilestoneCadenceStore? milestoneCadence,
+    MomentMilestoneRecordsStore? milestoneRecords,
     MomentRulesActivationNow? now,
   }) : _store = store,
+       _milestoneRecords = milestoneRecords,
        _newReleaseDebuts = newReleaseDebuts,
        _milestoneCadence = milestoneCadence,
        _chronicle = chronicle,
@@ -150,6 +164,11 @@ class MomentRulesActivation {
   /// earlier milestones everywhere.
   final MomentMilestoneCadenceStore? _milestoneCadence;
   Future<DateTime?>? _milestoneCadenceStart;
+
+  /// Where milestone records start; without it (their lines not
+  /// approved), none are recorded.
+  final MomentMilestoneRecordsStore? _milestoneRecords;
+  Future<DateTime?>? _milestoneRecordsStart;
   final MomentRulesActivationNow _now;
 
   Future<ChartMomentRules>? _resolved;
@@ -169,10 +188,30 @@ class MomentRulesActivation {
     final chronicleFrom = await _chronicleFrom();
     final newReleaseFrom = await newReleaseDebutsFrom();
     final cadenceFrom = await milestoneCadenceFrom();
+    final recordsFrom = await milestoneRecordsFrom();
     return (await _rulesWithoutChronicle())
         .withChronicle(chronicleFrom)
         .withNewReleaseDebuts(newReleaseFrom)
-        .withMilestoneCadence(cadenceFrom);
+        .withMilestoneCadence(cadenceFrom)
+        .withMilestoneRecords(recordsFrom);
+  }
+
+  /// Where milestone records start on this install (App Update 1.5),
+  /// recorded once like [dominanceFrom] on the first run of a build whose
+  /// lines are approved, and never moved. Unreadable or unsaved: none are
+  /// recorded this run, and a later run tries again.
+  Future<DateTime?> milestoneRecordsFrom() {
+    final store = _milestoneRecords;
+    if (store == null) return Future.value();
+    return _milestoneRecordsStart ??=
+        _startOnce(
+          read: store.readMilestoneRecordsStart,
+          write: store.writeMilestoneRecordsStart,
+          what: 'milestone records',
+        ).then((start) {
+          if (start == null) _milestoneRecordsStart = null;
+          return start;
+        });
   }
 
   /// Where the open-ended song milestone cadence starts on this install

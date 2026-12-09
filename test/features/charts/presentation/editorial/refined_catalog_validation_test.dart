@@ -119,6 +119,10 @@ void main() {
       for (final family in MomentHeadlines.approvedFamilies) {
         // Device-polish families are told only outside the refined rules.
         if (family == MomentFamily.releaseClimb) continue;
+        // App Update 1.5 milestone records are told under every rule set
+        // with their own approved lines (MilestoneRecordHeadlines, checked
+        // in milestone_record_stories_test), never from a refined catalog.
+        if (family.isMilestoneRecord) continue;
         for (final weekly in [true, if (!_weeklyOnly.contains(family)) false]) {
           final facts = _facts(family, weekly: weekly);
           final lines = [

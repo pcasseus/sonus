@@ -168,7 +168,25 @@ abstract final class MomentHeadlines {
     // App Update 1.2 (2026-11-13): joint chart control. Its own start is
     // recorded on the first run of a build carrying it: no backfill.
     MomentFamily.artistJointControl,
+    // App Update 1.5 (owner approval 2026-12-09): album-edition milestones
+    // (ED-d1, ED-d2), edition completion (EC-d1, EC-d2), Deluxe-exclusive
+    // tracks (EX-d1, EX-d2, EXC-d1) and artist speed records (FR-d1,
+    // FR-d2), told by MilestoneRecordStories from their own start. Their
+    // lines are not in this catalog or the refined ones.
+    MomentFamily.editionMilestone,
+    MomentFamily.editionComplete,
+    MomentFamily.deluxeExtras,
+    MomentFamily.artistSpeedRecord,
   };
+
+  /// Whether App Update 1.5 milestone records may start: only once every
+  /// one of their families is approved. Until then none are recorded and
+  /// their start is not set.
+  static bool milestoneRecordsApproved([
+    Set<MomentFamily> approved = approvedFamilies,
+  ]) => MomentFamily.values
+      .where((family) => family.isMilestoneRecord)
+      .every(approved.contains);
 
   static Iterable<MomentFamily> get families => _library.keys;
 

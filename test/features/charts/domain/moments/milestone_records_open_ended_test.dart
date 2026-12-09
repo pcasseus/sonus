@@ -1,8 +1,9 @@
 // EXPR-1.5-ACCEPTANCE-CLOSURE item 12 (owner item 12, approved): song,
 // album-edition and artist fastest-to-threshold milestones at 25, 50, 100,
 // 150, 200, 250 and every further 50, without a maximum or a volume cap,
-// independent achievements never collapsed. Detection only: their stories
-// stay gated until the owner approves the wording.
+// independent achievements never collapsed. Their stories are told since
+// the owner approved the wording on 2026-12-09 (see
+// all_time_moment_service_milestone_records_test.dart).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/features/charts/application/services/edition_milestone_names.dart';
 import 'package:sonus_next/features/charts/domain/moments/artist_fastest_record_detector.dart';
@@ -438,8 +439,20 @@ void main() {
         reaches: StreamThresholdReaches.atMilestones(events),
         artistOf: artistOf,
       );
-      expect([for (final r in records) r.threshold], _milestonesTo(700));
-      final at650 = records.firstWhere((r) => r.threshold == 650);
+      // ayo-1's benchmarks are records too (owner decision 2026-12-09).
+      expect(
+        [
+          for (final r in records)
+            if (r.setsBenchmark) (r.threshold, r.songId),
+        ],
+        [for (final m in _milestonesTo(700)) (m, 'ayo-1')],
+      );
+      final broken = [
+        for (final r in records)
+          if (!r.setsBenchmark) r,
+      ];
+      expect([for (final r in broken) r.threshold], _milestonesTo(700));
+      final at650 = broken.firstWhere((r) => r.threshold == 650);
       expect(at650.songId, 'ayo-2');
       expect(at650.previousSongId, 'ayo-1');
       expect(at650.elapsed, const Duration(minutes: 649 * 5));
@@ -482,8 +495,8 @@ void main() {
       expect(records.map((r) => r.previousSongId).toSet(), {'ayo-2'});
     });
 
-    test('25, 50 and 100: the first song sets each record without a story; '
-        'only a strictly faster later song is a record', () {
+    test('25, 50 and 100: the first song sets each benchmark, a record of its '
+        'own; only a strictly faster later song breaks one', () {
       final events = [
         ...paced('ayo-1', 1, 100, 60),
         ...paced('ayo-2', 10, 100, 60), // a tie at every threshold
@@ -495,7 +508,12 @@ void main() {
       );
       expect(
         [for (final r in records) (r.threshold, r.songId, r.previousSongId)],
-        [(25, 'ayo-3', 'ayo-1')],
+        [
+          (25, 'ayo-1', null),
+          (50, 'ayo-1', null),
+          (100, 'ayo-1', null),
+          (25, 'ayo-3', 'ayo-1'),
+        ],
       );
     });
 
@@ -507,7 +525,7 @@ void main() {
         ]),
         artistOf: artistOf,
       );
-      expect(records, isEmpty);
+      expect({for (final r in records) r.songId}, {'ayo-1'});
     });
 
     test('a correction never makes a record: lowered and played back up, a '
@@ -522,15 +540,32 @@ void main() {
         reaches: StreamThresholdReaches.atMilestones(events),
         artistOf: artistOf,
       );
+      final ayo2 = [
+        for (final r in records)
+          if (r.songId == 'ayo-2') r,
+      ];
       expect(
-        [for (final r in records) r.threshold],
-        [25, 50, 100, 150, 200],
+        [for (final r in ayo2) (r.threshold, r.previousSongId)],
+        [
+          (25, 'ayo-1'),
+          (50, 'ayo-1'),
+          (100, 'ayo-1'),
+          (150, 'ayo-1'),
+          (200, 'ayo-1'),
+          (250, null),
+        ],
         reason:
             'no record at a total it only regained; 250 is its first '
-            'reach of 250 (ayo-1 never got there) and so sets it silently',
+            'reach of 250 (ayo-1 never got there), at the real play that '
+            'took it past its highest, so it sets the benchmark there',
       );
-      expect(records.every((r) => r.songId == 'ayo-2'), isTrue);
-      expect(records.every((r) => r.occurredAt.isBefore(_at(40))), isTrue);
+      expect(
+        ayo2
+            .where((r) => r.threshold <= 200)
+            .every((r) => r.occurredAt.isBefore(_at(40))),
+        isTrue,
+      );
+      expect(ayo2.last.occurredAt.isAfter(_at(41)), isTrue);
       expect(
         [
           for (final r in ArtistFastestRecordDetector.detect(

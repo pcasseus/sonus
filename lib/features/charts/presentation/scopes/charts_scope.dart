@@ -104,6 +104,12 @@ MomentRulesActivation deviceMomentRulesActivation(
     // approved song milestone lines; their own start, so no earlier total
     // is told late.
     milestoneCadence: store,
+    // App Update 1.5 (owner approval 2026-12-09): album-edition milestones,
+    // Deluxe extras and artist speed records, from their own start,
+    // recorded on the first run of a build whose lines are approved.
+    milestoneRecords: MomentHeadlines.milestoneRecordsApproved(approved)
+        ? store
+        : null,
   );
 }
 

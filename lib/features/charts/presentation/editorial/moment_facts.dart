@@ -6,6 +6,7 @@ import '../../domain/moments/chart_moment_artist_joint_control.dart';
 import '../../domain/moments/chart_moment_event.dart';
 import '../../domain/moments/chart_moment_event_type.dart';
 import '../../domain/moments/chart_moment_scope.dart';
+import '../../domain/moments/milestone_record_fact.dart';
 import '../../domain/services/chart_ranking_engine.dart';
 import 'chart_jump_facts.dart';
 
@@ -484,7 +485,14 @@ class MomentFacts {
     }
 
     final career = find((e) => _careerTypes.contains(e.eventType));
-    final rivalEvent = find((e) => e.relatedEntity != null);
+    // App Update 1.5: an edition record's related entity is its edition,
+    // never a rival; a speed record's is the song whose record it broke.
+    final rivalEvent = find(
+      (e) =>
+          e.relatedEntity != null &&
+          e.eventType != ChartMomentEventType.editionTrackMilestone &&
+          e.eventType != ChartMomentEventType.editionComplete,
+    );
     final entity = item.entity;
     final isArtistStory = _artistTypes.contains(item.dominantEventType);
     final songs = item.chartType == ChartType.songs && !isArtistStory;
@@ -500,7 +508,8 @@ class MomentFacts {
     final milestone = find(
       (e) =>
           e.eventType == ChartMomentEventType.lifetimeStreamMilestone ||
-          e.eventType == ChartMomentEventType.artistStreamMilestone,
+          e.eventType == ChartMomentEventType.artistStreamMilestone ||
+          MilestoneRecordFact.isRecord(e),
     )?.milestoneValue;
     final weeksEvent = find((e) => _weeksTypes.contains(e.eventType));
     final topArtist = isArtistStory
@@ -527,8 +536,11 @@ class MomentFacts {
       rank: dominant.currentRank,
       previousRank: dominant.previousRank,
       previousPeak: dominant.previousPeakRank,
-      // A weekly chart's count is that week's streams, not a total.
-      streams: item.scope == ChartMomentScope.finalized
+      // A weekly chart's count is that week's streams, not a total; a
+      // milestone record's count is not streams at all (MilestoneRecordFact).
+      streams:
+          item.scope == ChartMomentScope.finalized ||
+              MilestoneRecordFact.isRecord(dominant)
           ? null
           : dominant.qualifiedStreamCount,
       milestone: milestone,

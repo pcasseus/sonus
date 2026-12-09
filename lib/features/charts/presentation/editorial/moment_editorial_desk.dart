@@ -8,6 +8,7 @@ import '../../domain/moments/chart_moment_rules.dart';
 import '../../domain/moments/chart_moment_scope.dart';
 import '../../domain/services/all_time_history_replay.dart';
 import '../../domain/services/chart_ranking_engine.dart';
+import 'milestone_record_stories.dart';
 import 'moment_chronicle.dart';
 import 'moment_climb.dart';
 import 'moment_developing.dart';
@@ -137,11 +138,16 @@ class MomentEditorialDesk {
 
   /// Published stories, newest first.
   List<MomentStory> compose(Iterable<ChartMomentFeedItem> items) {
-    final chronological = items.toList()
-      ..sort((a, b) {
-        final byTime = a.occurredAt.compareTo(b.occurredAt);
-        return byTime != 0 ? byTime : a.id.compareTo(b.id);
-      });
+    // App Update 1.5: milestone records are told on their own
+    // (MilestoneRecordStories); every other story is planned and written
+    // from the group's other facts exactly as before.
+    final groups =
+        [for (final item in items) MilestoneRecordStories.split(item)]
+          ..sort((a, b) {
+            final byTime = a.item.occurredAt.compareTo(b.item.occurredAt);
+            return byTime != 0 ? byTime : a.item.id.compareTo(b.item.id);
+          });
+    final chronological = [for (final group in groups) ?group.core];
     final gainers = _biggestGainers(chronological, rules);
     final planner = MomentStoryPlanner(chronological, biggestGainers: gainers);
 
@@ -179,7 +185,9 @@ class MomentEditorialDesk {
       }
     }
 
-    for (final item in chronological) {
+    // The stories of one group's facts other than milestone records,
+    // planned and written exactly as before App Update 1.5.
+    void tellGroup(ChartMomentFeedItem item) {
       // SN-50 R-V: the refined catalog version the story was first told
       // with on this install; null under the earlier rules.
       final catalogVersion = rules.catalogVersionFor(
@@ -190,7 +198,7 @@ class MomentEditorialDesk {
       final refined = catalogVersion != null;
       // A refined story whose catalog this build lacks is held rather than
       // re-told with other words.
-      if (refined && _catalogFor(catalogVersion) == null) continue;
+      if (refined && _catalogFor(catalogVersion) == null) return;
       // SN-50 device polish: from its start, every recorded chart
       // achievement is told, without the daily cap.
       final complete = !refined && rules.tellsEveryChartEvent(item.occurredAt);
@@ -286,6 +294,30 @@ class MomentEditorialDesk {
         previousVariant = story.variantId;
         stories.add(story);
       }
+    }
+
+    // The line the latest milestone record story used: records keep their
+    // own, so the play's other stories read exactly as they would alone.
+    String? previousRecordVariant;
+
+    for (final group in groups) {
+      final storiesBefore = stories.length;
+      final core = group.core;
+      if (core != null) tellGroup(core);
+      // A play's record stories follow its other stories in the feed
+      // (newest first, so they are written before them).
+      final records = [
+        for (final moment in MilestoneRecordStories.plan(group))
+          MilestoneRecordStories.write(
+            moment,
+            lookups,
+            previousVariant: previousRecordVariant,
+          ),
+      ];
+      for (final story in records) {
+        previousRecordVariant = story.variantId;
+      }
+      stories.insertAll(storiesBefore, records.reversed);
     }
 
     return List.unmodifiable(stories.reversed);
@@ -568,6 +600,17 @@ class MomentEditorialDesk {
     );
   }
 
+  /// The supporting text a story of [family] told with [variant] gets
+  /// (App Update 1.5 milestone records use it as every story does).
+  static String? supportingTextFor(
+    MomentFamily family,
+    MomentFacts facts,
+    HeadlineVariant variant,
+  ) => _supportingText(family, facts, variant);
+
+  /// The kicker of streaming milestone stories.
+  static const String streamingMilestoneKicker = 'Streaming milestone';
+
   static String _neutralHeadline(MomentFamily family, MomentFacts facts) {
     if (family.isNumberOne) return '${facts.work} is #1 on ${facts.chart}.';
     final rank = facts.rank;
@@ -738,8 +781,12 @@ class MomentEditorialDesk {
         return 'Your artists';
       case MomentFamily.songStreamMilestone ||
           MomentFamily.releaseStreamMilestone ||
-          MomentFamily.artistStreamMilestone:
-        return 'Streaming milestone';
+          MomentFamily.artistStreamMilestone ||
+          MomentFamily.editionMilestone ||
+          MomentFamily.editionComplete ||
+          MomentFamily.deluxeExtras ||
+          MomentFamily.artistSpeedRecord:
+        return streamingMilestoneKicker;
       default:
         return facts.weekly ? 'Weekly ${facts.chartName}' : facts.chartName;
     }
@@ -803,6 +850,11 @@ class MomentEditorialDesk {
     MomentFamily.songHot100Departure => 'EXIT (HOT 100)',
     MomentFamily.songChartDeparture ||
     MomentFamily.releaseChartDeparture => 'CHART EXIT',
+    // App Update 1.5: MilestoneRecordStories writes these stories' status.
+    MomentFamily.editionMilestone ||
+    MomentFamily.editionComplete ||
+    MomentFamily.deluxeExtras ||
+    MomentFamily.artistSpeedRecord => MilestoneRecordHeadlines.status(family),
   };
 
   /// Who writes a story under the SN-50 rules (F-Q28), by its character
@@ -857,7 +909,13 @@ class MomentEditorialDesk {
     MomentFamily.releaseNumberOneHold ||
     MomentFamily.songHot100Departure ||
     MomentFamily.songChartDeparture ||
-    MomentFamily.releaseChartDeparture => MomentPublisher.sonusDaily,
+    MomentFamily.releaseChartDeparture ||
+    // App Update 1.5: every approved milestone record line is Sonus
+    // Daily's.
+    MomentFamily.editionMilestone ||
+    MomentFamily.editionComplete ||
+    MomentFamily.deluxeExtras ||
+    MomentFamily.artistSpeedRecord => MomentPublisher.sonusDaily,
     MomentFamily.songChartMove ||
     MomentFamily.releaseChartMove ||
     MomentFamily.songHot100Return => MomentPublisher.pulsePop,

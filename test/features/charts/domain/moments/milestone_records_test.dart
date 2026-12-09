@@ -334,16 +334,29 @@ void main() {
       fromUtc: fromUtc,
     );
 
-    test('the first song only sets the record; a slower one is not news; a '
-        'faster one breaks it, naming the record it beat', () {
+    test('the first song sets the benchmark, a record of its own (owner '
+        'decision 2026-12-09); a slower one is not news; a faster one breaks '
+        'it, naming the record it beat', () {
       final events = [
         ...reach25('x1', 1, 600),
         ...reach25('x2', 3, 900),
         ...reach25('x3', 5, 300),
       ];
       final records = detect(events);
-      expect(records, hasLength(1));
-      final record = records.single;
+      expect(records, hasLength(2));
+      final benchmark = records.first;
+      expect(benchmark.songId, 'x1');
+      expect(benchmark.setsBenchmark, isTrue);
+      expect(benchmark.previousSongId, isNull);
+      expect(benchmark.previousElapsed, isNull);
+      expect(benchmark.elapsed, const Duration(minutes: 600));
+      expect(benchmark.occurredAt, _at(1, 600));
+      expect(
+        benchmark.deduplicationKey,
+        'alltime|artists|fastestToStreams|artist-x|25|x1',
+      );
+      final record = records.last;
+      expect(record.setsBenchmark, isFalse);
       expect(record.artistId, 'artist-x');
       expect(record.threshold, 25);
       expect(record.songId, 'x3');
@@ -360,8 +373,14 @@ void main() {
 
     test('a tie never beats the record', () {
       expect(
-        detect([...reach25('x1', 1, 600), ...reach25('x2', 3, 600)]),
-        isEmpty,
+        [
+          for (final r in detect([
+            ...reach25('x1', 1, 600),
+            ...reach25('x2', 3, 600),
+          ]))
+            r.songId,
+        ],
+        ['x1'],
       );
     });
 
@@ -374,7 +393,7 @@ void main() {
       ]);
       expect(
         [for (final r in records) (r.songId, r.previousSongId)],
-        [('x2', 'x1'), ('x4', 'x2')],
+        [('x1', null), ('x2', 'x1'), ('x4', 'x2')],
       );
     });
 
@@ -387,8 +406,12 @@ void main() {
         ...reach25('y2', 4, 700),
       ]);
       expect(
-        [for (final r in records) (r.artistId, r.songId)],
-        [('artist-y', 'y2')],
+        [for (final r in records) (r.artistId, r.songId, r.previousSongId)],
+        [
+          ('artist-x', 'x1', null),
+          ('artist-y', 'y1', null),
+          ('artist-y', 'y2', 'y1'),
+        ],
       );
     });
 
@@ -429,8 +452,10 @@ void main() {
           ..._plays('x2', _at(3, 10), 30),
         ];
         final records = detect(events);
-        expect(records, hasLength(1));
-        expect(records.single.occurredAt, _at(2, 60));
+        expect(
+          [for (final r in records) (r.songId, r.occurredAt)],
+          [('x1', _at(1, 600)), ('x2', _at(2, 60))],
+        );
       });
 
       test('a correction before a song reaches the threshold only delays '
@@ -444,8 +469,9 @@ void main() {
         // 10 after the correction; the corrected total reaches 25 at the
         // 15th play from minute 40.
         final records = detect(events);
-        expect(records.single.occurredAt, _at(2, 54));
-        expect(records.single.elapsed, const Duration(minutes: 54));
+        final x2 = records.singleWhere((r) => r.songId == 'x2');
+        expect(x2.occurredAt, _at(2, 54));
+        expect(x2.elapsed, const Duration(minutes: 54));
       });
     });
   });

@@ -61,7 +61,12 @@ enum MomentCategory {
     MomentFamily.songWeeksMilestone ||
     MomentFamily.releaseStreamMilestone ||
     MomentFamily.releaseWeeksMilestone ||
-    MomentFamily.artistStreamMilestone => milestones,
+    MomentFamily.artistStreamMilestone ||
+    // App Update 1.5: album-edition milestones are stream milestones of
+    // the edition's tracks.
+    MomentFamily.editionMilestone ||
+    MomentFamily.editionComplete ||
+    MomentFamily.deluxeExtras => milestones,
     MomentFamily.artistFirstHot100 ||
     MomentFamily.artistFirstTop10 ||
     MomentFamily.artistNthTop10 ||
@@ -71,6 +76,8 @@ enum MomentCategory {
     MomentFamily.artistChartSweep ||
     MomentFamily.artistTop10Presence ||
     MomentFamily.artistHot100Presence ||
-    MomentFamily.artistJointControl => artists,
+    MomentFamily.artistJointControl ||
+    // App Update 1.5: a speed record is the artist's record.
+    MomentFamily.artistSpeedRecord => artists,
   };
 }

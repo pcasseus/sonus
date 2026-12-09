@@ -59,11 +59,16 @@ void main() {
     expect(await activation.newReleaseDebutsFrom(), isNull);
     expect(preferences.values, isNot(contains(_key)));
     // App Update 1.5: the song milestone cadence records its own start on
-    // every build; nothing else is written.
+    // every build, and so do the milestone records, approved 2026-12-09
+    // (charts_scope_milestone_records_test); nothing else is written.
     expect(
-      {...preferences.values}..remove(
-        SharedPreferencesMomentRulesActivationStore.milestoneCadenceKey,
-      ),
+      {...preferences.values}
+        ..remove(
+          SharedPreferencesMomentRulesActivationStore.milestoneCadenceKey,
+        )
+        ..remove(
+          SharedPreferencesMomentRulesActivationStore.milestoneRecordsKey,
+        ),
       _earlier,
     );
   });
