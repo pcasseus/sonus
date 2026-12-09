@@ -109,6 +109,7 @@ class ImportReviewEvidenceDao {
   static String _valuesSelect() =>
       '''
       SELECT s.id AS song_id,
+             s.title AS song_title,
              s.artist_id AS artist_id,
              s.album_id AS album_id,
              s.track_number AS track_number,
@@ -129,6 +130,9 @@ class ImportReviewEvidenceDao {
     final songId = row['song_id']! as String;
 
     return ImportReviewEvidence(
+      songTitle: row['song_title'] as String?,
+      artistId: row['artist_id'] as String?,
+      albumId: row['album_id'] as String?,
       trackNumber: row['track_number'] as int?,
       durationSeconds: row['duration_seconds'] as int?,
       artistName: row['artist_name'] as String?,

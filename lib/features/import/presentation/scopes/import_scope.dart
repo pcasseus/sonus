@@ -28,6 +28,7 @@ import '../../application/services/atomic_library_importer.dart';
 import '../../application/services/device_music_access.dart';
 import '../../application/services/import_batch_executor.dart';
 import '../../application/services/import_duration_repair_service.dart';
+import '../../application/services/import_release_review_service.dart';
 import '../../application/services/import_review_cleanup_service.dart';
 import '../../application/services/import_review_reconciliation_trigger.dart';
 import '../../application/services/import_review_service.dart';
@@ -353,6 +354,7 @@ class _ImportScopeState extends State<ImportScope> {
             ),
             // The count and the queue reflect current metadata.
             reconcile: reviewCleanupService.reconcile,
+            releaseReview: ImportReleaseReviewService(appDatabase: database),
             possibleRecordings: PossibleRecordingReviewService(
               store: possibleRecordingStore,
               libraryImportService: libraryImportService,

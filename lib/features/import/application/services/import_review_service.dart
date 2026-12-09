@@ -10,6 +10,7 @@ import '../../../library/domain/repositories/song_artist_credit_repository.dart'
 import '../../domain/entities/song_import_review.dart';
 import '../../domain/repositories/song_import_review_repository.dart';
 import '../models/import_review_queue_item.dart';
+import 'import_release_review_service.dart';
 import 'possible_recording_review_service.dart';
 
 typedef ImportReviewClock = DateTime Function();
@@ -26,6 +27,7 @@ class ImportReviewService {
     required ArtistCreationService artistCreationService,
     required SongArtistCreditRepository songArtistCreditRepository,
     PossibleRecordingReviewService? possibleRecordings,
+    ImportReleaseReviewService? releaseReview,
     ImportReviewReconcile? reconcile,
     ImportReviewClock? now,
   }) : this._(
@@ -35,6 +37,7 @@ class ImportReviewService {
          artistCreationService,
          songArtistCreditRepository,
          possibleRecordings,
+         releaseReview,
          reconcile,
          now ?? DateTime.now,
        );
@@ -46,6 +49,7 @@ class ImportReviewService {
     this._artistCreationService,
     this._songArtistCreditRepository,
     this.possibleRecordings,
+    this.releaseReview,
     this._reconcile,
     this._now,
   );
@@ -61,6 +65,10 @@ class ImportReviewService {
   /// Files kept out of the library as possible different recordings,
   /// reviewed in the same place as imported songs.
   final PossibleRecordingReviewService? possibleRecordings;
+
+  /// "Mark release as reviewed" (EXPR-1.5-ACCEPTANCE-CLOSURE, imports);
+  /// null hides the action.
+  final ImportReleaseReviewService? releaseReview;
 
   /// Re-evaluates the queue against current metadata, so a song corrected
   /// in Track Studio or Release Studio is not counted or listed. A failure

@@ -62,6 +62,17 @@ abstract final class SongImportReviewRowMapper {
               'basis': clearance.basis.name,
             },
         ],
+      if (payload.identityConfirmation case final confirmation?)
+        'identityConfirmation': {
+          'confirmedAt': confirmation.confirmedAt.toUtc().toIso8601String(),
+          'albumId': confirmation.albumId,
+          'albumTitle': confirmation.albumTitle,
+          'albumArtistId': confirmation.albumArtistId,
+          'albumArtistName': confirmation.albumArtistName,
+          'artistId': confirmation.artistId,
+          'artistName': confirmation.artistName,
+          if (confirmation.title != null) 'title': confirmation.title,
+        },
     });
   }
 
@@ -83,6 +94,9 @@ abstract final class SongImportReviewRowMapper {
     final payload = ImportReviewPayload(
       rawArtistCredit: rawArtistCredit,
       clearances: _decodeClearances(decoded['clearedReasons']),
+      identityConfirmation: _decodeConfirmation(
+        decoded['identityConfirmation'],
+      ),
     );
 
     return payload.isEmpty ? null : payload;
@@ -120,6 +134,50 @@ abstract final class SongImportReviewRowMapper {
     }
 
     return List.unmodifiable(clearances);
+  }
+
+  /// A confirmation missing any part is ignored, never fatal: without it
+  /// the song simply stays in review.
+  static ImportReviewIdentityConfirmation? _decodeConfirmation(
+    Object? encoded,
+  ) {
+    if (encoded is! Map) {
+      return null;
+    }
+
+    String? text(String key) {
+      final value = encoded[key];
+      return value is String && value.isNotEmpty ? value : null;
+    }
+
+    final confirmedAt = DateTime.tryParse(text('confirmedAt') ?? '');
+    final albumId = text('albumId');
+    final albumTitle = text('albumTitle');
+    final albumArtistId = text('albumArtistId');
+    final albumArtistName = text('albumArtistName');
+    final artistId = text('artistId');
+    final artistName = text('artistName');
+
+    if (confirmedAt == null ||
+        albumId == null ||
+        albumTitle == null ||
+        albumArtistId == null ||
+        albumArtistName == null ||
+        artistId == null ||
+        artistName == null) {
+      return null;
+    }
+
+    return ImportReviewIdentityConfirmation(
+      confirmedAt: confirmedAt,
+      albumId: albumId,
+      albumTitle: albumTitle,
+      albumArtistId: albumArtistId,
+      albumArtistName: albumArtistName,
+      artistId: artistId,
+      artistName: artistName,
+      title: text('title'),
+    );
   }
 
   static T? _byName<T extends Enum>(List<T> values, Object? name) {

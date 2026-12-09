@@ -7,6 +7,9 @@ import '../../../library/domain/metadata/metadata_field_state.dart';
 /// reason, so partial evidence is always safe.
 class ImportReviewEvidence {
   const ImportReviewEvidence({
+    this.songTitle,
+    this.artistId,
+    this.albumId,
     this.trackNumber,
     this.durationSeconds,
     this.artistName,
@@ -15,6 +18,12 @@ class ImportReviewEvidence {
     this.artistNameState,
     this.albumTitleState,
   });
+
+  final String? songTitle;
+
+  /// The song's primary artist and album, as they are now.
+  final String? artistId;
+  final String? albumId;
 
   final int? trackNumber;
   final int? durationSeconds;
