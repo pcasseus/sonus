@@ -7,17 +7,15 @@ import 'sonus_artwork_image.dart';
 
 /// How a [SonusTrackTile] sits on the page.
 enum SonusTrackTileStyle {
-  /// Each row in its own rounded tile (today's look; the default).
+  /// Each row in its own rounded tile (Playlist detail, Search,
+  /// Blacklisted songs; the default).
   card,
 
-  /// Refinement proposal (2026-12-09, Tracks): rows flat on the page with
-  /// a hairline under each, as the Sonus 100 list, across the row's width.
-  /// Artist and album share one supporting line; the current song keeps an
-  /// accent title and its bars move onto the artwork, so rows never shift.
+  /// Rows flat on the page with a hairline under each, as the Sonus 100
+  /// list (Tracks; owner-approved refinement, 2026-12-09). Artist and album
+  /// share one supporting line; the current song keeps an accent title and
+  /// its bars sit on the artwork, so the row never shifts.
   lined,
-
-  /// As [lined], with the hairline starting under the text column.
-  linedInset,
 }
 
 /// One song row in the Sonus style: artwork, title, a supporting line,
@@ -94,21 +92,21 @@ class SonusTrackTile extends StatelessWidget {
   /// Usually starts selection mode.
   final VoidCallback? onLongPress;
 
-  /// [SonusTrackTileStyle.card] unless a screen opts in to a proposal.
+  /// [SonusTrackTileStyle.card] unless the screen asks for flat rows.
   final SonusTrackTileStyle style;
 
-  /// Lined styles only: whether the hairline under the row is drawn (the
+  /// [SonusTrackTileStyle.lined] only: whether the hairline under the row is drawn (the
   /// list's last row leaves it out).
   final bool showSeparator;
 
   static const double artworkSize = 44;
 
-  /// Artwork size in the lined styles: a touch larger, as Sonus 100 rows.
+  /// Artwork size in lined rows: a touch larger, as Sonus 100 rows.
   static const double linedArtworkSize = 48;
 
   @override
   Widget build(BuildContext context) {
-    if (style != SonusTrackTileStyle.card) return _buildLined(context);
+    if (style == SonusTrackTileStyle.lined) return _buildLined(context);
 
     final tokens = SonusTheme.of(context);
     final colors = tokens.colors;
@@ -254,7 +252,7 @@ class SonusTrackTile extends StatelessWidget {
     return Semantics(checked: selected, selected: selected, child: row);
   }
 
-  /// The lined proposal ([SonusTrackTileStyle.lined], [linedInset]).
+  /// [SonusTrackTileStyle.lined]: a flat row over a hairline.
   Widget _buildLined(BuildContext context) {
     final tokens = SonusTheme.of(context);
     final colors = tokens.colors;
@@ -312,6 +310,12 @@ class SonusTrackTile extends StatelessWidget {
       );
     }
 
+    // Large text: the overflow menu moves under the artwork, so the title
+    // and its lines get the row's width and wrap less; the row stays short
+    // enough that a 320dp screen at 2x still shows a whole song.
+    final menuUnderArtwork =
+        largeText && artwork != null && trailing != null && !selecting;
+
     final leading = [
       if (selecting)
         ExcludeFocus(
@@ -327,19 +331,22 @@ class SonusTrackTile extends StatelessWidget {
             child: SonusPlayingIndicator(isPlaying: isPlaying),
           ),
         ),
-      ?artwork,
+      if (menuUnderArtwork)
+        Column(mainAxisSize: MainAxisSize.min, children: [artwork, trailing!])
+      else
+        ?artwork,
     ];
 
     final separatorColor = tokens.decoration.highContrast
         ? colors.border
         : colors.divider;
-    final textStart =
-        (selecting ? 48.0 + 4 : 0.0) + (showArtwork ? art + artGap : 0);
-    final inset = style == SonusTrackTileStyle.linedInset ? textStart : 0.0;
 
     final content = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: EdgeInsets.symmetric(vertical: largeText ? 8 : 10),
       child: Row(
+        crossAxisAlignment: menuUnderArtwork
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: [
           for (var i = 0; i < leading.length; i++) ...[
             leading[i],
@@ -386,7 +393,7 @@ class SonusTrackTile extends StatelessWidget {
               ),
             ),
           ],
-          if (trailing != null && !selecting)
+          if (trailing != null && !selecting && !menuUnderArtwork)
             trailing!
           else
             const SizedBox(width: 8),
@@ -417,49 +424,14 @@ class SonusTrackTile extends StatelessWidget {
         ? row
         : DecoratedBox(
             position: DecorationPosition.foreground,
-            decoration: _InsetHairline(color: separatorColor, start: inset),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: separatorColor)),
+            ),
             child: row,
           );
 
     if (!selecting) return separated;
     return Semantics(checked: selected, selected: selected, child: separated);
-  }
-}
-
-/// A one-pixel line along the bottom of a row, from [start] to the end.
-class _InsetHairline extends Decoration {
-  const _InsetHairline({required this.color, required this.start});
-
-  final Color color;
-  final double start;
-
-  @override
-  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
-      _InsetHairlinePainter(this);
-}
-
-class _InsetHairlinePainter extends BoxPainter {
-  _InsetHairlinePainter(this.decoration);
-
-  final _InsetHairline decoration;
-
-  @override
-  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
-    final size = configuration.size;
-    if (size == null) return;
-    final textDirection = configuration.textDirection ?? TextDirection.ltr;
-    final rtl = textDirection == TextDirection.rtl;
-    final left = offset.dx + (rtl ? 0 : decoration.start);
-    final right = offset.dx + size.width - (rtl ? decoration.start : 0);
-    canvas.drawRect(
-      Rect.fromLTRB(
-        left,
-        offset.dy + size.height - 1,
-        right,
-        offset.dy + size.height,
-      ),
-      Paint()..color = decoration.color,
-    );
   }
 }
 
