@@ -153,6 +153,15 @@ void main() {
       const ValueKey<String>('import-release-review-titles'),
     );
     expect(tester.widget<SwitchListTile>(titles).value, isFalse);
+    // The switch says plainly that the owner vouches for the guessed titles.
+    expect(
+      find.textContaining('you confirm that the guessed title'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Leave it off if a title still needs fixing.'),
+      findsOneWidget,
+    );
 
     await tester.tap(titles);
     await tester.pumpAndSettle();

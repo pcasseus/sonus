@@ -287,6 +287,29 @@ identifier, applied after the song was flagged, as settling that field
 confirmation of the song, so it never resolves a review alone; at least one
 user confirmation (including a release confirmation) is still required.
 
+### "Song titles are correct too" (owner decision, 2026-12-09)
+
+Kept, as an opt-in. It is **off by default** and never turns itself on.
+The switch is shown only when a song's title is still a guess.
+
+Its explanation says what the owner is vouching for, with the count
+(wording pending approval, W-I-31):
+
+> Turn on only if you have checked them: you confirm that the guessed
+> titles of N songs below are correct. Leave it off if a title still needs
+> fixing.
+
+With 1 song, the singular is used ("the guessed title of 1 song below is
+correct").
+
+What the switch does and does not change:
+- Guessed titles are never cleared automatically.
+- Without the switch, those songs stay in review with "Song title guessed
+  from file name".
+- Unresolved flags for other reasons stay, and so does provenance.
+- With the switch on, the payload records basis `releaseReviewed`
+  including titles.
+
 ### Track Studio saves
 
 Unchanged: a Track Studio save records provenance only for fields it

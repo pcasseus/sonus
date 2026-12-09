@@ -116,6 +116,12 @@ class ImportReleaseReviewPreview {
     (track) => track.titleStillGuessed(includeTitles: false),
   );
 
+  /// How many songs' titles are still a guess that confirming titles too
+  /// would settle (the songs the titles switch speaks for).
+  int get guessedTitleCount => affectedTracks
+      .where((track) => track.titleStillGuessed(includeTitles: false))
+      .length;
+
   int leavingCount({required bool includeTitles}) => tracks
       .where((track) => track.leavesReview(includeTitles: includeTitles))
       .length;

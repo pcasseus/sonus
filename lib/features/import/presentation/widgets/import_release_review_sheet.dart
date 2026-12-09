@@ -130,7 +130,16 @@ class _ImportReleaseReviewSheetState extends State<ImportReleaseReviewSheet> {
                       ),
                     ),
                     subtitle: Text(
-                      'Also confirms each song title listed below.',
+                      preview.guessedTitleCount == 1
+                          ? 'Turn on only if you have checked it: you confirm '
+                                'that the guessed title of 1 song below is '
+                                'correct. Leave it off if a title still needs '
+                                'fixing.'
+                          : 'Turn on only if you have checked them: you '
+                                'confirm that the guessed titles of '
+                                '${preview.guessedTitleCount} songs below are '
+                                'correct. Leave it off if a title still needs '
+                                'fixing.',
                       style: textTheme.bodyMedium?.copyWith(
                         color: colors.textSecondary,
                       ),
