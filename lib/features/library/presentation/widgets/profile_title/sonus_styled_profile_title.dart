@@ -166,7 +166,7 @@ class ProfileTitleRendering {
           fallback: reason,
         );
     if (highContrast) return fallBack(ProfileTitleFallback.highContrast);
-    if (!style.source.isAvailable) {
+    if (style.source == ProfileTitleSource.importedFont) {
       return fallBack(ProfileTitleFallback.unavailable);
     }
     if (style.source == ProfileTitleSource.bundledFamily) {

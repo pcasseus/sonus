@@ -1,5 +1,6 @@
 import '../../data/repositories/sqlite_song_single_presentation_repository.dart';
 import '../../application/profile_title/profile_title_style_repository.dart';
+import '../../data/profile_title/sqlite_profile_title_style_repository.dart';
 import '../../application/services/song_single_presentation_service.dart';
 import '../../../artwork/data/repositories/sqlite_artwork_crop_repository.dart';
 import '../../../artwork/application/services/artwork_crop_service.dart';
@@ -99,10 +100,10 @@ class _LibraryQueryScopeState extends State<LibraryQueryScope> {
   late final MetadataIntelligenceSettingsController
   _metadataIntelligenceSettingsController;
 
-  /// Profile Title Typography: per-entity title styles for this app
-  /// session only (no schema yet; nothing is written anywhere).
-  final ProfileTitleStyleRepository _profileTitleStyles =
-      InMemoryProfileTitleStyleRepository();
+  /// Profile Title Typography: per-entity hero title styles and the
+  /// imported fonts and wordmarks (local only, database version 51),
+  /// loaded once.
+  late final SqliteProfileTitleStyleRepository _profileTitleStyles;
 
   @override
   void initState() {
@@ -110,6 +111,10 @@ class _LibraryQueryScopeState extends State<LibraryQueryScope> {
 
     _ownsDatabase = widget.database == null;
     _database = widget.database ?? AppDatabase();
+    _profileTitleStyles = SqliteProfileTitleStyleRepository(_database);
+    // Title styles are presentation only: if they cannot be read, every
+    // title is simply drawn as the default.
+    unawaited(_profileTitleStyles.load().catchError((Object _) {}));
 
     _metadataIntelligenceSettingsController =
         MetadataIntelligenceSettingsController();

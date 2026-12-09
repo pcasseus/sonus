@@ -57,6 +57,8 @@ void main() {
     };
     expect(readers, {
       'lib/features/library/application/profile_title/profile_title_style_repository.dart',
+      // The persistence layer (database version 51).
+      'lib/features/library/data/profile_title/sqlite_profile_title_style_repository.dart',
       'lib/features/library/presentation/widgets/profile_title/sonus_styled_profile_title.dart',
       'lib/features/library/presentation/scopes/library_query_scope.dart',
       'lib/features/library/presentation/pages/profile_title_style_page.dart',

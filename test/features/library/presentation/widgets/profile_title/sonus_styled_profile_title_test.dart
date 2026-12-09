@@ -341,10 +341,13 @@ void main() {
       expect(_text(tester).style?.fontFamily, 'Playfair Display');
     });
 
-    testWidgets('for sources that cannot be drawn yet', (tester) async {
+    testWidgets('for an imported font that is not here', (tester) async {
       await pump(
         tester,
-        ProfileTitleStyle.fromJson({'source': 'wordmark', 'assetId': 'a'}),
+        ProfileTitleStyle.fromJson({
+          'source': 'imported_font',
+          'fontAssetId': 'missing',
+        }),
       );
       expect(find.byType(SonusProfileTitle), findsOneWidget);
       await pump(tester, _family('Not Bundled'));
