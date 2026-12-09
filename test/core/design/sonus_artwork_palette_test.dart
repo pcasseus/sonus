@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_color_utilities/material_color_utilities.dart';
 import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
 import 'package:sonus_next/core/design/sonus_contrast.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
@@ -467,6 +468,145 @@ void main() {
           isNull,
         );
       });
+    });
+
+    // EXPR-1.5-ACCEPTANCE item 7: covers whose largest area is neutral but
+    // that carry real colour (e.g. a cream and brown cover with a red dress
+    // and green foliage) take the distinctive colour, not a grey.
+    void areas(Canvas canvas, double size, List<(Color, double)> bands) {
+      var top = 0.0;
+      for (final (colour, share) in bands) {
+        canvas.drawRect(
+          Rect.fromLTWH(0, top, size, size * share),
+          Paint()..color = colour,
+        );
+        top += size * share;
+      }
+    }
+
+    double chromaOf(Color colour) => Hct.fromInt(colour.toARGB32()).chroma;
+
+    testWidgets('a cream and brown cover with red and green accents takes '
+        'a distinctive colour, where Material alone picked a neutral', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final path = await png('housewife_like.png', (canvas, size) {
+          areas(canvas, size, [
+            (const Color(0xFFE8DCC4), 0.46), // cream wall
+            (const Color(0xFF8B6B4A), 0.28), // tan furniture
+            (const Color(0xFFC62828), 0.14), // red dress
+            (const Color(0xFF2E7D32), 0.12), // green foliage
+          ]);
+        });
+        final provider = ResizeImage(FileImage(File(path)), width: 96);
+        final material = await ColorScheme.fromImageProvider(
+          provider: provider,
+          brightness: Brightness.dark,
+          dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+        );
+        final colors = await SonusArtworkPalette().colorsFor(
+          path,
+          brightness: Brightness.dark,
+        );
+
+        // The case: Material's single choice is a muted neutral.
+        expect(chromaOf(material.primaryContainer), lessThan(24));
+        expect(colors, isNotNull);
+        expect(chromaOf(colors!.container), greaterThan(30));
+        final hue = HSLColor.fromColor(colors.accent).hue;
+        expect(hue < 25 || hue > 335, isTrue, reason: 'red expected, $hue');
+      });
+    });
+
+    testWidgets('a black cover with a vivid pink title takes the pink', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final path = await png('black_pink.png', (canvas, size) {
+          areas(canvas, size, [
+            (const Color(0xFF0A0A0A), 0.84),
+            (const Color(0xFFE91E63), 0.16),
+          ]);
+        });
+        final colors = await SonusArtworkPalette().colorsFor(
+          path,
+          brightness: Brightness.dark,
+        );
+
+        expect(colors, isNotNull);
+        final hue = HSLColor.fromColor(colors!.accent).hue;
+        expect(hue > 300 || hue < 10, isTrue, reason: 'pink expected, $hue');
+      });
+    });
+
+    testWidgets('a cover whose leading colour is already vivid is exactly '
+        "Material's extraction", (tester) async {
+      await tester.runAsync(() async {
+        final path = await png('blue_orange.png', (canvas, size) {
+          areas(canvas, size, [
+            (const Color(0xFF1565C0), 0.62),
+            (const Color(0xFFEF6C00), 0.38),
+          ]);
+        });
+        final provider = ResizeImage(FileImage(File(path)), width: 96);
+        final material = await ColorScheme.fromImageProvider(
+          provider: provider,
+          brightness: Brightness.dark,
+          dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+        );
+        final colors = await SonusArtworkPalette.extractFromImage(
+          provider,
+          Brightness.dark,
+        );
+
+        expect(colors!.accent, material.primary);
+        expect(colors.container, material.primaryContainer);
+      });
+    });
+
+    testWidgets('a neutral cover with only a speck of colour keeps '
+        "Material's choice", (tester) async {
+      await tester.runAsync(() async {
+        // 6% colourful passes the greyscale gate; the red alone is 2%.
+        final path = await png('beige_speck.png', (canvas, size) {
+          areas(canvas, size, [
+            (const Color(0xFFD8C3A0), 0.94),
+            (const Color(0xFF8B6B4A), 0.04),
+            (const Color(0xFFC62828), 0.02),
+          ]);
+        });
+        final provider = ResizeImage(FileImage(File(path)), width: 96);
+        final material = await ColorScheme.fromImageProvider(
+          provider: provider,
+          brightness: Brightness.dark,
+          dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+        );
+        final colors = await SonusArtworkPalette.extractFromImage(
+          provider,
+          Brightness.dark,
+        );
+
+        expect(colors?.accent, material.primary);
+      });
+    });
+
+    test('expressiveSeed: neutral leading colour, most present distinctive '
+        'candidate wins; vivid leading colour or no candidate keeps '
+        "Material's choice", () {
+      const cream = 0xFFE8DCC4, red = 0xFFC62828, green = 0xFF2E7D32;
+      const blue = 0xFF1565C0;
+      expect(
+        SonusArtworkPalette.expressiveSeed({cream: 70, red: 15, green: 15}),
+        red,
+      );
+      expect(
+        SonusArtworkPalette.expressiveSeed({cream: 70, red: 4, green: 26}),
+        green,
+      );
+      expect(SonusArtworkPalette.expressiveSeed({blue: 70, cream: 30}), isNull);
+      expect(SonusArtworkPalette.expressiveSeed({cream: 98, red: 2}), isNull);
+      expect(SonusArtworkPalette.expressiveSeed({}), isNull);
     });
 
     testWidgets('a corrupt file falls back to the theme', (tester) async {

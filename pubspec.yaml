@@ -57,6 +57,9 @@ dependencies:
   shared_preferences: ^2.5.6
   crypto: ^3.0.7
   archive: ^4.5.2
+  # Already shipped with the Flutter SDK (it pins the version); declared to
+  # score artwork colour candidates directly (EXPR-1.5-ACCEPTANCE item 7).
+  material_color_utilities: any
 dev_dependencies:
   flutter_test:
     sdk: flutter
