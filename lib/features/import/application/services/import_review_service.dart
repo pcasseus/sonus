@@ -7,11 +7,16 @@ import '../../../library/application/services/track_profile_editing_service.dart
 import '../../../library/domain/entities/song_artist_credit.dart';
 import '../../../library/domain/metadata/metadata_field_state.dart';
 import '../../../library/domain/repositories/song_artist_credit_repository.dart';
+import '../../domain/entities/song_import_review.dart';
 import '../../domain/repositories/song_import_review_repository.dart';
 import '../models/import_review_queue_item.dart';
 import 'possible_recording_review_service.dart';
 
 typedef ImportReviewClock = DateTime Function();
+
+/// Brings the review queue in step with the library before it is read
+/// (EXPR-1.5-ACCEPTANCE item 13).
+typedef ImportReviewReconcile = Future<void> Function();
 
 class ImportReviewService {
   ImportReviewService({
@@ -21,6 +26,7 @@ class ImportReviewService {
     required ArtistCreationService artistCreationService,
     required SongArtistCreditRepository songArtistCreditRepository,
     PossibleRecordingReviewService? possibleRecordings,
+    ImportReviewReconcile? reconcile,
     ImportReviewClock? now,
   }) : this._(
          reviewRepository,
@@ -29,6 +35,7 @@ class ImportReviewService {
          artistCreationService,
          songArtistCreditRepository,
          possibleRecordings,
+         reconcile,
          now ?? DateTime.now,
        );
 
@@ -39,6 +46,7 @@ class ImportReviewService {
     this._artistCreationService,
     this._songArtistCreditRepository,
     this.possibleRecordings,
+    this._reconcile,
     this._now,
   );
 
@@ -47,14 +55,27 @@ class ImportReviewService {
   final TrackProfileEditingService _trackProfileEditingService;
   final ArtistCreationService _artistCreationService;
   final SongArtistCreditRepository _songArtistCreditRepository;
+  final ImportReviewReconcile? _reconcile;
   final ImportReviewClock _now;
 
   /// Files kept out of the library as possible different recordings,
   /// reviewed in the same place as imported songs.
   final PossibleRecordingReviewService? possibleRecordings;
 
+  /// Re-evaluates the queue against current metadata, so a song corrected
+  /// in Track Studio or Release Studio is not counted or listed. A failure
+  /// (a restore in progress, for example) never blocks reading the queue.
+  Future<void> _reconcileQuietly() async {
+    try {
+      await _reconcile?.call();
+    } catch (_) {
+      // The queue is read as stored; the next read or startup reconciles.
+    }
+  }
+
   /// Songs that need review, plus pending possible different recordings.
   Future<int> countUnresolved() async {
+    await _reconcileQuietly();
     final songs = await _reviewRepository.countUnresolved();
     var files = 0;
 
@@ -68,6 +89,7 @@ class ImportReviewService {
   }
 
   Future<List<ImportReviewQueueItem>> getUnresolved() async {
+    await _reconcileQuietly();
     final reviews = await _reviewRepository.getUnresolved();
     final items = <ImportReviewQueueItem>[];
 
@@ -142,7 +164,15 @@ class ImportReviewService {
       throw StateError('Import review not found: ${item.review.songId}');
     }
 
-    if (currentReview.isResolved) {
+    // Reconciliation may have resolved the review after the page listed
+    // it (the song's last reason was fixed elsewhere). The user's edit
+    // still applies; the review stays resolved as it is.
+    final resolvedSinceListed =
+        currentReview.isResolved &&
+        !item.review.isResolved &&
+        _resolvedByReconciliation(currentReview);
+
+    if (currentReview.isResolved && !resolvedSinceListed) {
       throw StateError(
         'Import review is already resolved: ${item.review.songId}',
       );
@@ -174,10 +204,21 @@ class ImportReviewService {
       now: timestamp,
     );
 
-    await _reviewRepository.save(
-      currentReview.copyWith(resolvedAt: timestamp, updatedAt: timestamp),
-    );
+    if (!resolvedSinceListed) {
+      await _reviewRepository.save(
+        currentReview.copyWith(resolvedAt: timestamp, updatedAt: timestamp),
+      );
+    }
 
     return editResult;
+  }
+
+  static bool _resolvedByReconciliation(SongImportReview review) {
+    final resolvedAt = review.resolvedAt;
+    final clearances = review.payload?.clearances ?? const [];
+
+    return resolvedAt != null &&
+        review.reasons.isEmpty &&
+        clearances.any((clearance) => clearance.clearedAt == resolvedAt);
   }
 }

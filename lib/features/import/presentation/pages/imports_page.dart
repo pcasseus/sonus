@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
+import '../../../../core/events/library_change_signal.dart';
 import '../../../../core/design/widgets/sonus_notice_card.dart';
 import '../../../../core/design/widgets/sonus_surface_card.dart';
 import '../../../account/application/controllers/account_controller.dart';
@@ -28,7 +29,11 @@ import 'device_music_folder_page.dart';
 import 'import_review_page.dart';
 
 class ImportsPage extends StatefulWidget {
-  const ImportsPage({super.key});
+  const ImportsPage({super.key, this.changes});
+
+  /// Library edits (a Track Studio or Release Studio save) refresh the
+  /// review count; [LibraryChangeSignal.shared] if null.
+  final LibraryChangeSignal? changes;
 
   @override
   State<ImportsPage> createState() => _ImportsPageState();
@@ -42,6 +47,23 @@ class _ImportsPageState extends State<ImportsPage> {
   String? _userId;
   int _reviewCount = 0;
   int _reviewLoadVersion = 0;
+  LibraryChangeRefresher? _libraryChanges;
+
+  @override
+  void initState() {
+    super.initState();
+    // Reading the count reconciles the queue first, so a correction made
+    // while this page is open is reflected (EXPR-1.5-ACCEPTANCE item 13).
+    _libraryChanges = LibraryChangeRefresher(
+      signal: widget.changes ?? LibraryChangeSignal.shared,
+      kinds: const {LibraryChangeKind.libraryEdited},
+      onChange: () {
+        if (mounted) {
+          unawaited(_loadReviewCount());
+        }
+      },
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -352,6 +374,7 @@ class _ImportsPageState extends State<ImportsPage> {
 
   @override
   void dispose() {
+    _libraryChanges?.dispose();
     _controller?.dispose();
     super.dispose();
   }

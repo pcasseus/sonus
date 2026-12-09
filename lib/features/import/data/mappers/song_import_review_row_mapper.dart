@@ -53,6 +53,15 @@ abstract final class SongImportReviewRowMapper {
     return jsonEncode({
       if (payload.rawArtistCredit != null)
         'rawArtistCredit': payload.rawArtistCredit,
+      if (payload.clearances.isNotEmpty)
+        'clearedReasons': [
+          for (final clearance in payload.clearances)
+            {
+              'reason': clearance.reason.name,
+              'clearedAt': clearance.clearedAt.toUtc().toIso8601String(),
+              'basis': clearance.basis.name,
+            },
+        ],
     });
   }
 
@@ -71,8 +80,55 @@ abstract final class SongImportReviewRowMapper {
 
     final rawArtistCredit = decoded['rawArtistCredit'] as String?;
 
-    final payload = ImportReviewPayload(rawArtistCredit: rawArtistCredit);
+    final payload = ImportReviewPayload(
+      rawArtistCredit: rawArtistCredit,
+      clearances: _decodeClearances(decoded['clearedReasons']),
+    );
 
     return payload.isEmpty ? null : payload;
+  }
+
+  /// Entries this version does not understand (a reason or basis added
+  /// later) are skipped, never fatal: the history is informational.
+  static List<ImportReviewClearance> _decodeClearances(Object? encoded) {
+    if (encoded is! List) {
+      return const [];
+    }
+
+    final clearances = <ImportReviewClearance>[];
+
+    for (final entry in encoded) {
+      if (entry is! Map) {
+        continue;
+      }
+
+      final reason = _byName(ImportReviewReason.values, entry['reason']);
+      final basis = _byName(ImportReviewClearanceBasis.values, entry['basis']);
+      final clearedAt = DateTime.tryParse(entry['clearedAt'] as String? ?? '');
+
+      if (reason == null || basis == null || clearedAt == null) {
+        continue;
+      }
+
+      clearances.add(
+        ImportReviewClearance(
+          reason: reason,
+          clearedAt: clearedAt,
+          basis: basis,
+        ),
+      );
+    }
+
+    return List.unmodifiable(clearances);
+  }
+
+  static T? _byName<T extends Enum>(List<T> values, Object? name) {
+    for (final value in values) {
+      if (value.name == name) {
+        return value;
+      }
+    }
+
+    return null;
   }
 }

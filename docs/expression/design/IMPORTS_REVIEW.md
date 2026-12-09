@@ -1,0 +1,150 @@
+# Imports and Import Review (EXPR-1.5-ACCEPTANCE items 13, 14, 39)
+
+App Update 1.5 Expression, acceptance refinement. Branch `acc-imports`.
+
+## Item 13: the review queue follows current metadata
+
+### What was wrong
+
+`song_import_reviews` rows got their reasons once, at import time, from the
+file's raw metadata (`AtomicLibraryImporter._deriveReviewReasons`). The only
+automatic re-check was the startup duration cleanup. Track Studio
+(`TrackProfileEditingService`) and Release Studio
+(`AlbumProfileEditingService`) never touched review rows, and the queue never
+read the provenance they write to `metadata_field_states`. A song corrected in
+either studio stayed in the queue until it was saved again from the review
+page.
+
+### What changed
+
+`ImportReviewCleanupService` (the startup duration cleanup, generalised; no
+parallel mechanism) gained `reconcile()`. It judges every unresolved review
+against the song, artist and album rows as they are now and their
+provenance, with the pure rules in `ImportReviewReconciliationRules`.
+
+| Reason | Kind | Clears when |
+| --- | --- | --- |
+| `unknownArtist` | missing | the song's primary artist is no longer named Unknown Artist |
+| `unknownAlbum` | missing | the song's album is no longer titled Unknown Album |
+| `missingTrackNumber` | missing | the song's track number is above 0 |
+| `missingDuration` | missing | the song's duration is above 0 |
+| `fallbackMetadata` | uncertain | title, artist and album are each user-confirmed, or recorded as read from the file's own tags; at least one must be user-confirmed |
+| `ambiguousArtistCredit` | uncertain | the song's credits or its primary artist were user-confirmed |
+| `looseFolder` | uncertain | the song's album or edition was user-confirmed (the user placed it) |
+| `alternateRecording` | uncertain | never automatically (see below) |
+| `tagsNameAnotherRelease` | uncertain | never automatically (see below) |
+
+"User-confirmed" means `manual` or `confirmed` authority in
+`metadata_field_states` (written by Track Studio, Release Studio, Artist
+Studio and the review page), recorded no earlier than the review's
+`created_at`: a confirmation made before the song was flagged cannot answer
+the review. For `fallbackMetadata` the album also counts as confirmed when
+the album's own title was user-confirmed (a Release Studio rename), and the
+artist when the artist's name was (an Artist Studio rename).
+
+Missing reasons clear on the value alone, whoever supplied it. Uncertain
+reasons clear only on a user confirmation of the fields they are about, so an
+unrelated edit (lyrics, genre, disc number, artwork) never clears them.
+`external` (MusicBrainz) authority is not a user confirmation.
+
+Only the reasons that no longer apply are removed; the others stay and the
+song stays in the count. `resolved_at` is set only when no reason is left.
+Each cleared reason is appended to the review's `review_payload` JSON under
+`clearedReasons` (`reason`, `clearedAt`, `basis`: `fieldPresent` or
+`userConfirmed`), so the history survives without a schema change; older app
+versions ignore the new key, and unknown entries are skipped on read. Review
+rows are never deleted, and no song id, artist or album identity, or metadata
+value is changed to clear the queue. Nothing is mass-dismissed.
+
+Write safety is the duration cleanup's: the listing (one bulk evidence read,
+`ImportReviewEvidenceDao.findForUnresolvedReviews`, three indexed queries
+however long the queue is) only nominates candidates; each candidate is
+re-read and decided in its own short transaction that participates in
+restore admission. A restore stops the pass. A second pass over an unchanged
+library writes nothing. Concurrent calls coalesce.
+
+### When it runs
+
+- At startup, in place of the duration-only cleanup, after duration repair
+  (`runStartupDurationMaintenance`).
+- After every library edit: Track Studio, Release Studio and Artist Studio
+  save through `SyncMutationTransactionRunner`, which sends
+  `LibraryChangeKind.libraryEdited`; `ImportReviewReconciliationTrigger`
+  (created by `ImportScope`) settles a burst into one pass over the whole
+  queue, so a Release Studio edit reaches every song on the release.
+- Before the queue is read: `ImportReviewService.countUnresolved()` and
+  `getUnresolved()` reconcile first (a failure never blocks the read). The
+  Imports page "N items need review" card, the review page and Settings'
+  library overview therefore show the current count. The Imports page also
+  reloads its count on `libraryEdited`.
+
+The review page: an album edit made from the review page can now fix the
+current song's last reason (an Unknown Album renamed); the song then leaves
+the list and the snackbar says "Album details updated." instead of "This
+song still needs review." If reconciliation resolved a song after the page
+listed it, saving it from the page still applies the edit and leaves the
+review resolved, instead of failing.
+
+### Reasons left for the review page, and why
+
+- `alternateRecording`: the decision is "same recording (merge) or a
+  different one (keep)". The library has no field whose provenance records
+  that decision. A version label or characteristic set by the user is
+  suggestive but is not an answer to this question, so it is not used.
+- `tagsNameAnotherRelease`: raised because the file's tags name another
+  artist or release and the song was not moved automatically, often
+  *because* a value was already set or confirmed in Sonus. A user
+  confirmation therefore cannot be told apart from the one that caused the
+  reason, and the review row does not record when this reason was added
+  (it can be appended to an older review), so the `created_at` guard cannot
+  separate them either.
+
+### Real-data dry run
+
+A copy of the phone database backup of 2026-12-08
+(`phone_backups/2026-12-08-final-polish-postcheck/...`, `before-db-a.db`,
+schema v50) was copied into the evidence folder and opened read-only; a
+Python script mirroring the rules above counted what reconciliation would do.
+Counts only.
+
+| | Count |
+| --- | --- |
+| Review rows | 496 |
+| Unresolved reviews | 353 (all `mixed` metadata source) |
+| `fallbackMetadata` on unresolved reviews | 353 |
+| `missingTrackNumber` on unresolved reviews | 348 |
+| `missingTrackNumber` that would clear (track number now above 0) | 293 |
+| `fallbackMetadata` that would clear | 0 |
+| Reviews that would resolve | 0 |
+| Reviews that would lose a reason but stay | 293 |
+| Unresolved after reconciliation | 353 |
+
+Why `fallbackMetadata` stays on all 353: for every one of these songs the
+artist and album provenance is still `inferred` from the folder names (the
+artist name of 351 songs' artists is `inferred`; 257 songs' album titles are
+`external` from MusicBrainz, 96 `inferred`). Only 6 songs have a
+user-confirmed title, and none has a user-confirmed artist or album after it
+was flagged. Under the rule that uncertain reasons clear only on explicit
+confirmation, these songs correctly remain. The 293 cleared track-number
+reasons make the remaining reason honest ("Metadata guessed from file or
+folder") instead of also claiming a missing track number.
+
+### Needs the owner's decision
+
+The queue will only shrink substantially once the user can confirm guessed
+values explicitly. Options, none implemented:
+
+1. Count a Track Studio save as confirming the title, artist and album shown
+   even when unchanged (today only changed fields are recorded). Consequence:
+   those fields become `manual` and stop following later tag changes
+   automatically.
+2. Count an accepted MusicBrainz match (`external`) as confirming the album.
+   On the real data this alone resolves nothing (the artists are still
+   guesses).
+3. An explicit "Mark release as reviewed" action in Release Studio that
+   writes `confirmed` provenance for every song on the release (one user
+   action per release, not a mass dismissal).
+
+## Items 14 and 39: compact contextual help
+
+See the section added with the Imports page change.

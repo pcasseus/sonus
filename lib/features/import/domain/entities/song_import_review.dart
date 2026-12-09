@@ -21,14 +21,64 @@ enum ImportReviewReason {
   tagsNameAnotherRelease,
 }
 
+/// Why a review reason was cleared without the review page.
+enum ImportReviewClearanceBasis {
+  /// The missing value is present now (an artist other than Unknown
+  /// Artist, an album other than Unknown Album, a track number, a
+  /// duration).
+  fieldPresent,
+
+  /// The uncertain value was explicitly set or confirmed by the user (Track
+  /// Studio, Release Studio or the review page), after the song was flagged.
+  userConfirmed,
+}
+
+/// A review reason that reconciliation cleared, kept so the review's
+/// history stays readable (EXPR-1.5-ACCEPTANCE item 13).
+class ImportReviewClearance {
+  const ImportReviewClearance({
+    required this.reason,
+    required this.clearedAt,
+    required this.basis,
+  });
+
+  final ImportReviewReason reason;
+  final DateTime clearedAt;
+  final ImportReviewClearanceBasis basis;
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is ImportReviewClearance &&
+            other.reason == reason &&
+            other.clearedAt == clearedAt &&
+            other.basis == basis;
+  }
+
+  @override
+  int get hashCode => Object.hash(reason, clearedAt, basis);
+}
+
 class ImportReviewPayload {
-  const ImportReviewPayload({this.rawArtistCredit});
+  const ImportReviewPayload({this.rawArtistCredit, this.clearances = const []});
 
   final String? rawArtistCredit;
 
+  /// Reasons reconciliation cleared, oldest first. Stored in the review's
+  /// payload JSON, so no schema change is needed.
+  final List<ImportReviewClearance> clearances;
+
   bool get isEmpty {
     final value = rawArtistCredit?.trim();
-    return value == null || value.isEmpty;
+    return (value == null || value.isEmpty) && clearances.isEmpty;
+  }
+
+  /// This payload with [added] appended to its clearances.
+  ImportReviewPayload withClearances(Iterable<ImportReviewClearance> added) {
+    return ImportReviewPayload(
+      rawArtistCredit: rawArtistCredit,
+      clearances: List.unmodifiable([...clearances, ...added]),
+    );
   }
 }
 

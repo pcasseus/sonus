@@ -8,6 +8,7 @@ import 'package:saf/saf.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/library_mutation_coordinator.dart';
+import '../../../../core/events/library_change_signal.dart';
 import '../../../account/application/controllers/account_controller.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
 import '../../../library/application/services/artist_creation_service.dart';
@@ -28,6 +29,7 @@ import '../../application/services/device_music_access.dart';
 import '../../application/services/import_batch_executor.dart';
 import '../../application/services/import_duration_repair_service.dart';
 import '../../application/services/import_review_cleanup_service.dart';
+import '../../application/services/import_review_reconciliation_trigger.dart';
 import '../../application/services/import_review_service.dart';
 import '../../application/services/import_source_picker.dart';
 import '../../application/services/import_source_reconciliation_service.dart';
@@ -64,9 +66,10 @@ import '../../data/services/audio_byte_sources.dart';
 typedef ImportMaintenanceLogger =
     void Function(String message, {required int level, StackTrace? stackTrace});
 
-/// Repairs song durations, then clears review reasons the repair made stale.
+/// Repairs song durations, then reconciles Import Review with the library
+/// (EXPR-1.5-ACCEPTANCE item 13: every reason, not only missing duration).
 ///
-/// Cleanup only runs after a successful repair. Each stage reports its own
+/// Reconciliation only runs after a successful repair. Each stage reports its own
 /// failure, by stage and error type only, so diagnostics never carry user
 /// data. A restore in progress stops the chain without retrying; the restart
 /// that follows a restore runs it again.
@@ -166,6 +169,7 @@ class _ImportScopeState extends State<ImportScope> {
   int _initializationVersion = 0;
   bool _durationRepairStarted = false;
   bool _artistIdentityRepairStarted = false;
+  ImportReviewReconciliationTrigger? _reviewReconciliationTrigger;
 
   @override
   void didChangeDependencies() {
@@ -247,7 +251,7 @@ class _ImportScopeState extends State<ImportScope> {
     // must participate in restore admission on its own.
     final lyricsWriter = SqliteLyricsProvenanceStore(appDatabase: database);
 
-    // Review resolution and startup cleanup write outside any caller-owned
+    // Review resolution and reconciliation write outside any caller-owned
     // transaction, so both participate in restore admission.
     final reviewRepository = SqliteSongImportReviewRepository(
       SongImportReviewDao(sqliteDatabase),
@@ -347,6 +351,8 @@ class _ImportScopeState extends State<ImportScope> {
             songArtistCreditRepository: SqliteSongArtistCreditRepository(
               SongArtistCreditDao(sqliteDatabase),
             ),
+            // The count and the queue reflect current metadata.
+            reconcile: reviewCleanupService.reconcile,
             possibleRecordings: PossibleRecordingReviewService(
               store: possibleRecordingStore,
               libraryImportService: libraryImportService,
@@ -393,6 +399,15 @@ class _ImportScopeState extends State<ImportScope> {
       _reviewService = reviewService;
     });
 
+    // Track Studio and Release Studio saves (any library edit) re-evaluate
+    // the queue, for every song a release edit reaches.
+    _reviewReconciliationTrigger?.dispose();
+    _reviewReconciliationTrigger = ImportReviewReconciliationTrigger(
+      signal: LibraryChangeSignal.shared,
+      reconcile: reviewCleanupService.reconcile,
+      onError: _reportReconciliationFailure,
+    );
+
     if (!_durationRepairStarted) {
       _durationRepairStarted = true;
 
@@ -401,7 +416,7 @@ class _ImportScopeState extends State<ImportScope> {
           repairDurations: () => repairDurationsReportingFailures(
             () => durationRepairService.repair(userId: userId),
           ),
-          cleanupReviews: reviewCleanupService.cleanupStaleDurationReasons,
+          cleanupReviews: reviewCleanupService.reconcile,
         ),
       );
     }
@@ -418,6 +433,28 @@ class _ImportScopeState extends State<ImportScope> {
         ),
       );
     }
+  }
+
+  static void _reportReconciliationFailure(Object error, StackTrace stack) {
+    if (error is LibraryMutationUnavailable) {
+      _logImportMaintenance(
+        'Review reconciliation stopped: library restoration is active.',
+        level: 800,
+      );
+      return;
+    }
+
+    _logImportMaintenance(
+      'Review reconciliation failed: ${error.runtimeType}.',
+      level: 1000,
+      stackTrace: stack,
+    );
+  }
+
+  @override
+  void dispose() {
+    _reviewReconciliationTrigger?.dispose();
+    super.dispose();
   }
 
   @override

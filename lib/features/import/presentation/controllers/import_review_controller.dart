@@ -506,8 +506,10 @@ class ImportReviewController extends ChangeNotifier {
         artistId: artistId,
       );
 
-      // Album editing is contextual cleanup only. It must not resolve the
-      // current song's import review.
+      // Album editing is contextual cleanup only: it never resolves the
+      // current song's review outright. Reloading reconciles the queue, so
+      // reasons the edit fixed (an Unknown Album renamed) clear, and the
+      // song leaves the list only if no reason is left.
       await _refreshItems(preferredSongId: currentItem?.track.songId);
       _artists = await _service.getArtists();
       _albums = await _service.getAlbums();

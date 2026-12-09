@@ -610,6 +610,8 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
       return;
     }
 
+    final songId = _controller.currentItem?.track.songId;
+
     try {
       final saved = await _controller.updateCurrentAlbum(
         title: draft.title,
@@ -625,9 +627,19 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
         return;
       }
 
+      // The album edit can fix the song's last reason (an Unknown Album
+      // renamed), in which case reconciliation took it off the list.
+      final stillListed = _controller.items.any(
+        (item) => item.track.songId == songId,
+      );
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Album details updated. This song still needs review.'),
+        SnackBar(
+          content: Text(
+            stillListed
+                ? 'Album details updated. This song still needs review.'
+                : 'Album details updated.',
+          ),
         ),
       );
     } catch (_) {
