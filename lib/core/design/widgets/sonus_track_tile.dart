@@ -5,6 +5,21 @@ import '../sonus_text_scale.dart';
 import '../sonus_theme.dart';
 import 'sonus_artwork_image.dart';
 
+/// How a [SonusTrackTile] sits on the page.
+enum SonusTrackTileStyle {
+  /// Each row in its own rounded tile (today's look; the default).
+  card,
+
+  /// Refinement proposal (2026-12-09, Tracks): rows flat on the page with
+  /// a hairline under each, as the Sonus 100 list, across the row's width.
+  /// Artist and album share one supporting line; the current song keeps an
+  /// accent title and its bars move onto the artwork, so rows never shift.
+  lined,
+
+  /// As [lined], with the hairline starting under the text column.
+  linedInset,
+}
+
 /// One song row in the Sonus style: artwork, title, a supporting line,
 /// a tabular duration and trailing actions (usually an overflow menu).
 ///
@@ -33,6 +48,8 @@ class SonusTrackTile extends StatelessWidget {
     this.showArtwork = true,
     this.selected,
     this.onLongPress,
+    this.style = SonusTrackTileStyle.card,
+    this.showSeparator = true,
   });
 
   final String title;
@@ -77,10 +94,22 @@ class SonusTrackTile extends StatelessWidget {
   /// Usually starts selection mode.
   final VoidCallback? onLongPress;
 
+  /// [SonusTrackTileStyle.card] unless a screen opts in to a proposal.
+  final SonusTrackTileStyle style;
+
+  /// Lined styles only: whether the hairline under the row is drawn (the
+  /// list's last row leaves it out).
+  final bool showSeparator;
+
   static const double artworkSize = 44;
+
+  /// Artwork size in the lined styles: a touch larger, as Sonus 100 rows.
+  static const double linedArtworkSize = 48;
 
   @override
   Widget build(BuildContext context) {
+    if (style != SonusTrackTileStyle.card) return _buildLined(context);
+
     final tokens = SonusTheme.of(context);
     final colors = tokens.colors;
     final theme = Theme.of(context);
@@ -223,6 +252,214 @@ class SonusTrackTile extends StatelessWidget {
     }
 
     return Semantics(checked: selected, selected: selected, child: row);
+  }
+
+  /// The lined proposal ([SonusTrackTileStyle.lined], [linedInset]).
+  Widget _buildLined(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final colors = tokens.colors;
+    final theme = Theme.of(context);
+    final largeText =
+        MediaQuery.textScalerOf(context).scale(1) > sonusLargeTextScale;
+    const tabular = [FontFeature.tabularFigures()];
+    final duration = this.duration;
+    final hasSubtitle = subtitle != null && subtitle!.isNotEmpty;
+    final hasDetail = detail != null && detail!.isNotEmpty;
+    // One supporting line, "Artist · Album", as Sonus 100; at large text
+    // the parts keep their own lines (and the duration joins the first).
+    final supporting = largeText
+        ? [
+            [if (hasSubtitle) subtitle!, ?duration].join(' • '),
+            if (hasDetail) detail!,
+          ].where((line) => line.isNotEmpty).toList()
+        : [
+            [if (hasSubtitle) subtitle!, if (hasDetail) detail!].join(' · '),
+          ].where((line) => line.isNotEmpty).toList();
+    final textColor = enabled ? colors.textPrimary : colors.textSecondary;
+    final selected = this.selected;
+    final selecting = selected != null;
+    const art = linedArtworkSize;
+    const artGap = 14.0;
+
+    Widget? artwork;
+    if (showArtwork) {
+      artwork = SizedBox.square(
+        dimension: art,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Opacity(
+              opacity: enabled ? 1 : 0.55,
+              child: SonusArtworkImage(path: artworkPath, size: art),
+            ),
+            if (isCurrent && !selecting)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(
+                  tokens.metrics.artworkRadius,
+                ),
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.46),
+                  child: Center(
+                    child: SonusPlayingIndicator(
+                      isPlaying: isPlaying,
+                      color: colors.onArtworkScrim,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final leading = [
+      if (selecting)
+        ExcludeFocus(
+          child: ExcludeSemantics(
+            child: Checkbox(value: selected, onChanged: (_) => onTap?.call()),
+          ),
+        )
+      else if (isCurrent && artwork == null)
+        SizedBox(
+          width: 28,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SonusPlayingIndicator(isPlaying: isPlaying),
+          ),
+        ),
+      ?artwork,
+    ];
+
+    final separatorColor = tokens.decoration.highContrast
+        ? colors.border
+        : colors.divider;
+    final textStart =
+        (selecting ? 48.0 + 4 : 0.0) + (showArtwork ? art + artGap : 0);
+    final inset = style == SonusTrackTileStyle.linedInset ? textStart : 0.0;
+
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          for (var i = 0; i < leading.length; i++) ...[
+            leading[i],
+            SizedBox(width: i == leading.length - 1 ? artGap : 4),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  key: titleKey,
+                  maxLines: largeText ? 3 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: isCurrent ? colors.accentPrimary : textColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                for (final line in supporting)
+                  Text(
+                    line,
+                    maxLines: largeText ? 3 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.textSecondary,
+                      fontFeatures: tabular,
+                    ),
+                  ),
+                ?status,
+              ],
+            ),
+          ),
+          if (!largeText && duration != null) ...[
+            const SizedBox(width: 10),
+            Text(
+              duration,
+              key: durationKey,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.textSecondary,
+                fontFeatures: tabular,
+              ),
+            ),
+          ],
+          if (trailing != null && !selecting)
+            trailing!
+          else
+            const SizedBox(width: 8),
+        ],
+      ),
+    );
+
+    final row = Material(
+      color: selected == true
+          ? colors.accentPrimary.withValues(alpha: 0.14)
+          : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.metrics.controlRadius),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: inkKey,
+        onTap: enabled || selecting ? onTap : null,
+        onLongPress: onLongPress,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: content,
+        ),
+      ),
+    );
+
+    final separated = !showSeparator
+        ? row
+        : DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: _InsetHairline(color: separatorColor, start: inset),
+            child: row,
+          );
+
+    if (!selecting) return separated;
+    return Semantics(checked: selected, selected: selected, child: separated);
+  }
+}
+
+/// A one-pixel line along the bottom of a row, from [start] to the end.
+class _InsetHairline extends Decoration {
+  const _InsetHairline({required this.color, required this.start});
+
+  final Color color;
+  final double start;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
+      _InsetHairlinePainter(this);
+}
+
+class _InsetHairlinePainter extends BoxPainter {
+  _InsetHairlinePainter(this.decoration);
+
+  final _InsetHairline decoration;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final size = configuration.size;
+    if (size == null) return;
+    final textDirection = configuration.textDirection ?? TextDirection.ltr;
+    final rtl = textDirection == TextDirection.rtl;
+    final left = offset.dx + (rtl ? 0 : decoration.start);
+    final right = offset.dx + size.width - (rtl ? decoration.start : 0);
+    canvas.drawRect(
+      Rect.fromLTRB(
+        left,
+        offset.dy + size.height - 1,
+        right,
+        offset.dy + size.height,
+      ),
+      Paint()..color = decoration.color,
+    );
   }
 }
 

@@ -42,11 +42,27 @@ import 'track_studio_page.dart';
 import '../../../song_stats/presentation/song_stats_navigation.dart';
 
 class TracksPage extends StatefulWidget {
-  const TracksPage({super.key, this.changes});
+  const TracksPage({
+    super.key,
+    this.changes,
+    this.rowStyle = SonusTrackTileStyle.card,
+    this.sortLabelInside = false,
+  });
 
   /// Reloads after library edits, imports and recorded listening; the
   /// shared signal if null.
   final LibraryChangeSignal? changes;
+
+  /// How song rows sit on the page. [SonusTrackTileStyle.card] (each song
+  /// in its own rounded tile) is today's look; the lined styles are the
+  /// 2026-12-09 refinement proposal (flat rows with hairlines, as Sonus
+  /// 100), which also tighten the gap beside the A-Z rail.
+  final SonusTrackTileStyle rowStyle;
+
+  /// Refinement proposal: the sort field's "Sort by" label sits inside
+  /// the filled field instead of floating on its top edge, in the gap
+  /// under Play all and Shuffle. Off by default (today's look).
+  final bool sortLabelInside;
 
   @override
   State<TracksPage> createState() => _TracksPageState();
@@ -224,6 +240,23 @@ class _TracksPageState extends State<TracksPage> {
           final gutter = SonusTheme.of(context).metrics.pageGutter;
           final alphabet = _alphabetFor(visibleTracks, controller.order);
           final railSpace = alphabet == null ? 0.0 : AlphabetRail.width + 2;
+          final lined = widget.rowStyle != SonusTrackTileStyle.card;
+          // Lined rows start at the page gutter, under the header; beside
+          // the rail they stop 4dp short of it (the boxed rows keep a
+          // gutter's width there, which narrow screens cannot spare).
+          final listPadding = lined
+              ? EdgeInsets.fromLTRB(
+                  gutter,
+                  4,
+                  alphabet == null ? gutter - 8 : railSpace + 4,
+                  120 + MediaQuery.paddingOf(context).bottom,
+                )
+              : EdgeInsets.fromLTRB(
+                  gutter - 4,
+                  4,
+                  gutter - 4 + railSpace,
+                  120 + MediaQuery.paddingOf(context).bottom,
+                );
 
           // App Update 1.2 (BUG-04): Back to top, as on Charts, clear of the
           // A-Z rail. It only scrolls: the search, sort and selection stay.
@@ -247,18 +280,19 @@ class _TracksPageState extends State<TracksPage> {
                       child: _TracksHeader(trackCount: visibleTracks.length),
                     ),
                     SliverToBoxAdapter(
-                      child: _TracksControls(controller: controller),
+                      child: _TracksControls(
+                        controller: controller,
+                        sortLabelInside: widget.sortLabelInside,
+                        // Lined rows: the controls end where the rows do,
+                        // leaving the A-Z rail its own clear column.
+                        end: lined && alphabet != null ? railSpace + 4 : null,
+                      ),
                     ),
                     SliverToBoxAdapter(
                       child: SizedBox(key: _listStartKey, height: 0),
                     ),
                     SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        gutter - 4,
-                        4,
-                        gutter - 4 + railSpace,
-                        120 + MediaQuery.paddingOf(context).bottom,
-                      ),
+                      padding: listPadding,
                       // Lazy: only rows on screen are built, for large libraries.
                       sliver: SliverList.builder(
                         itemCount: visibleTracks.length,
@@ -267,6 +301,8 @@ class _TracksPageState extends State<TracksPage> {
 
                           final tile = _TrackTile(
                             track: track,
+                            style: widget.rowStyle,
+                            showSeparator: index < visibleTracks.length - 1,
                             isPlayable: controller.isTrackPlayable(track),
                             isCurrent:
                                 current.data?.marks(track.songId) ?? false,
@@ -632,9 +668,17 @@ class _TracksHeader extends StatelessWidget {
 }
 
 class _TracksControls extends StatelessWidget {
-  const _TracksControls({required this.controller});
+  const _TracksControls({
+    required this.controller,
+    this.sortLabelInside = false,
+    this.end,
+  });
 
   final LibraryTracksController controller;
+  final bool sortLabelInside;
+
+  /// The space after the controls; the page gutter if null (today).
+  final double? end;
 
   @override
   Widget build(BuildContext context) {
@@ -687,25 +731,46 @@ class _TracksControls extends StatelessWidget {
       key: const ValueKey<String>('tracks-order-dropdown'),
       initialValue: controller.order,
       isExpanded: true,
-      decoration: InputDecoration(
-        labelText: 'Sort by',
-        prefixIcon: const Icon(Icons.sort_rounded),
-        filled: true,
-        fillColor: colors.raisedSurface,
-        border: OutlineInputBorder(
-          borderRadius: radius,
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: radius,
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: radius,
-          borderSide: BorderSide(color: colors.focus, width: 2),
-        ),
-        isDense: true,
-      ),
+      decoration: sortLabelInside
+          ? InputDecoration(
+              labelText: 'Sort by',
+              prefixIcon: const Icon(Icons.sort_rounded),
+              filled: true,
+              fillColor: colors.raisedSurface,
+              // A filled field's label floats inside it, above the value.
+              border: UnderlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: UnderlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: UnderlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide(color: colors.focus, width: 2),
+              ),
+              isDense: true,
+            )
+          : InputDecoration(
+              labelText: 'Sort by',
+              prefixIcon: const Icon(Icons.sort_rounded),
+              filled: true,
+              fillColor: colors.raisedSurface,
+              border: OutlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide(color: colors.focus, width: 2),
+              ),
+              isDense: true,
+            ),
       items: const [
         DropdownMenuItem(
           value: LibraryTrackOrder.title,
@@ -728,7 +793,7 @@ class _TracksControls extends StatelessWidget {
     );
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
+      padding: EdgeInsets.fromLTRB(gutter, 0, end ?? gutter, 12),
       child: LayoutBuilder(
         builder: (context, constraints) {
           // One row when there is room; otherwise sort sits under the
@@ -767,6 +832,8 @@ class _TracksControls extends StatelessWidget {
 class _TrackTile extends StatelessWidget {
   const _TrackTile({
     required this.track,
+    this.style = SonusTrackTileStyle.card,
+    this.showSeparator = true,
     required this.isPlayable,
     required this.isCurrent,
     this.isNowPlaying = false,
@@ -789,6 +856,8 @@ class _TrackTile extends StatelessWidget {
   });
 
   final LibraryTrack track;
+  final SonusTrackTileStyle style;
+  final bool showSeparator;
   final bool isPlayable;
   final bool isCurrent;
   final bool isNowPlaying;
@@ -819,6 +888,8 @@ class _TrackTile extends StatelessWidget {
     final albumTitle = track.albumDisplayTitle.trim();
 
     return SonusTrackTile(
+      style: style,
+      showSeparator: showSeparator,
       inkKey: ValueKey<String>('track-${track.songId}'),
       title: track.displayTitle,
       subtitle: track.creditLine,
@@ -829,7 +900,9 @@ class _TrackTile extends StatelessWidget {
       enabled: isPlayable,
       isCurrent: isCurrent,
       isPlaying: isNowPlaying,
-      tileColor: tokens.colors.surface,
+      tileColor: style == SonusTrackTileStyle.card
+          ? tokens.colors.surface
+          : null,
       selected: selected,
       onLongPress: selected == null ? onSelect : onToggleSelected,
       onTap: selected == null ? () => unawaited(onPlay()) : onToggleSelected,
@@ -850,6 +923,10 @@ class _TrackTile extends StatelessWidget {
       trailing: PopupMenuButton<_TrackMenuAction>(
         key: ValueKey<String>('track-menu-${track.songId}'),
         tooltip: 'Song options',
+        // Lined rows: a quieter overflow, as the album tracklists.
+        iconColor: style == SonusTrackTileStyle.card
+            ? null
+            : tokens.colors.textSecondary,
         onSelected: (action) {
           switch (action) {
             case _TrackMenuAction.playNext:
