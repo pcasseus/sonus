@@ -196,37 +196,95 @@ class AlbumPageTone {
 
   /// Tones [sample] for the theme's [textPrimary] (light text on a dark
   /// theme, dark text on a light one).
+  ///
+  /// A very bright lower edge (pale sand, pale sky, warm white, bright
+  /// yellow) keeps a light page of its own hue with dark ink, also in a
+  /// dark theme, wherever that ink keeps 4.5:1 for every text role
+  /// ([lightPageFrom], [maxLightLift]). Otherwise the edge is toned
+  /// towards the text's opposite, only as far as the text needs.
   factory AlbumPageTone.resolve({
     required AlbumArtworkSample sample,
     required Color textPrimary,
   }) {
-    final light = textPrimary.computeLuminance() > 0.5;
-    final towards = light ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
     final text = textPrimary.withValues(alpha: 1);
+    if (text.computeLuminance() > 0.5) {
+      final light = _lightPage(sample);
+      if (light != null) return light;
+    }
 
     // The lower edge's own colour, kept from turning neon.
     var hsl = HSLColor.fromColor(sample.lowerEdge);
     if (hsl.saturation > maxPageSaturation) {
       hsl = hsl.withSaturation(maxPageSaturation);
     }
-    var page = hsl.toColor();
-    // Only as far towards the dark (or light) as the text needs: the same
-    // amount off every channel, so the colour's hue and its strength (how
-    // far it is from grey) stay the cover's own; a near-white edge stays
-    // near-neutral, a sand one turns a rich brown.
-    final step = light ? -0.01 : 0.01;
-    for (var i = 0; i < 100; i++) {
-      if (SonusContrast.ratio(_secondary(page, text, secondaryShare), page) >=
+    final page = _towardsReadable(
+      hsl.toColor(),
+      text,
+      text.computeLuminance() > 0.5 ? -0.01 : 0.01,
+      100,
+    );
+    return _finish(page ?? hsl.toColor(), text, sample.accent);
+  }
+
+  /// A light page of the lower edge's own hue under dark ink, or null
+  /// where the edge is not bright enough for it.
+  static AlbumPageTone? _lightPage(AlbumArtworkSample sample) {
+    final edge = sample.lowerEdge.withValues(alpha: 1);
+    if (edge.computeLuminance() < lightPageFrom) return null;
+    var hsl = HSLColor.fromColor(edge);
+    if (hsl.saturation > maxLightSaturation) {
+      hsl = hsl.withSaturation(maxLightSaturation);
+    }
+    final start = hsl.toColor();
+    // The ink: the page's own hue, almost black.
+    final pageHsl = HSLColor.fromColor(start);
+    final ink = HSLColor.fromAHSL(
+      1,
+      pageHsl.hue,
+      math.min(pageHsl.saturation, 0.3),
+      0.09,
+    ).toColor();
+    final page = _towardsReadable(start, ink, 0.01, maxLightLift);
+    if (page == null) return null;
+    return _finish(page, ink, sample.accent);
+  }
+
+  /// [page] moved by [step] on every channel (at most [steps] times)
+  /// until text at [secondaryShare] of [text] reads on it; null if it
+  /// never does.
+  static Color? _towardsReadable(
+    Color page,
+    Color text,
+    double step,
+    int steps,
+  ) {
+    // The same amount on every channel, so the colour's hue and strength
+    // (how far it is from grey) stay the cover's own: a near-white edge
+    // stays near-neutral, a sand one turns a rich brown.
+    var current = page;
+    for (var i = 0; i <= steps; i++) {
+      if (SonusContrast.ratio(
+            _secondary(current, text, secondaryShare),
+            current,
+          ) >=
           minimum) {
-        break;
+        return current;
       }
-      page = Color.from(
+      current = Color.from(
         alpha: 1,
-        red: (page.r + step).clamp(0.0, 1.0),
-        green: (page.g + step).clamp(0.0, 1.0),
-        blue: (page.b + step).clamp(0.0, 1.0),
+        red: (current.r + step).clamp(0.0, 1.0),
+        green: (current.g + step).clamp(0.0, 1.0),
+        blue: (current.b + step).clamp(0.0, 1.0),
       );
     }
+    return null;
+  }
+
+  static AlbumPageTone _finish(Color page, Color text, Color? source) {
+    final darkText = text.computeLuminance() <= 0.5;
+    final towards = darkText
+        ? const Color(0xFFFFFFFF)
+        : const Color(0xFF000000);
     // Secondary text: the least share of the primary text that reads, so
     // it stays a step quieter than the primary.
     var share = 0.62;
@@ -238,20 +296,19 @@ class AlbumPageTone {
 
     // The accent: the lower half's own, as light (or dark) as it must be
     // to read as text on the page; filling Play only where it has colour.
-    final source = sample.accent;
     final accentFill = source != null;
     var accent = source ?? Color.lerp(page, text, 0.86)!;
     var accentHsl = HSLColor.fromColor(accent);
     for (var step = 0; step < 60; step++) {
       if (SonusContrast.ratio(accent, page) >= minimum) break;
       accentHsl = accentHsl.withLightness(
-        (accentHsl.lightness + (light ? 0.02 : -0.02)).clamp(0.0, 1.0),
+        (accentHsl.lightness + (darkText ? -0.02 : 0.02)).clamp(0.0, 1.0),
       );
       accent = accentHsl.toColor();
     }
     if (SonusContrast.ratio(accent, page) < minimum) accent = secondary;
     // On a filled accent: the page's own colour, which the accent was
-    // toned against, or the theme's text if that reads better.
+    // toned against, or the text if that reads better.
     final onAccent =
         SonusContrast.ratio(page, accent) >= SonusContrast.ratio(text, accent)
         ? page
@@ -269,7 +326,7 @@ class AlbumPageTone {
 
     return AlbumPageTone(
       page: page,
-      pageDeep: Color.lerp(page, towards, 0.06)!,
+      pageDeep: Color.lerp(page, towards, darkText ? 0.0 : 0.06)!,
       surface: Color.alphaBlend(text.withValues(alpha: 0.07), page),
       edge: Color.lerp(page, text, 0.5)!,
       textPrimary: text,
@@ -280,6 +337,22 @@ class AlbumPageTone {
       glass: glass,
     );
   }
+
+  /// A lower edge at least this bright (relative luminance) may keep a
+  /// light page with dark ink.
+  static const double lightPageFrom = 0.45;
+
+  /// A light page is never more saturated than this: the cover's hue,
+  /// calmed (a bright yellow edge gives a warm straw page, not a neon
+  /// one).
+  static const double maxLightSaturation = 0.6;
+
+  /// How far (in 1% steps on every channel) a light page may be lifted
+  /// for its ink to read; beyond that the edge is toned darker instead.
+  static const int maxLightLift = 12;
+
+  /// Whether the page is light, under dark ink.
+  bool get lightPage => textPrimary.computeLuminance() <= 0.5;
 
   /// Every text colour on the page keeps this contrast (a little over
   /// 4.5:1, for rounding).

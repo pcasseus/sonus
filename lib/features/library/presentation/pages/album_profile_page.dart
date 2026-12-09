@@ -298,15 +298,20 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
                   theme: SonusTheme.of(context).colors,
                 ),
                 child: Builder(
-                  builder: (context) => SonusSecondaryTextScope(
-                    secondary: profile.textSecondary,
-                    child: Builder(
-                      builder: (context) => _buildPage(
-                        context,
-                        controller,
-                        userId,
-                        profile,
-                        tone,
+                  builder: (context) => _InkedPage(
+                    ink: tone != null && tone.lightPage
+                        ? profile.textPrimary
+                        : null,
+                    child: SonusSecondaryTextScope(
+                      secondary: profile.textSecondary,
+                      child: Builder(
+                        builder: (context) => _buildPage(
+                          context,
+                          controller,
+                          userId,
+                          profile,
+                          tone,
+                        ),
                       ),
                     ),
                   ),
@@ -414,7 +419,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     // contrast, Low effects and Decoration Off keep a flat page and a
     // framed cover, with nothing blurred.
     final immersive = tokens.decoration.allowGradients;
-    final toneMap = profile.background.computeLuminance() < 0.5
+    final toneMap = profile.textPrimary.computeLuminance() > 0.5
         ? AlbumToneMap.dark
         : AlbumToneMap.light;
 
@@ -430,7 +435,6 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
         selection: _selection,
         profile: profile,
         compactCredits: _compactCredits,
-        accentTitles: tone?.accentFill ?? false,
         onGoToArtist: _openArtist,
         canEditTrack: controller.canEditTrack(userId),
         canSetBlocked: controller.canSetTrackBlocked(userId),
@@ -554,13 +558,18 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
+      // Back and the release actions in the page's text tone: dark ink on
+      // a bright cover's light page, also in a dark theme.
+      foregroundColor: SonusTheme.of(context).colors.textPrimary,
       automaticallyImplyLeading: false,
       centerTitle: true,
       titleSpacing: 0,
       // System icons in the page's text tone (light over a dark page),
       // whatever is under the clear toolbar.
       systemOverlayStyle: SonusSystemBars.styleFor(
-        profile.background.computeLuminance() < 0.5
+        // Icons in the page's text tone: light on a dark page, dark on a
+        // light one (a bright cover's light page, also in a dark theme).
+        profile.textPrimary.computeLuminance() > 0.5
             ? Brightness.dark
             : Brightness.light,
       ),
@@ -1115,6 +1124,38 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
 
 bool _hasAvailableMedia(LibraryTrack track) => track.hasAvailableFile;
 
+/// A light page under dark ink (closure 2: a very bright cover keeps a
+/// light page, also in a dark theme): the Material text and icon themes
+/// take the page's [ink], so text without its own colour (menus, sheets,
+/// messages) stays readable on it, and list icons (menus, sheets) take
+/// the ink too: the theme's quieter icon colour is light, made for a dark
+/// page. Nothing changes where [ink] is null.
+class _InkedPage extends StatelessWidget {
+  const _InkedPage({required this.ink, required this.child});
+
+  final Color? ink;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = this.ink;
+    if (ink == null) return child;
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        textTheme: theme.textTheme.apply(bodyColor: ink, displayColor: ink),
+        primaryTextTheme: theme.primaryTextTheme.apply(
+          bodyColor: ink,
+          displayColor: ink,
+        ),
+        iconTheme: theme.iconTheme.copyWith(color: ink),
+        listTileTheme: theme.listTileTheme.copyWith(iconColor: ink),
+      ),
+      child: child,
+    );
+  }
+}
+
 /// The release's hero (Album Profile V2, after B5 spec 11.1 to 11.3,
 /// 11.6): the cover as laid out by its own shape ([AlbumCoverLayout]),
 /// part of the page's artwork stage rather than a picture on it, and one
@@ -1351,7 +1392,9 @@ class _AlbumHero extends StatelessWidget {
           key: const ValueKey<String>('album-profile-summary'),
           _summaryItems(),
           alignment: wrap,
-          style: meta.copyWith(color: tone?.accent ?? colors.textPrimary),
+          // Neutral (closure 2): the accent is kept for Play, the playing
+          // song and selected states.
+          style: meta.copyWith(color: colors.textPrimary),
         ),
         const SizedBox(height: 2),
         SonusProfileMetaLine(
@@ -1690,6 +1733,22 @@ class _EditionChoices extends StatelessWidget {
   }
 }
 
+/// [accent], its lightness moved away from [ground] until it keeps 4.5:1
+/// on it; [fallback] if it never does.
+Color _readableAccent(Color accent, Color ground, Color fallback) {
+  if (SonusContrast.ratio(accent, ground) >= 4.5) return accent;
+  final lighten = ground.computeLuminance() < 0.18;
+  var hsl = HSLColor.fromColor(accent);
+  for (var step = 0; step < 50; step++) {
+    hsl = hsl.withLightness(
+      (hsl.lightness + (lighten ? 0.02 : -0.02)).clamp(0.0, 1.0),
+    );
+    final colour = hsl.toColor();
+    if (SonusContrast.ratio(colour, ground) >= 4.5) return colour;
+  }
+  return fallback;
+}
+
 /// A quiet selected edition: a faint [alpha] of the accent over the
 /// surface, fainter where needed so [text] keeps 4.5:1 on it (a light
 /// accent from the cover would otherwise wash the label out).
@@ -1948,7 +2007,6 @@ class _TracksList extends StatelessWidget {
     required this.selection,
     required this.profile,
     this.compactCredits = false,
-    this.accentTitles = false,
     required this.onGoToArtist,
     required this.canEditTrack,
     required this.canSetBlocked,
@@ -1966,8 +2024,6 @@ class _TracksList extends StatelessWidget {
   /// See [_TrackTile.compactCredits].
   final bool compactCredits;
 
-  /// See [_TrackTile.accentTitles].
-  final bool accentTitles;
   final void Function(LibraryTrack track) onGoToArtist;
   final bool canEditTrack;
   final bool canSetBlocked;
@@ -2045,7 +2101,6 @@ class _TracksList extends StatelessWidget {
             track: track,
             profile: profile,
             compactCredits: compactCredits,
-            accentTitles: accentTitles,
             isCurrent: mark.marks(track.songId),
             isNowPlaying: mark.isPlaying,
             selectedEditionTitle: controller.selectedEdition?.title,
@@ -2116,7 +2171,6 @@ class _TrackTile extends StatelessWidget {
     required this.track,
     required this.profile,
     this.compactCredits = false,
-    this.accentTitles = false,
     this.isCurrent = false,
     this.isNowPlaying = false,
     this.selectedEditionTitle,
@@ -2146,9 +2200,6 @@ class _TrackTile extends StatelessWidget {
   /// performers collapses to a summary the listener can expand.
   final bool compactCredits;
 
-  /// Whether the title takes the page's accent (Album Profile V2
-  /// closure: a cover with colour near its text), readable at 4.5:1.
-  final bool accentTitles;
   final bool isCurrent;
   final bool isNowPlaying;
 
@@ -2198,12 +2249,17 @@ class _TrackTile extends StatelessWidget {
     final largeText =
         MediaQuery.textScalerOf(context).scale(1) > sonusLargeTextScale;
     final duration = _formatDuration(track.durationSeconds);
-    // The playing song in the artwork's accent, where it reads as text on
-    // the glass; otherwise in the text colour, marked by its highlight.
-    final currentColour =
-        SonusContrast.ratio(profile.accent, profile.surface) >= 4.5
-        ? profile.accent
-        : colors.textPrimary;
+    // The playing song in the artwork's accent, toned until it reads (4.5:1)
+    // on its own highlighted row; otherwise in the text colour, marked by
+    // its highlight.
+    final currentColour = _readableAccent(
+      profile.accent,
+      Color.alphaBlend(
+        profile.accent.withValues(alpha: 0.22),
+        profile.background,
+      ),
+      colors.textPrimary,
+    );
 
     return ListTile(
       key: ValueKey<String>('album-track-${track.songId}'),
@@ -2264,11 +2320,9 @@ class _TrackTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodyLarge?.copyWith(
           fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
-          color: isCurrent
-              ? currentColour
-              : accentTitles
-              ? profile.accent
-              : null,
+          // Neutral by default (closure 2): only the playing song takes the
+          // accent.
+          color: isCurrent ? currentColour : null,
         ),
       ),
       subtitle: _subtitle(track, colors, duration: largeText ? duration : null),

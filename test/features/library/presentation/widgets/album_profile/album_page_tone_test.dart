@@ -137,32 +137,37 @@ void main() {
       expect(tone.page, brown);
     });
 
-    test('a bright lower edge becomes a mid tone of its own hue, not black '
-        'or a generic grey', () {
-      const sand = Color(0xFFE6C9A0);
+    test('a lower edge too dim for a light page becomes a mid tone of its '
+        'own hue, not black or a generic grey', () {
+      const sand = Color(0xFFB89A70);
       final tone = AlbumPageTone.resolve(
         sample: const AlbumArtworkSample(lowerEdge: sand),
         textPrimary: lightText,
       );
+      expect(tone.lightPage, isFalse);
       final hsl = HSLColor.fromColor(tone.page);
       expect(hsl.hue, closeTo(HSLColor.fromColor(sand).hue, 6));
       expect(hsl.saturation, greaterThan(0.2));
       expect(tone.page.computeLuminance(), greaterThan(0.05));
     });
 
-    test('a near-white lower edge becomes a near-neutral mid tone: no '
-        'colour is invented', () {
-      final tone = AlbumPageTone.resolve(
-        sample: const AlbumArtworkSample(lowerEdge: Color(0xFFF8F6F0)),
-        textPrimary: lightText,
-      );
-      final page = tone.page;
-      final spread =
-          [page.r, page.g, page.b].reduce((a, b) => a > b ? a : b) -
-          [page.r, page.g, page.b].reduce((a, b) => a < b ? a : b);
-      expect(spread, lessThan(0.04));
-      expect(page.computeLuminance(), greaterThan(0.05));
-    });
+    for (final text in [lightText, darkText]) {
+      test('a near-white lower edge stays a near-neutral light page: no '
+          'colour is invented (${text == lightText ? 'dark' : 'light'} '
+          'theme)', () {
+        final tone = AlbumPageTone.resolve(
+          sample: const AlbumArtworkSample(lowerEdge: Color(0xFFF8F6F0)),
+          textPrimary: text,
+        );
+        final page = tone.page;
+        final spread =
+            [page.r, page.g, page.b].reduce((a, b) => a > b ? a : b) -
+            [page.r, page.g, page.b].reduce((a, b) => a < b ? a : b);
+        expect(spread, lessThan(0.04));
+        expect(tone.lightPage, isTrue);
+        expect(page.computeLuminance(), greaterThan(0.7));
+      });
+    }
 
     test('applied to the profile, the whole page takes it', () {
       final tone = AlbumPageTone.resolve(
@@ -191,6 +196,141 @@ void main() {
       expect(profile.onAccent, tone.onAccent);
       expect(profile.textSecondary, tone.textSecondary);
       expect(profile.isTinted, isTrue);
+    });
+  });
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE, owner decision 2: a very bright cover
+  // keeps a light page of its own hue under dark ink, also in a dark
+  // theme, wherever every text role keeps 4.5:1; otherwise the mid or dark
+  // toned page. No universal grey.
+  group('very bright covers keep a light page', () {
+    const bright = <String, Color>{
+      'near-white': Color(0xFFF8F6F0),
+      'pale sand': Color(0xFFEBDCC0),
+      'pale sky': Color(0xFFCFE2F2),
+      'bright yellow': Color(0xFFF5D020),
+    };
+    const accents = <Color?>[
+      null,
+      Color(0xFF2050F0),
+      Color(0xFFE03A20),
+      Color(0xFFF2A81A),
+    ];
+
+    for (final MapEntry(key: name, value: edge) in bright.entries) {
+      test('$name: a light page with dark ink, every role at 4.5:1', () {
+        for (final accent in accents) {
+          final tone = AlbumPageTone.resolve(
+            sample: AlbumArtworkSample(lowerEdge: edge, accent: accent),
+            textPrimary: lightText,
+          );
+          final reason = '$name / $accent';
+          double on(Color a, Color b) => SonusContrast.ratio(a, b);
+          expect(tone.lightPage, isTrue, reason: reason);
+          expect(tone.page.computeLuminance(), greaterThan(0.45));
+          expect(tone.textPrimary.computeLuminance(), lessThan(0.05));
+          // Title, artist and track titles; metadata, durations and
+          // numbers; the accent (Play, the playing song); controls on
+          // glass; the label on a filled Play.
+          expect(on(tone.textPrimary, tone.page), greaterThan(4.5));
+          expect(on(tone.textSecondary, tone.page), greaterThan(4.5));
+          expect(on(tone.accent, tone.page), greaterThan(4.5), reason: reason);
+          expect(on(tone.textPrimary, tone.glass), greaterThan(4.5));
+          expect(on(tone.textPrimary, tone.surface), greaterThan(4.5));
+          if (tone.accentFill) {
+            expect(
+              on(tone.onAccent, tone.accent),
+              greaterThan(4.5),
+              reason: reason,
+            );
+          }
+          // The secondary text stays quieter than the primary.
+          expect(tone.textSecondary, isNot(tone.textPrimary));
+        }
+      });
+    }
+
+    test('each keeps its own hue: no universal grey', () {
+      final pages = {
+        for (final MapEntry(key: name, value: edge) in bright.entries)
+          name: AlbumPageTone.resolve(
+            sample: AlbumArtworkSample(lowerEdge: edge),
+            textPrimary: lightText,
+          ).page,
+      };
+      final names = pages.keys.toList();
+      for (var i = 0; i < names.length; i++) {
+        for (var j = i + 1; j < names.length; j++) {
+          expect(
+            _distance(pages[names[i]]!, pages[names[j]]!),
+            greaterThan(20),
+            reason: '${names[i]} vs ${names[j]}',
+          );
+        }
+      }
+      for (final name in ['pale sand', 'pale sky', 'bright yellow']) {
+        final page = HSLColor.fromColor(pages[name]!);
+        final edge = HSLColor.fromColor(bright[name]!);
+        expect(page.hue, closeTo(edge.hue, 6), reason: name);
+        expect(page.saturation, greaterThan(0.15), reason: name);
+      }
+      // The ink takes the page's hue, almost black.
+      final sandInk = AlbumPageTone.resolve(
+        sample: AlbumArtworkSample(lowerEdge: bright['pale sand']!),
+        textPrimary: lightText,
+      ).textPrimary;
+      expect(
+        HSLColor.fromColor(sandInk).hue,
+        closeTo(HSLColor.fromColor(bright['pale sand']!).hue, 8),
+      );
+    });
+
+    test('a bright yellow keeps its character, calmed (not neon)', () {
+      final tone = AlbumPageTone.resolve(
+        sample: AlbumArtworkSample(lowerEdge: bright['bright yellow']!),
+        textPrimary: lightText,
+      );
+      final hsl = HSLColor.fromColor(tone.page);
+      expect(hsl.saturation, lessThanOrEqualTo(0.61));
+      expect(hsl.saturation, greaterThan(0.4));
+    });
+
+    test('a mid or dark edge keeps the toned page with light text', () {
+      for (final edge in const [
+        Color(0xFF8E8A87),
+        Color(0xFFB89A70),
+        Color(0xFF3A2C20),
+        Color(0xFF1A3AC0),
+      ]) {
+        final tone = AlbumPageTone.resolve(
+          sample: AlbumArtworkSample(lowerEdge: edge),
+          textPrimary: lightText,
+        );
+        expect(tone.lightPage, isFalse, reason: '$edge');
+        expect(tone.textPrimary, lightText);
+      }
+    });
+
+    test('the light page begins at a clear brightness', () {
+      // Just below the threshold: toned; just above: light.
+      final below = AlbumPageTone.resolve(
+        sample: const AlbumArtworkSample(lowerEdge: Color(0xFFA8A8A8)),
+        textPrimary: lightText,
+      );
+      final above = AlbumPageTone.resolve(
+        sample: const AlbumArtworkSample(lowerEdge: Color(0xFFBDBDBD)),
+        textPrimary: lightText,
+      );
+      expect(
+        const Color(0xFFA8A8A8).computeLuminance(),
+        lessThan(AlbumPageTone.lightPageFrom),
+      );
+      expect(
+        const Color(0xFFBDBDBD).computeLuminance(),
+        greaterThan(AlbumPageTone.lightPageFrom),
+      );
+      expect(below.lightPage, isFalse);
+      expect(above.lightPage, isTrue);
     });
   });
 
