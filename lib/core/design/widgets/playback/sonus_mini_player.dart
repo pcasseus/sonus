@@ -5,6 +5,7 @@ import '../../sonus_atmosphere_colors.dart';
 import '../../sonus_theme.dart';
 import '../sonus_artwork_atmosphere_builder.dart';
 import '../sonus_artwork_image.dart';
+import 'sonus_mini_player_colors.dart';
 
 /// The universal mini-player surface (SN-48E, refined in SN-45): a light,
 /// softly rounded bar tinted by the artwork's atmosphere, with artwork,
@@ -150,10 +151,19 @@ class SonusMiniPlayer extends StatelessWidget {
         key: _key('swipe'),
         onSwipeUp: onSwipeUp,
         onDismiss: onDismiss,
-        child: SonusArtworkAtmosphereBuilder(
-          artworkPath: artworkPath,
-          builder: (context, atmosphere) => _bar(context, atmosphere),
-        ),
+        // In the dock, the mini-player's own per-song colours (owner
+        // decision, EXPR-1.5-ACCEPTANCE-CLOSURE); on its own, the artwork
+        // atmosphere as before.
+        child: embedded
+            ? SonusMiniPlayerColorsBuilder(
+                artworkPath: artworkPath,
+                builder: (context, colors) =>
+                    _bar(context, null, dockColors: colors),
+              )
+            : SonusArtworkAtmosphereBuilder(
+                artworkPath: artworkPath,
+                builder: (context, atmosphere) => _bar(context, atmosphere),
+              ),
       ),
     );
     if (embedded) return bar;
@@ -164,23 +174,28 @@ class SonusMiniPlayer extends StatelessWidget {
     );
   }
 
-  Widget _bar(BuildContext context, SonusAtmosphereColors atmosphere) {
+  /// The bar, coloured by [atmosphere] on its own, or by [dockColors] in
+  /// the dock.
+  Widget _bar(
+    BuildContext context,
+    SonusAtmosphereColors? atmosphere, {
+    SonusMiniPlayerColors? dockColors,
+  }) {
     final tokens = SonusTheme.of(context);
     final colors = tokens.colors;
     final theme = Theme.of(context);
     // The artwork's accent once its colours are known; until then (and
-    // without artwork) the theme's own playback tokens.
-    // In the dock (EXPR-1.5-FINAL-POLISH) the controls use the theme's own
-    // playback colour, readable on the dock whatever the artwork; the
-    // artwork shows in the progress line and a faint wash.
+    // without artwork) the theme's own playback tokens. In the dock the
+    // accent is contrast-checked against the tinted dock
+    // ([SonusMiniPlayerColors]).
     final accent =
         accentColor ??
-        (atmosphere.isTinted && !embedded
-            ? atmosphere.accent
-            : colors.playbackControl);
+        dockColors?.playAccent ??
+        (atmosphere!.isTinted ? atmosphere.accent : colors.playbackControl);
     final progressColor =
         accentColor ??
-        (atmosphere.isTinted ? atmosphere.accent : colors.progressActive);
+        dockColors?.progress ??
+        (atmosphere!.isTinted ? atmosphere.accent : colors.progressActive);
     final progress = this.progress;
     final radius = BorderRadius.circular(tokens.metrics.cardRadius);
     final status = this.status;
@@ -194,15 +209,12 @@ class SonusMiniPlayer extends StatelessWidget {
     // Low effects make the dock opaque).
     final surface = embedded
         ? Colors.transparent
-        : atmosphere.isTinted
+        : atmosphere!.isTinted
         ? Color.alphaBlend(
             atmosphere.surface.withValues(alpha: 0.9),
             colors.background,
           )
         : colors.surface;
-    final wash = embedded && atmosphere.isTinted && !lowEffects
-        ? atmosphere.accent
-        : null;
 
     const buttonSize = BoxConstraints(minWidth: 48, minHeight: 48);
 
@@ -222,22 +234,9 @@ class SonusMiniPlayer extends StatelessWidget {
         height: barHeight(context),
         child: Stack(
           children: [
-            if (wash != null)
+            if (dockColors case final dock? when dock.isTinted)
               Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    key: _key('artwork-wash'),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          wash.withValues(alpha: 0.16),
-                          wash.withValues(alpha: 0),
-                        ],
-                        stops: const [0, 0.6],
-                      ),
-                    ),
-                  ),
-                ),
+                child: IgnorePointer(child: _DockTint(dock, key: _key('tint'))),
               ),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -363,6 +362,33 @@ class SonusMiniPlayer extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The mini-player's part of the dock, tinted toward the artwork: the
+/// full tint over the top of the bar, fading to the dock's own colour at
+/// its bottom edge, where the navigation row begins (flat under Low
+/// effects). Painted over the dock's fill, which shows through as the
+/// tint fades.
+class _DockTint extends StatelessWidget {
+  const _DockTint(this.colors, {super.key});
+
+  final SonusMiniPlayerColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = colors.tint;
+    if (colors.flat) return ColoredBox(color: tint);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [tint, tint, tint.withValues(alpha: 0)],
+          stops: const [0, 0.55, 1],
         ),
       ),
     );

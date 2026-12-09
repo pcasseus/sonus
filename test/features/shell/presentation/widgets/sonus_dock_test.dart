@@ -13,8 +13,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:sonus_next/core/design/sonus_theme.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
+import 'package:sonus_next/core/design/widgets/playback/sonus_mini_player_colors.dart';
 import 'package:sonus_next/features/player/application/controllers/playback_coordinator.dart';
 import 'package:sonus_next/features/player/data/engines/just_audio_playback_engine.dart';
 import 'package:sonus_next/features/player/domain/models/playback_track.dart';
@@ -561,5 +563,35 @@ void main() {
       expect(low.boxShadow, anyOf(isNull, isEmpty));
       expect(low.color!.a, 1.0);
     });
+  });
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: the mini-player's tint is checked against
+  // the dock's own fill, so the two must agree.
+  group('the mini-player tint ground', () {
+    for (final (name, spec) in const [
+      ('default', SonusAppearanceSpec()),
+      ('High contrast', SonusAppearanceSpec(highContrast: true)),
+      ('Low effects', SonusAppearanceSpec(lowEffects: true)),
+      ('Daylight', SonusAppearanceSpec(themeId: SonusThemeId.daylight)),
+    ]) {
+      testWidgets('$name: matches the dock surface fill', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SonusThemeFactory.build(spec),
+            home: const Scaffold(
+              body: SonusDockSurface(child: SizedBox(height: 40)),
+            ),
+          ),
+        );
+        final box = tester.widget<DecoratedBox>(_key('shell-dock-surface'));
+        final tokens = SonusTheme.of(
+          tester.element(_key('shell-dock-surface')),
+        );
+        expect(
+          (box.decoration as BoxDecoration).color,
+          SonusMiniPlayerColors.dockGround(tokens),
+        );
+      });
+    }
   });
 }
