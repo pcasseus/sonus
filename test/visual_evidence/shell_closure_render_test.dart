@@ -784,17 +784,47 @@ void _dockAFinal() {
   // top (Search); Shift+Tab from there goes round into the dock's last tab
   // and back along it (Sonus 100's list is long, so forward Tab would walk
   // the whole chart first).
-  for (final (scene, scale, highContrast) in const [
-    ('s26', 1.0, false),
-    ('s26_hc', 1.0, true),
-    ('s26_text20', 2.0, false),
-    ('s26_hc_text20', 2.0, true),
-  ]) {
+  // Every width from 320 to 412 dp at 1.0x, 1.3x and 2.0x text; High
+  // contrast; and the selected tab itself focused.
+  const widths = {
+    320: Size(320, 640),
+    360: Size(360, 780),
+    384: Size(384, 832),
+    412: Size(412, 915),
+  };
+  final focusScenes = <(String, Size, double, bool, AppDestination)>[
+    ('s26', widths[384]!, 1.0, false, AppDestination.library),
+    ('s26_hc', widths[384]!, 1.0, true, AppDestination.library),
+    ('s26_text20', widths[384]!, 2.0, false, AppDestination.library),
+    ('s26_hc_text20', widths[384]!, 2.0, true, AppDestination.library),
+    for (final MapEntry(key: w, value: size) in widths.entries)
+      for (final scale in const [1.0, 1.3, 2.0])
+        (
+          'w${w}_text${(scale * 10).round()}',
+          size,
+          scale,
+          false,
+          AppDestination.library,
+        ),
+    for (final scale in const [1.3, 2.0])
+      (
+        'w320_hc_text${(scale * 10).round()}',
+        widths[320]!,
+        scale,
+        true,
+        AppDestination.library,
+      ),
+    ('s26_selfocus', widths[384]!, 1.0, false, AppDestination.hot100),
+    ('s26_selfocus_text20', widths[384]!, 2.0, false, AppDestination.hot100),
+    ('s26_hc_selfocus_text20', widths[384]!, 2.0, true, AppDestination.hot100),
+  ];
+  for (final (scene, size, scale, highContrast, target) in focusScenes) {
     testWidgets('dockA focus $scene', (tester) async {
       final art = BaselineArtworkFiles.ensure();
       await _pump(
         tester,
         chrome: ShellChrome.sevenSelectedLabel,
+        size: size,
         textScale: scale,
         spec: SonusAppearanceSpec(highContrast: highContrast),
         nowPlaying: ('Ember Season', art.path(BaselineArtwork.warmCover)),
@@ -804,7 +834,7 @@ void _dockAFinal() {
         ShellChrome.sevenSelectedLabel,
         AppDestination.hot100,
       );
-      final library = byKey('dock-destination-library');
+      final targetTab = byKey('dock-destination-${target.name}');
       var focused = false;
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
@@ -814,15 +844,19 @@ void _dockAFinal() {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
         await tester.pump();
         final context = FocusManager.instance.primaryFocus?.context;
-        final target = library.evaluate().single;
+        final target = targetTab.evaluate().single;
         context?.visitAncestorElements((e) {
           if (e == target) focused = true;
           return !focused;
         });
       }
-      expect(focused, isTrue, reason: 'Shift+Tab reaches the Library tab');
+      expect(
+        focused,
+        isTrue,
+        reason: 'Shift+Tab reaches the ${target.name} tab',
+      );
       await _settle(tester);
-      await _shot(tester, 'dockA_focus__${scene}__library');
+      await _shot(tester, 'dockA_focus__${scene}__${target.name}');
     });
   }
 }

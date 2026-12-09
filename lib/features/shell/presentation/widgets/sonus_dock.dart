@@ -297,7 +297,7 @@ class _DockEntryButton extends StatelessWidget {
     final colors = tokens.colors;
     final selected = entry.selected;
 
-    final content = Padding(
+    Widget content(bool focused) => Padding(
       padding: const EdgeInsets.symmetric(
         vertical: SonusDockNavigationRow._verticalPadding,
         horizontal: 2,
@@ -307,27 +307,31 @@ class _DockEntryButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _pill(
-            AnimatedContainer(
-              duration: tokens.motion.short,
-              curve: Curves.easeOutCubic,
-              height: SonusDockNavigationRow._pillHeight,
-              padding: const EdgeInsets.symmetric(
-                horizontal: SonusDockNavigationRow._pillPadding,
-              ),
-              decoration: BoxDecoration(
-                color: selected
-                    ? colors.accentPrimary.withValues(
-                        alpha: tokens.decoration.highContrast ? 0.32 : 0.18,
-                      )
-                    : null,
-                borderRadius: BorderRadius.circular(
-                  SonusDockNavigationRow._pillHeight / 2,
+            _pillRing(
+              context,
+              focused: focused,
+              pill: AnimatedContainer(
+                duration: tokens.motion.short,
+                curve: Curves.easeOutCubic,
+                height: SonusDockNavigationRow._pillHeight,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SonusDockNavigationRow._pillPadding,
                 ),
-              ),
-              child: Icon(
-                selected ? entry.selectedIcon : entry.icon,
-                size: 24,
-                color: selected ? colors.accentPrimary : colors.textSecondary,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? colors.accentPrimary.withValues(
+                          alpha: tokens.decoration.highContrast ? 0.32 : 0.18,
+                        )
+                      : null,
+                  borderRadius: BorderRadius.circular(
+                    SonusDockNavigationRow._pillHeight / 2,
+                  ),
+                ),
+                child: Icon(
+                  selected ? entry.selectedIcon : entry.icon,
+                  size: 24,
+                  color: selected ? colors.accentPrimary : colors.textSecondary,
+                ),
               ),
             ),
           ),
@@ -369,7 +373,11 @@ class _DockEntryButton extends StatelessWidget {
         message: entry.label,
         excludeFromSemantics: true,
         child: SonusDockFocusRing(
-          builder: (onFocusChange) => InkResponse(
+          // Where the row draws the selected label across its neighbours'
+          // label lanes, the ring goes round the pill only, so a focused
+          // neighbour's ring never cuts through that label.
+          aroundChild: !_ringsPill,
+          builder: (onFocusChange, focused) => InkResponse(
             onTap: entry.onTap,
             onFocusChange: onFocusChange,
             // The ring marks keyboard focus; the ink's square focus wash
@@ -382,7 +390,7 @@ class _DockEntryButton extends StatelessWidget {
                 minWidth: SonusDockMetrics.minTarget,
                 minHeight: SonusDockMetrics.minTarget,
               ),
-              child: Center(child: content),
+              child: Center(child: content(focused)),
             ),
           ),
         ),
@@ -390,9 +398,47 @@ class _DockEntryButton extends StatelessWidget {
     );
   }
 
+  /// Whether the focus ring goes round the pill rather than the whole
+  /// entry: in the seven-destination row whose selected label the row
+  /// draws ([labelLane]), the entries' lower part is that label's lane.
+  bool get _ringsPill => labelLane != null;
+
+  Widget _pillRing(
+    BuildContext context, {
+    required bool focused,
+    required Widget pill,
+  }) {
+    if (!_ringsPill) return pill;
+    // The pill is wider than a 48 dp slot; the ring keeps inside its own
+    // slot (up to 4 dp out from the pill) so it never runs into the
+    // selected neighbour's pill.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final slot = constraints.maxWidth + 4; // the content's padding
+        final side = ((slot - SonusDockSeven.pillWidth) / 2).clamp(-4.0, 4.0);
+        return OverflowBox(
+          minWidth: SonusDockSeven.pillWidth,
+          maxWidth: SonusDockSeven.pillWidth,
+          fit: OverflowBoxFit.deferToChild,
+          child: CustomPaint(
+            foregroundPainter: focused
+                ? SonusDockFocusRingPainter.pill(
+                    colour: SonusDockFocusRing.colourOf(context),
+                    width: SonusDockFocusRing.widthOf(context),
+                    side: side,
+                  )
+                : null,
+            child: pill,
+          ),
+        );
+      },
+    );
+  }
+
   /// The pill at its own width: in a narrower slot it extends past the
   /// slot's padding rather than squeezing the icon.
-  Widget _pill(Widget pill) => fixedPill
+  /// ([_pillRing] already does this itself.)
+  Widget _pill(Widget pill) => fixedPill && !_ringsPill
       ? OverflowBox(
           minWidth: SonusDockSeven.pillWidth,
           maxWidth: SonusDockSeven.pillWidth,
@@ -857,9 +903,20 @@ class _EdgeFadedScrollState extends State<_EdgeFadedScroll> {
 /// (thicker there). It is painted over the entry and adds no layout, and
 /// nothing is drawn without keyboard focus, so the dock looks as it did.
 class SonusDockFocusRing extends StatefulWidget {
-  const SonusDockFocusRing({super.key, required this.builder});
+  const SonusDockFocusRing({
+    super.key,
+    required this.builder,
+    this.aroundChild = true,
+  });
 
-  final Widget Function(ValueChanged<bool> onFocusChange) builder;
+  /// Builds the entry, given the focus callback for its ink and whether it
+  /// has keyboard focus now (to draw the ring itself when not
+  /// [aroundChild]).
+  final Widget Function(ValueChanged<bool> onFocusChange, bool focused) builder;
+
+  /// Whether the ring goes round the whole child. When false the builder
+  /// draws it (round the pill, see [SonusDockFocusRingPainter.pill]).
+  final bool aroundChild;
 
   /// The ring's colour in [context]'s theme.
   static Color colourOf(BuildContext context) =>
@@ -885,30 +942,56 @@ class _SonusDockFocusRingState extends State<SonusDockFocusRing> {
     // The same widget whether focused or not: changing the tree here would
     // rebuild the entry and drop its focus.
     return CustomPaint(
-      foregroundPainter: _focused
+      foregroundPainter: _focused && widget.aroundChild
           ? SonusDockFocusRingPainter(
               colour: SonusDockFocusRing.colourOf(context),
               width: SonusDockFocusRing.widthOf(context),
             )
           : null,
-      child: widget.builder(_handleFocusChange),
+      child: widget.builder(_handleFocusChange, _focused),
     );
   }
 }
 
-/// Paints [SonusDockFocusRing]'s ring: a rounded outline just inside the
-/// entry.
+/// Paints [SonusDockFocusRing]'s ring: a rounded outline [outset] from the
+/// painted box's edges (negative: inside them), [width] thick.
 class SonusDockFocusRingPainter extends CustomPainter {
-  const SonusDockFocusRingPainter({required this.colour, required this.width});
+  /// Just inside the whole entry.
+  const SonusDockFocusRingPainter({required this.colour, required this.width})
+    : outset = const EdgeInsets.all(-1),
+      radius = 13;
+
+  /// Round the pill (52 x 28 dp in the seven-destination row): [side] dp
+  /// out each side (4 at most; less, or inside the pill, where the slot is
+  /// narrower than the pill), 3 dp above, and only 1 dp below, so it ends
+  /// before the label lane (2 dp under the pill).
+  SonusDockFocusRingPainter.pill({
+    required this.colour,
+    required this.width,
+    double side = 4,
+  }) : outset = EdgeInsets.fromLTRB(side, 3, side, 1),
+       radius = SonusDockNavigationRow._pillHeight / 2 + 2;
 
   final Color colour;
   final double width;
 
+  /// The ring's outer edge, relative to the painted box.
+  final EdgeInsets outset;
+
+  /// The outer edge's corner radius.
+  final double radius;
+
+  /// The ring's outer bounds for a painted box of [size], in its own
+  /// coordinates.
+  Rect outerRect(Size size) => outset.inflateRect(Offset.zero & size);
+
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = (Offset.zero & size).deflate(width / 2 + 1);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(12)),
+      RRect.fromRectAndRadius(
+        outerRect(size).deflate(width / 2),
+        Radius.circular(radius - width / 2),
+      ),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = width
@@ -918,5 +1001,8 @@ class SonusDockFocusRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SonusDockFocusRingPainter oldDelegate) =>
-      oldDelegate.colour != colour || oldDelegate.width != width;
+      oldDelegate.colour != colour ||
+      oldDelegate.width != width ||
+      oldDelegate.outset != outset ||
+      oldDelegate.radius != radius;
 }

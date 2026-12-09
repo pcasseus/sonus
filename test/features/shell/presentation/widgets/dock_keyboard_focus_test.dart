@@ -98,8 +98,10 @@ void main() {
     WidgetTester tester, {
     bool highContrast = false,
     bool playing = true,
+    Size size = const Size(412, 900),
+    double textScale = 1,
   }) async {
-    await tester.binding.setSurfaceSize(const Size(412, 900));
+    await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final routes = PlaybackHostRouteObserver();
     await tester.pumpWidget(
@@ -117,10 +119,15 @@ void main() {
           ),
           navigatorKey: navigatorKey,
           navigatorObservers: [routes],
-          builder: (context, navigator) => PlaybackHost(
-            navigatorKey: navigatorKey,
-            routes: routes,
-            child: navigator!,
+          builder: (context, navigator) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: PlaybackHost(
+              navigatorKey: navigatorKey,
+              routes: routes,
+              child: navigator!,
+            ),
           ),
           home: const AppShellPage(pageBuilder: _page, homeFullBleed: false),
         ),
@@ -290,6 +297,81 @@ void main() {
       expect(ringOn('dock-destination-hot100'), findsNothing);
       expect(ringOn('dock-destination-library'), findsOneWidget);
     });
+  }
+
+  // A focused tab beside the selected one rings its pill only, so the
+  // ring never cuts through the selected label the row draws across the
+  // neighbours' label lanes (the 2x text defect in the first focus board),
+  // and keeps to its own slot, clear of the selected pill.
+  // The test font's square glyphs make that label far wider than Roboto
+  // does, which makes this the harder case.
+  for (final width in const [320.0, 360.0, 384.0, 412.0]) {
+    for (final scale in const [1.0, 1.3, 2.0]) {
+      testWidgets('${width.toInt()} dp at ${scale}x: a focused neighbour ring '
+          'stays clear of the selected label and marks its tab', (
+        tester,
+      ) async {
+        await pumpApp(tester, size: Size(width, 900), textScale: scale);
+        await tester.tap(_key('dock-destination-hot100'));
+        await tester.pumpAndSettle();
+        final label = _key('dock-destination-hot100-label');
+        expect(label, findsOneWidget);
+        final labelRect = tester.getRect(label);
+        final navigation = tester.getRect(_key('shell-dock-navigation'));
+        for (final neighbour in const [
+          'dock-destination-home',
+          'dock-destination-library',
+        ]) {
+          String? focused;
+          for (var i = 0; i < 20 && focused != neighbour; i++) {
+            focused = await tab(tester);
+          }
+          expect(focused, neighbour);
+          await tester.pumpAndSettle();
+          final ring = find.descendant(
+            of: _key(neighbour),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is CustomPaint &&
+                  w.foregroundPainter is SonusDockFocusRingPainter,
+            ),
+          );
+          expect(ring, findsOneWidget);
+          final painter =
+              tester.widget<CustomPaint>(ring).foregroundPainter!
+                  as SonusDockFocusRingPainter;
+          final box = tester.getRect(ring);
+          final ringRect = painter.outerRect(box.size).shift(box.topLeft);
+          expect(
+            ringRect.overlaps(labelRect),
+            isFalse,
+            reason: '$neighbour ring $ringRect, label $labelRect',
+          );
+          // Nor does it run into the selected tab's pill.
+          final selectedPill = tester.getRect(
+            find.descendant(
+              of: _key('dock-destination-hot100'),
+              matching: find.byType(AnimatedContainer),
+            ),
+          );
+          expect(
+            ringRect.overlaps(selectedPill),
+            isFalse,
+            reason: '$neighbour ring $ringRect, selected pill $selectedPill',
+          );
+          // It marks its own tab: round its icon, inside the row's height.
+          final icon = tester.getRect(
+            find.descendant(of: _key(neighbour), matching: find.byType(Icon)),
+          );
+          expect(ringRect.contains(icon.center), isTrue);
+          expect(ringRect.left, lessThanOrEqualTo(icon.left));
+          expect(ringRect.right, greaterThanOrEqualTo(icon.right));
+          expect(ringRect.top, greaterThanOrEqualTo(navigation.top - 0.5));
+          expect(ringRect.bottom, lessThanOrEqualTo(navigation.bottom + 0.5));
+          expect(painter.width, 2);
+        }
+      });
+    }
   }
 
   testWidgets('a pushed page: Tab goes from it to the mini-player and back, '
