@@ -7,8 +7,9 @@ import 'package:flutter/material.dart';
 import '../../../../../core/design/sonus_atmosphere_colors.dart';
 import '../../../../../core/design/sonus_profile_colors.dart';
 import '../../../../../core/design/sonus_theme.dart';
-import '../../../../../core/design/widgets/profile/sonus_immersive_profile.dart';
 import '../../../application/models/library_artist.dart';
+import '../../../domain/profile_title/profile_title_style.dart';
+import '../profile_title/sonus_styled_profile_title.dart';
 
 /// The immersive artist hero (App Update 1.5 Expression, B5): the header
 /// photo full-bleed under the status bar and toolbar, at the shape the
@@ -214,6 +215,7 @@ class ArtistProfileHeader extends StatelessWidget {
               ),
               child: _Identity(
                 artist: artist,
+                atmosphere: atmosphere,
                 summary: summary,
                 profile: profile,
                 trailing: trailing,
@@ -343,12 +345,14 @@ class _Fades extends StatelessWidget {
 class _Identity extends StatelessWidget {
   const _Identity({
     required this.artist,
+    required this.atmosphere,
     required this.summary,
     required this.profile,
     required this.trailing,
   });
 
   final LibraryArtist artist;
+  final SonusAtmosphereColors atmosphere;
   final String? summary;
   final SonusProfileColors? profile;
   final Widget? trailing;
@@ -363,20 +367,23 @@ class _Identity extends StatelessWidget {
     final nameShadows = profile != null && profile.hasGlow
         ? [...shadow, ui.Shadow(blurRadius: 28, color: profile.glow)]
         : shadow;
-    final base = theme.textTheme.displayMedium ?? const TextStyle();
+    final pageGround = profile?.background ?? atmosphere.background;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        SonusProfileTitle(
+        SonusStyledProfileTitle(
           artist.name,
+          target: ProfileTitleTarget.artist(artist.artistId),
+          surface: ProfileTitleSurface.artistHero,
           textKey: ValueKey<String>('artist-profile-name-${artist.artistId}'),
-          style: base.copyWith(
-            color: colors.textPrimary,
-            height: 1.02,
+          style: ProfileTitleSurface.artistHero.baseStyle(
+            context,
             shadows: nameShadows,
           ),
+          // The name stands where the photo has faded into the page.
+          grounds: [pageGround, atmosphere.surface],
         ),
         if (summary case final summary?) ...[
           const SizedBox(height: 6),

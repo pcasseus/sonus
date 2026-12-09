@@ -1,4 +1,6 @@
 import '../../domain/services/genre_catalog.dart';
+import '../../domain/profile_title/profile_title_style.dart';
+import '../widgets/profile_title/sonus_styled_profile_title.dart';
 import '../../domain/entities/album_edition_disc_label.dart';
 import '../../domain/repositories/album_edition_disc_label_repository.dart';
 import '../../../../core/design/context/sonus_context_theme.dart';
@@ -1334,7 +1336,6 @@ class _AlbumHero extends StatelessWidget {
     final theme = Theme.of(context);
     final align = centered ? TextAlign.center : TextAlign.start;
     final wrap = centered ? WrapAlignment.center : WrapAlignment.start;
-    final headline = theme.textTheme.headlineLarge ?? const TextStyle();
     // Album Profile V2 closure: larger, letter-spaced metadata, the first
     // line in the cover's accent (toned to 4.5:1 on the page).
     final meta = (theme.textTheme.titleSmall ?? const TextStyle()).copyWith(
@@ -1351,16 +1352,19 @@ class _AlbumHero extends StatelessWidget {
       children: [
         KeyedSubtree(
           key: titleKey,
-          child: SonusProfileTitle(
+          child: SonusStyledProfileTitle(
             _presentationAlbumTitle(album, controller.selectedEdition),
+            // Edition first, then the release: switching edition redraws.
+            target: ProfileTitleTarget.release(
+              album.albumId,
+              editionId: controller.selectedEdition?.editionId,
+            ),
+            surface: ProfileTitleSurface.releaseHero,
             textKey: ValueKey<String>('album-profile-title-${album.albumId}'),
             textAlign: align,
             maxLines: 4,
-            style: headline.copyWith(
-              color: colors.textPrimary,
-              height: 1.04,
-              fontSize: (headline.fontSize ?? 32) * 1.12,
-            ),
+            style: ProfileTitleSurface.releaseHero.baseStyle(context),
+            grounds: [profile.background, profile.backgroundDeep],
           ),
         ),
         const SizedBox(height: 6),

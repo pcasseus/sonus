@@ -18,6 +18,8 @@ import '../../charts/domain/models/chart_type.dart';
 import '../../charts/presentation/widgets/chart_extended_divider.dart';
 import '../../charts/presentation/widgets/chart_movement_indicator.dart';
 import '../../library/application/models/library_track.dart';
+import '../../library/domain/profile_title/profile_title_style.dart';
+import '../../library/presentation/widgets/profile_title/sonus_styled_profile_title.dart';
 import '../../player/application/controllers/playback_coordinator.dart';
 import '../application/song_stats_models.dart';
 import '../application/song_stats_service.dart';
@@ -247,6 +249,14 @@ class _HeroState extends State<_Hero> with SonusArtworkColorsRequest<_Hero> {
     final canPlay = identity.isPlayable && playback != null && track != null;
     final badge = identity.status.badge;
     final radius = BorderRadius.circular(tokens.metrics.cardRadius + 4);
+    final heroStart = Color.alphaBlend(
+      accent.withValues(alpha: 0.34),
+      colors.surface,
+    );
+    final heroEnd = Color.alphaBlend(
+      colors.accentSecondary.withValues(alpha: 0.12),
+      colors.surface,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -268,16 +278,7 @@ class _HeroState extends State<_Hero> with SonusArtworkColorsRequest<_Hero> {
                 ? LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [
-                      Color.alphaBlend(
-                        accent.withValues(alpha: 0.34),
-                        colors.surface,
-                      ),
-                      Color.alphaBlend(
-                        colors.accentSecondary.withValues(alpha: 0.12),
-                        colors.surface,
-                      ),
-                    ],
+                    colors: [heroStart, heroEnd],
                   )
                 : null,
           ),
@@ -300,15 +301,22 @@ class _HeroState extends State<_Hero> with SonusArtworkColorsRequest<_Hero> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        // Profile Title Typography (proposed Song
+                        // Profile): the song's own title style, only for a
+                        // song in the library.
+                        SonusStyledProfileTitle(
                           identity.title,
-                          key: const ValueKey<String>('song-stats-title'),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w900,
+                          target: track == null
+                              ? null
+                              : ProfileTitleTarget.song(track.songId),
+                          surface: ProfileTitleSurface.songHero,
+                          textKey: const ValueKey<String>('song-stats-title'),
+                          style: ProfileTitleSurface.songHero.baseStyle(
+                            context,
                           ),
+                          grounds: gradient
+                              ? [heroStart, heroEnd]
+                              : [colors.surface],
                         ),
                         if (identity.artistLine.isNotEmpty) ...[
                           const SizedBox(height: 4),

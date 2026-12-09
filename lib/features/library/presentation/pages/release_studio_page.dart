@@ -31,6 +31,8 @@ import '../../domain/entities/release_date.dart';
 import '../../domain/services/album_edition_track_order.dart';
 import '../../domain/services/genre_catalog.dart';
 import '../controllers/album_profile_controller.dart';
+import '../widgets/profile_title/sonus_styled_profile_title.dart';
+import 'profile_title_style_page.dart';
 import '../widgets/album_studio/album_studio_editions_section.dart';
 import '../widgets/album_studio/album_studio_release_type.dart';
 import '../widgets/album_studio/release_date_editor.dart';
@@ -387,6 +389,10 @@ class _ReleaseStudioPageState extends State<ReleaseStudioPage> {
           if (genres.length > 1) ...[
             const SizedBox(height: 8),
             _GenreReviewNote(genres: genres),
+          ],
+          if (_titleStyleRow(context, edition: false) case final row?) ...[
+            const SizedBox(height: 16),
+            _StudioCard(children: [row]),
           ],
           if (organization != null && album != null) ...[
             const SizedBox(height: 16),
@@ -880,20 +886,75 @@ class _ReleaseStudioPageState extends State<ReleaseStudioPage> {
 
   Widget _editions(BuildContext context) {
     final management = widget.editionManagement;
+    final titleStyle = controller.editions.length > 1
+        ? _titleStyleRow(context, edition: true)
+        : null;
 
     return Padding(
       key: const ValueKey<String>('release-studio-editions'),
       padding: const EdgeInsets.only(top: 8, bottom: 8),
-      child: management == null
-          ? const _SectionNote('Editions cannot be changed here.')
-          : AlbumStudioEditionsSection(
-              controller: controller,
-              service: management,
-              dismissals: widget.editionFollowUpDismissals,
-              library: widget.library,
-              userId: widget.userId,
-              view: AlbumStudioEditionsView.editions,
-            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (titleStyle != null) ...[
+            _StudioCard(children: [titleStyle]),
+            const SizedBox(height: 12),
+          ],
+          management == null
+              ? const _SectionNote('Editions cannot be changed here.')
+              : AlbumStudioEditionsSection(
+                  controller: controller,
+                  service: management,
+                  dismissals: widget.editionFollowUpDismissals,
+                  library: widget.library,
+                  userId: widget.userId,
+                  view: AlbumStudioEditionsView.editions,
+                ),
+        ],
+      ),
+    );
+  }
+
+  /// "Title style": the release's (shared by every edition), or with
+  /// [edition] the selected edition's own. Saved on its own, at once; null
+  /// where title styles are not available.
+  Widget? _titleStyleRow(BuildContext context, {required bool edition}) {
+    final styles = profileTitleStylesOf(context);
+    final album = controller.album;
+    final selected = controller.selectedEdition;
+    if (styles == null || album == null || (edition && selected == null)) {
+      return null;
+    }
+    final subject = ReleaseTitleSubject(
+      albumId: album.albumId,
+      editionId: edition ? selected!.editionId : null,
+      title: edition
+          ? releaseDisplayTitle(
+              baseTitle: album.displayTitle,
+              editionTitle: selected!.title,
+            )
+          : album.displayTitle,
+      artistName: album.artistName,
+      artworkPath: controller.artworkPath,
+    );
+    return _ActionRow(
+      tileKey: ValueKey<String>(
+        edition
+            ? 'release-studio-edition-title-style'
+            : 'release-studio-title-style',
+      ),
+      icon: Icons.text_fields_rounded,
+      title: edition ? 'Title style for this edition' : 'Title style',
+      subtitle: profileTitleStyleSummary(
+        styles,
+        subject.key,
+        follows: subject.follows,
+      ),
+      onTap: () => openProfileTitleStyleEditor(
+        context,
+        repository: styles,
+        subject: subject,
+      ),
     );
   }
 
