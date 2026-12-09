@@ -296,6 +296,15 @@ void main() {
         'HOT 100',
         'BULLETIN',
       ]);
+      // EXPR-1.5-ACCEPTANCE item 8: the weekly Top 10's teaser, four short
+      // rows (within the side line's 110-unit room; narrower than
+      // BULLETIN).
+      expect(sideLineRows("Inside: This Week's Top 10"), [
+        'INSIDE:',
+        'THIS',
+        "WEEK'S",
+        'TOP 10',
+      ]);
     });
   });
 

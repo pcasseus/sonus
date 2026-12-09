@@ -8,14 +8,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
 import 'package:sonus_next/features/charts/presentation/controllers/charts_controller.dart';
-import 'package:sonus_next/features/charts/presentation/models/charts_presentation_mode.dart';
 import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
 import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_pager.dart';
 import 'package:sonus_next/features/homecoming/presentation/home_experience/home_experience.dart';
 import 'package:sonus_next/features/homecoming/presentation/pages/homecoming_page.dart';
-import 'package:sonus_next/features/homecoming/presentation/sections/homecoming_section_copy.dart';
 import 'package:sonus_next/features/shell/application/controllers/app_shell_controller.dart';
 import 'package:sonus_next/features/shell/application/controllers/shell_home_coordination.dart';
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
@@ -595,45 +592,25 @@ void main() {
     });
   });
 
-  group('View Full Hot 100 (D-4)', () {
-    testWidgets('opens the existing Hot 100 tab on its default Songs chart '
-        "through the shell's tab navigation", (tester) async {
+  // EXPR-1.5-ACCEPTANCE item 8: This Week's Top 10 is a magazine feature
+  // only. Its "View Full Sonus 100" link (D-4) is gone: the Sonus 100 page
+  // is the lifetime chart, not this weekly ranking, and there is no weekly
+  // chart page to send it to. (It opened the Hot 100 tab on the Bulletin's
+  // week until then.)
+  group("This Week's Top 10 links to no chart page (item 8)", () {
+    testWidgets('inside the app shell no full-chart link is offered and '
+        'expanding changes no destination or chart view', (tester) async {
       final charts = _RecordingCharts();
       await pumpShell(tester, charts: charts);
-      await _jumpTo(tester, 'homecoming-bulletin-full-chart');
-      expect(find.text(HomecomingSectionCopy.viewFullHot100), findsOneWidget);
-      await tester.tap(_key('homecoming-bulletin-full-chart'));
+      await _jumpTo(tester, 'homecoming-bulletin-expand');
+      expect(_key('homecoming-bulletin-full-chart'), findsNothing);
+      expect(find.text('View Full Sonus 100'), findsNothing);
+      await tester.tap(_key('homecoming-bulletin-expand'));
       await tester.pumpAndSettle();
-      expect(_shell(tester).currentDestination, AppDestination.hot100);
-      expect(find.text('hot100'), findsOneWidget);
-      expect(_dockSelection(tester), 'dock-destination-hot100');
-      // App Update 1.4 final release: the Bulletin's own finalized week,
-      // not Career standings.
-      final week = controller.bulletin.value!.weekStartUtc;
-      expect(charts.calls, [
-        'selectPresentationMode ${ChartsPresentationMode.charts}',
-        'selectChartType ${ChartType.songs}',
-        'selectHistoricalWeek $week',
-        'selectBoard ${ChartBoard.top100}',
-      ]);
-      // Home's header is released on the way out.
-      expect(_collapse(tester).applied, 0);
-    });
-
-    testWidgets('is an accessible button with the approved words', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      await pumpShell(tester);
-      await _jumpTo(tester, 'homecoming-bulletin-full-chart');
-      final node = tester.getSemantics(_key('homecoming-bulletin-full-chart'));
-      expect(node.label, 'View Full Sonus 100');
-      expect(node.flagsCollection.isButton, isTrue);
-      expect(
-        tester.getSize(_key('homecoming-bulletin-full-chart')).height,
-        greaterThanOrEqualTo(48),
-      );
-      semantics.dispose();
+      expect(_key('homecoming-bulletin-10'), findsOneWidget);
+      expect(_key('homecoming-bulletin-full-chart'), findsNothing);
+      expect(_shell(tester).currentDestination, AppDestination.home);
+      expect(charts.calls.where((call) => call.startsWith('select')), isEmpty);
     });
 
     testWidgets('outside the app shell it is not offered', (tester) async {

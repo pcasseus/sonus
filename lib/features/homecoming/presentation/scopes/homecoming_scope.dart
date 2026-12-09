@@ -10,10 +10,7 @@ import '../../../analytics/domain/repositories/playback_session_repository.dart'
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
 import '../../../analytics/presentation/scopes/listening_artist_attribution_lookup.dart';
 import '../../../charts/data/repositories/sqlite_chart_correction_store.dart';
-import '../../../charts/domain/models/chart_type.dart';
-import '../../../charts/application/services/sonus100_history_service.dart';
-import '../../../charts/data/repositories/sqlite_sonus100_history_store.dart';
-import '../../../charts/domain/models/sonus100_week.dart';
+import '../../../charts/application/services/this_week_chart_service.dart';
 import '../../../charts/application/services/all_time_chart_service.dart';
 import '../../../charts/application/services/library_release_chart_eligibility.dart';
 import '../../../charts/data/repositories/sqlite_chart_repository.dart';
@@ -28,6 +25,7 @@ import '../../application/services/heavy_rotation_service.dart';
 import '../../application/services/home_layout_preferences_store.dart';
 import '../../application/services/magazine_cover_service.dart';
 import '../../application/sources/charts_load_signal.dart';
+import '../../application/sources/current_chart_week.dart';
 import '../../application/sources/finalized_chart_weeks.dart';
 import '../../application/sources/live_chart_standings.dart';
 import '../../application/sources/published_moments.dart';
@@ -43,7 +41,8 @@ import '../controllers/homecoming_controller.dart';
 ///
 /// Reads only: library, qualified plays, playback sessions and listening
 /// segments through their existing repositories; finalized weeks from the
-/// chart store; release formats and Album/EP eligibility from the library
+/// chart store and the weekly Songs chart in progress (built in memory,
+/// never stored) for This Week's Top 10; release formats and Album/EP eligibility from the library
 /// organization service; Moments from the shared Charts controller.
 class HomecomingScope extends StatefulWidget {
   const HomecomingScope({
@@ -216,22 +215,22 @@ class _HomecomingScopeState extends State<HomecomingScope> {
       ),
       chartWeeks: RepositoryFinalizedChartWeeksReader(
         SqliteChartRepository(database),
-        // The Bulletin's song artwork, read-only.
+        // The Top 10's song artwork, read-only.
         library: library,
-        // App Update 1.5 Expression (B7): the lifetime Sonus 100 at its
-        // latest week close, read-only (weeks are recorded by the Charts
-        // page's load).
-        lifetimeBulletin: () async => (await Sonus100HistoryService(
-          inputs: AllTimeChartService(
+        // EXPR-1.5-ACCEPTANCE item 8: This Week's Top 10 reads the weekly
+        // Songs chart in progress (built in memory, as Song Stats does;
+        // never stored, so it makes no chart week and no Moment), and
+        // last week's finalized chart from the store above.
+        currentWeek: CurrentChartWeekReader(
+          thisWeek: ThisWeekChartService.fromStores(
             qualifiedPlays: qualifiedPlays,
             library: library,
+            charts: SqliteChartRepository(database),
             playbackSessions: playbackSessions,
-            releaseEligibility: LibraryReleaseChartEligibility(organization),
-            corrections: SqliteChartCorrectionStore(database),
-          ).inputs,
-          store: SqliteSonus100HistoryStore(database),
-          nowLocal: widget.now,
-        ).latestWeek(ChartType.songs))?.toChartSnapshot(),
+          ),
+          qualifiedPlays: qualifiedPlays,
+          nowLocal: widget.now ?? DateTime.now,
+        ).read,
       ),
       moments: moments,
       layoutStore: widget.layoutStore ?? HomeLayoutPreferencesStore(),

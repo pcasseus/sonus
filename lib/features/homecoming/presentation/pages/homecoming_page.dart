@@ -30,7 +30,7 @@ import '../../../shell/presentation/widgets/shell_top_inset.dart';
 ///
 /// The month's cover fills nearly the whole screen, with the top of the
 /// next section showing beneath it; then the four sections in the stored
-/// order (default: Continue Listening, Hot 100 Bulletin, Heavy Rotation,
+/// order (default: Continue Listening, This Week's Top 10, Heavy Rotation,
 /// Music Headlines), numbered as shown. The cover is always first.
 ///
 /// Reads [HomecomingController] from a [HomecomingScope] above it. Not used
@@ -53,7 +53,7 @@ class HomecomingPage extends StatefulWidget {
   /// For headline ages; the clock if null.
   final DateTime Function()? now;
 
-  /// Local dates for the Bulletin's week; the device zone if null.
+  /// Local dates for This Week's Top 10; the device zone if null.
   final DateTime Function(DateTime instant)? toLocal;
 
   /// Review renders only (the cover-height comparison of 2026-12-05):

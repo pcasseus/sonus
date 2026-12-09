@@ -11,9 +11,11 @@ import '../navigation/homecoming_actions.dart';
 import 'homecoming_section_copy.dart';
 import 'homecoming_section_frame.dart';
 
-/// 02 Hot 100 Bulletin: the Top 5 of the latest finalized Sonus Hot 100,
-/// expandable to the Top 10. Official ranks and stored facts only; a row
-/// opens the song's stats.
+/// This Week's Top 10 (EXPR-1.5-ACCEPTANCE item 8): the Top 5 songs by
+/// qualified streams in the chart week shown, expandable to the Top 10.
+/// The week in progress ("This week so far") or last week's final chart
+/// ("Last week"), never the lifetime Sonus 100; a row opens the song's
+/// stats. A magazine feature only: it links to no chart page.
 class Hot100BulletinSection extends StatefulWidget {
   const Hot100BulletinSection({
     super.key,
@@ -57,9 +59,9 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
                 bulletin.weekEndUtc,
                 toLocal: widget.toLocal,
               ),
+              basis: bulletin.basis,
               reconstructed:
                   bulletin.provenance == ChartSnapshotProvenance.unverified,
-              lifetime: bulletin.lifetime,
             )
           : null,
       child: !ready
@@ -78,7 +80,6 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
     final colors = SonusTheme.of(context).colors;
     final motion = SonusTheme.of(context).motion;
     final rows = _expanded ? bulletin.topTen : bulletin.topFive;
-    final fullChart = widget.actions.canOpenFullHot100(context);
     final list = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -87,7 +88,8 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
           _BulletinRow(
             row: row,
             actions: widget.actions,
-            lifetime: bulletin.lifetime,
+            basis: bulletin.basis,
+            showsMovement: bulletin.showsMovement,
           ),
         ],
       ],
@@ -106,55 +108,36 @@ class _Hot100BulletinSectionState extends State<Hot100BulletinSection> {
             alignment: Alignment.topCenter,
             child: list,
           ),
-        if (bulletin.canExpand || fullChart) ...[
+        // EXPR-1.5-ACCEPTANCE item 8: no "View Full Sonus 100" here. The
+        // Sonus 100 page is the lifetime chart, not this weekly ranking,
+        // and there is no weekly chart page to send it to.
+        if (bulletin.canExpand) ...[
           Divider(height: 1, color: colors.divider),
-          // The two controls share a line when they fit (360 dp and up at
-          // normal text) and stack otherwise.
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (bulletin.canExpand)
-                MergeSemantics(
-                  child: Semantics(
-                    expanded: _expanded,
-                    child: TextButton.icon(
-                      key: const ValueKey<String>('homecoming-bulletin-expand'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: colors.textPrimary,
-                        minimumSize: const Size(48, 48),
-                      ),
-                      onPressed: () => setState(() => _expanded = !_expanded),
-                      icon: Icon(
-                        _expanded
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                      ),
-                      label: Text(
-                        _expanded
-                            ? HomecomingSectionCopy.showTopFive
-                            : HomecomingSectionCopy.showTopTen,
-                      ),
-                    ),
-                  ),
-                ),
-              if (fullChart)
-                TextButton.icon(
-                  key: const ValueKey<String>('homecoming-bulletin-full-chart'),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: MergeSemantics(
+              child: Semantics(
+                expanded: _expanded,
+                child: TextButton.icon(
+                  key: const ValueKey<String>('homecoming-bulletin-expand'),
                   style: TextButton.styleFrom(
-                    foregroundColor: colors.accentPrimary,
+                    foregroundColor: colors.textPrimary,
                     minimumSize: const Size(48, 48),
                   ),
-                  onPressed: () => widget.actions.openFullHot100(
-                    context,
-                    weekStartUtc: bulletin.weekStartUtc,
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  icon: Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
                   ),
-                  // The arrow follows the words (and the reading direction).
-                  iconAlignment: IconAlignment.end,
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  label: const Text(HomecomingSectionCopy.viewFullHot100),
+                  label: Text(
+                    _expanded
+                        ? HomecomingSectionCopy.showTopFive
+                        : HomecomingSectionCopy.showTopTen,
+                  ),
                 ),
-            ],
+              ),
+            ),
           ),
         ],
       ],
@@ -166,14 +149,19 @@ class _BulletinRow extends StatelessWidget {
   const _BulletinRow({
     required this.row,
     required this.actions,
-    this.lifetime = false,
+    required this.basis,
+    this.showsMovement = true,
   });
 
   final Hot100BulletinRow row;
   final HomecomingActions actions;
 
-  /// The figure is a lifetime total (the Sonus 100), said so aloud.
-  final bool lifetime;
+  /// The week shown, named aloud with the row's streams.
+  final WeeklyTopTenBasis basis;
+
+  /// Whether movement against the previous week is defined (see
+  /// [Hot100Bulletin.showsMovement]); without it no tag is shown or read.
+  final bool showsMovement;
 
   /// The square artwork thumbnail: small enough that a row stays a chart
   /// line (its 60 dp minimum height is unchanged), never a card.
@@ -200,10 +188,17 @@ class _BulletinRow extends StatelessWidget {
       previous: row.previousRank,
       rank: row.rank,
     );
-    final spoken =
-        'Number ${row.rank}, ${row.title} by ${row.artistName}, '
-        '${HomecomingSectionCopy.movementSpoken(row.movement, previous: row.previousRank, rank: row.rank)}, '
-        '${lifetime ? HomecomingSectionCopy.lifetimeStreamsSpoken(row.qualifiedStreams) : HomecomingSectionCopy.streams(row.qualifiedStreams)}';
+    final spoken = [
+      'Number ${row.rank}, ${row.title} by ${row.artistName}',
+      if (showsMovement)
+        HomecomingSectionCopy.movementSpoken(
+          row.movement,
+          previous: row.previousRank,
+          rank: row.rank,
+          current: basis == WeeklyTopTenBasis.thisWeekSoFar,
+        ),
+      HomecomingSectionCopy.weekStreamsSpoken(row.qualifiedStreams, basis),
+    ].join(', ');
     // Room for "10" in the rank face, which grows with the text to 1.4x.
     final rankWidth = display.scale(38).ceilToDouble();
 
@@ -228,11 +223,13 @@ class _BulletinRow extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: textTheme.bodySmall?.copyWith(color: colors.textSecondary),
     );
-    final tag = _MovementTag(
-      key: ValueKey<String>('homecoming-bulletin-move-${row.rank}'),
-      text: movement,
-      movement: row.movement,
-    );
+    final tag = showsMovement
+        ? _MovementTag(
+            key: ValueKey<String>('homecoming-bulletin-move-${row.rank}'),
+            text: movement,
+            movement: row.movement,
+          )
+        : null;
     final streams = Text(
       HomecomingSectionCopy.streams(row.qualifiedStreams),
       style: textTheme.labelSmall?.copyWith(
@@ -280,7 +277,7 @@ class _BulletinRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    // The song's usual artwork, as the Hot 100 page shows
+                    // The song's usual artwork, as the Sonus 100 page shows
                     // it, or the standard placeholder. Decorative: the
                     // row's label already names the song.
                     SonusArtworkImage(
@@ -310,8 +307,8 @@ class _BulletinRow extends StatelessWidget {
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
-                                    tag,
-                                    const SizedBox(height: 4),
+                                    ?tag,
+                                    if (tag != null) const SizedBox(height: 4),
                                     streams,
                                   ],
                                 ),
@@ -330,7 +327,7 @@ class _BulletinRow extends StatelessWidget {
                                   spacing: 8,
                                   runSpacing: 4,
                                   crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [tag, streams],
+                                  children: [?tag, streams],
                                 ),
                               ],
                             ),

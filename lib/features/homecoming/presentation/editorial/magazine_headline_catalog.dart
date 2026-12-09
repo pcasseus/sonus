@@ -337,9 +337,15 @@ abstract final class MagazineSideLines {
 
 /// Home sections a cover may tease ("Inside: …", IN-01 to IN-04). Phase 3
 /// supplies the sections that are visible and not empty.
+///
+/// A teaser is composed each time a cover is shown, from the sections on
+/// Home now; it is never stored with a cover (the Sonus Cover Archive keeps
+/// no side lines). EXPR-1.5-ACCEPTANCE item 8: the weekly Top 10 section is
+/// teased by its name, "Inside: This Week's Top 10" (was "Inside: Hot 100
+/// Bulletin", a section Home no longer has).
 enum MagazineInsideSection {
   continueListening('Continue Listening'),
-  hot100Bulletin('Hot 100 Bulletin'),
+  hot100Bulletin("This Week's Top 10"),
   heavyRotation('Heavy Rotation'),
   musicHeadlines('Music Headlines');
 
