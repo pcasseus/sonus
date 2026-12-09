@@ -5,7 +5,7 @@ import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/features/import/application/models/import_execution_summary.dart';
 import 'package:sonus_next/features/import/presentation/pages/imports_page.dart';
 import 'package:sonus_next/features/import/presentation/widgets/import_error_card.dart';
-import 'package:sonus_next/features/import/presentation/widgets/import_folder_structure_card.dart';
+import 'package:sonus_next/features/import/presentation/widgets/import_help.dart';
 import 'package:sonus_next/features/import/presentation/widgets/import_result_card.dart';
 import 'package:sonus_next/features/import/presentation/widgets/import_source_card.dart';
 
@@ -60,7 +60,9 @@ void main() {
                   message: 'The selected folder could not be read.',
                   onReset: () {},
                 ),
-                const ImportFolderStructureCard(),
+                // EXPR-1.5-ACCEPTANCE items 14 and 39: the folder structure
+                // card became a diagram in an information sheet.
+                const ImportFolderStructureDiagram(),
               ],
             ),
           ),

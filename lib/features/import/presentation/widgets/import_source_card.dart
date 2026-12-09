@@ -13,6 +13,7 @@ class ImportSourceCard extends StatelessWidget {
     required this.buttonLabel,
     required this.onPressed,
     this.enabled = true,
+    this.info,
   });
 
   final IconData icon;
@@ -21,6 +22,10 @@ class ImportSourceCard extends StatelessWidget {
   final String buttonLabel;
   final VoidCallback onPressed;
   final bool enabled;
+
+  /// An information button (SonusInfoButton) shown beside the icon, for
+  /// instructions that do not need to stay on the card.
+  final Widget? info;
 
   @override
   Widget build(BuildContext context) {
@@ -32,8 +37,14 @@ class ImportSourceCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 34, color: colors.accentPrimary),
-          const SizedBox(height: 16),
+          Row(
+            children: [
+              Icon(icon, size: 34, color: colors.accentPrimary),
+              const Spacer(),
+              ?info,
+            ],
+          ),
+          SizedBox(height: info == null ? 16 : 8),
           Text(
             title,
             style: theme.textTheme.titleLarge?.copyWith(

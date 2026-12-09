@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 
 import '../../../../core/design/sonus_theme.dart';
+import '../../../../core/design/widgets/sonus_info_sheet.dart';
 import '../../../../core/design/widgets/sonus_notice_card.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
 import '../../../../core/design/widgets/sonus_surface_card.dart';
@@ -22,6 +23,7 @@ import '../../application/services/possible_recording_review_service.dart';
 import '../../domain/entities/song_import_review.dart';
 import '../../domain/models/pending_possible_recording.dart';
 import '../controllers/import_review_controller.dart';
+import '../widgets/import_help.dart';
 
 class ImportReviewPage extends StatefulWidget {
   const ImportReviewPage({
@@ -104,25 +106,29 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
             children: [
               if (item != null) ...[
-                Text(
-                  '${_controller.remainingCount} '
-                  '${_controller.remainingCount == 1 ? 'song' : 'songs'} '
-                  'need review',
-                  key: const ValueKey<String>('import-review-count'),
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${_controller.remainingCount} '
+                        '${_controller.remainingCount == 1 ? 'song' : 'songs'} '
+                        'need review',
+                        key: const ValueKey<String>('import-review-count'),
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    // How reviewing works, off the page (EXPR-1.5-ACCEPTANCE
+                    // items 14 and 39).
+                    const SonusInfoButton(
+                      key: ValueKey<String>('import-review-info'),
+                      topic: 'metadata review',
+                      sections: ImportHelp.metadataReview,
+                      sheetKey: ValueKey<String>('import-review-info-sheet'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Browse unresolved songs with Previous and Next. Correct '
-                  'anything that needs attention, then save when this song '
-                  'has been reviewed.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyLarge?.copyWith(color: colors.textSecondary),
-                ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 _ReviewNavigation(
                   position: Text(
                     'Song ${_controller.currentPosition} of '

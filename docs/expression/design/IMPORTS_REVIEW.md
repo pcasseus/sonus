@@ -147,4 +147,67 @@ values explicitly. Options, none implemented:
 
 ## Items 14 and 39: compact contextual help
 
-See the section added with the Imports page change.
+### Shared control
+
+`lib/core/design/widgets/sonus_info_sheet.dart`:
+
+- `SonusInfoButton`: a round 48 dp `IconButton` with
+  `Icons.info_outline_rounded` in the theme's secondary text colour. Its
+  screen reader label and its tooltip are both "About <topic>"; the tooltip
+  is excluded from semantics so the label is announced once.
+- `showSonusInfoSheet` / `SonusInfoSheet`: a modal bottom sheet with a drag
+  handle, a title (a semantic header) and `SonusInfoSection`s (optional
+  heading, body and illustration). It is a `DraggableScrollableSheet` over a
+  `ListView`, as `showChartInfoSheet` is, so long help scrolls at 2x text; it
+  uses `SonusTheme` text colours, so High Contrast applies; it opens without
+  animation when motion is reduced (`motion.reduced`). Dismissed by drag,
+  barrier tap or Back.
+
+The charts' `showChartInfoSheet` and Pulse's "About these numbers" sheet are
+unchanged; they could adopt the shared control later.
+
+### What moved behind information buttons
+
+Imports page (`imports_page.dart`):
+
+- Page heading "Add music to Sonus" gains "About importing music": the
+  import workflow (two ways to import, what Sonus reads, Import Review, saved
+  folders, supported files). The one-sentence intro stays.
+- "Import one song": the description shortens to "Choose a single MP3
+  file." (the embedded-metadata sentence is in the workflow sheet).
+- "Import a music folder": keeps its one-line description ("...using the
+  Sonus folder structure.") and gains "About folder structure", whose sheet
+  holds the folder structure (now drawn with folder and file icons instead of
+  box-drawing characters, and read to screen readers as one sentence), the
+  folder rules and "Only MP3 files are supported right now." The
+  `ImportFolderStructureCard` at the bottom of the page is removed (its file
+  became `import_help.dart`).
+- "Saved music folders": the explanatory paragraph moves into "About saved
+  music folders".
+
+Import review page (`import_review_page.dart`, the one other import place):
+the paragraph under "N songs need review" moves into "About metadata
+review", which also explains the reasons and that songs corrected in Track
+Studio or Release Studio leave the list by themselves.
+
+Unchanged on purpose: the needs-review notice and its message, every error
+card and message, the import result card, the progress card, the file
+review sections' descriptions (they explain the decision being asked), the
+device folder browser's one-line hint, and every snackbar.
+
+### New wording for the owner to approve
+
+The sheet titles and section headings ("About importing music", "Two ways
+to import", "What Sonus reads", "Import Review", "Saved music folders",
+"Supported files", "Folder structure", "Rules", "About saved music folders",
+"About metadata review", "How to review", "Why a song is here", "Corrections
+made elsewhere"), the new workflow and review paragraphs in
+`ImportHelp`, and the snackbar "Album details updated." Existing sentences
+were moved verbatim where possible.
+
+### Evidence
+
+`test/visual_evidence/imports_page_render_test.dart` renders the real page
+with fixture services (one saved folder, 312 songs in review) at the S26
+Ultra (384x832) and 360x780, at 1x and 2x text. Before and after PNGs are in
+`test_runs/2026-12-08-acceptance-evidence/renders/imports_agent/`.
