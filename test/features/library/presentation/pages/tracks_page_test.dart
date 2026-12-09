@@ -142,11 +142,10 @@ void main() {
         expect(find.text('First Song'), findsOneWidget);
         expect(find.text('Second Song'), findsOneWidget);
 
-        expect(find.text('First Artist'), findsOneWidget);
-        expect(find.text('Second Artist'), findsOneWidget);
-
-        expect(find.text('First Album'), findsOneWidget);
-        expect(find.text('Second Album'), findsOneWidget);
+        // Flat rows (EXPR-1.5-REFINEMENT): artist and album share one
+        // supporting line.
+        expect(find.text('First Artist · First Album'), findsOneWidget);
+        expect(find.text('Second Artist · Second Album'), findsOneWidget);
 
         expect(find.text('4:05'), findsOneWidget);
         expect(find.text('1:02'), findsOneWidget);
@@ -1262,8 +1261,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Paper Boats (Live)'), findsOneWidget);
+      // Flat rows (EXPR-1.5-REFINEMENT): the album follows the credits on
+      // the same supporting line.
       expect(
-        find.text('Artist & Ben Moor Ft. Cy Lark with Eve Shore'),
+        find.text('Artist & Ben Moor Ft. Cy Lark with Eve Shore · Album'),
         findsOneWidget,
       );
     });

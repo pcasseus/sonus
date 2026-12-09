@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/database/app_database.dart';
+import '../../../../core/design/sonus_text_scale.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_page_header.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
@@ -224,6 +225,14 @@ class _TracksPageState extends State<TracksPage> {
           final gutter = SonusTheme.of(context).metrics.pageGutter;
           final alphabet = _alphabetFor(visibleTracks, controller.order);
           final railSpace = alphabet == null ? 0.0 : AlphabetRail.width + 2;
+          // EXPR-1.5-REFINEMENT (2026-12-09): flat rows start at the page
+          // gutter, under the header. The header, the controls and the
+          // rows all stop 4dp short of the A-Z rail, so the rail keeps a
+          // clear column of its own at every width and text size.
+          final end = alphabet == null ? gutter : railSpace + 4;
+          // Large text trims the space around the header and controls.
+          final largeText =
+              MediaQuery.textScalerOf(context).scale(1) > sonusLargeTextScale;
 
           // App Update 1.2 (BUG-04): Back to top, as on Charts, clear of the
           // A-Z rail. It only scrolls: the search, sort and selection stay.
@@ -244,19 +253,22 @@ class _TracksPageState extends State<TracksPage> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
                     SliverToBoxAdapter(
-                      child: _TracksHeader(trackCount: visibleTracks.length),
+                      child: _TracksHeader(
+                        trackCount: visibleTracks.length,
+                        end: end,
+                      ),
                     ),
                     SliverToBoxAdapter(
-                      child: _TracksControls(controller: controller),
+                      child: _TracksControls(controller: controller, end: end),
                     ),
                     SliverToBoxAdapter(
                       child: SizedBox(key: _listStartKey, height: 0),
                     ),
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(
-                        gutter - 4,
-                        4,
-                        gutter - 4 + railSpace,
+                        gutter,
+                        largeText ? 0 : 4,
+                        alphabet == null ? gutter - 8 : end,
                         120 + MediaQuery.paddingOf(context).bottom,
                       ),
                       // Lazy: only rows on screen are built, for large libraries.
@@ -267,6 +279,7 @@ class _TracksPageState extends State<TracksPage> {
 
                           final tile = _TrackTile(
                             track: track,
+                            showSeparator: index < visibleTracks.length - 1,
                             isPlayable: controller.isTrackPlayable(track),
                             isCurrent:
                                 current.data?.marks(track.songId) ?? false,
@@ -614,12 +627,21 @@ class _TracksPageState extends State<TracksPage> {
 }
 
 class _TracksHeader extends StatelessWidget {
-  const _TracksHeader({required this.trackCount});
+  const _TracksHeader({required this.trackCount, required this.end});
 
   final int trackCount;
 
+  /// The space after the header: clear of the A-Z rail when it shows.
+  final double end;
+
   @override
   Widget build(BuildContext context) {
+    final gutter = SonusTheme.of(context).metrics.pageGutter;
+    // Large text gets a little less space above and below the header, so
+    // a 320dp screen at 2x still shows a whole song under the controls.
+    final largeText =
+        MediaQuery.textScalerOf(context).scale(1) > sonusLargeTextScale;
+
     return SonusPageHeader(
       title: 'Tracks',
       titleKey: const ValueKey<String>('tracks-page-title'),
@@ -627,14 +649,68 @@ class _TracksHeader extends StatelessWidget {
           ? '1 song in your library'
           : '$trackCount songs in your library',
       subtitleKey: const ValueKey<String>('tracks-count-label'),
+      padding: EdgeInsets.fromLTRB(
+        gutter,
+        largeText ? 8 : 20,
+        end,
+        largeText ? 8 : 14,
+      ),
     );
   }
 }
 
+/// Play all, Shuffle and Sort.
+///
+/// Wide screens keep all three on one row. Otherwise Play all and Shuffle
+/// share a row in equal halves, with the sort field under them, while
+/// both labels fit whole (Shuffle's longer "Shuffle on" included, so the
+/// layout does not jump when it is turned on). When they would not, as
+/// at 2x text on a phone, the controls become one compact row: Play all
+/// keeps its label and Shuffle and Sort become 48dp icon buttons, named
+/// by their tooltips for screen readers, so the first screen still shows
+/// a song (EXPR-1.5-REFINEMENT, 2026-12-09).
 class _TracksControls extends StatelessWidget {
-  const _TracksControls({required this.controller});
+  const _TracksControls({required this.controller, required this.end});
 
   final LibraryTracksController controller;
+
+  /// The space after the controls: they end where the rows do.
+  final double end;
+
+  static const double _gap = 10;
+
+  /// Room a labelled Play all or Shuffle needs besides its label: the
+  /// 18dp icon, the icon gap (8dp at most) and 12dp of padding each side.
+  static const double _labelChrome = 18 + 8 + 12 + 12;
+
+  static const List<String> _labels = ['Play all', 'Shuffle', 'Shuffle on'];
+
+  static const Map<LibraryTrackOrder, String> _orderLabels = {
+    LibraryTrackOrder.title: 'Song name',
+    LibraryTrackOrder.artist: 'Artist name',
+    LibraryTrackOrder.dateAdded: 'Date added',
+  };
+
+  /// Whether each playback label fits whole in a button [width] wide.
+  static bool _labelsFit(BuildContext context, double width) {
+    final base =
+        Theme.of(context).textTheme.labelLarge ?? const TextStyle(fontSize: 14);
+    final style = MediaQuery.boldTextOf(context)
+        ? base.merge(const TextStyle(fontWeight: FontWeight.bold))
+        : base;
+    for (final label in _labels) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final needed = painter.width + _labelChrome;
+      painter.dispose();
+      if (needed > width) return false;
+    }
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -642,47 +718,84 @@ class _TracksControls extends StatelessWidget {
     final colors = tokens.colors;
     final radius = BorderRadius.circular(tokens.metrics.controlRadius);
     final gutter = tokens.metrics.pageGutter;
+    final shape = RoundedRectangleBorder(borderRadius: radius);
+    const labelPadding = EdgeInsets.symmetric(horizontal: 12);
+    final shuffleOn = controller.isShuffleEnabled;
+    void toggleShuffle() => unawaited(controller.toggleShuffle());
+    void setOrder(LibraryTrackOrder? order) {
+      if (order != null) unawaited(controller.setOrder(order));
+    }
 
-    final playAll = FilledButton.icon(
+    Widget playAll({required bool compact}) => FilledButton.icon(
       key: const ValueKey<String>('tracks-play-all-button'),
       onPressed: controller.playAll,
       icon: const Icon(Icons.play_arrow_rounded),
-      label: const Text('Play all', maxLines: 1),
+      // Compact: the label wraps rather than cuts off at the largest sizes.
+      label: compact
+          ? const Text('Play all', textAlign: TextAlign.center)
+          : const Text('Play all', maxLines: 1),
       style: FilledButton.styleFrom(
         backgroundColor: colors.accentPrimary,
         foregroundColor: colors.onAccentPrimary,
         minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(borderRadius: radius),
+        padding: labelPadding,
+        shape: shape,
       ),
     );
-    final shuffleStyle = OutlinedButton.styleFrom(
-      minimumSize: const Size.fromHeight(48),
-      foregroundColor: colors.textPrimary,
-      side: BorderSide(color: colors.border),
-      shape: RoundedRectangleBorder(borderRadius: radius),
-    );
-    final shuffle = controller.isShuffleEnabled
+
+    final shuffle = shuffleOn
         ? FilledButton.tonalIcon(
             key: const ValueKey<String>('tracks-shuffle-button'),
-            onPressed: () {
-              unawaited(controller.toggleShuffle());
-            },
+            onPressed: toggleShuffle,
             icon: const Icon(Icons.shuffle_on_rounded),
             label: const Text('Shuffle on', maxLines: 1),
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(borderRadius: radius),
+              padding: labelPadding,
+              shape: shape,
             ),
           )
         : OutlinedButton.icon(
             key: const ValueKey<String>('tracks-shuffle-button'),
-            onPressed: () {
-              unawaited(controller.toggleShuffle());
-            },
+            onPressed: toggleShuffle,
             icon: const Icon(Icons.shuffle_rounded),
             label: const Text('Shuffle', maxLines: 1),
-            style: shuffleStyle,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              padding: labelPadding,
+              foregroundColor: colors.textPrimary,
+              side: BorderSide(color: colors.border),
+              shape: shape,
+            ),
           );
+
+    const square = Size.square(48);
+    final compactShuffle = shuffleOn
+        ? IconButton.filledTonal(
+            key: const ValueKey<String>('tracks-shuffle-button'),
+            onPressed: toggleShuffle,
+            tooltip: 'Shuffle on',
+            icon: const Icon(Icons.shuffle_on_rounded),
+            style: IconButton.styleFrom(minimumSize: square, shape: shape),
+          )
+        : IconButton.outlined(
+            key: const ValueKey<String>('tracks-shuffle-button'),
+            onPressed: toggleShuffle,
+            tooltip: 'Shuffle',
+            icon: const Icon(Icons.shuffle_rounded),
+            style: IconButton.styleFrom(
+              minimumSize: square,
+              foregroundColor: colors.textPrimary,
+              side: BorderSide(color: colors.border),
+              shape: shape,
+            ),
+          );
+
+    // The filled field's "Sort by" label sits inside it, above the value.
+    final fieldBorder = UnderlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide.none,
+    );
     final sort = DropdownButtonFormField<LibraryTrackOrder>(
       key: const ValueKey<String>('tracks-order-dropdown'),
       initialValue: controller.order,
@@ -692,70 +805,95 @@ class _TracksControls extends StatelessWidget {
         prefixIcon: const Icon(Icons.sort_rounded),
         filled: true,
         fillColor: colors.raisedSurface,
-        border: OutlineInputBorder(
-          borderRadius: radius,
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: radius,
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
+        border: fieldBorder,
+        enabledBorder: fieldBorder,
+        focusedBorder: UnderlineInputBorder(
           borderRadius: radius,
           borderSide: BorderSide(color: colors.focus, width: 2),
         ),
         isDense: true,
       ),
-      items: const [
-        DropdownMenuItem(
-          value: LibraryTrackOrder.title,
-          child: Text('Song name'),
-        ),
-        DropdownMenuItem(
-          value: LibraryTrackOrder.artist,
-          child: Text('Artist name'),
-        ),
-        DropdownMenuItem(
-          value: LibraryTrackOrder.dateAdded,
-          child: Text('Date added'),
-        ),
+      items: [
+        for (final MapEntry(key: order, value: label) in _orderLabels.entries)
+          DropdownMenuItem(value: order, child: Text(label)),
       ],
-      onChanged: (order) {
-        if (order != null) {
-          unawaited(controller.setOrder(order));
-        }
-      },
+      onChanged: setOrder,
     );
 
+    // Compact: the same choices from a 48dp button; its tooltip names it
+    // and screen readers also hear the current order.
+    final compactSort = MergeSemantics(
+      child: Semantics(
+        value: _orderLabels[controller.order],
+        child: PopupMenuButton<LibraryTrackOrder>(
+          key: const ValueKey<String>('tracks-order-dropdown'),
+          tooltip: 'Sort by',
+          initialValue: controller.order,
+          onSelected: setOrder,
+          icon: const Icon(Icons.sort_rounded),
+          style: IconButton.styleFrom(
+            minimumSize: square,
+            backgroundColor: colors.raisedSurface,
+            foregroundColor: colors.textPrimary,
+            shape: shape,
+          ),
+          itemBuilder: (context) => [
+            for (final MapEntry(key: order, value: label)
+                in _orderLabels.entries)
+              CheckedPopupMenuItem(
+                value: order,
+                checked: order == controller.order,
+                child: Text(label),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    final largeText =
+        MediaQuery.textScalerOf(context).scale(1) > sonusLargeTextScale;
+
     return Padding(
-      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
+      padding: EdgeInsets.fromLTRB(gutter, 0, end, largeText ? 8 : 12),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // One row when there is room; otherwise sort sits under the
-          // playback buttons.
-          if (constraints.maxWidth >= 640) {
+          final width = constraints.maxWidth;
+          // One row when there is room.
+          if (width >= 640) {
             return Row(
               children: [
-                Expanded(child: playAll),
-                const SizedBox(width: 10),
+                Expanded(child: playAll(compact: false)),
+                const SizedBox(width: _gap),
                 Expanded(child: shuffle),
-                const SizedBox(width: 10),
+                const SizedBox(width: _gap),
                 Expanded(child: sort),
               ],
             );
           }
 
-          return Column(
+          if (_labelsFit(context, (width - _gap) / 2)) {
+            return Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: playAll(compact: false)),
+                    const SizedBox(width: _gap),
+                    Expanded(child: shuffle),
+                  ],
+                ),
+                const SizedBox(height: _gap),
+                sort,
+              ],
+            );
+          }
+
+          return Row(
             children: [
-              Row(
-                children: [
-                  Expanded(child: playAll),
-                  const SizedBox(width: 10),
-                  Expanded(child: shuffle),
-                ],
-              ),
-              const SizedBox(height: 10),
-              sort,
+              Expanded(child: playAll(compact: true)),
+              const SizedBox(width: 8),
+              compactShuffle,
+              const SizedBox(width: 8),
+              compactSort,
             ],
           );
         },
@@ -767,6 +905,7 @@ class _TracksControls extends StatelessWidget {
 class _TrackTile extends StatelessWidget {
   const _TrackTile({
     required this.track,
+    this.showSeparator = true,
     required this.isPlayable,
     required this.isCurrent,
     this.isNowPlaying = false,
@@ -789,6 +928,7 @@ class _TrackTile extends StatelessWidget {
   });
 
   final LibraryTrack track;
+  final bool showSeparator;
   final bool isPlayable;
   final bool isCurrent;
   final bool isNowPlaying;
@@ -819,6 +959,8 @@ class _TrackTile extends StatelessWidget {
     final albumTitle = track.albumDisplayTitle.trim();
 
     return SonusTrackTile(
+      style: SonusTrackTileStyle.lined,
+      showSeparator: showSeparator,
       inkKey: ValueKey<String>('track-${track.songId}'),
       title: track.displayTitle,
       subtitle: track.creditLine,
@@ -829,7 +971,6 @@ class _TrackTile extends StatelessWidget {
       enabled: isPlayable,
       isCurrent: isCurrent,
       isPlaying: isNowPlaying,
-      tileColor: tokens.colors.surface,
       selected: selected,
       onLongPress: selected == null ? onSelect : onToggleSelected,
       onTap: selected == null ? () => unawaited(onPlay()) : onToggleSelected,
@@ -850,6 +991,8 @@ class _TrackTile extends StatelessWidget {
       trailing: PopupMenuButton<_TrackMenuAction>(
         key: ValueKey<String>('track-menu-${track.songId}'),
         tooltip: 'Song options',
+        // A quieter overflow on the flat rows, as the album tracklists.
+        iconColor: tokens.colors.textSecondary,
         onSelected: (action) {
           switch (action) {
             case _TrackMenuAction.playNext:
