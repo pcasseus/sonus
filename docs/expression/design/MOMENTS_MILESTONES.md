@@ -9,6 +9,41 @@ built. Item 32 is covered by tests for every rule, old and new.
 Nothing here edits a golden, re-tells a published story, migrates stored
 data or touches the cloud.
 
+## Closure item 11: Top 20 and Top 15 chart milestones (verified, no new rule)
+
+Verified end to end (`test/features/charts/application/services/top_20_top_15_moments_test.dart`,
+real replay, service, store, aggregator and desk). What already existed:
+
+| Pathway | Top 20 / Top 15 | Story |
+|---|---|---|
+| Weekly final (`ChartMomentFinalizedDetector.thresholds`) and live (`ChartMomentLiveDetector.thresholds`) | first entry (`firstThresholdEntry`) and return (`thresholdReturn`) | first entries: `songFirstThreshold` / `songThresholds`, `releaseFirstThreshold` / `releaseThresholds` (approved generic `{zone}` lines, SN-50 Batch 6) |
+| All-time first entry (`AllTimeHistoryReplay.thresholdZones`, from the SN-50 activation or the chronicle start) | `thresholdEntry` zone 20 / 15, key `alltime|<chart>|thresholdEntry|<id>|<zone>` | chronicle on: `songChartMove` / `releaseChartMove`, status `TOP 20 ENTRY` / `TOP 15 ENTRY`; SN-50 only: `songFirstThreshold` |
+| All-time return (`AllTimeHistoryReplay.chronicleZones`, from the chronicle start) | `thresholdReturn` zone 20 / 15, key `...|thresholdReturn|<id>|<zone>|<playId>` | `songChartMove` / `releaseChartMove`, status `BACK IN TOP 20` / `BACK IN TOP 15` |
+| Weekly zone longevity (`ChartMomentLongevityCalculator`) | weeks in the Top 20 / Top 15 | `songWeeksMilestone` (unchanged) |
+
+Real headlines from the test (song and release, today's rules):
+
+- `"North Star" by Ayo Nova climbs 1 place to #20 on the Sonus Hot 100, enters the Top 20 for the first time and reaches a new peak.`
+- `"North Star" by Ayo Nova climbs 1 place to #15 on the Sonus Hot 100, enters the Top 15 for the first time and reaches a new peak.`
+- `"North Star" by Ayo Nova climbs 4 places to #17 on the Sonus Hot 100, and returns to the Top 20.`
+- `"North Star" by Ayo Nova climbs 4 places to #13 on the Sonus Hot 100, returns to the Top 15 and reaches a new peak.`
+
+Pinned by the tests: each first entry once; a return is a return (never
+"first"); recording the same plays again mints no event and no story
+(stable keys); no zone entry without a start; a weekly release return to
+the Top 20 is never a first entry.
+
+Deliberately unchanged:
+
+- `AllTimeHistoryReplay.peakZones` (50, 25, 10, 5, 3, 2): adding 20 or 15
+  would change the `zone` (part of the key) of new-peak stories already
+  told, re-telling them. A first Top 20 / Top 15 is already told by the
+  first entry ("enters the Top 20 for the first time and reaches a new
+  peak").
+- `ZoneWeeks.zones` (3, 5, 10, 25, 50, 75, 100, 200): weeks in zones on the
+  chart entry details sheet, not a Moment; adding rows changes that screen
+  (owner question).
+
 ## Item 29: song stream milestones 25, 50, then every 50, without end
 
 ### Rule
