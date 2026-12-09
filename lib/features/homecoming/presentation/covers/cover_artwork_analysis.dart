@@ -92,7 +92,36 @@ class CoverArtworkAnalysis {
     required this.rightSide,
     required this.baseColor,
     this.framing = ArtworkFraming.unknown,
+    this.topColor,
+    this.rowLuminance,
   });
+
+  /// The average colour of the artwork's top edge (its upper
+  /// [topColorShare]), over the visible width: the colour a hero's tonal
+  /// field continues above the picture (device-QA refinement 2026-12-09,
+  /// prototype; null when not measured).
+  final ui.Color? topColor;
+
+  /// Mean relative luminance (WCAG) of [rowBands] equal horizontal bands of
+  /// the artwork, top to bottom, over the visible width: how bright the
+  /// picture is behind the issue line and the masthead wherever the hero
+  /// places it (refinement prototype; null when not measured).
+  final List<double>? rowLuminance;
+
+  /// The share of the artwork's height [topColor] averages.
+  static const double topColorShare = 0.08;
+
+  /// How many bands [rowLuminance] has.
+  static const int rowBands = 16;
+
+  /// The luminance of the artwork's row at [share] of its height (0 top,
+  /// 1 bottom), or null when not measured.
+  double? luminanceAt(double share) {
+    final rows = rowLuminance;
+    if (rows == null || rows.isEmpty) return null;
+    final i = (share.clamp(0.0, 0.9999) * rows.length).floor();
+    return rows[i];
+  }
 
   /// Where the artwork can be framed (adaptive framing).
   final ArtworkFraming framing;
@@ -171,7 +200,39 @@ class CoverArtworkAnalysis {
     }
     n = math.max(n, 1);
 
+    // The top edge's colour and the rows' luminance, over the visible
+    // width (refinement prototype; nothing else reads them).
+    var tr = 0, tg = 0, tb = 0, tn = 0;
+    final topRows = math.max(1, (height * topColorShare).ceil());
+    for (var y = 0; y < topRows; y++) {
+      for (var x = x0; x < x1; x++) {
+        final i = (y * width + x) * 4;
+        tr += rgba[i];
+        tg += rgba[i + 1];
+        tb += rgba[i + 2];
+        tn++;
+      }
+    }
+    tn = math.max(tn, 1);
+    final rows = <double>[
+      for (var band = 0; band < rowBands; band++)
+        _measure(
+          rgba,
+          width,
+          height,
+          x0,
+          (band * height / rowBands).floor(),
+          x1,
+          math.max(
+            (band * height / rowBands).floor() + 1,
+            ((band + 1) * height / rowBands).ceil(),
+          ),
+        ).luminance,
+    ];
+
     return CoverArtworkAnalysis(
+      topColor: ui.Color.fromARGB(255, tr ~/ tn, tg ~/ tn, tb ~/ tn),
+      rowLuminance: List.unmodifiable(rows),
       mastheadBand: region(0, 0, 1, 0.24),
       leftSide: region(0, 0.3, 0.38, 0.55),
       rightSide: region(0.62, 0.42, 1, 0.66),

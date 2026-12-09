@@ -59,6 +59,49 @@ enum ArtworkComposition {
   adaptive,
 }
 
+/// What a cover's hero shows around its artwork (device-QA refinement
+/// 2026-12-09, PROTOTYPE: opt-in, nothing selects it in the app). The
+/// owner found the blurred extension of the artwork above the picture
+/// artificial, and that it spends height the photograph could use.
+///
+/// Every treatment keeps the cover's text, masthead and issue line where
+/// [blurExtension] puts them (the layout is computed once, as today); only
+/// how the picture is placed and what lies around it changes.
+enum CoverHeroTreatment {
+  /// Today's, the default: the Song's and the Album's square artwork set
+  /// under the masthead (see [frameCoverArtwork]) and the Artist's photo
+  /// set down below it, a blur of the same picture filling the cover above
+  /// and its top edge dissolving into that blur.
+  blurExtension,
+
+  /// Option A, enlarged fill: no extension of the picture at all. The
+  /// square is enlarged a little ([MagazineCoverView.heroFillScale], a few
+  /// per cent of each side cropped, centred or towards its measured focus)
+  /// and raised to the masthead rule's limit, so the letters stand on its
+  /// top fifth (unmeasured) or its measured quiet share, as
+  /// [frameCoverArtwork] allows, never on its subject; its foot runs under
+  /// the text. Above it only the strip behind the status bar and the
+  /// floating controls remains, where its top edge dissolves into the
+  /// cover's dark ink: the one natural fade at the top. The Artist's photo
+  /// keeps today's placement and dissolves into the ink the same way.
+  enlargedFill,
+
+  /// Option B, tonal field: today's placement, the whole picture uncropped,
+  /// but the blur above it is replaced by a still field of the artwork's
+  /// own top-edge colour (darkening towards the status bar), into which the
+  /// picture's top edge dissolves over a shorter distance: no repeated
+  /// shapes.
+  tonalField,
+
+  /// Option C, top-anchored (the literal "full height", shown for
+  /// comparison): the picture starts at the cover's top edge under the
+  /// status bar, uncropped (a square is enlarged only if it would not reach
+  /// the text, at most [MagazineCoverView.heroMaxCropScale]); no field and
+  /// no extension. The masthead then lies across the picture's middle
+  /// third, where most subjects are.
+  topAnchored,
+}
+
 /// The Song cover's composition (see [ArtworkComposition]).
 typedef SongComposition = ArtworkComposition;
 
@@ -130,6 +173,7 @@ class MagazineCoverView extends StatefulWidget {
     this.onLayout,
     this.onOpen,
     this.openHint,
+    this.heroTreatment,
   });
 
   final MagazineCoverCopy copy;
@@ -164,6 +208,43 @@ class MagazineCoverView extends StatefulWidget {
 
   /// What opening does, for screen readers ("Opens Mira Solenne").
   final String? openHint;
+
+  /// How the hero shows its artwork (refinement prototype); null:
+  /// [debugHeroTreatment], whose default is today's
+  /// [CoverHeroTreatment.blurExtension].
+  final CoverHeroTreatment? heroTreatment;
+
+  /// The treatment covers without their own [heroTreatment] use (the
+  /// refinement renders select the options on the real page with it).
+  @visibleForTesting
+  static CoverHeroTreatment debugHeroTreatment =
+      CoverHeroTreatment.blurExtension;
+
+  /// The most a square artwork is enlarged past the cover's width by
+  /// [CoverHeroTreatment.topAnchored] (about 8 % of each side cropped, as
+  /// [songMaxCropScale]).
+  static const double heroMaxCropScale = 1.2;
+
+  /// How much [CoverHeroTreatment.enlargedFill] enlarges a square artwork
+  /// past the cover's width (about 4.5 % of each side cropped).
+  static const double heroFillScale = 1.1;
+
+  /// The luminance the refinement treatments' scrim leaves, at most,
+  /// behind the issue line and the masthead: white issue text then keeps
+  /// about 4.8:1 (WCAG AA), and the scrim is only as dark as the artwork
+  /// behind it needs.
+  static const double heroScrimTarget = 0.17;
+
+  /// The lightest the refinement scrim gets over dark artwork (the status
+  /// bar's white icons still need a little shade).
+  static const double heroScrimFloor = 0.28;
+
+  /// The darkest it gets over very bright artwork.
+  static const double heroScrimCeiling = 0.8;
+
+  /// Reports each refined hero's geometry (the refinement renders).
+  @visibleForTesting
+  static ValueChanged<String>? debugHeroReport;
 
   /// Name steps per composition (L1: a 30 pt step and three lines on narrow
   /// screens before a name would ever be shortened).
@@ -499,10 +580,19 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
     final solidFrom = (lowerTop / size.height).clamp(fadeStart, 1.0);
 
     final portrait = plan.composition == _Composition.portrait && art != null;
+    final refined = _refines(plan, art);
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (portrait)
+        if (refined)
+          ..._heroLayers(
+            plan,
+            art!,
+            band: size.height - widget.bottomReserve,
+            pictureBottom: size.height,
+            stacked: false,
+          )
+        else if (portrait)
           _PlacedPortrait(
             path: art,
             top: plan.portraitTop(size.height),
@@ -522,16 +612,18 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           )
         else
           _Field(accent: _accent),
-        if (plan.composition == _Composition.portrait) const _Vignette(),
+        if (!refined && plan.composition == _Composition.portrait)
+          const _Vignette(),
         // Over the Song's and the Album's artwork the solid letters carry
         // a faint glow of their own: the scrim stays light.
-        _TopScrim(
-          until: (plan.mastheadBottom + 24 * u) / size.height,
-          strong:
-              plan.layout.masthead == MastheadTreatment.overlaid &&
-              art != null &&
-              plan.canvas == null,
-        ),
+        if (!refined)
+          _TopScrim(
+            until: (plan.mastheadBottom + 24 * u) / size.height,
+            strong:
+                plan.layout.masthead == MastheadTreatment.overlaid &&
+                art != null &&
+                plan.canvas == null,
+          ),
         IgnorePointer(
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -571,13 +663,22 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
     // The Song's and the Album's artwork fills the artwork block over a
     // blur of itself (large text: the text below scrolls).
     final canvas = art != null && plan.canvas != null;
+    final refined = _refines(plan, art);
 
     final artBlock = SizedBox(
       height: artHeight,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (canvas) ...[
+          if (refined)
+            ..._heroLayers(
+              plan,
+              art!,
+              band: artHeight,
+              pictureBottom: artHeight,
+              stacked: true,
+            )
+          else if (canvas) ...[
             _CoverCanvas(path: art, frame: plan.canvas!, band: artHeight),
             _TopScrim(
               until: (plan.mastheadBottom + 24 * u) / artHeight,
@@ -596,7 +697,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
             )
           else
             _Field(accent: _accent),
-          if (!canvas)
+          if (!canvas && !refined)
             _TopScrim(
               until: (plan.mastheadBottom + 24 * u) / artHeight,
               strong:
@@ -656,6 +757,235 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
         ],
       ),
     );
+  }
+
+  // ------------------------------------------- hero (refinement prototype)
+
+  CoverHeroTreatment get _heroTreatment =>
+      widget.heroTreatment ?? MagazineCoverView.debugHeroTreatment;
+
+  /// Whether this cover draws its artwork by a refinement treatment: only
+  /// a cover with artwork (the Artist's photo, the Song's and the Album's
+  /// square) and a treatment other than today's.
+  bool _refines(_CoverPlan plan, String? art) =>
+      art != null &&
+      _heroTreatment != CoverHeroTreatment.blurExtension &&
+      (plan.composition == _Composition.portrait || plan.canvas != null);
+
+  /// The picture, what lies around it and the scrim under the issue line
+  /// and the masthead, for [_heroTreatment] (see [CoverHeroTreatment]).
+  /// [band] is the height the cover shows (above the pager's controls, or
+  /// a stacked cover's artwork block); [pictureBottom] where the Artist's
+  /// photo box ends.
+  List<Widget> _heroLayers(
+    _CoverPlan plan,
+    String art, {
+    required double band,
+    required double pictureBottom,
+    required bool stacked,
+  }) {
+    final hero = _heroTreatment;
+    final u = plan.unit;
+    final w = plan.size.width;
+    final analysis = _analysis;
+    final textTop = stacked ? band : band - plan.bottomGap - plan.lowerHeight;
+    // Just below the masthead letters' ink (as [frameCoverArtwork]).
+    final clearLine =
+        plan.mastheadTop +
+        MagazineCoverView.mastheadInkBottom *
+            (plan.mastheadBottom - plan.mastheadTop) +
+        4 * u;
+    final tone = analysis?.topColor ?? Color.lerp(_accent, Colors.black, 0.7)!;
+
+    late final Rect rect;
+    late final Widget picture;
+    double imageTop;
+    if (plan.composition == _Composition.portrait) {
+      final current = plan.portraitTop(pictureBottom);
+      imageTop = hero == CoverHeroTreatment.topAnchored ? 0.0 : current;
+      rect = Rect.fromLTRB(0, imageTop, w, pictureBottom);
+      final photo = _Artwork(
+        path: art,
+        alignment: Alignment.topCenter,
+        fallback: _Field(accent: _accent),
+      );
+      final fade = imageTop <= 0.5
+          ? 0.0
+          : (imageTop * 0.6).clamp(24 * u, rect.height * 0.2).toDouble();
+      picture = Stack(
+        fit: StackFit.expand,
+        children: [
+          if (imageTop > 0.5 && hero == CoverHeroTreatment.tonalField)
+            _TonalField(color: tone, imageTop: imageTop, textTop: textTop),
+          Positioned.fromRect(
+            rect: rect,
+            child: fade <= 0
+                ? photo
+                : RepaintBoundary(
+                    child: ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (bounds) => LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: const [Color(0x00FFFFFF), Color(0xFFFFFFFF)],
+                        stops: [0, (fade / bounds.height).clamp(0.02, 0.5)],
+                      ).createShader(bounds),
+                      child: photo,
+                    ),
+                  ),
+          ),
+          const _Vignette(),
+        ],
+      );
+    } else {
+      final frame = plan.canvas!;
+      final framing = analysis?.framing ?? ArtworkFraming.unknown;
+      var fadeTop = 0.0, fadeBottom = 0.0, footClear = 0.0;
+      double top, side;
+      switch (hero) {
+        case CoverHeroTreatment.enlargedFill:
+        case CoverHeroTreatment.topAnchored:
+          if (hero == CoverHeroTreatment.enlargedFill) {
+            // The masthead rule of [frameCoverArtwork]: the letters stand
+            // on the picture's quiet top (measured) or its top fifth.
+            final quiet = framing.confident
+                ? math
+                      .min(
+                        framing.quietTop,
+                        framing.focusY - MagazineCoverView.focusClearance,
+                      )
+                      .clamp(0.0, MagazineCoverView.maxQuietShare)
+                      .toDouble()
+                : MagazineCoverView.fallbackInkShare;
+            side = math.max(
+              frame.art.width,
+              w * MagazineCoverView.heroFillScale,
+            );
+            // Never lower than today's (it only rises), never above the top.
+            top = (clearLine - quiet * side)
+                .clamp(0.0, math.max(0.0, frame.art.top))
+                .toDouble();
+          } else {
+            top = 0.0;
+            final reach = (stacked ? band : textTop + 40 * u) - top;
+            side = reach
+                .clamp(w, w * MagazineCoverView.heroMaxCropScale)
+                .toDouble();
+          }
+          fadeTop = top <= 0.5
+              ? 0.0
+              : (top * 0.8).clamp(24 * u, side * 0.18).toDouble();
+          // The picture's foot (badges, logos) dissolves under the text and
+          // is left out where it would still show.
+          final foot = side * MagazineCoverView.artworkFootShare;
+          if (!stacked && top + side - foot < band - 0.5) {
+            footClear = foot;
+            fadeBottom = side * 0.12;
+          } else if (top + side < band - 0.5) {
+            fadeBottom = side * 0.2;
+          }
+        default:
+          top = frame.art.top;
+          side = frame.art.width;
+          fadeTop = top <= 0.5
+              ? 0.0
+              : (top * 0.6).clamp(24 * u, side * 0.2).toDouble();
+          fadeBottom = frame.fadeBottom;
+          footClear = frame.footClear;
+      }
+      // Wider than the cover: centred, or half-way towards a confidently
+      // measured focus (as the Song's full-bleed crop).
+      var left = frame.art.left;
+      if (hero != CoverHeroTreatment.tonalField &&
+          side > frame.art.width + 0.5) {
+        final centred = (w - side) / 2;
+        left = framing.confident
+            ? (centred +
+                      MagazineCoverView.focusBias *
+                          (w / 2 - framing.focusX * side - centred))
+                  .clamp(w - side, 0.0)
+                  .toDouble()
+            : centred;
+      }
+      rect = Rect.fromLTWH(left, top, side, side);
+      imageTop = top;
+      picture = _CoverCanvas(
+        path: art,
+        band: band,
+        frame: ArtworkFrame(
+          art: rect,
+          band: Size(w, band),
+          composition: frame.composition,
+          fadeTop: fadeTop,
+          fadeBottom: fadeBottom,
+          footClear: footClear,
+        ),
+        background: hero == CoverHeroTreatment.tonalField
+            ? _TonalField(color: tone, imageTop: imageTop, textTop: textTop)
+            : const SizedBox.shrink(),
+      );
+    }
+
+    // The scrim: only as dark as the picture (or the field) behind the
+    // issue line and the masthead needs for white text to keep
+    // [MagazineCoverView.heroScrimTarget].
+    double? brightest;
+    final portrait = plan.composition == _Composition.portrait;
+    for (var y = plan.issueTop; y <= plan.mastheadBottom; y += 6) {
+      double? l;
+      if (y >= rect.top) {
+        // The Artist's photo is drawn at its box's height (a wide or square
+        // photo in a taller box), so rows map to the box.
+        l = analysis?.luminanceAt((y - rect.top) / math.max(1.0, rect.height));
+      }
+      if (y < rect.top + 24 * u) {
+        final field = hero == CoverHeroTreatment.tonalField
+            ? _TonalField.colorAt(tone, y, imageTop, textTop).computeLuminance()
+            : MagazineCoverColors.ink.computeLuminance();
+        l = math.max(l ?? 0, field);
+      }
+      if (l != null) brightest = math.max(brightest ?? 0, l);
+    }
+    final alpha = brightest == null
+        ? 0.55
+        : (1 - MagazineCoverView.heroScrimTarget / math.max(brightest, 1e-3))
+              .clamp(
+                MagazineCoverView.heroScrimFloor,
+                MagazineCoverView.heroScrimCeiling,
+              )
+              .toDouble();
+    MagazineCoverView.debugHeroReport?.call(
+      '${widget.copy.kind.name} ${hero.name}: picture '
+      '${rect.left.toStringAsFixed(1)},${rect.top.toStringAsFixed(1)} '
+      '${rect.width.toStringAsFixed(1)}x${rect.height.toStringAsFixed(1)} '
+      'in ${w.toStringAsFixed(0)}x${band.toStringAsFixed(0)}; '
+      'width shown ${portrait ? 'n/a' : '${(w / rect.width * 100).toStringAsFixed(1)} %'}; '
+      'text top ${textTop.toStringAsFixed(0)}; masthead '
+      '${plan.mastheadTop.toStringAsFixed(0)}-'
+      '${plan.mastheadBottom.toStringAsFixed(0)}; brightest '
+      '${brightest?.toStringAsFixed(3) ?? '?'}; scrim '
+      '${alpha.toStringAsFixed(2)}${stacked ? ' (stacked)' : ''}',
+    );
+    final until = ((plan.mastheadBottom + 24 * u) / band).clamp(0.05, 1.0);
+    return [
+      picture,
+      IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.black.withValues(alpha: alpha),
+                Colors.black.withValues(alpha: alpha * 0.9),
+                const Color(0x00000000),
+              ],
+              stops: [0, until * 0.8, until],
+            ),
+          ),
+        ),
+      ),
+    ];
   }
 
   // ---------------------------------------------------------------- parts
@@ -1914,11 +2244,16 @@ class _CoverCanvas extends StatelessWidget {
     required this.path,
     required this.frame,
     required this.band,
+    this.background,
   });
 
   final String path;
   final ArtworkFrame frame;
   final double band;
+
+  /// What fills the band where the picture does not reach (null: the blur
+  /// of the artwork, today's).
+  final Widget? background;
 
   @override
   Widget build(BuildContext context) {
@@ -1991,7 +2326,7 @@ class _CoverCanvas extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (!covers) _Backdrop(path: path, dim: 0),
+        if (!covers) background ?? _Backdrop(path: path, dim: 0),
         Positioned.fromRect(rect: rect, child: picture),
       ],
     );
@@ -2039,6 +2374,62 @@ class _Backdrop extends StatelessWidget {
         ],
       ),
     ),
+  );
+}
+
+/// The refinement prototype's still field above (and below) a picture: its
+/// own top-edge colour, darkening towards the status bar and towards the
+/// text; no image, so no repeated shapes.
+class _TonalField extends StatelessWidget {
+  const _TonalField({
+    required this.color,
+    required this.imageTop,
+    required this.textTop,
+  });
+
+  final Color color;
+  final double imageTop;
+  final double textTop;
+
+  static const Color _ink = MagazineCoverColors.ink;
+
+  /// The field's colour at [y] (dp from the cover's top).
+  static Color colorAt(Color color, double y, double imageTop, double textTop) {
+    if (y <= imageTop) {
+      final t = imageTop <= 0 ? 1.0 : (y / imageTop).clamp(0.0, 1.0);
+      return Color.lerp(
+        Color.lerp(color, _ink, 0.6),
+        Color.lerp(color, _ink, 0.15),
+        t,
+      )!;
+    }
+    return Color.lerp(color, _ink, 0.15)!;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final h = math.max(1.0, constraints.maxHeight);
+      final at = (imageTop / h).clamp(0.0, 1.0);
+      final text = (textTop / h).clamp(at, 1.0);
+      return IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color.lerp(color, _ink, 0.6)!,
+                Color.lerp(color, _ink, 0.15)!,
+                Color.lerp(color, _ink, 0.55)!,
+                _ink,
+              ],
+              stops: [0, at, text, 1],
+            ),
+          ),
+        ),
+      );
+    },
   );
 }
 
