@@ -203,3 +203,48 @@ and brand uses.
 - **Editorial "SONUS" mastheads** (Homecoming covers, the Folio, Monthly
   Insights, Year in Sonus) are kept. They are the Homecoming editorial
   identity the brief protects.
+
+## Seven destinations, no More (navigation amendment, 2026-12-09)
+
+Owner amendment (AR-13): More is removed and all seven destinations are
+direct (Home, Sonus 100, Library, Insights, Tracks, Playlists, Settings).
+Search and Imports stay in the top overlay. The dock's approved styling is
+kept exactly: background, shape, selected pill, label style, and the
+artwork-tinted mini-player above a theme-coloured row. Only the destination
+structure changes.
+
+Three candidates, as extra `ShellChrome` variants. The default
+(`overlayTray`) is unchanged until the owner approves one.
+
+| Variant | What it does | Verdict |
+| --- | --- | --- |
+| `sevenSelectedLabel` (A) | One row of seven. Icon first; only the current destination is labelled when not every label fits. The current slot is at least 56 dp and the others at least 48 dp. Below a 344 dp row (320 dp screens) the row scrolls, with an edge fade. | **Recommended.** All seven are on screen from 360 dp up, at today's dock height; no label wraps |
+| `sevenScroll` (B) | One row, every label shown, scrolls when it does not fit. | A destination is already off screen on the S26 at 1.0x (More by another name) |
+| `sevenTwoTier` (C) | Two rows, every label shown. | Costs 52 dp of page height at 1.0x, 57 dp at 1.3x and 100 dp at 2.0x (the roster's hero leaves the screen at 320 dp, 2.0x), and wraps "Insight/s" |
+
+Shared behaviour:
+- Each destination is a shell page, so its state is kept, and swipe reaches
+  all seven.
+- Back from Tracks, Playlists or Settings returns to the destination it
+  was reached from.
+- Pushed pages fold the row away.
+- Each entry is a tab named "Tab n of 7", with a tooltip and at least a
+  48 × 48 dp target.
+- Styling proof: the selected-pill crops and the dock fill match today's
+  (`boards2/07`, `08`).
+
+**Tests:** `test/features/shell/presentation/pages/app_shell_seven_dock_test.dart`
+(60 tests).
+
+**Evidence:** `C:/dev/sonus/test_runs/2026-12-09-closure-evidence/dock7/`
+(`REVIEW.md`, `metrics.md`, `boards2/`).
+
+**Known gap, also in today's dock:** pressing Tab from the page does not
+reach the dock, because the playback host draws it outside the page's focus
+scope. It is not fixed here.
+
+**Once a candidate is approved:**
+1. Make it the default.
+2. Re-record Navigation (including the pinned geometry that lists More),
+   Home, Roster and the Now Playing scenes that show the dock.
+3. Refresh the manifest.
