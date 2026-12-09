@@ -21,27 +21,21 @@ import '../pulse/pulse_colors.dart';
 import '../pulse/pulse_format.dart';
 import '../pulse/pulse_hero.dart';
 import '../pulse/pulse_overview.dart';
-import '../pulse/pulse_ranking_rails.dart' show PulseInsightsLayout;
 import '../pulse/pulse_rankings.dart';
 import '../pulse/pulse_year_cards.dart';
 
 /// The Insights destination: Sonus Pulse 2.0. Read-only over listening
 /// history; Play and the profile links use the existing playback
 /// coordinator and profile pages.
+///
+/// Editorial presentation (EXPR-1.5-REFINEMENT, 2026-12-09): no section
+/// containers; headings, spacing and hairline dividers organise the page,
+/// and the ranking rails run to the screen's edges with their first tile on
+/// the gutter.
 class PulseInsightsPage extends StatefulWidget {
-  const PulseInsightsPage({
-    super.key,
-    this.nowLocal,
-    this.layout = PulseInsightsLayout.cards,
-  });
+  const PulseInsightsPage({super.key, this.nowLocal});
 
   final DateTime Function()? nowLocal;
-
-  /// Today's sectioned cards (the default), or the editorial prototype
-  /// (2026-12-09 refinement): no section containers, hairline dividers,
-  /// standalone artwork in the ranking rails, which run to the screen's
-  /// edges.
-  final PulseInsightsLayout layout;
 
   @override
   State<PulseInsightsPage> createState() => _PulseInsightsPageState();
@@ -277,25 +271,16 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
             }
 
             final wide = constraints.maxWidth >= 720;
-            final editorial = widget.layout == PulseInsightsLayout.editorial;
-            // Editorial: the lists run full width so the rails can reach
-            // the screen's edges; everything else keeps the gutter.
-            final edge = editorial ? 0.0 : gutter;
-            Widget pad(Widget child) => editorial
-                ? Padding(
-                    padding: EdgeInsets.symmetric(horizontal: gutter),
-                    child: child,
-                  )
-                : child;
-            final hero = pad(_heroSection(context, controller, data, palette));
-            final rest = _restSections(
-              context,
-              controller,
-              data,
-              basePalette,
-              palette,
-              gutter,
+            // The lists run full width so the rails can reach the screen's
+            // edges; everything else keeps the gutter.
+            Widget pad(Widget child, {double? end}) => Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: gutter,
+                end: end ?? gutter,
+              ),
+              child: child,
             );
+            final rest = _sections(context, controller, data, basePalette);
             if (wide) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -303,14 +288,20 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
                   SizedBox(
                     width: constraints.maxWidth * 0.4,
                     child: ListView(
-                      padding: EdgeInsets.fromLTRB(edge, 12, edge / 2, 40),
-                      children: [pad(header), hero],
+                      padding: const EdgeInsets.fromLTRB(0, 12, 0, 40),
+                      children: [
+                        pad(header, end: 0),
+                        pad(
+                          _heroSection(context, controller, data, palette),
+                          end: 0,
+                        ),
+                      ],
                     ),
                   ),
                   Expanded(
                     child: ListView(
                       key: const ValueKey('pulse-page'),
-                      padding: EdgeInsets.fromLTRB(edge / 2, 12, edge, 40),
+                      padding: const EdgeInsets.fromLTRB(0, 12, 0, 40),
                       children: rest,
                     ),
                   ),
@@ -319,8 +310,12 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
             }
             return ListView(
               key: const ValueKey('pulse-page'),
-              padding: EdgeInsets.fromLTRB(edge, 12, edge, 40),
-              children: [pad(header), hero, ...rest],
+              padding: const EdgeInsets.fromLTRB(0, 12, 0, 40),
+              children: [
+                pad(header),
+                pad(_heroSection(context, controller, data, palette)),
+                ...rest,
+              ],
             );
           },
         );
@@ -371,101 +366,16 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
     );
   }
 
-  List<Widget> _restSections(
+  /// Everything under the hero, without containers: each section opens with
+  /// a hairline and its heading; the ranking rails run to the screen's edges
+  /// with their first tile on the gutter.
+  List<Widget> _sections(
     BuildContext context,
     PulseInsightsController controller,
     PulsePeriodData data,
     PulsePalette palette,
-    PulsePalette accentPalette,
-    double gutter,
   ) {
-    if (widget.layout == PulseInsightsLayout.editorial) {
-      return _editorialSections(context, controller, data, palette, gutter);
-    }
-    const gap = SizedBox(height: 16);
-    final empty = controller.status == PulseViewStatus.empty;
-    final comparison = controller.comparison;
-    final isYear = data.period.kind == PulsePeriodKind.year;
-    final cards = empty
-        ? const <Widget>[]
-        : [
-            for (final kind in const [
-              PulseEntityKind.artist,
-              PulseEntityKind.track,
-              PulseEntityKind.release,
-            ]) ...[
-              gap,
-              PulseRankingCard(
-                key: ValueKey('pulse-card-${kind.name}'),
-                kind: kind,
-                data: data,
-                directory: controller.directory,
-                palette: palette,
-                accent: _accent,
-                comparisonData: controller.comparisonData,
-                comparisonTitle: comparison == null
-                    ? null
-                    : PulseFormat.periodTitle(comparison.period),
-                focus: _focus,
-                onFocusChanged: _setFocus,
-                lifetimeStreams: controller.lifetimeStreams,
-                actions: _actions(context),
-                artworkPalette: SonusArtworkPalette.shared,
-              ),
-            ],
-          ];
-    return [
-      gap,
-      PulseComparisonChips(
-        period: data.period,
-        choice: controller.comparisonChoice,
-        previous: data.previous,
-        samePeriodLastYear: data.samePeriodLastYear,
-        firstHistoryAt: data.firstHistoryAt,
-        palette: palette,
-        onChanged: controller.setComparison,
-      ),
-      gap,
-      PulseOverviewGrid(
-        overview: data.overview,
-        deltas: PulseOverviewDeltas.of(data.overview, comparison),
-        palette: palette,
-        onInfo: _showInfo,
-      ),
-      gap,
-      PulseMoreStats(
-        key: ValueKey('pulse-more-${data.period}'),
-        data: data,
-        palette: palette,
-      ),
-      if (isYear) ...[
-        gap,
-        PulseMonthsCard(
-          data: data,
-          measure: controller.measure,
-          palette: palette,
-          nowLocal: (widget.nowLocal ?? DateTime.now)(),
-          onOpenMonth: (m) => unawaited(_openMonth(controller, m)),
-        ),
-        gap,
-        PulseMilestonesCard(data: data, palette: palette, recap: _recap),
-      ],
-      ...cards,
-    ];
-  }
-
-  /// The editorial prototype's sections: the same widgets and data as
-  /// [_restSections], without containers. Each section opens with a
-  /// hairline and its heading; the ranking rails run to the screen's edges
-  /// with their first item on the gutter.
-  List<Widget> _editorialSections(
-    BuildContext context,
-    PulseInsightsController controller,
-    PulsePeriodData data,
-    PulsePalette palette,
-    double gutter,
-  ) {
-    const layout = PulseInsightsLayout.editorial;
+    final gutter = SonusTheme.of(context).metrics.pageGutter;
     final empty = controller.status == PulseViewStatus.empty;
     final comparison = controller.comparison;
     final isYear = data.period.kind == PulsePeriodKind.year;
@@ -497,7 +407,6 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
           deltas: PulseOverviewDeltas.of(data.overview, comparison),
           palette: palette,
           onInfo: _showInfo,
-          layout: layout,
         ),
       ),
       rule(after: 8),
@@ -517,18 +426,10 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
             palette: palette,
             nowLocal: (widget.nowLocal ?? DateTime.now)(),
             onOpenMonth: (m) => unawaited(_openMonth(controller, m)),
-            layout: layout,
           ),
         ),
         rule(after: 16),
-        pad(
-          PulseMilestonesCard(
-            data: data,
-            palette: palette,
-            recap: _recap,
-            layout: layout,
-          ),
-        ),
+        pad(PulseMilestonesCard(data: data, palette: palette, recap: _recap)),
       ],
       if (!empty)
         for (final kind in const [
@@ -553,7 +454,6 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
             lifetimeStreams: controller.lifetimeStreams,
             actions: _actions(context),
             artworkPalette: SonusArtworkPalette.shared,
-            layout: layout,
             edgeInset: gutter,
           ),
         ],

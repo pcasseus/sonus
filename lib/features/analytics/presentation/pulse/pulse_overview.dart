@@ -10,10 +10,11 @@ import '../../application/models/pulse/pulse_period_data.dart';
 import '../../data/pulse_preferences_store.dart';
 import 'pulse_colors.dart';
 import 'pulse_format.dart';
-import 'pulse_ranking_rails.dart' show PulseInsightsLayout;
 
-/// The six overview tiles (spec §4). Minutes, Streams and All plays carry
-/// their metric colour; the other three stay neutral.
+/// The six overview figures (spec §4), on the page without boxes
+/// (editorial presentation, EXPR-1.5-REFINEMENT 2026-12-09). Minutes,
+/// Streams and All plays carry their metric colour and a short stripe; the
+/// other three stay neutral.
 class PulseOverviewGrid extends StatelessWidget {
   const PulseOverviewGrid({
     super.key,
@@ -21,11 +22,7 @@ class PulseOverviewGrid extends StatelessWidget {
     required this.deltas,
     required this.palette,
     this.onInfo,
-    this.layout = PulseInsightsLayout.cards,
   });
-
-  /// Today's six tiles, or the editorial figures without boxes.
-  final PulseInsightsLayout layout;
 
   final PulseOverview overview;
   final PulseOverviewDeltas deltas;
@@ -130,12 +127,7 @@ class PulseOverviewGrid extends StatelessWidget {
                         if (j > 0) const SizedBox(width: 10),
                         Expanded(
                           child: j < chunk.length
-                              ? _PulseStatTile(
-                                  spec: chunk[j],
-                                  palette: palette,
-                                  plain:
-                                      layout == PulseInsightsLayout.editorial,
-                                )
+                              ? _PulseStatTile(spec: chunk[j], palette: palette)
                               : const SizedBox.shrink(),
                         ),
                       ],
@@ -148,10 +140,7 @@ class PulseOverviewGrid extends StatelessWidget {
               key: ValueKey('pulse-overview-$columns-columns'),
               children: [
                 for (var r = 0; r < rows.length; r++) ...[
-                  if (r > 0)
-                    SizedBox(
-                      height: layout == PulseInsightsLayout.editorial ? 18 : 10,
-                    ),
+                  if (r > 0) const SizedBox(height: 18),
                   rows[r],
                 ],
               ],
@@ -175,27 +164,18 @@ class _TileSpec {
   final PulseRamp? ramp;
 }
 
+/// One overview figure on the page, no box; the metric families keep a
+/// short stripe of their colour (and pattern) over the label.
 class _PulseStatTile extends StatelessWidget {
-  const _PulseStatTile({
-    required this.spec,
-    required this.palette,
-    this.plain = false,
-  });
+  const _PulseStatTile({required this.spec, required this.palette});
 
   final _TileSpec spec;
   final PulsePalette palette;
 
-  /// Editorial: the figure on the page, no box; the metric families keep a
-  /// short stripe of their colour (and pattern) over the label.
-  final bool plain;
-
   @override
   Widget build(BuildContext context) {
     final theme = SonusTheme.of(context);
-    final colors = theme.colors;
     final ramp = spec.ramp;
-    final tint = ramp != null && palette.haloStrength > 0;
-    final radius = BorderRadius.circular(theme.metrics.cardRadius);
     final delta = spec.delta;
     final deltaColor = switch (delta.kind) {
       PulseDeltaKind.up => palette.chartUp,
@@ -204,34 +184,6 @@ class _PulseStatTile extends StatelessWidget {
       _ => palette.textSecondary,
     };
     final spokenDelta = delta.spokenLabel(spec.unit);
-    final figure = _figure(theme, deltaColor);
-
-    if (plain) {
-      return Semantics(
-        container: true,
-        label:
-            '${spec.label}: ${spec.value}'
-            '${spokenDelta.isEmpty ? '' : '. $spokenDelta'}',
-        excludeSemantics: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 24,
-              height: 3,
-              child: ramp == null
-                  ? const SizedBox.shrink()
-                  : ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: CustomPaint(painter: _StripePainter(ramp)),
-                    ),
-            ),
-            const SizedBox(height: 8),
-            figure,
-          ],
-        ),
-      );
-    }
 
     return Semantics(
       container: true,
@@ -239,47 +191,22 @@ class _PulseStatTile extends StatelessWidget {
           '${spec.label}: ${spec.value}'
           '${spokenDelta.isEmpty ? '' : '. $spokenDelta'}',
       excludeSemantics: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          color: colors.raisedSurface,
-          gradient: tint
-              ? LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color.alphaBlend(
-                      ramp.base.withValues(
-                        alpha: 0.16 * palette.haloStrength / 0.2,
-                      ),
-                      colors.raisedSurface,
-                    ),
-                    colors.raisedSurface,
-                  ],
-                )
-              : null,
-          border: palette.highContrast
-              ? Border.all(color: colors.border)
-              : null,
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 3,
-                child: ramp == null
-                    ? const SizedBox.shrink()
-                    : CustomPaint(painter: _StripePainter(ramp)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                child: figure,
-              ),
-            ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 24,
+            height: 3,
+            child: ramp == null
+                ? const SizedBox.shrink()
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: CustomPaint(painter: _StripePainter(ramp)),
+                  ),
           ),
-        ),
+          const SizedBox(height: 8),
+          _figure(theme, deltaColor),
+        ],
       ),
     );
   }

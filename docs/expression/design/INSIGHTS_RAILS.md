@@ -10,6 +10,41 @@ Evidence: `C:/dev/sonus/test_runs/2026-12-08-acceptance-evidence/renders/insight
 by `test/visual_evidence/insights_rails_render_test.dart` from the fixture
 month in `test/features/analytics/presentation/support/pulse_rails_fixtures.dart`.
 
+## 0. Editorial presentation (EXPR-1.5-REFINEMENT, owner-approved direction 2026-12-09)
+
+Supersedes the card visuals in section 1 (the rankings, metrics, Top
+5/10/25, metric menu, detail, keys and semantics there are unchanged).
+
+- Page: no section containers. Headings, spacing and hairline dividers
+  (`PulseHairline`) separate the comparison chips, Listening overview, More about,
+  Months, Milestones and the three rankings; the overview figures sit on
+  the page with a short metric stripe; Milestone rows are divided by
+  hairlines. The page's list runs full width (sections keep the gutter)
+  so the ranking rails reach the screen's edges with their first tile on
+  the gutter.
+- Tiles (`PulseRailTile`, replacing `PulseRailCard`): standalone artwork,
+  no card. Artists are circular portraits, tracks and releases
+  rounded-square covers (`metrics.artworkRadius`); the `#n` badge sits on
+  the artwork (soft shadow; outlined in high contrast). Beneath: the
+  title (2 lines, 3 from 1.3x, ellipsis; the full title is always in the
+  semantics label), the artist / "artist · format" line (1 line, 2 from
+  1.3x), the ranked figure with the rank movement, and one supporting line
+  with the other measures (listening time with Streams, streams with
+  Minutes, both with All plays) and the counts. A number never splits and
+  never ends a line apart from its unit (`PulseRailTile.whole`); the
+  supporting line never starts with a separator. The semantics label adds
+  the newly shown measures.
+- Sizes: the artwork is about 2.4 tiles per view, 140-184 dp
+  (`PulseRankingRail.artworkSize`), and does not grow with text. At large
+  text only the words' column widens (60% of the extra scale,
+  `PulseRankingRail.tileWidth`), stopping where at least
+  `PulseRankingRail.minPeek` (64 dp) of the next artwork stays on screen
+  (centred portraits stop sooner). Placeholder initials do not scale with
+  text.
+- Selection: the open item's artwork wears the ring (2.5 dp accent; 3 dp
+  `textPrimary` in high contrast); its artwork tint shows as a full-width
+  wash behind the section (`pulse-section-{kind}`).
+
 ## 1. Insights ranking rails (items 15-17)
 
 | Area | Before | After |

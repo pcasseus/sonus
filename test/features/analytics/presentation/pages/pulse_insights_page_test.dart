@@ -249,6 +249,13 @@ void main() {
     expect(find.text('October 2026'), findsWidgets);
     expect(find.byKey(const ValueKey('pulse-hero')), findsOneWidget);
     expect(find.text('vs previous month'), findsOneWidget);
+    // The sections are spaced by hairlines now, so the overview starts a
+    // little lower on the page.
+    await tester.scrollUntilVisible(
+      find.text('Listening overview'),
+      200,
+      scrollable: pageScroll,
+    );
     expect(find.text('Listening overview'), findsOneWidget);
     expect(c.status, PulseViewStatus.ready);
     await tester.scrollUntilVisible(
@@ -390,6 +397,8 @@ void main() {
       -300,
       scrollable: pageScroll,
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('pulse-previous')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('pulse-previous')));
     await tester.pumpAndSettle();
     expect(find.textContaining('In September'), findsNothing);

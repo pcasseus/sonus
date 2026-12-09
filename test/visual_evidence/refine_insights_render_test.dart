@@ -1,8 +1,11 @@
-// Render evidence for the 2026-12-09 visual refinement, Insights (Sonus
-// Pulse): today's sectioned cards ("before", PulseInsightsLayout.cards)
-// against the editorial prototype ("after", PulseInsightsLayout.editorial):
-// standalone artwork in the ranking rails, circular artist portraits, no
-// section containers. Real page, fixture listening (pulse_rails_fixtures).
+// Render evidence for the Insights (Sonus Pulse) editorial presentation,
+// as finalised (EXPR-1.5-REFINEMENT, owner-approved direction 2026-12-09):
+// standalone artwork in the ranking rails, circular artist portraits, the
+// rank on the artwork, no section containers; at large text the artwork
+// keeps its size and only the words widen. Real page, fixture listening
+// (pulse_rails_fixtures), long real-style titles. The owner's phone: Y2K
+// Replay with Editorial typography, drawn in real faces
+// (deviceFaithfulTheme).
 //
 // Artwork: with --dart-define=SONUS_EVIDENCE_ART=<folder> the local cover
 // and portrait files there (never copied into the repo); without it, the
@@ -22,11 +25,11 @@ import 'package:sonus_next/features/analytics/application/models/pulse/pulse_per
 import 'package:sonus_next/features/analytics/application/services/pulse/pulse_entity_directory.dart';
 import 'package:sonus_next/features/analytics/presentation/controllers/pulse_insights_controller.dart';
 import 'package:sonus_next/features/analytics/presentation/pages/pulse_insights_page.dart';
-import 'package:sonus_next/features/analytics/presentation/pulse/pulse_ranking_rails.dart';
 
 import '../features/analytics/presentation/support/pulse_rails_fixtures.dart';
+import '../support/bundled_fonts.dart';
+import '../support/device_faithful_theme.dart';
 import '../support/device_layout.dart';
-import '../visual_baselines/support/baseline_app.dart';
 import '../visual_baselines/support/generated_artwork.dart';
 
 const String _out = String.fromEnvironment('SONUS_EVIDENCE_OUT');
@@ -52,9 +55,17 @@ const List<(String, String?)> _artists = [
   ('Nova Ashby', null),
 ];
 
-/// One long track title, to show the two-line clamp.
+/// Long real-style titles, to show the clamp (two lines, three from 1.3x)
+/// and its ellipsis.
 const Map<String, String> _trackTitles = {
+  't2': 'Everything I Never Said on the Last Train Home (Acoustic Version)',
   't3': 'Overpass at Dawn (Extended Midnight Version)',
+};
+
+/// Long artist lists on some tracks.
+const Map<String, String> _trackArtists = {
+  't2': 'Tate McRae Ft. Chxrry, Cardi B & Madison Beer',
+  't5': 'Cardi B Ft. Tate McRae',
 };
 
 String? _local(String? name) {
@@ -91,7 +102,7 @@ class _Directory implements PulseDirectoryLoader {
           kind: PulseEntityKind.track,
           id: t.id,
           title: _trackTitles[t.id] ?? t.title,
-          subtitle: artist(t.artist),
+          subtitle: _trackArtists[t.id] ?? artist(t.artist),
           artworkPath: _cover(releaseIds.indexOf(t.release)),
           status: PulseEntityStatus.current,
           artistId: t.artist,
@@ -147,10 +158,15 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The owner's phone: Y2K Replay with Editorial typography.
+const SonusAppearanceSpec _y2k = SonusAppearanceSpec(
+  themeId: SonusThemeId.y2kReplay,
+  typography: SonusTypographyPreset.editorial,
+);
+
 Future<PulseInsightsController> _pump(
   WidgetTester tester, {
-  required PulseInsightsLayout layout,
-  SonusAppearanceSpec spec = const SonusAppearanceSpec(),
+  SonusAppearanceSpec spec = _y2k,
   double textScale = 1,
 }) async {
   final controller = PulseInsightsController(
@@ -162,7 +178,7 @@ Future<PulseInsightsController> _pump(
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: baselineTheme(spec),
+      theme: deviceFaithfulTheme(spec),
       themeAnimationDuration: Duration.zero,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
@@ -176,7 +192,7 @@ Future<PulseInsightsController> _pump(
         body: SafeArea(
           child: ChangeNotifierProvider<PulseInsightsController?>.value(
             value: controller,
-            child: PulseInsightsPage(nowLocal: () => railsNow, layout: layout),
+            child: PulseInsightsPage(nowLocal: () => railsNow),
           ),
         ),
       ),
@@ -246,117 +262,125 @@ String _scaleTag(double scale) =>
     scale == 1.3 ? '1.3' : scale.toStringAsFixed(0);
 
 void main() {
-  const layouts = {
-    PulseInsightsLayout.cards: 'before',
-    PulseInsightsLayout.editorial: 'after',
-  };
+  setUpAll(() async {
+    await loadRealRoboto();
+    await loadBundledSonusFonts();
+  });
 
-  for (final MapEntry(key: layout, value: name) in layouts.entries) {
-    for (final (device, size, ratio) in const [
-      ('s26', s26UltraSize, s26UltraRatio),
-      ('w360', Size(360, 780), 3.0),
-    ]) {
-      for (final scale in const [1.0, 1.3, 2.0]) {
-        testWidgets('$name: rankings, $device, text $scale', (tester) async {
-          setDevice(tester, size: size, ratio: ratio);
-          await _pump(tester, layout: layout, textScale: scale);
-          await _rankings(tester, '${name}_${device}_text${_scaleTag(scale)}');
-        });
-      }
-    }
+  const devices = [
+    ('s26', s26UltraSize, s26UltraRatio),
+    ('w360', Size(360, 780), 3.0),
+    ('w320', Size(320, 700), 3.0),
+  ];
 
-    testWidgets('$name: rankings, w320, text 1', (tester) async {
-      setDevice(tester, size: const Size(320, 700), ratio: 3.0);
-      await _pump(tester, layout: layout);
-      await _rankings(tester, '${name}_w320_text1');
-    });
-
-    for (final scale in const [1.0, 2.0]) {
-      testWidgets('$name: rankings, high contrast, text $scale', (
-        tester,
-      ) async {
-        setDevice(tester);
-        await _pump(
-          tester,
-          layout: layout,
-          spec: const SonusAppearanceSpec(highContrast: true),
-          textScale: scale,
-        );
-        await _rankings(tester, '${name}_s26_hc_text${_scaleTag(scale)}');
+  for (final (device, size, ratio) in devices) {
+    for (final scale in const [1.0, 1.3, 2.0]) {
+      testWidgets('final: rankings, $device, text $scale', (tester) async {
+        setDevice(tester, size: size, ratio: ratio);
+        await _pump(tester, textScale: scale);
+        await _rankings(tester, 'final_${device}_text${_scaleTag(scale)}');
       });
     }
+  }
 
-    testWidgets('$name: artwork tint (Dusk, an artist open)', (tester) async {
-      setDevice(tester);
-      await _pump(
-        tester,
-        layout: layout,
-        spec: const SonusAppearanceSpec(themeId: SonusThemeId.dusk),
-      );
-      await _scrollToCard(tester, 'Top artists');
-      await tester.tap(find.byKey(const ValueKey('pulse-row-artist-a1')));
-      await _settle(tester);
-      await _shot(tester, '${name}_s26_dusk_tint_artist_open');
-      await _scrollToCard(tester, 'Top tracks');
-      await _shot(tester, '${name}_s26_dusk_tint_tracks');
-    });
-
-    testWidgets('$name: Minutes ranking and Top 10', (tester) async {
-      setDevice(tester);
-      await _pump(tester, layout: layout);
-      await _scrollToCard(tester, 'Top tracks');
-      await tester.tap(find.byKey(const ValueKey('pulse-metric-track')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Minutes').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('pulse-top-track-10')));
-      await _settle(tester);
-      await _shot(tester, '${name}_s26_tracks_minutes_top10');
-    });
-
-    for (final (tag, spec, scale) in const [
-      ('s26_text1', SonusAppearanceSpec(), 1.0),
-      ('s26_text1.3', SonusAppearanceSpec(), 1.3),
-      ('s26_hc', SonusAppearanceSpec(highContrast: true), 1.0),
-    ]) {
-      testWidgets('$name: year page, scroll sequence, $tag', (tester) async {
-        setDevice(tester);
-        await _pump(tester, layout: layout, spec: spec, textScale: scale);
-        await tester.tap(find.text('Year'));
-        await _settle(tester);
-        await _scrollSequence(tester, '${name}_year_$tag');
-      });
-    }
-
-    // The owner's phone: Y2K Replay with Editorial typography.
-    const y2k = SonusAppearanceSpec(
-      themeId: SonusThemeId.y2kReplay,
-      typography: SonusTypographyPreset.editorial,
-    );
-    for (final scale in const [1.0, 2.0]) {
-      testWidgets('$name: Y2K Replay, rankings, s26, text $scale', (
-        tester,
-      ) async {
-        setDevice(tester);
-        await _pump(tester, layout: layout, spec: y2k, textScale: scale);
-        await _rankings(tester, '${name}_y2k_s26_text${_scaleTag(scale)}');
-      });
-    }
-
-    testWidgets('$name: Y2K Replay, year page, scroll sequence, s26', (
+  for (final scale in const [1.0, 2.0]) {
+    testWidgets('final: rankings, high contrast, s26, text $scale', (
       tester,
     ) async {
       setDevice(tester);
-      await _pump(tester, layout: layout, spec: y2k);
+      await _pump(
+        tester,
+        spec: const SonusAppearanceSpec(
+          themeId: SonusThemeId.y2kReplay,
+          typography: SonusTypographyPreset.editorial,
+          highContrast: true,
+        ),
+        textScale: scale,
+      );
+      await _rankings(tester, 'final_s26_hc_text${_scaleTag(scale)}');
+    });
+  }
+
+  for (final (tag, spec) in const [
+    ('y2k', _y2k),
+    ('dusk', SonusAppearanceSpec(themeId: SonusThemeId.dusk)),
+  ]) {
+    testWidgets('final: artwork tint, $tag, an item open', (tester) async {
+      setDevice(tester);
+      await _pump(tester, spec: spec);
+      await _scrollToCard(tester, 'Top artists');
+      await tester.tap(find.byKey(const ValueKey('pulse-row-artist-a1')));
+      await _settle(tester);
+      await _shot(tester, 'final_s26_${tag}_tint_artist_open');
+      await _scrollToCard(tester, 'Top tracks');
+      await tester.tap(find.byKey(const ValueKey('pulse-row-track-t3')));
+      await _settle(tester);
+      await _scrollToCard(tester, 'Top tracks');
+      await _shot(tester, 'final_s26_${tag}_tint_track_open');
+    });
+  }
+
+  testWidgets('final: Minutes ranking and Top 10', (tester) async {
+    setDevice(tester);
+    await _pump(tester);
+    await _scrollToCard(tester, 'Top tracks');
+    await tester.tap(find.byKey(const ValueKey('pulse-metric-track')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Minutes').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pulse-top-track-10')));
+    await _settle(tester);
+    await _shot(tester, 'final_s26_tracks_minutes_top10');
+  });
+
+  testWidgets('final: keyboard focus on a tile', (tester) async {
+    setDevice(tester);
+    await _pump(tester);
+    await _scrollToCard(tester, 'Top tracks');
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(
+      () => FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic,
+    );
+    final tile = find.byKey(const ValueKey('pulse-row-track-t2'));
+    Focus.of(
+      tester.element(
+        find.descendant(of: tile, matching: find.byType(Column)).first,
+      ),
+    ).requestFocus();
+    await _settle(tester);
+    await _shot(tester, 'final_s26_tracks_keyboard_focus');
+  });
+
+  for (final (tag, spec, scale) in const [
+    ('s26_text1', _y2k, 1.0),
+    ('s26_text1.3', _y2k, 1.3),
+    ('s26_text2', _y2k, 2.0),
+    (
+      's26_hc',
+      SonusAppearanceSpec(
+        themeId: SonusThemeId.y2kReplay,
+        typography: SonusTypographyPreset.editorial,
+        highContrast: true,
+      ),
+      1.0,
+    ),
+  ]) {
+    testWidgets('final: year page, scroll sequence, $tag', (tester) async {
+      setDevice(tester);
+      await _pump(tester, spec: spec, textScale: scale);
       await tester.tap(find.text('Year'));
       await _settle(tester);
-      await _scrollSequence(tester, '${name}_y2k_year_s26_text1');
+      await _scrollSequence(tester, 'final_year_$tag');
     });
+  }
 
-    testWidgets('$name: month page, scroll sequence, w360', (tester) async {
-      setDevice(tester, size: const Size(360, 780), ratio: 3.0);
-      await _pump(tester, layout: layout);
-      await _scrollSequence(tester, '${name}_month_w360_text1');
+  for (final (device, size, ratio) in devices.take(2)) {
+    testWidgets('final: month page, scroll sequence, $device', (tester) async {
+      setDevice(tester, size: size, ratio: ratio);
+      await _pump(tester);
+      await _scrollSequence(tester, 'final_month_${device}_text1');
     });
   }
 }
