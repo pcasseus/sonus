@@ -372,6 +372,9 @@ class _DockEntryButton extends StatelessWidget {
           builder: (onFocusChange) => InkResponse(
             onTap: entry.onTap,
             onFocusChange: onFocusChange,
+            // The ring marks keyboard focus; the ink's square focus wash
+            // would run past it to the dock's edges.
+            focusColor: Colors.transparent,
             containedInkWell: true,
             highlightShape: BoxShape.rectangle,
             child: ConstrainedBox(
