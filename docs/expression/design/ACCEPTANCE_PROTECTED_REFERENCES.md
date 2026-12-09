@@ -8,6 +8,51 @@ changes below. The brief: "Request named approval before updating protected refe
 Proposed approval name: **EXPR-1.5-ACCEPTANCE-SHELL** (navigation C+B, palette) and,
 separately, **EXPR-1.5-ACCEPTANCE-NOW-PLAYING** (Now Playing V2, below).
 
+## Closure update, 2026-12-09 (EXPR-1.5-ACCEPTANCE-CLOSURE)
+
+The owner withheld both approvals until the finished appearance was ready
+and asked for further refinement first. **Still nothing re-recorded.** The
+request now covers the appearance below. The sections that follow describe
+the original request.
+
+**EXPR-1.5-ACCEPTANCE-SHELL** now covers:
+- navigation C+B (`50202b0`) and the palette selection (`50fd3a5`);
+- the shell fixes from the closure review:
+  - at large text only the current destination is labelled;
+  - More's row keeps its labels;
+  - Home's scrolled status band is solid;
+  - pages fade under the overlay instead of a hard cut;
+  - the S, Search and Imports share one disc;
+- the mini-player's restored per-song tint and accent. This is the owner's
+  decision of 2026-12-09: the navigation row stays neutral.
+
+**EXPR-1.5-ACCEPTANCE-NOW-PLAYING** now covers the closure refinement:
+- the artwork is the screen;
+- the layout depends on the cover's shape;
+- no cover is cropped or dissolved;
+- the scrim sits below the picture;
+- the play button is glass.
+
+**Protected checks failing at `8fcb368`** (53; the diagnostic full suite,
+whose log is kept). All 53 still fail at the branch head.
+
+| Suite | Failing checks | Covered by |
+| --- | --- | --- |
+| home | 9 goldens | shell |
+| navigation | 9 goldens and 13 pinned geometry | shell |
+| roster | 7 goldens | shell |
+| now_playing | 8 goldens and 6 pinned geometry | Now Playing |
+| protected_manifest | 1 (shell and Now Playing hashes) | both |
+
+`strict_protected_goldens_test.dart` mirrors the same goldens (52).
+
+**Evidence** is in `C:/dev/sonus/test_runs/2026-12-09-closure-evidence/`:
+- shell: `boards_run3/` and `boards_run4_miniplayer/`;
+- Now Playing: `boards/01b_r4_photo_shapes_412x915.png` and `02`–`06`.
+
+The inspiration references are described in
+`VISUAL_INSPIRATION_LIBRARY.md`.
+
 ## How the review was made
 
 - `test/visual_lab/expression_b4/shell_diff_lab_test.dart` (the B4 diff lab, unchanged)
