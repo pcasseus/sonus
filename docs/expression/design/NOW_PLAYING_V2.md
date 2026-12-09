@@ -1,22 +1,105 @@
-# Now Playing V2 (App Update 1.5 Expression, acceptance item 12)
+# Now Playing V2 (App Update 1.5 Expression, acceptance item 12; closure refinement)
 
 Owner's direction from the S26 Ultra acceptance review: immersive artwork
 that fades into the controls; compact Queue and Lyrics; keep the close
 control, swipe-down to close and the expand/collapse behaviour; no badge
-unless metadata supports it. Presentation only: **no change** to the audio
-engine, queue logic, seek behaviour, stream qualification or the media
-session. Builds on the B6 contract in `PLAYER_STUDIOS.md` (section 2).
+unless metadata supports it. Closure review (EXPR-1.5-ACCEPTANCE-CLOSURE):
+"The artwork should feel like the screen itself, not simply a larger cover
+rectangle placed inside a themed background." Presentation only: **no
+change** to the audio engine, queue logic, seek behaviour, stream
+qualification, stream counting or the media session. Builds on the B6
+contract in `PLAYER_STUDIOS.md` (section 2).
 
 Files: `lib/core/design/widgets/playback/sonus_now_playing_view.dart`
-(layout, artwork environment, compact actions) and
+(layout, the stage, the wide layout's environment, compact actions),
+`lib/core/design/widgets/playback/sonus_playback_controls.dart` (optional
+play-button fill, icon colour and rim; defaults unchanged),
 `lib/features/player/presentation/pages/now_playing_page.dart` (Lyrics
-availability). `sonus_playback_controls.dart` and
-`sonus_playback_progress.dart` are unchanged. No shared protected file
-was edited (`sonus_immersive_profile.dart`, `sonus_artwork_environment.dart`,
-`sonus_profile_effects.dart`, `sonus_artwork_palette.dart`, the shell, the
-playback host and the mini-player are only used, as before).
+availability, artwork tones, light status bar over artwork) and
+`lib/features/player/presentation/widgets/now_playing_artwork_tones.dart`
+(new: reads a cover's shape and brightness). `sonus_playback_progress.dart`
+is unchanged. No shared design file was edited (`sonus_artwork_palette.dart`
+is only used, as the mini-player uses it).
 
-## 1. Artwork as the environment
+## 0. Closure refinement: the artwork as the screen (phones)
+
+V2 still drew the cover as a rounded card inset in a blurred, darkened
+extension. On a phone (narrower than 720 dp) with artwork, Now Playing is
+now a **stage**:
+
+- **Full bleed.** The picture starts at the screen's top edge (the status
+  bar and the Close/More controls sit over it, on their round scrims, with
+  a light top scrim and light status-bar icons) and spans the full width.
+  No card, corner, border or shadow.
+- **Image-aware, not one composition** (`RenderNowPlayingStage`):
+  - *Square*: full width from the top. On a tall screen it grows into the
+    spare room by at most 8% of its sides (`maxGrowthCrop`).
+  - *Tall* (portrait, poster): full width at a bounded height so the
+    details fit; cropped by at most 10% of its height
+    (`SonusNowPlayingView.maxStageCrop`, held a little above centre since
+    the foot dissolves anyway); beyond that it narrows instead, with soft
+    side edges over its continuation. Never stretched.
+  - *Wide* (at least 1.2:1): full width at its own shape, placed in a
+    square-ish stage with its continuation above (behind the status bar)
+    and below; not cropped to square.
+  - A floor (62% of the width, at least 200 dp) instead of shrinking to a
+    thumbnail; below it the details scroll.
+- **Dissolve and continuation.** The picture dissolves (eased, 72 to 140
+  dp) to nothing exactly where the title begins, 28 dp above its foot.
+  Behind the whole screen is its continuation: the picture where it is
+  drawn, its sides extended and its **reflection, stretched twofold**,
+  above and below it, blurred once (sigma 36). So every edge continues
+  without a seam, and the area under the controls carries the picture's own
+  colours (skin, sea, deck) rather than one streaked row or a theme colour.
+  Farther away the reflection settles toward the picture's edge colour
+  (55% over 1.2 picture heights), so no single feature (a dark mark on a
+  white cover) stands out far below it.
+- **Details where the picture dissolves.** Title (bold, large, white),
+  artist and album, left-aligned; then the progress, the transport (glass
+  play button: white 18% with a 40% white rim, white icon) and the quiet
+  Lyrics and Queue row. Least gaps 10/2/8 dp; room left over is shared
+  (most around the transport, each gap within a limit, the rest lowering
+  the details) so little dead space collects at the bottom. Gutter is the
+  page gutter + 6 dp.
+- **Adaptive scrim, only where text sits.** A black scrim eases in from
+  where the picture starts to dissolve and is whole from the title down;
+  the picture above is never washed. Its strength is the least that keeps
+  the title (white), artist, album and times (white 85%) at **4.5:1** and
+  the glass play button's icon at 3:1 against the brightest colour behind
+  them (`NowPlayingStageContrast.scrimFor`). That colour comes from
+  `NowPlayingArtworkToneSampler` (the player feature): the cover decoded
+  at 48 px, blurred as the stage blurs it but lighter (so its brightest
+  colours are, if anything, brighter than those shown), read in 20 bands;
+  the stage takes the brightest band from the title down, and as far up as
+  the reflection reaches, with a 0.5 margin for the estimate. Dark covers
+  get no scrim; without tones (before
+  they are read, or in tests) the scrim assumes a white cover.
+- **Accent.** The cover's colour as the mini-player picks it
+  (`SonusArtworkPalette`, which prefers a distinctive colour over a
+  near-neutral lead), lightened until it keeps 3:1 on the brightest ground
+  the stage leaves; white for monochrome covers. It colours the progress
+  and selected shuffle/repeat.
+- **Low effects and Decoration Off**: the same stage with no blur at all:
+  the continuation is a static gradient of the picture's top and foot
+  colours, the scrim exact for them (+0.2 for 8-bit rounding). No motion
+  was added anywhere.
+- **High contrast**: the same picture, then a **solid** ground under the
+  text and controls (the foot colour darkened until white keeps 12:1),
+  white artist/album/times, a solid white play button with a black icon,
+  bordered Queue/Lyrics on black, a stronger top scrim.
+- **Large text**: the stage lays out the details first and the picture
+  gives way down to its floor; past that the page scrolls (the stage,
+  continuation and scrim scroll together). Nothing clips or overlaps at 2x
+  on 412x915, the S26 Ultra or 360x780.
+- **Wide screens and no artwork**: unchanged (section 1 below; the music
+  note placeholder in its frame).
+
+Measured, not assumed: `now_playing_v2_test.dart` renders the real page
+with the stage drawn without its text and checks the brightest pixel
+behind every line of text (bright photo square/tall/wide, near-white,
+dark, Low effects, High contrast at 7:1, Daylight).
+
+## 1. Artwork as the environment (V2; now the wide layout only)
 
 B6 drew `SonusArtworkBleed` (the cover stretched over the top 74% of the
 screen, blurred, faded) behind a framed cover. Because the stretched copy
@@ -72,18 +155,29 @@ V2 draws `NowPlayingEnvironment`, local to Now Playing:
 
 ### Accessibility settings
 
+Phone stage (closure refinement):
+
+| Setting | Picture | Continuation | Blur | Under text | Play button | Queue / Lyrics |
+|---|---|---|---|---|---|---|
+| Default (Standard, Expressive, Subtle) | Full bleed | Reflection, blurred | Yes (once, static) | Adaptive black scrim | Glass | Quiet text buttons |
+| Low effects | Full bleed | Static edge-colour gradient | **No** | Adaptive black scrim (exact) | Glass | Quiet |
+| Decoration Off | Full bleed | Static edge-colour gradient | No | Adaptive black scrim (exact) | Glass | Quiet |
+| High contrast | Full bleed | Static edge-colour gradient | No | **Solid** dark ground (12:1) | Solid white | Black, bordered |
+| No artwork | Placeholder in its frame (V2) | None | No | Theme | Accent | Quiet |
+
+Wide layout (V2, unchanged):
+
 | Setting | Environment | Blur | Ground | Cover | Queue / Lyrics |
 |---|---|---|---|---|---|
 | Default (Standard, Expressive, Subtle) | Drawn | Yes | Artwork atmosphere gradient | Soft depth shadow | Quiet text buttons |
-| High contrast | **None** (B6 drew a restrained blurred bleed) | No | Theme, opaque | Bordered | Opaque surface, bordered |
+| High contrast | None | No | Theme, opaque | Bordered | Opaque surface, bordered |
 | Low effects | None | No | Theme, flat | No shadow | Quiet |
 | Decoration Off | None | No | Theme, flat | No shadow | Quiet |
-| No artwork | None | No | Theme | Music-note placeholder | Quiet |
 
 Reduce motion: unchanged (collapse and open already honour it; the
 environment has no motion).
 
-## 2. Vertical rhythm
+## 2. Vertical rhythm (V2; the phone stage now uses section 0)
 
 | Gap | B6 | V2 |
 |---|---|---|
@@ -142,31 +236,36 @@ controls and their disabled states, coordinator calls, the media session.
 
 ## 6. Tests
 
-- `test/core/design/sonus_playback_components_test.dart`: environment
-  geometry (behind the status bar, full width, cap exactly at the title,
-  cover in its slot, runs past the title); none under High contrast, Low
-  effects, Decoration Off or without artwork (no `ImageFiltered` or
-  `BackdropFilter` either); High contrast borders; compact actions 48 dp
-  with no fill; Lyrics hidden with Queue in place.
-- `test/core/design/now_playing_environment_contrast_test.dart`: for all
-  14 themes, 1,200+ sampled cover colours and blends keep 4.5:1 at the
-  cap, and the cap is tight (+0.02 fails).
+- `test/core/design/sonus_playback_components_test.dart`: the stage
+  (picture full width from the top with no frame, continuation over the
+  whole screen, title where the picture dissolves, scrim whole from the
+  title; none for a dark cover, more for a bright one; wide covers keep
+  their shape with continuation above and below; tall covers cropped by
+  at most 10% and the details on screen; High contrast solid, Low effects
+  and Decoration Off flat, never a blur widget); square covers full width
+  from the top and growing by at most their sides; 2x text at 320 dp
+  scrolls with the picture at its floor; compact actions; Lyrics hidden
+  with Queue in place.
+- `test/core/design/now_playing_environment_contrast_test.dart`: the wide
+  layout's cap for all 14 themes (unchanged), and the stage: for 400+
+  colours the scrim keeps text at 4.5:1 and the glass icon at 3:1, and is
+  tight; dark colours need none; the accent keeps 3:1; High contrast's
+  ground keeps 12:1.
+- `test/features/player/presentation/widgets/now_playing_artwork_tones_test.dart`:
+  the sampler's bands, edge colours and file reading.
 - `test/features/player/presentation/pages/now_playing_v2_test.dart`:
-  Lyrics availability on the real page (with, without, empty lyrics),
-  Queue and Lyrics semantics, no badge without metadata, 2x text on the
-  S26 Ultra and 360x780 with every control reachable and at least 48 dp.
-- `now_playing_immersive_test.dart`: the scroll-first collapse test now
-  uses 320x400 (V2 fits 320x480 without scrolling); its assertions are
-  unchanged.
+  Lyrics availability, semantics, no badge, 2x text on the S26 Ultra and
+  360x780, and the **composited contrast measured on the rendered page**.
+- `now_playing_immersive_test.dart`: unchanged (swipe-down, Close,
+  scroll-first collapse, seeking all pass as before).
 
 ## 7. Protected references (needs the owner's named approval)
 
-The `now_playing` owned files `sonus_now_playing_view.dart` and
-`now_playing_page.dart` changed, so the 8 Now Playing goldens and the 6
-geometry scenarios no longer match. They were **not** re-recorded and the
-manifest was **not** updated. Renders of every protected scenario, old
-and new, and the golden tool's diff images are in the evidence folder
-(`before/protected`, `after/final/protected`, `after/golden_failures`).
+The `now_playing` owned files `sonus_now_playing_view.dart`,
+`now_playing_page.dart` and (closure refinement) `sonus_playback_controls.dart`
+changed, so the 8 Now Playing goldens and the 6 geometry scenarios no
+longer match, and `protected_manifest_test` lists the three files. They
+were **not** re-recorded and the manifest was **not** updated.
 
 ## Evidence
 
@@ -177,3 +276,12 @@ and 2x text; High contrast, Low effects, Decoration Off; with and
 without lyrics; paused and playing; no artwork; long credits scrolled;
 landscape phone; Daylight; plus the protected scenarios and geometry.
 Renders stay outside the repository.
+
+Closure refinement evidence (outside the repository):
+`C:/dev/sonus/test_runs/2026-12-09-closure-evidence/now-playing/`, with
+`before_c3b10b1/` and `after_final/` renders (412x915 and S26 Ultra; bright
+photo-like square, tall, poster and wide covers, dark, near-monochrome and
+near-white covers; 1x and 2x text; High contrast; Low effects; Daylight)
+and boards beside the owner's saved inspiration screenshot (a local
+reference only, never in the repository). Every photo-like cover is drawn
+from a formula (`test/visual_evidence/support/now_playing_photo_art.dart`).

@@ -40,6 +40,7 @@ import '../visual_baselines/support/baseline_app.dart';
 import '../visual_baselines/support/baseline_fonts.dart';
 import '../visual_lab/support/lab_artwork.dart';
 import '../visual_lab/support/lab_shaped_artwork.dart';
+import 'support/now_playing_photo_art.dart';
 
 const String _out = String.fromEnvironment('SONUS_EVIDENCE_OUT');
 
@@ -127,6 +128,7 @@ class _Device {
 const _s26 = _Device('s26', s26UltraSize, s26UltraRatio);
 const _small = _Device('360x780', Size(360, 780), 3);
 const _landscape = _Device('s26_landscape', Size(832, 384), s26UltraRatio);
+const _phone = _Device('412x915', Size(412, 915), 2.625);
 
 PlaybackTrack _track(String? artworkPath, {String? title, String? artist}) =>
     PlaybackTrack(
@@ -345,6 +347,95 @@ void main() {
       await tester.ensureVisible(byKey('now-playing-queue'));
       await settleArtwork(tester);
       await _shot(tester, '360x780_long_credits_text2_end');
+    });
+  });
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: the artwork as the screen itself. A
+  // phone-like 412x915 surface (40dp status bar, 48dp navigation bar) and
+  // the S26 Ultra; photo-like, dark, near-monochrome and near-white covers
+  // in square, portrait (2:3), poster (9:16) and landscape (16:9) shapes;
+  // 1x and 2x text; High contrast and Low effects.
+  group('closure', () {
+    final photo = NowPlayingPhotoArt.ensure();
+    final closure = <String, String>{
+      'photo': photo.photoSquare,
+      'photo_portrait': photo.photoPortrait,
+      'photo_landscape': photo.photoLandscape,
+      'poster': photo.poster,
+      'dark': shaped.typographic,
+      'mono': art.cover('neutral'),
+      'white': shaped.white,
+      'dusk_portrait': shaped.tall,
+    };
+
+    test('closure fixtures', () {
+      if (_out.isEmpty) return;
+      for (final MapEntry(key: name, value: path) in closure.entries) {
+        final target = File('$_out/closure/art/$name.png');
+        target.parent.createSync(recursive: true);
+        File(path).copySync(target.path);
+      }
+    });
+
+    for (final device in const [_phone, _s26]) {
+      for (final MapEntry(key: kind, value: path) in closure.entries) {
+        _evidence('closure ${device.name} $kind', (tester) async {
+          await _openPlayer(tester, track: _track(path), device: device);
+          await _shot(tester, 'closure/${device.name}_${kind}_text1');
+        });
+      }
+    }
+    for (final kind in const ['photo', 'dark', 'photo_portrait']) {
+      for (final device in const [_phone, _small]) {
+        _evidence('closure ${device.name} $kind 2x text', (tester) async {
+          await _openPlayer(
+            tester,
+            track: _track(closure[kind]),
+            device: device,
+            textScale: 2,
+          );
+          await _shot(tester, 'closure/${device.name}_${kind}_text2');
+        });
+      }
+    }
+    for (final kind in const ['photo', 'dark', 'white']) {
+      _evidence('closure 412x915 $kind High contrast', (tester) async {
+        await _openPlayer(
+          tester,
+          track: _track(closure[kind]),
+          device: _phone,
+          spec: const SonusAppearanceSpec(highContrast: true),
+        );
+        await _shot(tester, 'closure/412x915_${kind}_high_contrast');
+      });
+      _evidence('closure 412x915 $kind Low effects', (tester) async {
+        await _openPlayer(
+          tester,
+          track: _track(closure[kind]),
+          device: _phone,
+          spec: const SonusAppearanceSpec(lowEffects: true),
+        );
+        await _shot(tester, 'closure/412x915_${kind}_low_effects');
+      });
+    }
+    _evidence('closure 412x915 photo playing, shuffle', (tester) async {
+      await _openPlayer(
+        tester,
+        track: _track(closure['photo']),
+        device: _phone,
+        playing: true,
+        lyrics: false,
+      );
+      await _shot(tester, 'closure/412x915_photo_playing_nolyrics');
+    });
+    _evidence('closure 412x915 photo Daylight', (tester) async {
+      await _openPlayer(
+        tester,
+        track: _track(closure['photo']),
+        device: _phone,
+        spec: const SonusAppearanceSpec(themeId: SonusThemeId.daylight),
+      );
+      await _shot(tester, 'closure/412x915_photo_daylight');
     });
   });
 
