@@ -1,4 +1,5 @@
 import '../../data/repositories/sqlite_song_single_presentation_repository.dart';
+import '../../application/profile_title/profile_title_style_repository.dart';
 import '../../application/services/song_single_presentation_service.dart';
 import '../../../artwork/data/repositories/sqlite_artwork_crop_repository.dart';
 import '../../../artwork/application/services/artwork_crop_service.dart';
@@ -97,6 +98,11 @@ class _LibraryQueryScopeState extends State<LibraryQueryScope> {
   DartIoMusicBrainzHttpTransport? _musicBrainzTransport;
   late final MetadataIntelligenceSettingsController
   _metadataIntelligenceSettingsController;
+
+  /// Profile Title Typography: per-entity title styles for this app
+  /// session only (no schema yet; nothing is written anywhere).
+  final ProfileTitleStyleRepository _profileTitleStyles =
+      InMemoryProfileTitleStyleRepository();
 
   @override
   void initState() {
@@ -275,6 +281,9 @@ class _LibraryQueryScopeState extends State<LibraryQueryScope> {
         ChangeNotifierProvider<MetadataIntelligenceSettingsController>.value(
           value: _metadataIntelligenceSettingsController,
         ),
+        ChangeNotifierProvider<ProfileTitleStyleRepository?>.value(
+          value: _profileTitleStyles,
+        ),
         // Where the Artist Roster left off: in memory only, one per app
         // process (App Update 1.1).
         Provider<LibraryNavigationMemory>.value(
@@ -355,6 +364,7 @@ class _LibraryQueryScopeState extends State<LibraryQueryScope> {
       _handleMetadataIntelligenceSettingsChanged,
     );
     _metadataIntelligenceSettingsController.dispose();
+    _profileTitleStyles.dispose();
     _musicBrainzTransport?.close();
 
     if (_ownsDatabase) {

@@ -16,6 +16,9 @@ import '../widgets/artist_profile/artist_library_placement_sheet.dart';
 import '../widgets/permanent_deletion/permanent_deletion_sheet.dart';
 import '../../application/models/external_metadata_search_query.dart';
 import '../../application/models/library_artist.dart';
+import '../../domain/profile_title/profile_title_style.dart';
+import '../widgets/profile_title/sonus_styled_profile_title.dart';
+import 'profile_title_style_page.dart';
 import '../../application/repositories/library_query_repository.dart';
 import '../../application/services/artist_merge_service.dart';
 import '../../application/services/artist_profile_editing_service.dart';
@@ -103,6 +106,7 @@ class _ArtistStudioPageState extends State<ArtistStudioPage> {
         final canEditArt = controller.canEditArtwork;
         final canCrop = controller.canCropArtwork;
         final placement = context.read<LibraryOrganizationService?>();
+        final titleStyles = profileTitleStylesOf(context);
 
         return Scaffold(
           key: const ValueKey<String>('artist-studio-page'),
@@ -149,6 +153,27 @@ class _ArtistStudioPageState extends State<ArtistStudioPage> {
                               ? () => unawaited(_editName())
                               : null,
                         ),
+                        if (titleStyles != null)
+                          _StudioAction(
+                            actionKey: 'artist-studio-title-style',
+                            icon: Icons.text_fields_rounded,
+                            title: 'Title style',
+                            subtitle: profileTitleStyleSummary(
+                              titleStyles,
+                              ProfileTitleStyleKey.artist(artist.artistId),
+                            ),
+                            onTap: () => unawaited(
+                              openProfileTitleStyleEditor(
+                                context,
+                                repository: titleStyles,
+                                subject: ArtistTitleSubject(
+                                  artist: artist,
+                                  bannerPath: controller.bannerPath,
+                                  portraitPath: controller.portraitPath,
+                                ),
+                              ),
+                            ),
+                          ),
                         _StudioAction(
                           actionKey: 'artist-studio-merge-artist',
                           icon: Icons.merge_rounded,
