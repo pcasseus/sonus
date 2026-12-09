@@ -334,6 +334,116 @@ void main() {
       );
       semantics.dispose();
     });
+
+    // EXPR-1.5-ACCEPTANCE-CLOSURE (shell): More's open state is not a
+    // destination. At large text it shows only its chevron, so the current
+    // destination is the one labelled entry and More never crowds the
+    // dock's rounded edge.
+    for (final (size, scale) in const [
+      (Size(384, 832), 2.0),
+      (Size(360, 780), 2.0),
+      (Size(320, 690), 2.0),
+      (Size(320, 690), 3.0),
+    ]) {
+      testWidgets('${size.width.toInt()}dp at ${scale}x with More open: one '
+          'labelled entry; More keeps its name, chevron and 48dp target', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        await pumpShell(tester, size: size, textScale: scale);
+        await tester.tap(_key('dock-more'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(_key('dock-tray'), findsOneWidget);
+        expect(_key('dock-more-label'), findsNothing);
+        expect(_key('dock-destination-home-label'), findsOneWidget);
+        for (final entry in entries.skip(1).take(3)) {
+          expect(_key('$entry-label'), findsNothing, reason: entry);
+        }
+        expect(
+          find.descendant(
+            of: _key('dock-more'),
+            matching: find.byIcon(Icons.expand_more_rounded),
+          ),
+          findsOneWidget,
+        );
+        final node = tester.getSemantics(_key('dock-more'));
+        expect(node.label, 'More');
+        expect(
+          find.descendant(
+            of: _key('dock-more'),
+            matching: find.byType(Tooltip),
+          ),
+          findsOneWidget,
+        );
+        expectTargets(tester);
+        // The chevron sits clear of the dock's rounded edge.
+        final dock = tester.getRect(_key('shell-dock-surface'));
+        final chevron = tester.getRect(
+          find.descendant(
+            of: _key('dock-more'),
+            matching: find.byIcon(Icons.expand_more_rounded),
+          ),
+        );
+        expect(dock.right - chevron.right, greaterThanOrEqualTo(16));
+        semantics.dispose();
+      });
+    }
+
+    testWidgets('normal text with More open: every label still shows', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      await tester.tap(_key('dock-more'));
+      await tester.pumpAndSettle();
+      for (final entry in entries) {
+        expect(_key('$entry-label'), findsOneWidget, reason: entry);
+      }
+    });
+
+    // More's unfolded row: icon and label at every text size; a label that
+    // no longer fits its share wraps to a second line, never shrinks and
+    // is never hidden.
+    for (final (size, scale) in const [
+      (Size(384, 832), 1.0),
+      (Size(384, 832), 2.0),
+      (Size(360, 780), 2.0),
+      (Size(320, 690), 2.0),
+      (Size(320, 690), 3.0),
+    ]) {
+      testWidgets('${size.width.toInt()}dp at ${scale}x: the unfolded row '
+          'labels every entry at full text size, inside its target', (
+        tester,
+      ) async {
+        await pumpShell(tester, size: size, textScale: scale);
+        await tester.tap(_key('dock-more'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        for (final name in const ['tracks', 'playlists', 'settings']) {
+          final entry = _key('dock-tray-$name');
+          final label = _key('dock-tray-$name-label');
+          expect(label, findsOneWidget, reason: name);
+          expect(
+            MediaQuery.textScalerOf(tester.element(label)),
+            TextScaler.linear(scale),
+            reason: name,
+          );
+          final entryRect = tester.getRect(entry);
+          final labelRect = tester.getRect(label);
+          expect(entryRect.width, greaterThanOrEqualTo(48), reason: name);
+          expect(entryRect.height, greaterThanOrEqualTo(48), reason: name);
+          expect(labelRect.left, greaterThanOrEqualTo(entryRect.left));
+          expect(labelRect.right, lessThanOrEqualTo(entryRect.right));
+          expect(labelRect.bottom, lessThanOrEqualTo(entryRect.bottom));
+          // From 360 dp at up to 2x, each label fits on one line.
+          if (size.width >= 360 && scale <= 2) {
+            expect(labelRect.height, lessThanOrEqualTo(16 * scale + 0.5));
+          }
+        }
+      });
+    }
   });
 
   group('accessibility', () {

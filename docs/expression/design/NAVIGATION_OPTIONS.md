@@ -8,9 +8,16 @@ below (Search and Imports moved into More's sheet), so a real expanded dock
 was built (`ShellChrome.expandedDock`).
 
 - **How it works:** More unfolds a second row inside the dock (Search,
-  Imports, Tracks, Playlists, Settings), each a 48 dp target. Labels show
-  at 1× text; at 2× only the icons show, with the label kept in the
-  tooltip and for screen readers.
+  Imports, Tracks, Playlists, Settings), each a 48 dp target.
+  - **Labels in the unfolded row (EXPR-1.5-ACCEPTANCE-CLOSURE):** every
+    entry shows its icon and its label at every text size, at full size.
+    A label that no longer fits its share wraps to a second line; it is
+    never shrunk or hidden. C+B's three entries fit on one line at 2× on a
+    360 dp screen.
+  - **More itself at large text:** once the destination labels no longer
+    fit, the open More shows only its chevron. Its name stays in the
+    tooltip and for screen readers, and it keeps its 48 dp target, so the
+    current destination is the only labelled entry in the dock row.
 - **No reflow:** the row rises over the page instead of shrinking it, so
   nothing on the page reflows (`_FloatingTray` in `playback_host.dart`).
 - **Closing it:** Back folds it first. Choosing a destination or an entry

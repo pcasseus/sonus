@@ -727,6 +727,7 @@ class _StandaloneDock extends StatelessWidget {
               KeyedSubtree(
                 key: const ValueKey<String>('dock-tray'),
                 child: SonusDockNavigationRow(
+                  alwaysLabelled: true,
                   entries: [
                     for (final item in tray)
                       SonusDockEntry(
@@ -764,6 +765,7 @@ class _StandaloneDock extends StatelessWidget {
                   icon: Icons.more_horiz_rounded,
                   selectedIcon: Icons.expand_more_rounded,
                   selected: tray != null,
+                  labelWhenCrowded: false,
                   onTap: onMore,
                 ),
               ],

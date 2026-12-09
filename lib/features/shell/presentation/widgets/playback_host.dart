@@ -217,6 +217,7 @@ class _HostLayoutState extends State<_HostLayout>
               KeyedSubtree(
                 key: const ValueKey<String>('dock-tray'),
                 child: SonusDockNavigationRow(
+                  alwaysLabelled: true,
                   entries: [
                     for (final item in tray)
                       SonusDockEntry(
@@ -273,6 +274,7 @@ class _HostLayoutState extends State<_HostLayout>
           icon: Icons.more_horiz_rounded,
           selectedIcon: Icons.expand_more_rounded,
           selected: navigation.tray != null,
+          labelWhenCrowded: false,
           onTap: navigation.onMore,
         ),
       ],

@@ -103,6 +103,7 @@ class SonusDockEntry {
     required this.selectedIcon,
     required this.onTap,
     this.selected = false,
+    this.labelWhenCrowded = true,
   });
 
   final String key;
@@ -111,6 +112,14 @@ class SonusDockEntry {
   final IconData selectedIcon;
   final VoidCallback onTap;
   final bool selected;
+
+  /// Whether a selected entry keeps its label when labels no longer fit.
+  /// More's open state is not a destination: when crowded it shows only
+  /// its chevron (its name stays in the tooltip and for screen readers),
+  /// so the current destination is the only labelled entry.
+  final bool labelWhenCrowded;
+
+  bool get _keepsLabelWhenCrowded => selected && labelWhenCrowded;
 }
 
 /// The icons of each primary destination and of More.
@@ -136,10 +145,19 @@ IconData sonusDockIcon(AppDestination destination, {required bool selected}) =>
 /// selected entry keeps its label (wrapping to two lines if it must) and
 /// the others show their icon, their label still in the tooltip and read
 /// by screen readers. Every entry keeps at least a 48 x 48 dp target.
+///
+/// [alwaysLabelled] rows (More's unfolded row) show every label at every
+/// text size: a label that no longer fits its share wraps to a second line
+/// instead of being hidden or shrunk.
 class SonusDockNavigationRow extends StatelessWidget {
-  const SonusDockNavigationRow({super.key, required this.entries});
+  const SonusDockNavigationRow({
+    super.key,
+    required this.entries,
+    this.alwaysLabelled = false,
+  });
 
   final List<SonusDockEntry> entries;
+  final bool alwaysLabelled;
 
   static const double _pillHeight = 28;
   static const double _pillPadding = 14;
@@ -187,8 +205,10 @@ class SonusDockNavigationRow extends StatelessWidget {
         // the others share the rest, never below a 48 dp target.
         final widths = List<double>.filled(entries.length, share);
         var wrapSelected = false;
-        if (!allFit) {
-          final selectedIndex = entries.indexWhere((entry) => entry.selected);
+        if (!allFit && !alwaysLabelled) {
+          final selectedIndex = entries.indexWhere(
+            (entry) => entry._keepsLabelWhenCrowded,
+          );
           if (selectedIndex >= 0) {
             final others = entries.length - 1;
             final available = width - others * SonusDockMetrics.minTarget;
@@ -220,8 +240,13 @@ class SonusDockNavigationRow extends StatelessWidget {
                     width: widths[i],
                     child: _DockEntryButton(
                       entry: entries[i],
-                      showLabel: allFit || entries[i].selected,
-                      wrapLabel: wrapSelected && entries[i].selected,
+                      showLabel:
+                          allFit ||
+                          alwaysLabelled ||
+                          entries[i]._keepsLabelWhenCrowded,
+                      wrapLabel:
+                          (alwaysLabelled && !allFit) ||
+                          (wrapSelected && entries[i]._keepsLabelWhenCrowded),
                     ),
                   ),
               ],
