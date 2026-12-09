@@ -8,6 +8,47 @@ changes below. The brief: "Request named approval before updating protected refe
 Proposed approval name: **EXPR-1.5-ACCEPTANCE-SHELL** (navigation C+B, palette) and,
 separately, **EXPR-1.5-ACCEPTANCE-NOW-PLAYING** (Now Playing V2, below).
 
+## Navigation amendment, 2026-12-09: SHELL approval partly superseded
+
+**Step 1: approval granted.** The owner granted
+**EXPR-1.5-ACCEPTANCE-SHELL** for:
+- the transparent top overlay (S, Search and Imports);
+- the shell visual fixes;
+- the restored mini-player tint;
+- the neutral navigation row;
+- the in-dock More.
+
+**Step 2: re-recorded, not committed.** The Home, Navigation and Roster
+goldens were re-recorded at `70e101a`. Before they were committed, the
+owner amended the approval:
+- **More is removed from the bottom navigation.** All seven destinations
+  (Home, Sonus 100, Library, Insights, Tracks, Playlists, Settings) are to
+  be directly available in the floating dock.
+- **This supersedes the destination-arrangement part** of the SHELL
+  approval.
+- **The navigation references are not to be re-recorded** until the
+  seven-destination design is reviewed.
+
+**Step 3: committed goldens restored.** The re-record was preserved as
+evidence, not committed:
+`C:/dev/sonus/test_runs/2026-12-09-closure-evidence/shell_rerecord/`
+(`README.md`, `goldens_before/`, `goldens_rerecorded_superseded/`).
+The committed goldens were restored, and the manifest was never updated.
+
+**Roster composition, verified.** Between the header band and the
+mini-player strip, every roster golden pixel is unchanged, and the roster's
+geometry is unchanged.
+
+**Still approved in principle:**
+- the transparent header;
+- the shell colour and visual refinements;
+- the artwork-tinted mini-player, with the navigation following the theme.
+
+**Protected checks stay failing until the owner approves the final dock.**
+These are the home, navigation and roster goldens, the navigation geometry
+and the manifest. They are then re-recorded once, under the amended SHELL
+approval.
+
 ## Closure update, 2026-12-09 (EXPR-1.5-ACCEPTANCE-CLOSURE)
 
 The owner withheld both approvals until the finished appearance was ready
