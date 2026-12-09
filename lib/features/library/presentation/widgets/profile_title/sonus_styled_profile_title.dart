@@ -3,6 +3,7 @@
 // Stats title. Every other surface (Now Playing, lists, Homecoming, the
 // collapsed album toolbar, Studio headings) keeps plain typography.
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -17,7 +18,9 @@ import '../../../../../core/design/widgets/profile/sonus_immersive_profile.dart'
 import '../../../../../core/design/widgets/sonus_display_text.dart';
 import '../../../../../core/design/widgets/sonus_word_fit_text.dart';
 import '../../../application/profile_title/profile_title_style_repository.dart';
+import '../../../application/profile_title/typography_asset_library.dart';
 import '../../../domain/profile_title/profile_title_style.dart';
+import '../../../domain/profile_title/typography_asset.dart';
 
 /// The three heroes a title style can draw.
 enum ProfileTitleSurface {
@@ -41,6 +44,12 @@ enum ProfileTitleSurface {
 
   /// Whether the title is shown in the theme's display case by default.
   final bool followsThemeCase;
+
+  /// The tallest a wordmark may be drawn at a style's normal size: two
+  /// lines of the surface's own title (so a wordmark never towers over the
+  /// hero it replaces). A style's size scales it (0.8 to 1.3).
+  static double wordmarkMaxHeight(TextStyle base) =>
+      (base.fontSize ?? 32) * (base.height ?? 1.2) * 2;
 
   /// The surface's own title style (before any custom style), shared by
   /// the hero and the editor's preview so both draw the same thing.
@@ -86,18 +95,21 @@ class ProfileTitleStylePreview extends InheritedWidget {
   const ProfileTitleStylePreview({
     super.key,
     required this.style,
+    this.assets,
     required super.child,
   });
 
   final ProfileTitleStyle style;
 
-  static ProfileTitleStyle? maybeOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<ProfileTitleStylePreview>()
-      ?.style;
+  /// The imported fonts and wordmarks the previewed style may use.
+  final TypographyAssetLibrary? assets;
+
+  static ProfileTitleStylePreview? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ProfileTitleStylePreview>();
 
   @override
   bool updateShouldNotify(ProfileTitleStylePreview oldWidget) =>
-      oldWidget.style != style;
+      oldWidget.style != style || oldWidget.assets != assets;
 }
 
 /// Why a custom style is drawn as the default title.
@@ -115,9 +127,28 @@ enum ProfileTitleFallback {
   /// The face cannot draw every character of the title.
   missingCharacters,
 
-  /// The source is not drawable yet (imported fonts, wordmarks) or names a
-  /// family that is not bundled.
+  /// The imported font's file is missing, damaged or failed to load, or
+  /// the family is not bundled.
   unavailable,
+
+  /// The imported font is still being read: drawn as the default for the
+  /// moment, with no note.
+  loading,
+}
+
+/// Why a style's wordmark is not drawn (its letters are drawn instead).
+enum ProfileTitleWordmarkIssue {
+  /// The title is no longer the one the wordmark was made for.
+  outdated,
+
+  /// Its file is missing or damaged.
+  unavailable,
+
+  /// High contrast is on: always the plain default title.
+  highContrast,
+
+  /// Large text: a picture cannot grow with the text, so the letters do.
+  largeText,
 }
 
 /// How a title is actually drawn under the current conditions.
@@ -127,10 +158,14 @@ class ProfileTitleRendering {
     required this.style,
     this.fallback = ProfileTitleFallback.none,
     this.colourFallback = false,
+    this.wordmark,
+    this.wordmarkBytes,
+    this.wordmarkIssue,
+    this.importedFamily,
   });
 
   /// The style drawn; [ProfileTitleStyle.isDefault] when the default title
-  /// is drawn.
+  /// is drawn (and no wordmark is).
   final ProfileTitleStyle style;
   final ProfileTitleFallback fallback;
 
@@ -138,18 +173,35 @@ class ProfileTitleRendering {
   /// colour is used instead (everything else is kept).
   final bool colourFallback;
 
-  bool get isDefault => style.isDefault;
+  /// The wordmark drawn instead of the letters, with its PNG bytes.
+  final TypographyAsset? wordmark;
+  final Uint8List? wordmarkBytes;
 
-  /// Text scale from which a showpiece face gives way to the default.
+  /// Why the style's wordmark is not drawn, if it has one.
+  final ProfileTitleWordmarkIssue? wordmarkIssue;
+
+  /// The family an imported font is registered under, when it draws.
+  final String? importedFamily;
+
+  bool get drawsWordmark => wordmark != null && wordmarkBytes != null;
+
+  bool get isDefault => !drawsWordmark && style.isDefault;
+
+  /// Text scale from which a showpiece face (or a wordmark) gives way.
   static const double largeTextScale = 1.6;
 
   /// Decides how [style] draws [text]:
-  /// - High contrast: the whole default title.
+  /// - High contrast: the whole default title (never a wordmark).
+  /// - A wordmark: drawn only while [text] is exactly the title it was
+  ///   made for, its file is ready, and the text scale is under
+  ///   [largeTextScale]; otherwise the style's face draws the letters
+  ///   ([wordmarkIssue] says why).
   /// - Text scale of [largeTextScale] or more with a showpiece face: the
-  ///   whole default title (text-safe and display faces keep their face,
-  ///   with word fitting and the size cap).
-  /// - A face that cannot draw every character, or that is not drawable:
-  ///   the whole default title, never a mix of faces.
+  ///   whole default title (text-safe, display and imported faces keep
+  ///   their face, with word fitting and the size cap).
+  /// - A face that cannot draw every character, or that is not drawable
+  ///   (an imported font whose file is missing or did not load): the whole
+  ///   default title, never a mix of faces.
   /// - A custom colour under 4.5:1 against any of [grounds]: the theme's
   ///   colour, keeping the rest of the style.
   static ProfileTitleRendering of(
@@ -158,38 +210,99 @@ class ProfileTitleRendering {
     required bool highContrast,
     required double textScale,
     required List<Color> grounds,
+    TypographyAssetLibrary? assets,
   }) {
     if (style.isDefault) return ProfileTitleRendering(style: style);
+
+    ProfileTitleWordmarkIssue? issue;
+    final markId = style.wordmarkAssetId;
+    if (markId != null) {
+      final mark = assets?.asset(markId);
+      if (mark == null || !mark.isWordmark) {
+        issue = ProfileTitleWordmarkIssue.unavailable;
+      } else if (mark.titleSnapshot != text) {
+        issue = ProfileTitleWordmarkIssue.outdated;
+      } else if (highContrast) {
+        issue = ProfileTitleWordmarkIssue.highContrast;
+      } else if (textScale >= largeTextScale) {
+        issue = ProfileTitleWordmarkIssue.largeText;
+      } else {
+        switch (assets!.status(markId)) {
+          case TypographyAssetStatus.ready:
+            return ProfileTitleRendering(
+              style: style,
+              wordmark: mark,
+              wordmarkBytes: assets.wordmarkBytes(markId),
+            );
+          case TypographyAssetStatus.unavailable:
+            issue = ProfileTitleWordmarkIssue.unavailable;
+          case TypographyAssetStatus.loading:
+            break;
+        }
+      }
+    }
+
+    // The letters: the style's face, without its wordmark.
+    final face = markId == null ? style : style.withoutAsset(markId);
     ProfileTitleRendering fallBack(ProfileTitleFallback reason) =>
         ProfileTitleRendering(
           style: ProfileTitleStyle.sonusDefault,
           fallback: reason,
+          wordmarkIssue: issue,
         );
+    if (face.isDefault) {
+      return ProfileTitleRendering(style: face, wordmarkIssue: issue);
+    }
     if (highContrast) return fallBack(ProfileTitleFallback.highContrast);
-    if (!style.source.isAvailable) {
-      return fallBack(ProfileTitleFallback.unavailable);
+    String? importedFamily;
+    switch (face.source) {
+      case ProfileTitleSource.sonusDefault:
+        break;
+      case ProfileTitleSource.bundledFamily:
+        final family = SonusFontCatalog.of(face.family ?? '');
+        if (family == null || !family.isBundled) {
+          return fallBack(ProfileTitleFallback.unavailable);
+        }
+        if (textScale >= largeTextScale &&
+            family.readability == SonusFontReadability.showpiece) {
+          return fallBack(ProfileTitleFallback.largeText);
+        }
+        if (!SonusFontCoverage.covers(family.family, text)) {
+          return fallBack(ProfileTitleFallback.missingCharacters);
+        }
+      case ProfileTitleSource.importedFont:
+        final id = face.fontAssetId!;
+        final asset = assets?.asset(id);
+        if (assets == null || asset == null || !asset.isFont) {
+          return fallBack(ProfileTitleFallback.unavailable);
+        }
+        switch (assets.status(id)) {
+          case TypographyAssetStatus.unavailable:
+            return fallBack(ProfileTitleFallback.unavailable);
+          case TypographyAssetStatus.loading:
+            return fallBack(ProfileTitleFallback.loading);
+          case TypographyAssetStatus.ready:
+            break;
+        }
+        if (!assets.fontInfo(id)!.covers(text)) {
+          return fallBack(ProfileTitleFallback.missingCharacters);
+        }
+        importedFamily = assets.fontFamily(id);
     }
-    if (style.source == ProfileTitleSource.bundledFamily) {
-      final family = SonusFontCatalog.of(style.family ?? '');
-      if (family == null || !family.isBundled) {
-        return fallBack(ProfileTitleFallback.unavailable);
-      }
-      if (textScale >= largeTextScale &&
-          family.readability == SonusFontReadability.showpiece) {
-        return fallBack(ProfileTitleFallback.largeText);
-      }
-      if (!SonusFontCoverage.covers(family.family, text)) {
-        return fallBack(ProfileTitleFallback.missingCharacters);
-      }
-    }
-    final colour = style.colorValue;
+    final colour = face.colorValue;
     if (colour != null && !colourReadable(Color(colour), grounds)) {
       return ProfileTitleRendering(
-        style: style.copyWith(colorValue: () => null),
+        style: face.copyWith(colorValue: () => null),
         colourFallback: true,
+        wordmarkIssue: issue,
+        importedFamily: importedFamily,
       );
     }
-    return ProfileTitleRendering(style: style);
+    return ProfileTitleRendering(
+      style: face,
+      wordmarkIssue: issue,
+      importedFamily: importedFamily,
+    );
   }
 
   /// Whether [colour] keeps [ProfileTitleStyle.minimumContrast] against
@@ -282,18 +395,21 @@ class SonusStyledProfileTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rendering = renderingOf(context);
+    if (rendering.drawsWordmark) return _wordmark(context, rendering);
     if (rendering.isDefault) return _default();
-    return _custom(context, rendering.style);
+    return _custom(context, rendering);
   }
 
   /// How the title draws here, with the current style and conditions.
   ProfileTitleRendering renderingOf(BuildContext context) {
     final target = this.target;
+    final preview = ProfileTitleStylePreview.maybeOf(context);
+    final styles = preview == null || preview.assets == null
+        ? profileTitleStylesOf(context)
+        : null;
     final chosen =
-        ProfileTitleStylePreview.maybeOf(context) ??
-        (target == null
-            ? null
-            : profileTitleStylesOf(context)?.resolve(target).style) ??
+        preview?.style ??
+        (target == null ? null : styles?.resolve(target).style) ??
         ProfileTitleStyle.sonusDefault;
     return ProfileTitleRendering.of(
       chosen,
@@ -301,6 +417,64 @@ class SonusStyledProfileTitle extends StatelessWidget {
       highContrast: SonusTheme.of(context).decoration.highContrast,
       textScale: MediaQuery.textScalerOf(context).scale(1),
       grounds: grounds,
+      assets: preview?.assets ?? styles?.assets,
+    );
+  }
+
+  /// The wordmark, fitted to the hero's width and at most
+  /// [ProfileTitleSurface.wordmarkMaxHeight] (times the style's size)
+  /// tall, keeping its proportions, placed by the style's alignment or the
+  /// surface's. The picture is hidden from screen readers, which hear the
+  /// plain title once, as a heading.
+  Widget _wordmark(BuildContext context, ProfileTitleRendering rendering) {
+    final mark = rendering.wordmark!;
+    final custom = rendering.style;
+    final maxHeight =
+        ProfileTitleSurface.wordmarkMaxHeight(style) * custom.sizeScale;
+    final alignment = switch (custom.alignment ??
+        switch (textAlign) {
+          TextAlign.center => ProfileTitleAlignment.center,
+          TextAlign.end || TextAlign.right => ProfileTitleAlignment.end,
+          _ => ProfileTitleAlignment.start,
+        }) {
+      ProfileTitleAlignment.start => AlignmentDirectional.centerStart,
+      ProfileTitleAlignment.center => AlignmentDirectional.center,
+      ProfileTitleAlignment.end => AlignmentDirectional.centerEnd,
+    };
+    return Semantics(
+      header: true,
+      label: text,
+      excludeSemantics: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : maxHeight * mark.aspectRatio;
+          var width = maxWidth;
+          var height = width / mark.aspectRatio;
+          if (height > maxHeight) {
+            height = maxHeight;
+            width = height * mark.aspectRatio;
+          }
+          return Align(
+            alignment: alignment,
+            heightFactor: 1,
+            child: SizedBox(
+              key: textKey,
+              width: width,
+              height: height,
+              child: Image.memory(
+                rendering.wordmarkBytes!,
+                key: const ValueKey<String>('profile-title-wordmark'),
+                fit: BoxFit.contain,
+                excludeFromSemantics: true,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.medium,
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -332,8 +506,13 @@ class SonusStyledProfileTitle extends StatelessWidget {
     }
   }
 
-  Widget _custom(BuildContext context, ProfileTitleStyle custom) {
-    final drawn = customTextStyle(style, custom);
+  Widget _custom(BuildContext context, ProfileTitleRendering rendering) {
+    final custom = rendering.style;
+    final drawn = customTextStyle(
+      style,
+      custom,
+      importedFamily: rendering.importedFamily,
+    );
     final size = drawn.fontSize ?? 32;
     final upper =
         surface.followsThemeCase && SonusDisplayText.uppercaseOf(context);
@@ -364,10 +543,15 @@ class SonusStyledProfileTitle extends StatelessWidget {
     );
   }
 
-  /// [base] with [custom] applied: the family, a size bounded by the
-  /// family's readable minimum, a real weight, spacing and colour (already
-  /// checked for contrast by [ProfileTitleRendering.of]).
-  static TextStyle customTextStyle(TextStyle base, ProfileTitleStyle custom) {
+  /// [base] with [custom] applied: the family (a bundled one, or the
+  /// registered [importedFamily] of an imported font), a size bounded by
+  /// the family's readable minimum, a real weight, spacing and colour
+  /// (already checked for contrast by [ProfileTitleRendering.of]).
+  static TextStyle customTextStyle(
+    TextStyle base,
+    ProfileTitleStyle custom, {
+    String? importedFamily,
+  }) {
     final family = custom.source == ProfileTitleSource.bundledFamily
         ? SonusFontCatalog.of(custom.family ?? '')
         : null;
@@ -380,7 +564,7 @@ class SonusStyledProfileTitle extends StatelessWidget {
     final spacing = custom.letterSpacing;
     final drawn = SonusFontCatalog.within(
       base.copyWith(
-        fontFamily: family?.family,
+        fontFamily: family?.family ?? importedFamily,
         fontSize: size,
         fontWeight: weight == null
             ? null

@@ -44,7 +44,7 @@ void main() {
         reason: 'Backup contract references nonexistent database tables.',
       );
 
-      expect(actual, hasLength(47));
+      expect(actual, hasLength(49));
     } finally {
       await appDatabase.close();
     }

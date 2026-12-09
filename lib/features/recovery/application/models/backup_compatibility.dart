@@ -51,6 +51,10 @@ abstract final class BackupCompatibility {
     // App Update 1.5 (B7): adds the Sonus 100's recorded weeks and the
     // chart correction ledger (optional tables).
     50,
+    // Profile Title Typography: adds the hero title styles and the imported
+    // fonts and wordmarks (optional tables, and the optional typography/
+    // folder). A build of version 50 refuses a version 51 backup cleanly.
+    51,
   };
 
   static bool canRestore(BackupManifest manifest) =>

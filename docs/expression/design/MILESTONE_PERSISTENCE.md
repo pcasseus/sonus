@@ -648,8 +648,9 @@ phone". It is new wording and needs owner approval.
 starts would have to be in the backup:
 
 - a new portable local table `moment_rule_starts(name TEXT PRIMARY KEY,
-  from_utc TEXT NOT NULL)`, which is local schema v51 (app-only, no
-  production migration);
+  from_utc TEXT NOT NULL)`, which is now local schema **v52** (app-only,
+  no production migration; v51 is Profile Title Typography, owner decision
+  2026-12-09, see `TYPOGRAPHY.md`);
 - backup coverage `portableData`, `requiredInEveryBackup: false`;
 - the activation store mirroring preferences into it;
 - after a restore, the same earlier-only adoption rule as Stage 2 #6.

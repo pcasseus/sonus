@@ -63,6 +63,8 @@ void main() {
         ...SqliteRestoreExecutor.anchorTables,
         ...SqliteRestoreExecutor.dependentTables,
         ...SqliteRestoreExecutor.optionalTables,
+        // Profile Title Typography, merged by content (version 51).
+        ...SqliteRestoreExecutor.typographyTables,
       },
       {for (final c in BackupCoverageContract.portableTables) c.table},
     );

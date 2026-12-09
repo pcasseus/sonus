@@ -1047,4 +1047,54 @@ void main() {
     expect(left.map((m) => m['id']), ['m_glow']);
     expect(await count(DatabaseTables.artists, "id = 'nova'"), 1);
   });
+
+  test('Profile Title Typography: the title styles of everything deleted '
+      'go; other styles and every imported font and wordmark stay', () async {
+    await seedWorld();
+    Future<void> style(String kind, String id) =>
+        db.insert(DatabaseTables.entityTitleStyles, {
+          'entity_kind': kind,
+          'entity_id': id,
+          'style_json': '{"v":1,"source":"bundled_family","family":"Anton"}',
+          'updated_at': stamp,
+        });
+    await style('artist', 'nova');
+    await style('album', 'nova_album');
+    await style('album_edition', 'nova_dlx');
+    await style('song', 'bonus');
+    await style('song', 'glow');
+    await style('album', 'lights');
+    await db.insert(DatabaseTables.typographyAssets, {
+      'id': 'font_1',
+      'kind': 'font',
+      'file_name': '${'a' * 64}.ttf',
+      'sha256': 'a' * 64,
+      'byte_size': 100,
+      'family_name': 'Lettering',
+      'permission_confirmed_at': stamp,
+      'created_at': stamp,
+    });
+
+    // An edition: its own style and its own song's go.
+    await service.delete(
+      await service.preview(const PermanentDeletionTarget.edition('nova_dlx')),
+    );
+    Future<Set<String>> styled() async => {
+      for (final row in await db.query(DatabaseTables.entityTitleStyles))
+        '${row['entity_kind']}:${row['entity_id']}',
+    };
+    expect(await styled(), {
+      'artist:nova',
+      'album:nova_album',
+      'song:glow',
+      'album:lights',
+    });
+
+    // An artist: its name's style, its releases' and its songs' go.
+    await service.delete(
+      await service.preview(const PermanentDeletionTarget.artist('nova')),
+    );
+    expect(await styled(), {'song:glow', 'album:lights'});
+    expect(await count(DatabaseTables.typographyAssets), 1);
+  });
 }

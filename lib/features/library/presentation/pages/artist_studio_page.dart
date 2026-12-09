@@ -161,6 +161,7 @@ class _ArtistStudioPageState extends State<ArtistStudioPage> {
                             subtitle: profileTitleStyleSummary(
                               titleStyles,
                               ProfileTitleStyleKey.artist(artist.artistId),
+                              title: artist.name,
                             ),
                             onTap: () => unawaited(
                               openProfileTitleStyleEditor(

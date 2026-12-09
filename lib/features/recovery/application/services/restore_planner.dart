@@ -100,9 +100,10 @@ class RestorePlanner {
             added: added,
             updated: updated,
             unchanged: unchanged,
-            removed: localByKey.keys
-                .where((k) => !backupKeys.contains(k))
-                .length,
+            // Imported fonts and wordmarks are merged, never removed.
+            removed: table == DatabaseTables.typographyAssets
+                ? 0
+                : localByKey.keys.where((k) => !backupKeys.contains(k)).length,
           ),
         );
       }

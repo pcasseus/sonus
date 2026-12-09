@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// Which kind of face draws a profile title.
+/// Which face draws a profile title's letters.
 enum ProfileTitleSource {
   /// The theme's Display face, as every profile has today.
   sonusDefault('default'),
@@ -8,23 +8,15 @@ enum ProfileTitleSource {
   /// A bundled family of the Sonus font catalog, named by [ProfileTitleStyle.family].
   bundledFamily('bundled_family'),
 
-  /// Reserved: a licensed TTF/OTF the owner imports. Not drawable yet; a
-  /// style naming it renders the default.
-  importedFont('imported_font'),
-
-  /// Reserved: a PNG wordmark of one exact title. Not drawable yet; a
-  /// style naming it renders the default.
-  wordmark('wordmark');
+  /// A TTF/OTF font the listener imported (and confirmed they may use),
+  /// named by [ProfileTitleStyle.fontAssetId]. Drawn once it is loaded;
+  /// until then, or when its file is missing, the default title is drawn.
+  importedFont('imported_font');
 
   const ProfileTitleSource(this.storageName);
 
   /// The stable name in stored JSON.
   final String storageName;
-
-  /// Whether Sonus can draw this source today.
-  bool get isAvailable =>
-      this == ProfileTitleSource.sonusDefault ||
-      this == ProfileTitleSource.bundledFamily;
 
   static ProfileTitleSource? fromStorage(Object? name) {
     for (final source in values) {
@@ -90,6 +82,10 @@ enum ProfileTitleCase {
 /// surface's own default, so [ProfileTitleStyle.sonusDefault] draws the
 /// title exactly as Sonus always has.
 ///
+/// A style may also carry a PNG wordmark ([wordmarkAssetId]): it is drawn
+/// instead of the letters only while the title is exactly the one it was
+/// made for; otherwise the face ([source]) draws the title.
+///
 /// Values are bounded on construction, so a stored or decoded style can
 /// never ask for a size, spacing or weight outside the editor's range.
 @immutable
@@ -97,7 +93,8 @@ class ProfileTitleStyle {
   ProfileTitleStyle({
     this.source = ProfileTitleSource.sonusDefault,
     String? family,
-    this.assetId,
+    String? fontAssetId,
+    String? wordmarkAssetId,
     double sizeScale = 1,
     this.weight,
     this.alignment,
@@ -105,6 +102,12 @@ class ProfileTitleStyle {
     this.letterCase,
     int? colorValue,
   }) : family = source == ProfileTitleSource.bundledFamily ? family : null,
+       fontAssetId = source == ProfileTitleSource.importedFont
+           ? fontAssetId
+           : null,
+       wordmarkAssetId = wordmarkAssetId == null || wordmarkAssetId.isEmpty
+           ? null
+           : wordmarkAssetId,
        sizeScale = _bounded(sizeScale, minSizeScale, maxSizeScale, 1),
        letterSpacing = letterSpacing == null
            ? null
@@ -127,8 +130,12 @@ class ProfileTitleStyle {
   /// The bundled catalog family, for [ProfileTitleSource.bundledFamily].
   final String? family;
 
-  /// Reserved for imported fonts and wordmarks; always null today.
-  final String? assetId;
+  /// The imported font, for [ProfileTitleSource.importedFont].
+  final String? fontAssetId;
+
+  /// A PNG wordmark drawn instead of the letters while the title matches
+  /// the one it was made for; null for none.
+  final String? wordmarkAssetId;
 
   /// The title size as a share of the surface's default size.
   final double sizeScale;
@@ -158,6 +165,7 @@ class ProfileTitleStyle {
   /// Whether this style changes nothing: the surface's default title.
   bool get isDefault =>
       source == ProfileTitleSource.sonusDefault &&
+      wordmarkAssetId == null &&
       sizeScale == 1 &&
       weight == null &&
       alignment == null &&
@@ -168,6 +176,8 @@ class ProfileTitleStyle {
   ProfileTitleStyle copyWith({
     ProfileTitleSource? source,
     ValueGetter<String?>? family,
+    ValueGetter<String?>? fontAssetId,
+    ValueGetter<String?>? wordmarkAssetId,
     double? sizeScale,
     ValueGetter<int?>? weight,
     ValueGetter<ProfileTitleAlignment?>? alignment,
@@ -178,7 +188,10 @@ class ProfileTitleStyle {
     return ProfileTitleStyle(
       source: source ?? this.source,
       family: family == null ? this.family : family(),
-      assetId: assetId,
+      fontAssetId: fontAssetId == null ? this.fontAssetId : fontAssetId(),
+      wordmarkAssetId: wordmarkAssetId == null
+          ? this.wordmarkAssetId
+          : wordmarkAssetId(),
       sizeScale: sizeScale ?? this.sizeScale,
       weight: weight == null ? this.weight : weight(),
       alignment: alignment == null ? this.alignment : alignment(),
@@ -190,6 +203,32 @@ class ProfileTitleStyle {
     );
   }
 
+  /// The asset ids this style draws with (its imported font, its
+  /// wordmark).
+  Set<String> get assetIds => {?fontAssetId, ?wordmarkAssetId};
+
+  /// This style without any use of asset [id]: an imported font gives way
+  /// to the default face, a wordmark to the letters.
+  ProfileTitleStyle withoutAsset(String id) => ProfileTitleStyle(
+    source: fontAssetId == id ? ProfileTitleSource.sonusDefault : source,
+    family: family,
+    fontAssetId: fontAssetId == id ? null : fontAssetId,
+    wordmarkAssetId: wordmarkAssetId == id ? null : wordmarkAssetId,
+    sizeScale: sizeScale,
+    weight: weight,
+    alignment: alignment,
+    letterSpacing: letterSpacing,
+    letterCase: letterCase,
+    colorValue: colorValue,
+  );
+
+  /// This style with its asset ids renamed by [ids] (a restore that found
+  /// the same file already here under another id).
+  ProfileTitleStyle withAssetIds(Map<String, String> ids) => copyWith(
+    fontAssetId: () => ids[fontAssetId] ?? fontAssetId,
+    wordmarkAssetId: () => ids[wordmarkAssetId] ?? wordmarkAssetId,
+  );
+
   /// Version of [toJson]'s shape.
   static const int jsonVersion = 1;
 
@@ -199,7 +238,8 @@ class ProfileTitleStyle {
     'v': jsonVersion,
     'source': source.storageName,
     if (family != null) 'family': family,
-    if (assetId != null) 'assetId': assetId,
+    if (fontAssetId != null) 'fontAssetId': fontAssetId,
+    if (wordmarkAssetId != null) 'wordmarkAssetId': wordmarkAssetId,
     if (sizeScale != 1) 'sizeScale': sizeScale,
     if (weight != null) 'weight': weight,
     if (alignment != null) 'alignment': alignment!.storageName,
@@ -209,9 +249,9 @@ class ProfileTitleStyle {
   };
 
   /// Reads [json] leniently: an unknown or malformed field follows the
-  /// surface, an unknown source draws the default, out-of-range numbers
-  /// are bounded, and nothing throws. A newer version's extra fields are
-  /// ignored.
+  /// surface, an unknown source (or a font source without its font) draws
+  /// the default, out-of-range numbers are bounded, and nothing throws. A
+  /// newer version's extra fields are ignored.
   static ProfileTitleStyle fromJson(Map<String, Object?> json) {
     final source =
         ProfileTitleSource.fromStorage(json['source']) ??
@@ -221,13 +261,19 @@ class ProfileTitleStyle {
         (family is! String || family.trim().isEmpty)) {
       return sonusDefault;
     }
+    final fontAssetId = json['fontAssetId'];
+    if (source == ProfileTitleSource.importedFont &&
+        (fontAssetId is! String || fontAssetId.isEmpty)) {
+      return sonusDefault;
+    }
     final weight = json['weight'];
     final color = json['color'];
-    final assetId = json['assetId'];
+    final wordmark = json['wordmarkAssetId'];
     return ProfileTitleStyle(
       source: source,
       family: family is String ? family : null,
-      assetId: assetId is String ? assetId : null,
+      fontAssetId: fontAssetId is String ? fontAssetId : null,
+      wordmarkAssetId: wordmark is String ? wordmark : null,
       sizeScale: _number(json['sizeScale']) ?? 1,
       weight: weight is int && weight >= 100 && weight <= 900
           ? (weight / 100).round() * 100
@@ -256,7 +302,8 @@ class ProfileTitleStyle {
       other is ProfileTitleStyle &&
       other.source == source &&
       other.family == family &&
-      other.assetId == assetId &&
+      other.fontAssetId == fontAssetId &&
+      other.wordmarkAssetId == wordmarkAssetId &&
       other.sizeScale == sizeScale &&
       other.weight == weight &&
       other.alignment == alignment &&
@@ -268,7 +315,8 @@ class ProfileTitleStyle {
   int get hashCode => Object.hash(
     source,
     family,
-    assetId,
+    fontAssetId,
+    wordmarkAssetId,
     sizeScale,
     weight,
     alignment,

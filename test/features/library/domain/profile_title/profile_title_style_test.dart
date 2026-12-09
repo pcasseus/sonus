@@ -45,11 +45,26 @@ void main() {
       expect(ProfileTitleStyle(colorValue: 0x00123456).colorValue, 0xFF123456);
     });
 
-    test('imported fonts and wordmarks are reserved, not drawable', () {
-      expect(ProfileTitleSource.sonusDefault.isAvailable, isTrue);
-      expect(ProfileTitleSource.bundledFamily.isAvailable, isTrue);
-      expect(ProfileTitleSource.importedFont.isAvailable, isFalse);
-      expect(ProfileTitleSource.wordmark.isAvailable, isFalse);
+    test('an imported font is kept only with its font source; a wordmark '
+        'rides on any face', () {
+      expect(ProfileTitleStyle(fontAssetId: 'f').fontAssetId, isNull);
+      final style = ProfileTitleStyle(
+        source: ProfileTitleSource.importedFont,
+        fontAssetId: 'f',
+        wordmarkAssetId: 'w',
+      );
+      expect(style.assetIds, {'f', 'w'});
+      expect(style.isDefault, isFalse);
+      expect(ProfileTitleStyle(wordmarkAssetId: 'w').isDefault, isFalse);
+      expect(style.withoutAsset('f'), ProfileTitleStyle(wordmarkAssetId: 'w'));
+      expect(
+        style.withoutAsset('w'),
+        ProfileTitleStyle(
+          source: ProfileTitleSource.importedFont,
+          fontAssetId: 'f',
+        ),
+      );
+      expect(style.withAssetIds({'f': 'f2'}).fontAssetId, 'f2');
     });
   });
 
@@ -135,14 +150,26 @@ void main() {
       expect(ProfileTitleStyle.fromJson({}), ProfileTitleStyle.sonusDefault);
     });
 
-    test('keeps the reserved sources and their asset id', () {
+    test('keeps the imported font and the wordmark', () {
       final style = ProfileTitleStyle.fromJson({
-        'source': 'wordmark',
-        'assetId': 'asset-1',
+        'source': 'imported_font',
+        'fontAssetId': 'font-1',
+        'wordmarkAssetId': 'mark-1',
       });
-      expect(style.source, ProfileTitleSource.wordmark);
-      expect(style.assetId, 'asset-1');
-      expect(style.toJson()['assetId'], 'asset-1');
+      expect(style.source, ProfileTitleSource.importedFont);
+      expect(style.fontAssetId, 'font-1');
+      expect(style.wordmarkAssetId, 'mark-1');
+      expect(ProfileTitleStyle.fromJson(style.toJson()), style);
+      // A font source without its font, or an unknown source, draws the
+      // default.
+      expect(
+        ProfileTitleStyle.fromJson({'source': 'imported_font'}),
+        ProfileTitleStyle.sonusDefault,
+      );
+      expect(
+        ProfileTitleStyle.fromJson({'source': 'svg', 'assetId': 'a'}).source,
+        ProfileTitleSource.sonusDefault,
+      );
     });
   });
 
