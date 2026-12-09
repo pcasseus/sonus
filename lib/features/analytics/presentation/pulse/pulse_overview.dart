@@ -11,8 +11,10 @@ import '../../data/pulse_preferences_store.dart';
 import 'pulse_colors.dart';
 import 'pulse_format.dart';
 
-/// The six overview tiles (spec §4). Minutes, Streams and All plays carry
-/// their metric colour; the other three stay neutral.
+/// The six overview figures (spec §4), on the page without boxes
+/// (editorial presentation, EXPR-1.5-REFINEMENT 2026-12-09). Minutes,
+/// Streams and All plays carry their metric colour and a short stripe; the
+/// other three stay neutral.
 class PulseOverviewGrid extends StatelessWidget {
   const PulseOverviewGrid({
     super.key,
@@ -138,7 +140,7 @@ class PulseOverviewGrid extends StatelessWidget {
               key: ValueKey('pulse-overview-$columns-columns'),
               children: [
                 for (var r = 0; r < rows.length; r++) ...[
-                  if (r > 0) const SizedBox(height: 10),
+                  if (r > 0) const SizedBox(height: 18),
                   rows[r],
                 ],
               ],
@@ -162,6 +164,8 @@ class _TileSpec {
   final PulseRamp? ramp;
 }
 
+/// One overview figure on the page, no box; the metric families keep a
+/// short stripe of their colour (and pattern) over the label.
 class _PulseStatTile extends StatelessWidget {
   const _PulseStatTile({required this.spec, required this.palette});
 
@@ -171,10 +175,7 @@ class _PulseStatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = SonusTheme.of(context);
-    final colors = theme.colors;
     final ramp = spec.ramp;
-    final tint = ramp != null && palette.haloStrength > 0;
-    final radius = BorderRadius.circular(theme.metrics.cardRadius);
     final delta = spec.delta;
     final deltaColor = switch (delta.kind) {
       PulseDeltaKind.up => palette.chartUp,
@@ -190,101 +191,81 @@ class _PulseStatTile extends StatelessWidget {
           '${spec.label}: ${spec.value}'
           '${spokenDelta.isEmpty ? '' : '. $spokenDelta'}',
       excludeSemantics: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          color: colors.raisedSurface,
-          gradient: tint
-              ? LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color.alphaBlend(
-                      ramp.base.withValues(
-                        alpha: 0.16 * palette.haloStrength / 0.2,
-                      ),
-                      colors.raisedSurface,
-                    ),
-                    colors.raisedSurface,
-                  ],
-                )
-              : null,
-          border: palette.highContrast
-              ? Border.all(color: colors.border)
-              : null,
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 3,
-                child: ramp == null
-                    ? const SizedBox.shrink()
-                    : CustomPaint(painter: _StripePainter(ramp)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      spec.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: AnimatedSwitcher(
-                        duration: theme.motion.short,
-                        child: Text(
-                          spec.value,
-                          key: ValueKey(spec.value),
-                          style: theme.text.featuredStat.copyWith(
-                            fontSize: 26,
-                            color: ramp?.at(0.85) ?? colors.textPrimary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (delta.kind != PulseDeltaKind.none) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        delta.label,
-                        key: ValueKey('pulse-delta-${spec.label}'),
-                        style: TextStyle(
-                          color: deltaColor,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
-                        ),
-                      ),
-                      if (delta.kind == PulseDeltaKind.up ||
-                          delta.kind == PulseDeltaKind.down)
-                        Text(
-                          '${delta.signedDifference} ${spec.unit}',
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 11,
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 24,
+            height: 3,
+            child: ramp == null
+                ? const SizedBox.shrink()
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: CustomPaint(painter: _StripePainter(ramp)),
+                  ),
+          ),
+          const SizedBox(height: 8),
+          _figure(theme, deltaColor),
+        ],
+      ),
+    );
+  }
+
+  /// The label, the value and any change.
+  Widget _figure(SonusThemeData theme, Color deltaColor) {
+    final colors = theme.colors;
+    final ramp = spec.ramp;
+    final delta = spec.delta;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          spec.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontWeight: FontWeight.w600,
+            fontSize: 12,
+            letterSpacing: 0.4,
           ),
         ),
-      ),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: AnimatedSwitcher(
+            duration: theme.motion.short,
+            child: Text(
+              spec.value,
+              key: ValueKey(spec.value),
+              style: theme.text.featuredStat.copyWith(
+                fontSize: 26,
+                color: ramp?.at(0.85) ?? colors.textPrimary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+        if (delta.kind != PulseDeltaKind.none) ...[
+          const SizedBox(height: 4),
+          Text(
+            delta.label,
+            key: ValueKey('pulse-delta-${spec.label}'),
+            style: TextStyle(
+              color: deltaColor,
+              fontWeight: FontWeight.w600,
+              fontSize: 12,
+            ),
+          ),
+          if (delta.kind == PulseDeltaKind.up ||
+              delta.kind == PulseDeltaKind.down)
+            Text(
+              '${delta.signedDifference} ${spec.unit}',
+              style: TextStyle(color: colors.textSecondary, fontSize: 11),
+            ),
+        ],
+      ],
     );
   }
 }

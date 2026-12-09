@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/design/sonus_text_scale.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_decorations.dart';
 import '../../../../core/design/widgets/sonus_horizontal_rail.dart';
@@ -103,12 +104,15 @@ class PulseRankMovement {
 }
 
 /// One ranking as a horizontal artwork rail (EXPR-1.5 acceptance items
-/// 15-17), after the legacy Home rails: portrait artist cards with their
-/// numbers below the artwork, square track and release covers with a rank
-/// badge. Tapping a card opens (or closes) its detail through [onTap].
+/// 15-17; editorial presentation, EXPR-1.5-REFINEMENT 2026-12-09): standalone
+/// artwork tiles ([PulseRailTile]), circular artist portraits and
+/// rounded-square covers, with the rank on the artwork and the words
+/// beneath. Tapping a tile opens (or closes) its detail through [onTap].
 ///
-/// Every card is built (a ranking holds at most 25), so the rail's height
-/// is its tallest card's: large text makes the rail taller, never clipped.
+/// The rail runs to the edges of its box (the page lays it out to the
+/// screen's edges); the first tile sits [edgeInset] in. Every tile is built
+/// (a ranking holds at most 25), so the rail's height is its tallest
+/// tile's: large text makes the rail taller, never clipped.
 class PulseRankingRail extends StatelessWidget {
   const PulseRankingRail({
     super.key,
@@ -121,10 +125,15 @@ class PulseRankingRail extends StatelessWidget {
     required this.onTap,
     this.previousRanks,
     this.openId,
+    this.edgeInset = 0,
   });
 
   final PulseEntityKind kind;
   final List<PulseRankedEntity> entries;
+
+  /// The first tile's inset from the rail's start (and the scroll end's
+  /// inset): the page gutter, so the first tile lines up with the headings.
+  final double edgeInset;
 
   /// The period's data, for the song and release counts.
   final PulsePeriodData data;
@@ -137,47 +146,47 @@ class PulseRankingRail extends StatelessWidget {
   /// comparison.
   final Map<String, int>? previousRanks;
 
-  /// The card whose detail is open, if any.
+  /// The tile whose detail is open, if any.
   final String? openId;
 
-  /// Space between cards.
-  static const double gap = 12;
+  /// Space between tiles (the Artist Profile release rails' spacing).
+  static const double gap = 14;
 
-  /// The rail's inset from the card's edges.
-  static const double inset = 12;
+  /// The least of the next tile's artwork that stays in view at large text,
+  /// so the rail still reads as scrollable.
+  static const double minPeek = 64;
 
-  /// The most of the rail's view one card takes at large text: the first
-  /// card has room for its words and the next one still peeks in.
-  static const double maxViewShare = 0.82;
+  /// The artwork's side for [available] width: about two and a half tiles
+  /// in the view, as the Artist Profile release rails, never narrower than
+  /// 140 or wider than 184. Text size never changes it: at large text only
+  /// the words beneath get more room ([tileWidth]).
+  static double artworkSize(double available, {double edgeInset = 0}) {
+    final view = available - edgeInset * 2;
+    return ((view - gap * 2) / 2.4).clamp(140.0, 184.0);
+  }
 
-  /// Card width for [available] width: about two and a quarter portrait
-  /// cards, or two and a half square ones, so the rail reads as scrollable.
-  /// Large text widens the cards with the text scale, up to
-  /// [maxViewShare] of the rail's view, so the first card's name, metric
-  /// and counts wrap whole at their full size (no font is shrunk) and a
-  /// partial next card still shows.
-  static double cardWidth(
+  /// The tile's width: the artwork's side at normal text. Larger text
+  /// widens the words' column (not the artwork) by 60% of the extra scale,
+  /// as far as leaves [minPeek] of the next tile's artwork in view, so a
+  /// long title keeps whole words per line and the rail still shows there
+  /// is more. Artist portraits are centred over their words, so their
+  /// tiles stop sooner.
+  static double tileWidth(
     PulseEntityKind kind,
     double available, {
     double textScale = 1,
+    double edgeInset = 0,
   }) {
-    final view = available - inset * 2;
-    final room = view - gap;
-    final base = kind == PulseEntityKind.artist
-        ? (room / 2.25).clamp(128.0, 184.0)
-        : (room / 2.4).clamp(120.0, 176.0);
-    if (textScale <= 1) return base;
-    final widened = base * textScale;
-    return math.max(base, math.min(widened, view * maxViewShare));
-  }
-
-  /// Artwork height : width for [kind] at [textScale]. Artist portraits are
-  /// 3:4 at normal text and ease to square by 1.6x, so at large text the
-  /// card's words sit closer to the top of the card; covers stay square.
-  static double artworkAspect(PulseEntityKind kind, {double textScale = 1}) {
-    if (kind != PulseEntityKind.artist) return 1;
-    final t = ((textScale - 1) / 0.6).clamp(0.0, 1.0);
-    return 1 / PulseRailCard.portraitAspectRatio * (1 - t) + t;
+    final art = artworkSize(available, edgeInset: edgeInset);
+    if (textScale <= 1) return art;
+    final widened = art * (1 + 0.6 * (textScale - 1));
+    // Where the next artwork may start: edgeInset + width + gap, plus half
+    // the width beyond the artwork for a centred portrait.
+    final room = available - minPeek - edgeInset - gap;
+    final limit = kind == PulseEntityKind.artist
+        ? (room + art / 2) / 1.5
+        : room;
+    return math.max(art, math.min(widened, limit));
   }
 
   @override
@@ -185,12 +194,13 @@ class PulseRankingRail extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        final width = cardWidth(
+        final art = artworkSize(constraints.maxWidth, edgeInset: edgeInset);
+        final width = tileWidth(
           kind,
           constraints.maxWidth,
           textScale: textScale,
+          edgeInset: edgeInset,
         );
-        final artworkHeight = width * artworkAspect(kind, textScale: textScale);
         return SonusHorizontalRail(
           // A new period or metric starts at #1; a Top N change keeps the
           // place.
@@ -199,17 +209,17 @@ class PulseRankingRail extends StatelessWidget {
             key: ValueKey('pulse-rail-${kind.name}'),
             controller: controller,
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: inset),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < entries.length; i++) ...[
-                    if (i > 0) const SizedBox(width: gap),
-                    _card(entries[i], width, artworkHeight),
-                  ],
+            padding: EdgeInsets.symmetric(horizontal: edgeInset),
+            // Top-aligned: there is no card to fill, so a short tile stays
+            // short.
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < entries.length; i++) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  _tile(entries[i], width, art),
                 ],
-              ),
+              ],
             ),
           ),
         );
@@ -217,29 +227,28 @@ class PulseRankingRail extends StatelessWidget {
     );
   }
 
-  Widget _card(PulseRankedEntity entry, double width, double artworkHeight) {
+  Widget _tile(PulseRankedEntity entry, double width, double artworkSize) {
     final info = directory.infoFor(kind, entry.id);
-    final counts = switch (kind) {
-      PulseEntityKind.artist => [
-        PulseRankingFormat.count(data.songCountOfArtist(entry.id), 'song'),
-        PulseRankingFormat.count(
-          data.releaseCountOfArtist(entry.id),
-          'release',
-        ),
-      ],
-      PulseEntityKind.release => [
-        PulseRankingFormat.count(data.songCountOfRelease(entry.id), 'song'),
-      ],
-      PulseEntityKind.track => const <String>[],
-    };
-    return PulseRailCard(
+    return PulseRailTile(
       entry: entry,
       info: info,
       measure: measure,
       palette: palette,
       width: width,
-      artworkHeight: artworkHeight,
-      counts: counts,
+      artworkSize: artworkSize,
+      counts: switch (kind) {
+        PulseEntityKind.artist => [
+          PulseRankingFormat.count(data.songCountOfArtist(entry.id), 'song'),
+          PulseRankingFormat.count(
+            data.releaseCountOfArtist(entry.id),
+            'release',
+          ),
+        ],
+        PulseEntityKind.release => [
+          PulseRankingFormat.count(data.songCountOfRelease(entry.id), 'song'),
+        ],
+        PulseEntityKind.track => const <String>[],
+      },
       movement: PulseRankMovement.of(
         entry.rank,
         previousRanks == null ? null : (previousRanks![entry.id] ?? 0),
@@ -251,26 +260,33 @@ class PulseRankingRail extends StatelessWidget {
   }
 }
 
-/// One ranked item in a [PulseRankingRail]: artwork with its rank, then
-/// its name, the selected metric and its counts below. Every line wraps in
-/// full, never cut off, so the rail grows taller at large text.
-class PulseRailCard extends StatelessWidget {
-  const PulseRailCard({
+/// One ranked item in a [PulseRankingRail]: standalone artwork, no card
+/// behind it. Releases and tracks are rounded-square covers; artists are
+/// circular portraits, so the three rails differ by shape now that no
+/// container separates them. The rank sits on the artwork's top-left
+/// corner in every rail.
+///
+/// Beneath the artwork: the title (two lines, three from 1.3x text, then an
+/// ellipsis; the full title is always in the semantics label), the artist
+/// or release line (tracks and releases; one line, two from 1.3x), then the
+/// ranked metric in its colour with the rank movement, then one supporting
+/// line: the other measures (listening time with streams, streams with
+/// minutes) and the counts, then any status badge. A number never splits
+/// and never ends a line apart from its unit ([whole]).
+class PulseRailTile extends StatelessWidget {
+  const PulseRailTile({
     super.key,
     required this.entry,
     required this.info,
     required this.measure,
     required this.palette,
     required this.width,
+    required this.artworkSize,
     required this.onTap,
-    this.artworkHeight,
     this.counts = const [],
     this.movement,
     this.open = false,
   });
-
-  /// Artist portraits, width : height.
-  static const double portraitAspectRatio = 3 / 4;
 
   /// Portrait crops keep the upper part of the image, where faces usually
   /// are.
@@ -280,26 +296,64 @@ class PulseRailCard extends StatelessWidget {
   final PulseEntityInfo info;
   final PulseMeasure measure;
   final PulsePalette palette;
-  final double width;
-  final VoidCallback onTap;
 
-  /// The artwork's height; by default 3:4 portraits and square covers.
-  final double? artworkHeight;
+  /// The tile's width: the words' column. At least [artworkSize].
+  final double width;
+
+  /// The artwork's side ([PulseRankingRail.artworkSize]).
+  final double artworkSize;
+  final VoidCallback onTap;
 
   /// "8 songs", "3 releases": what was heard in the period.
   final List<String> counts;
   final PulseRankMovement? movement;
 
-  /// Whether this card's detail is open: it wears the selection ring.
+  /// Whether this tile's detail is open: its artwork wears the ring.
   final bool open;
 
   bool get _artist => info.kind == PulseEntityKind.artist;
+
+  /// The measures shown after the ranked one: listening time with streams,
+  /// streams with minutes, both with all plays.
+  static List<PulseMeasure> companions(PulseMeasure m) => switch (m) {
+    PulseMeasure.streams => const [PulseMeasure.minutes],
+    PulseMeasure.minutes => const [PulseMeasure.streams],
+    PulseMeasure.allPlays => const [PulseMeasure.streams, PulseMeasure.minutes],
+  };
+
+  /// A companion measure as the tile shows it: "160 streams", "40 h 39 m".
+  static String companionValue(PulseMetrics m, PulseMeasure measure) =>
+      measure == PulseMeasure.minutes
+      ? PulseFormat.duration(m.listened)
+      : PulseRankingFormat.cardValue(m, measure);
+
+  /// [text] with each number held to what follows it ("84 streams",
+  /// "11 h", "▲ 3") by a non-breaking space: a number never splits and never
+  /// ends a line apart from its unit.
+  static String whole(String text) =>
+      text.replaceAllMapped(_numberSpace, (m) => '${m[1]}\u00A0');
+
+  static final RegExp _numberSpace = RegExp(r'([\d▲▼]) ');
+
+  /// The supporting line: the companion measures and [counts], each number
+  /// held to its unit, a separator held to the figure before it
+  /// ("4 h 47 m · 3 songs"), so a line never starts with a separator.
+  static String supportingLine(
+    PulseMetrics metrics,
+    PulseMeasure measure,
+    List<String> counts,
+  ) => [
+    for (final c in companions(measure)) companionValue(metrics, c),
+    ...counts,
+  ].map(whole).join('\u00A0· ');
 
   String get semanticLabel => [
     'Rank ${entry.rank}',
     info.title,
     if (!_artist && info.subtitle.isNotEmpty) info.subtitle,
     PulseRankingFormat.spokenValue(entry.metrics, measure),
+    for (final c in companions(measure))
+      PulseRankingFormat.spokenValue(entry.metrics, c),
     ...counts,
     ?movement?.spoken,
     ?info.badge?.toLowerCase(),
@@ -309,24 +363,30 @@ class PulseRailCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = SonusTheme.of(context);
     final colors = theme.colors;
-    final radius = BorderRadius.circular(theme.metrics.cardRadius);
+    final large =
+        MediaQuery.textScalerOf(context).scale(1) >= sonusLargeTextScale;
     final ring = palette.itemAccent ?? colors.accentPrimary;
-    final artworkHeight =
-        this.artworkHeight ?? (_artist ? width / portraitAspectRatio : width);
-    final secondary = TextStyle(color: colors.textSecondary, fontSize: 12);
-    final badge = info.badge;
-    final movement = this.movement;
-
+    final radius = BorderRadius.circular(theme.metrics.artworkRadius);
     final side = open
         ? BorderSide(
             color: palette.highContrast ? colors.textPrimary : ring,
-            width: palette.highContrast ? 3 : 2,
+            width: palette.highContrast ? 3 : 2.5,
           )
         : palette.highContrast
         ? BorderSide(color: colors.border)
         : theme.decoration.showMarks
         ? BorderSide(color: colors.artworkFrame.withValues(alpha: 0.6))
         : BorderSide.none;
+    final ShapeBorder shape = _artist
+        ? CircleBorder(side: side)
+        : RoundedRectangleBorder(borderRadius: radius, side: side);
+    final align = _artist ? TextAlign.center : TextAlign.start;
+    const figures = TextStyle(
+      fontSize: 13,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    final badge = info.badge;
+    final movement = this.movement;
 
     return Semantics(
       button: true,
@@ -337,109 +397,119 @@ class PulseRailCard extends StatelessWidget {
       child: SizedBox(
         width: width,
         child: Material(
-          // Opaque in every mode: the card never shows the tint through.
-          color: colors.raisedSurface,
-          shape: RoundedRectangleBorder(borderRadius: radius, side: side),
-          clipBehavior: Clip.antiAlias,
+          color: Colors.transparent,
           child: InkWell(
             key: ValueKey('pulse-row-${info.kind.name}-${entry.id}'),
             onTap: onTap,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: artworkHeight,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _RailArtwork(info: info, width: width),
-                      if (_artist && theme.decoration.allowGradients)
-                        IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                stops: const [0.7, 1],
-                                colors: [
-                                  colors.raisedSurface.withValues(alpha: 0),
-                                  colors.raisedSurface,
-                                ],
-                              ),
+            borderRadius: radius,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Column(
+                crossAxisAlignment: _artist
+                    ? CrossAxisAlignment.center
+                    : CrossAxisAlignment.start,
+                children: [
+                  SizedBox.square(
+                    key: const ValueKey('pulse-tile-artwork'),
+                    dimension: artworkSize,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ClipPath(
+                          clipper: ShapeBorderClipper(shape: shape),
+                          child: _RailArtwork(info: info, side: artworkSize),
+                        ),
+                        if (side != BorderSide.none)
+                          IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(shape: shape),
                             ),
                           ),
+                        Positioned(
+                          // On a circle the corner is outside the portrait,
+                          // so the badge straddles its edge.
+                          top: _artist ? 2 : 8,
+                          left: _artist ? 2 : 8,
+                          child: PulseRankBadge(
+                            rank: entry.rank,
+                            palette: palette,
+                          ),
                         ),
-                      Positioned(
-                        top: 8,
-                        left: 8,
-                        child: PulseRankBadge(
-                          rank: entry.rank,
-                          palette: palette,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(height: 10),
+                  Text(
+                    info.title,
+                    maxLines: large ? 3 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: align,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      height: 1.25,
+                    ),
+                  ),
+                  if (!_artist && info.subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      info.subtitle,
+                      maxLines: large ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: align,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  // The ranked figure in its metric colour, with the rank
+                  // movement.
+                  Wrap(
+                    alignment: _artist
+                        ? WrapAlignment.center
+                        : WrapAlignment.start,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
                     children: [
                       Text(
-                        info.title,
-                        style: TextStyle(
-                          color: colors.textPrimary,
+                        whole(
+                          PulseRankingFormat.cardValue(entry.metrics, measure),
+                        ),
+                        textAlign: align,
+                        style: figures.copyWith(
+                          color: palette.rampFor(measure).at(0.85),
                           fontWeight: FontWeight.w700,
-                          height: 1.2,
                         ),
                       ),
-                      if (!_artist && info.subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(info.subtitle, style: secondary),
-                      ],
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            PulseRankingFormat.cardValue(
-                              entry.metrics,
-                              measure,
-                            ),
-                            style: TextStyle(
-                              color: palette.rampFor(measure).at(0.85),
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                      if (movement != null)
+                        Text(
+                          whole(movement.shown),
+                          style: TextStyle(
+                            color: movement.color,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
                           ),
-                          if (movement != null)
-                            Text(
-                              movement.shown,
-                              style: TextStyle(
-                                color: movement.color,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (counts.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        // Wraps rather than cuts off: at large text
-                        // the rail grows taller.
-                        Text(counts.join(' · '), style: secondary),
-                      ],
-                      if (badge != null) ...[
-                        const SizedBox(height: 6),
-                        PulseStatusBadge(badge),
-                      ],
+                        ),
                     ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 1),
+                  Text(
+                    supportingLine(entry.metrics, measure, counts),
+                    textAlign: align,
+                    style: figures.copyWith(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                  if (badge != null) ...[
+                    const SizedBox(height: 6),
+                    PulseStatusBadge(badge),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -448,8 +518,8 @@ class PulseRailCard extends StatelessWidget {
   }
 }
 
-/// "#3" on the artwork, in the theme's accent (an outlined pill in high
-/// contrast).
+/// "#3" on the artwork, in the theme's accent with a soft shadow so its
+/// edge holds on light covers (an outlined pill in high contrast).
 class PulseRankBadge extends StatelessWidget {
   const PulseRankBadge({super.key, required this.rank, required this.palette});
 
@@ -465,6 +535,15 @@ class PulseRankBadge extends StatelessWidget {
         color: hc ? colors.background : colors.accentPrimary,
         borderRadius: BorderRadius.circular(999),
         border: hc ? Border.all(color: colors.textPrimary, width: 1.5) : null,
+        boxShadow: !hc
+            ? const [
+                BoxShadow(
+                  color: Color(0x66000000),
+                  blurRadius: 6,
+                  offset: Offset(0, 1),
+                ),
+              ]
+            : null,
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -511,14 +590,14 @@ class PulseStatusBadge extends StatelessWidget {
   }
 }
 
-/// A card's artwork, edge to edge: the cover or portrait from the existing
-/// resolution (the directory's path), the artist's initials or the theme
-/// placeholder without one.
+/// A tile's artwork, filling its [side]-square: the cover or portrait from
+/// the existing resolution (the directory's path), the artist's initials or
+/// the theme placeholder without one.
 class _RailArtwork extends StatelessWidget {
-  const _RailArtwork({required this.info, required this.width});
+  const _RailArtwork({required this.info, required this.side});
 
   final PulseEntityInfo info;
-  final double width;
+  final double side;
 
   @override
   Widget build(BuildContext context) {
@@ -530,15 +609,15 @@ class _RailArtwork extends StatelessWidget {
             icon: info.kind == PulseEntityKind.track
                 ? Icons.music_note_rounded
                 : Icons.album_rounded,
-            iconSize: width * 0.36,
+            iconSize: side * 0.36,
           );
     if (path == null || path.isEmpty) return fallback;
     return Image.file(
       File(path),
       fit: BoxFit.cover,
-      alignment: artist ? PulseRailCard.portraitFocus : Alignment.center,
+      alignment: artist ? PulseRailTile.portraitFocus : Alignment.center,
       // Decoded near its display size, never at full resolution.
-      cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round(),
+      cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(),
       gaplessPlayback: true,
       excludeFromSemantics: true,
       errorBuilder: (_, _, _) => fallback,
@@ -569,8 +648,11 @@ class _Initials extends StatelessWidget {
                 size: 44,
                 color: theme.colors.onArtworkPlaceholder,
               )
+            // Part of the artwork, which keeps its size at large text.
             : Text(
                 initials,
+                maxLines: 1,
+                textScaler: TextScaler.noScaling,
                 style: theme.text.featuredStat.copyWith(
                   color: theme.colors.onArtworkPlaceholder,
                 ),

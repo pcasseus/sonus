@@ -33,10 +33,14 @@ class PulseRankingActions {
   final void Function(String albumId, String title)? openRelease;
 }
 
-/// One ranking card (spec §6): Top artists, Top tracks, or Top albums & EPs
-/// (Singles excluded by [PulsePeriodData.ranking]), drawn as an artwork
+/// One ranking section (spec §6): Top artists, Top tracks, or Top albums &
+/// EPs (Singles excluded by [PulsePeriodData.ranking]), drawn as an artwork
 /// rail ([PulseRankingRail], EXPR-1.5 acceptance items 15-17); a tapped
-/// card opens its detail under the rail.
+/// item opens its detail under the rail.
+///
+/// No container (editorial presentation, EXPR-1.5-REFINEMENT 2026-12-09):
+/// the heading, the rail and the detail sit on the page; only an open
+/// item's artwork tint shows, as a full-width wash behind the section.
 class PulseRankingCard extends StatefulWidget {
   const PulseRankingCard({
     super.key,
@@ -52,7 +56,13 @@ class PulseRankingCard extends StatefulWidget {
     this.lifetimeStreams,
     this.actions = const PulseRankingActions(),
     this.artworkPalette,
+    this.edgeInset = 0,
   });
+
+  /// The heading's and detail's inset from this widget's edges, and the
+  /// rail's first tile's: the page gutter, as the page lays the section
+  /// out full width so the rail runs to the screen's edges.
+  final double edgeInset;
 
   final PulseEntityKind kind;
   final PulsePeriodData data;
@@ -172,31 +182,26 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
                 artwork: widget.accent.artwork,
               )
             : null;
+        final inset = widget.edgeInset;
         return AnimatedContainer(
+          key: ValueKey('pulse-section-${widget.kind.name}'),
           duration: theme.motion.medium,
-          decoration: BoxDecoration(
-            color: tint?.surface ?? colors.surface,
-            borderRadius: BorderRadius.circular(theme.metrics.cardRadius),
-            border: widget.palette.highContrast
-                ? Border.all(color: colors.border)
-                : null,
-          ),
-          // The rail runs to the card's edges; the header and the detail
+          // No container: only an open item's artwork tint shows.
+          decoration: BoxDecoration(color: tint?.surface),
+          // The rail runs to the section's edges; the header and the detail
           // keep the inset.
           padding: const EdgeInsets.fromLTRB(0, 10, 0, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: PulseRankingRail.inset,
-                ),
+                padding: EdgeInsets.symmetric(horizontal: inset),
                 child: _header(context, ranking.length),
               ),
               if (shown.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: PulseRankingRail.inset,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: inset,
                     vertical: 16,
                   ),
                   child: Text(
@@ -220,14 +225,13 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
                     previousRanks: previous,
                     openId: open?.id,
                     onTap: _toggle,
+                    edgeInset: inset,
                   ),
                 ),
               _resizing(
                 context,
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: PulseRankingRail.inset,
-                  ),
+                  padding: EdgeInsets.symmetric(horizontal: inset),
                   child: openEntry == null
                       ? const SizedBox(width: double.infinity)
                       : PulseItemDetail(
@@ -360,7 +364,7 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
   }
 }
 
-/// The inline detail under an opened rail card (spec §6): the item in this
+/// The inline detail under an opened rail item (spec §6): the item in this
 /// period, its lifetime streams, its trend, the comparison, related items
 /// and actions. Everything is from recorded history.
 class PulseItemDetail extends StatefulWidget {

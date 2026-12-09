@@ -136,12 +136,7 @@ PulsePeriodData railsPeriodData(PulsePeriod period) {
           entity[kind]![id] = _add(entity[kind]![id] ?? PulseMetrics.zero, m);
           final byDay = entityDays[kind]!.putIfAbsent(id, () => {});
           byDay[day] = _add(byDay[day] ?? PulseMetrics.zero, m);
-          last[kind]![id] = DateTime(
-            day.year,
-            day.month,
-            day.day,
-            20,
-          ).toUtc();
+          last[kind]![id] = DateTime(day.year, day.month, day.day, 20).toUtc();
         }
       }
     }
@@ -235,12 +230,20 @@ LibraryTrack _libraryTrack(RailsTrack t) => LibraryTrack(
 );
 
 /// Names and artwork. [cover] and [portrait] give an artwork path for a
-/// slot (null: the placeholder shows).
+/// slot (null: the placeholder shows). [titles] and [subtitles] replace an
+/// item's title or its artist / release line by id (long-title checks).
 class RailsDirectory implements PulseDirectoryLoader {
-  RailsDirectory({required this.cover, required this.portrait});
+  RailsDirectory({
+    required this.cover,
+    required this.portrait,
+    this.titles = const {},
+    this.subtitles = const {},
+  });
 
   final String? Function(int index) cover;
   final String? Function(int index) portrait;
+  final Map<String, String> titles;
+  final Map<String, String> subtitles;
 
   PulseEntityDirectory build() {
     final releaseIndex = railsReleases.keys.toList();
@@ -250,8 +253,8 @@ class RailsDirectory implements PulseDirectoryLoader {
         (PulseEntityKind.track, t.id): PulseEntityInfo(
           kind: PulseEntityKind.track,
           id: t.id,
-          title: t.title,
-          subtitle: railsArtists[t.artist]!,
+          title: titles[t.id] ?? t.title,
+          subtitle: subtitles[t.id] ?? railsArtists[t.artist]!,
           artworkPath: cover(releaseIndex.indexOf(t.release)),
           status: PulseEntityStatus.current,
           track: _libraryTrack(t),
@@ -262,7 +265,7 @@ class RailsDirectory implements PulseDirectoryLoader {
         (PulseEntityKind.artist, id): PulseEntityInfo(
           kind: PulseEntityKind.artist,
           id: id,
-          title: name,
+          title: titles[id] ?? name,
           subtitle: '24 songs · 3 releases',
           artworkPath: portrait(artistIndex.indexOf(id)),
           status: PulseEntityStatus.current,
@@ -272,8 +275,8 @@ class RailsDirectory implements PulseDirectoryLoader {
         (PulseEntityKind.release, id): PulseEntityInfo(
           kind: PulseEntityKind.release,
           id: id,
-          title: r.$1,
-          subtitle: [railsArtists[r.$2]!, ?r.$3].join(' · '),
+          title: titles[id] ?? r.$1,
+          subtitle: subtitles[id] ?? [railsArtists[r.$2]!, ?r.$3].join(' · '),
           artworkPath: cover(releaseIndex.indexOf(id)),
           status: PulseEntityStatus.current,
           artistId: r.$2,

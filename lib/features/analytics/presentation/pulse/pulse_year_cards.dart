@@ -67,7 +67,7 @@ class PulseMonthsCard extends StatelessWidget {
     final ramp = palette.rampFor(measure);
     final first = data.firstHistoryAt?.toLocal();
 
-    return _Card(
+    return _Section(
       title: 'Months',
       child: SizedBox(
         height: 132,
@@ -174,7 +174,8 @@ class _MonthBar extends StatelessWidget {
 }
 
 /// Year view milestones: from the year's own data, plus the existing Year
-/// in Sonus discoveries (first-ever plays) when they have loaded.
+/// in Sonus discoveries (first-ever plays) when they have loaded. The rows
+/// are divided by hairlines.
 class PulseMilestonesCard extends StatelessWidget {
   const PulseMilestonesCard({
     super.key,
@@ -221,11 +222,13 @@ class PulseMilestonesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = SonusTheme.of(context).colors;
-    return _Card(
+    final all = rows(data, recap);
+    return _Section(
       title: 'Milestones',
       child: Column(
         children: [
-          for (final (label, value) in rows(data, recap))
+          for (final (i, (label, value)) in all.indexed) ...[
+            if (i > 0) PulseHairline(palette: palette),
             Semantics(
               label: '$label: $value',
               excludeSemantics: true,
@@ -253,14 +256,35 @@ class PulseMilestonesCard extends StatelessWidget {
                 ),
               ),
             ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _Card extends StatelessWidget {
-  const _Card({required this.title, required this.child});
+/// A restrained divider for the Insights page, which has no section
+/// containers: one logical pixel in the theme's divider colour; the theme
+/// border, a little heavier, in high contrast.
+class PulseHairline extends StatelessWidget {
+  const PulseHairline({super.key, required this.palette});
+
+  final PulsePalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    return Divider(
+      height: 1,
+      thickness: palette.highContrast ? 1.5 : 1,
+      color: palette.highContrast ? colors.border : colors.divider,
+    );
+  }
+}
+
+/// A year section's heading and content, on the page (no container).
+class _Section extends StatelessWidget {
+  const _Section({required this.title, required this.child});
 
   final String title;
   final Widget child;
@@ -268,23 +292,16 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = SonusTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-      decoration: BoxDecoration(
-        color: theme.colors.surface,
-        borderRadius: BorderRadius.circular(theme.metrics.cardRadius),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(title, style: theme.text.sectionHeading),
-          ),
-          const SizedBox(height: 8),
-          child,
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(title, style: theme.text.sectionHeading),
+        ),
+        const SizedBox(height: 8),
+        child,
+      ],
     );
   }
 }
