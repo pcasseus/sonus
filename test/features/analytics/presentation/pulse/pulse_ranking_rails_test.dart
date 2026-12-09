@@ -3,6 +3,7 @@
 // numbers below the artwork; the metric menu, Top N, the inline detail and
 // the ring link stay.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
@@ -131,19 +132,42 @@ void main() {
   });
 
   test('card widths fit about two and a half cards; large text widens '
-      'them, never past most of the rail', () {
+      'them toward most of the rail, so a next card still peeks in', () {
     for (final kind in PulseEntityKind.values) {
       for (final width in const [320.0, 344.0, 600.0]) {
+        final view = width - PulseRankingRail.inset * 2;
         final normal = PulseRankingRail.cardWidth(kind, width);
+        final mid = PulseRankingRail.cardWidth(kind, width, textScale: 1.3);
         final large = PulseRankingRail.cardWidth(kind, width, textScale: 2);
-        expect(large, greaterThan(normal), reason: '$kind $width');
-        expect(large, lessThanOrEqualTo(normal * 1.5 + 0.001));
+        expect(mid, greaterThan(normal), reason: '$kind $width');
+        expect(large, greaterThan(mid), reason: '$kind $width');
         expect(
           large,
-          lessThanOrEqualTo((width - PulseRankingRail.inset * 2) * 0.8 + 0.001),
+          lessThanOrEqualTo(view * PulseRankingRail.maxViewShare + 0.001),
         );
+        // Room left for part of the next card.
+        expect(view - large - PulseRankingRail.gap, greaterThan(24));
       }
     }
+    // A phone at 2x: the first card takes most of the rail's view.
+    final view = 360.0 - PulseRankingRail.inset * 2;
+    expect(
+      PulseRankingRail.cardWidth(PulseEntityKind.track, 360, textScale: 2),
+      greaterThan(view * 0.75),
+    );
+    // Portraits ease from 3:4 to square at large text; covers stay square.
+    expect(
+      PulseRankingRail.artworkAspect(PulseEntityKind.artist),
+      closeTo(4 / 3, 0.001),
+    );
+    expect(
+      PulseRankingRail.artworkAspect(PulseEntityKind.artist, textScale: 2),
+      1,
+    );
+    expect(
+      PulseRankingRail.artworkAspect(PulseEntityKind.track, textScale: 2),
+      1,
+    );
   });
 
   testWidgets('Top artists: a horizontal rail of portraits, the numbers '
@@ -463,6 +487,102 @@ void main() {
         }
       }
     });
+  }
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE item 8: at 1x, 1.3x and 2x text the first
+  // (active) card shows its rank, title, artist, metric and counts in full,
+  // at the full text size, inside the rail's view; the next card may peek.
+  for (final scale in const [1.0, 1.3, 2.0]) {
+    for (final width in const [320.0, 360.0, 384.0]) {
+      testWidgets('text ${scale}x at $width dp: the first card shows every '
+          'line in full, unshrunk, and nothing overflows', (tester) async {
+        for (final kind in PulseEntityKind.values) {
+          await pump(
+            tester,
+            KeyedSubtree(
+              key: ValueKey('$kind-$scale-$width'),
+              child: _Host(kind: kind),
+            ),
+            size: Size(width, 2400),
+            textScale: scale,
+          );
+          expect(tester.takeException(), isNull, reason: '$kind');
+          final railBox = tester.renderObject<RenderBox>(rail(kind.name));
+          final railRect = railBox.localToGlobal(Offset.zero) & railBox.size;
+          final cards = find.byType(PulseRailCard).evaluate().toList();
+          expect(cards, isNotEmpty);
+          for (final (i, c) in cards.indexed) {
+            final widget = c.widget as PulseRailCard;
+            final box = c.renderObject! as RenderBox;
+            final cardRect = box.localToGlobal(Offset.zero) & box.size;
+            final paragraphs = [
+              for (final e
+                  in find
+                      .descendant(
+                        // Text only: icons are drawn as text too.
+                        of: find.descendant(
+                          of: find.byWidget(widget),
+                          matching: find.byType(Text),
+                        ),
+                        matching: find.byType(RichText),
+                      )
+                      .evaluate())
+                e.renderObject! as RenderParagraph,
+            ];
+            final shown = <String>[];
+            for (final p in paragraphs) {
+              final text = p.text.toPlainText();
+              shown.add(text);
+              expect(p.didExceedMaxLines, isFalse, reason: '$kind "$text"');
+              expect(p.maxLines, isNull, reason: '$kind "$text"');
+              expect(p.overflow, TextOverflow.clip, reason: '$kind "$text"');
+              // Full size: the app's text scale, never a smaller one.
+              expect(
+                p.textScaler.scale(10),
+                closeTo(scale * 10, 0.001),
+                reason: '$kind "$text"',
+              );
+              final r = p.localToGlobal(Offset.zero) & p.size;
+              expect(
+                r.left,
+                greaterThanOrEqualTo(cardRect.left - 0.01),
+                reason: '$kind "$text"',
+              );
+              expect(r.right, lessThanOrEqualTo(cardRect.right + 0.01));
+              expect(r.bottom, lessThanOrEqualTo(cardRect.bottom + 0.01));
+            }
+            expect(shown, contains('#${widget.entry.rank}'));
+            expect(shown, contains(widget.info.title));
+            expect(
+              shown,
+              contains(
+                PulseRankingFormat.cardValue(
+                  widget.entry.metrics,
+                  widget.measure,
+                ),
+              ),
+            );
+            if (kind != PulseEntityKind.artist &&
+                widget.info.subtitle.isNotEmpty) {
+              expect(shown, contains(widget.info.subtitle));
+            }
+            if (widget.counts.isNotEmpty) {
+              expect(shown, contains(widget.counts.join(' · ')));
+            }
+            if (i == 0) {
+              // The active card sits wholly inside the rail's view.
+              expect(cardRect.left, greaterThanOrEqualTo(railRect.left));
+              expect(cardRect.right, lessThanOrEqualTo(railRect.right));
+              expect(cardRect.bottom, lessThanOrEqualTo(railRect.bottom));
+            }
+            if (i == 1) {
+              // The next card starts inside the view: a scroll affordance.
+              expect(cardRect.left, lessThan(railRect.right));
+            }
+          }
+        }
+      });
+    }
   }
 
   testWidgets('high contrast: outlined, opaque cards; Low effects and '

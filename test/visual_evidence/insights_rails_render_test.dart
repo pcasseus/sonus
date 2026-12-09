@@ -64,7 +64,10 @@ Future<void> _closeUp(
     rect.right * ratio,
     rect.bottom * ratio,
   );
-  final size = Size(rect.width * ratio * zoom / 2, rect.height * ratio * zoom / 2);
+  final size = Size(
+    rect.width * ratio * zoom / 2,
+    rect.height * ratio * zoom / 2,
+  );
   final recorder = ui.PictureRecorder();
   Canvas(recorder).drawImageRect(
     full,
@@ -205,13 +208,13 @@ void main() {
     ('s26', s26UltraSize, s26UltraRatio),
     ('w360', Size(360, 780), 2.0),
   ]) {
-    for (final scale in const [1.0, 2.0]) {
+    for (final scale in const [1.0, 1.3, 2.0]) {
       testWidgets('Insights rankings, $label, text $scale', (tester) async {
         setDevice(tester, size: size, ratio: ratio);
         await _pumpInsights(tester, textScale: scale);
         await _rankingShots(
           tester,
-          'insights_${label}_text${scale.toStringAsFixed(0)}',
+          'insights_${label}_text${scale == 1.3 ? '1.3' : scale.toStringAsFixed(0)}',
         );
       });
     }
@@ -240,6 +243,16 @@ void main() {
       spec: const SonusAppearanceSpec(highContrast: true),
     );
     await _rankingShots(tester, 'insights_s26_high_contrast');
+  });
+
+  testWidgets('Insights rankings, high contrast, text 2', (tester) async {
+    setDevice(tester);
+    await _pumpInsights(
+      tester,
+      spec: const SonusAppearanceSpec(highContrast: true),
+      textScale: 2,
+    );
+    await _rankingShots(tester, 'insights_s26_high_contrast_text2');
   });
 
   for (final (tag, spec) in const [

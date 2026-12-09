@@ -146,32 +146,51 @@ class PulseRankingRail extends StatelessWidget {
   /// The rail's inset from the card's edges.
   static const double inset = 12;
 
+  /// The most of the rail's view one card takes at large text: the first
+  /// card has room for its words and the next one still peeks in.
+  static const double maxViewShare = 0.82;
+
   /// Card width for [available] width: about two and a quarter portrait
   /// cards, or two and a half square ones, so the rail reads as scrollable.
-  /// Large text widens the cards (up to 1.5 times, never past most of the
-  /// rail) so words wrap whole instead of breaking.
+  /// Large text widens the cards with the text scale, up to
+  /// [maxViewShare] of the rail's view, so the first card's name, metric
+  /// and counts wrap whole at their full size (no font is shrunk) and a
+  /// partial next card still shows.
   static double cardWidth(
     PulseEntityKind kind,
     double available, {
     double textScale = 1,
   }) {
-    final room = available - inset * 2 - gap;
+    final view = available - inset * 2;
+    final room = view - gap;
     final base = kind == PulseEntityKind.artist
         ? (room / 2.25).clamp(128.0, 184.0)
         : (room / 2.4).clamp(120.0, 176.0);
-    final widened = base * textScale.clamp(1.0, 1.5);
-    return math.max(base, math.min(widened, (available - inset * 2) * 0.8));
+    if (textScale <= 1) return base;
+    final widened = base * textScale;
+    return math.max(base, math.min(widened, view * maxViewShare));
+  }
+
+  /// Artwork height : width for [kind] at [textScale]. Artist portraits are
+  /// 3:4 at normal text and ease to square by 1.6x, so at large text the
+  /// card's words sit closer to the top of the card; covers stay square.
+  static double artworkAspect(PulseEntityKind kind, {double textScale = 1}) {
+    if (kind != PulseEntityKind.artist) return 1;
+    final t = ((textScale - 1) / 0.6).clamp(0.0, 1.0);
+    return 1 / PulseRailCard.portraitAspectRatio * (1 - t) + t;
   }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
         final width = cardWidth(
           kind,
           constraints.maxWidth,
-          textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
+          textScale: textScale,
         );
+        final artworkHeight = width * artworkAspect(kind, textScale: textScale);
         return SonusHorizontalRail(
           // A new period or metric starts at #1; a Top N change keeps the
           // place.
@@ -187,7 +206,7 @@ class PulseRankingRail extends StatelessWidget {
                 children: [
                   for (var i = 0; i < entries.length; i++) ...[
                     if (i > 0) const SizedBox(width: gap),
-                    _card(entries[i], width),
+                    _card(entries[i], width, artworkHeight),
                   ],
                 ],
               ),
@@ -198,7 +217,7 @@ class PulseRankingRail extends StatelessWidget {
     );
   }
 
-  Widget _card(PulseRankedEntity entry, double width) {
+  Widget _card(PulseRankedEntity entry, double width, double artworkHeight) {
     final info = directory.infoFor(kind, entry.id);
     final counts = switch (kind) {
       PulseEntityKind.artist => [
@@ -219,6 +238,7 @@ class PulseRankingRail extends StatelessWidget {
       measure: measure,
       palette: palette,
       width: width,
+      artworkHeight: artworkHeight,
       counts: counts,
       movement: PulseRankMovement.of(
         entry.rank,
@@ -232,7 +252,8 @@ class PulseRankingRail extends StatelessWidget {
 }
 
 /// One ranked item in a [PulseRankingRail]: artwork with its rank, then
-/// its name, the selected metric and its counts below.
+/// its name, the selected metric and its counts below. Every line wraps in
+/// full, never cut off, so the rail grows taller at large text.
 class PulseRailCard extends StatelessWidget {
   const PulseRailCard({
     super.key,
@@ -242,6 +263,7 @@ class PulseRailCard extends StatelessWidget {
     required this.palette,
     required this.width,
     required this.onTap,
+    this.artworkHeight,
     this.counts = const [],
     this.movement,
     this.open = false,
@@ -260,6 +282,9 @@ class PulseRailCard extends StatelessWidget {
   final PulsePalette palette;
   final double width;
   final VoidCallback onTap;
+
+  /// The artwork's height; by default 3:4 portraits and square covers.
+  final double? artworkHeight;
 
   /// "8 songs", "3 releases": what was heard in the period.
   final List<String> counts;
@@ -286,7 +311,8 @@ class PulseRailCard extends StatelessWidget {
     final colors = theme.colors;
     final radius = BorderRadius.circular(theme.metrics.cardRadius);
     final ring = palette.itemAccent ?? colors.accentPrimary;
-    final artworkHeight = _artist ? width / portraitAspectRatio : width;
+    final artworkHeight =
+        this.artworkHeight ?? (_artist ? width / portraitAspectRatio : width);
     final secondary = TextStyle(color: colors.textSecondary, fontSize: 12);
     final badge = info.badge;
     final movement = this.movement;
@@ -361,8 +387,6 @@ class PulseRailCard extends StatelessWidget {
                     children: [
                       Text(
                         info.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.textPrimary,
                           fontWeight: FontWeight.w700,
@@ -371,12 +395,7 @@ class PulseRailCard extends StatelessWidget {
                       ),
                       if (!_artist && info.subtitle.isNotEmpty) ...[
                         const SizedBox(height: 2),
-                        Text(
-                          info.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: secondary,
-                        ),
+                        Text(info.subtitle, style: secondary),
                       ],
                       const SizedBox(height: 4),
                       Wrap(

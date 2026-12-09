@@ -15,8 +15,8 @@ month in `test/features/analytics/presentation/support/pulse_rails_fixtures.dart
 | Area | Before | After |
 |---|---|---|
 | Rows | `_PulseRankingRow`: rank, 44 dp artwork, name, subtitle, value and a share-of-#1 bar behind the row | `PulseRankingRail` (new, `lib/features/analytics/presentation/pulse/pulse_ranking_rails.dart`): a horizontal rail of `PulseRailCard`s inside the same card |
-| Top artists | Rotating circle / rounded / square thumbnails; the subtitle was the artist's library totals | 3:4 portrait (crop focus a little above centre, as Home did), fading into the info panel where gradients are allowed; `#n` badge on the artwork; below it the name (2 lines), the selected metric with its unit, the rank movement, and "N songs · M releases" heard in the period |
-| Top tracks | Row | Square cover with `#n`; title (2 lines), artist, metric and movement |
+| Top artists | Rotating circle / rounded / square thumbnails; the subtitle was the artist's library totals | 3:4 portrait (crop focus a little above centre, as Home did), fading into the info panel where gradients are allowed; `#n` badge on the artwork; below it the name (wrapping in full), the selected metric with its unit, the rank movement, and "N songs · M releases" heard in the period |
+| Top tracks | Row | Square cover with `#n`; title and artist (wrapping in full), metric and movement |
 | Top albums & EPs | Row | Square cover with `#n`; title, "artist · format", metric and movement, "N songs" heard |
 | Metric menu, Top 5/10/25, empty message | Header above the rows | Unchanged (same keys and behaviour). The rail keeps its scroll place on a Top N change and starts at #1 on a metric or period change (`SonusHorizontalRail` identity) |
 | Detail | Inline under the opened row | Inline under the rail (the same `PulseItemDetail`: totals, lifetime, comparison, trend, related, Play / Open artist / Open album / Reset colours / Close). The opened card wears a 2 dp ring in the artwork accent (3 dp `textPrimary` in high contrast); the hero's ring highlight of that item is unchanged |
@@ -32,9 +32,18 @@ Design notes
   and no height is guessed from the text scale.
 - Card widths come from the card's own width: about 2.25 portrait cards
   (128-184 dp) or 2.4 square cards (120-176 dp) per view, so a partial
-  next card always shows. Large text widens the cards with the text scale
-  (up to 1.5 times, never past 80% of the rail), so names and "160
-  streams" wrap at word boundaries instead of breaking inside words.
+  next card always shows. Large text widens the cards with the text scale,
+  up to 82% of the rail's view (`PulseRankingRail.maxViewShare`), so names
+  and "160 streams" wrap at word boundaries instead of breaking inside
+  words and a part of the next card still peeks in.
+- Large text (EXPR-1.5-ACCEPTANCE-CLOSURE item 8): the first (active)
+  card's rank, title, artist (with format), metric, movement and counts are
+  shown in full at the full text size: no line has a line limit or an
+  ellipsis (they wrap, and the rail grows), no font is shrunk and the text
+  scale is never clamped. Artist portraits ease from 3:4 to square between
+  1x and 1.6x text (`PulseRankingRail.artworkAspect`), so the words sit
+  higher in the card; covers stay square. Tested at 1x, 1.3x and 2x at
+  320, 360 and 384 dp (`pulse_ranking_rails_test.dart`).
 - Cards are opaque (`raisedSurface`) in every mode, outlined in high
   contrast; the portrait fade is drawn only where gradients are allowed
   (never under Low effects, High contrast or Decoration Off). No glow or
