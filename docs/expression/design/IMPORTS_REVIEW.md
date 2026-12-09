@@ -293,7 +293,7 @@ Kept, as an opt-in. It is **off by default** and never turns itself on.
 The switch is shown only when a song's title is still a guess.
 
 Its explanation says what the owner is vouching for, with the count
-(wording pending approval, W-I-31):
+(wording APPROVED by the owner 2026-12-09, W-I-31, AR-14):
 
 > Turn on only if you have checked them: you confirm that the guessed
 > titles of N songs below are correct. Leave it off if a title still needs
