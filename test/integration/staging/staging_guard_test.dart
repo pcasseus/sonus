@@ -47,6 +47,19 @@ void main() {
     expect(_check(url: 'http://localhost:55421')!.url.host, 'localhost');
   });
 
+  test('each isolated stack is checked against its own marker', () {
+    expect(_check()!.markerName, 'sonus_pd_staging');
+    // App Update 1.5: the chart-corrections stack (sonus_cs_local).
+    final cs = _check(url: 'http://127.0.0.1:55721')!;
+    expect(cs.url.port, 55721);
+    expect(cs.markerName, 'sonus_cs_local');
+    // Its other ports (database, Studio) are not API ports.
+    expect(
+      () => _check(url: 'http://127.0.0.1:55722'),
+      _refusedFor('staging port'),
+    );
+  });
+
   test('a hosted project is refused, by URL and by key', () {
     expect(
       () => _check(url: 'https://abcdefghijklmnop.supabase.co'),
@@ -112,6 +125,7 @@ void main() {
 
   test('only known phases', () {
     expect(_check(phase: 'no-capability')!.phase, 'no-capability');
+    expect(_check(phase: 'no-corrections')!.phase, 'no-corrections');
     expect(() => _check(phase: 'production'), _refusedFor('unknown'));
   });
 }

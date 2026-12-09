@@ -98,7 +98,7 @@ class StagingAdmin {
       rows = await client
           .from('sonus_staging_marker')
           .select('name')
-          .eq('name', stagingMarkerName);
+          .eq('name', config.markerName);
     } on Object catch (error) {
       throw StagingRefused(['the staging marker is not readable: $error']);
     }
