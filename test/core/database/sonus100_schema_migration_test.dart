@@ -88,14 +88,14 @@ Map<String, Object?> _correction(
 void main() {
   sqfliteFfiInit();
 
-  test('a fresh database is version 50 with the five tables empty', () async {
+  test('a fresh database has the five tables empty', () async {
     final app = AppDatabase(
       databaseFactory: databaseFactoryFfi,
       databasePath: inMemoryDatabasePath,
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 50);
+      expect(AppDatabase.databaseVersion, 51);
       for (final table in _tables) {
         expect(await db.query(table), isEmpty, reason: table);
       }

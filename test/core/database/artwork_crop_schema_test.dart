@@ -53,7 +53,7 @@ void main() {
 
   test('fresh databases have the table', () async {
     final version = await db.rawQuery('PRAGMA user_version');
-    expect(version.single['user_version'], 50);
+    expect(version.single['user_version'], 51);
     await db.insert(DatabaseTables.artworkCrops, row());
     expect(await db.query(DatabaseTables.artworkCrops), hasLength(1));
   });

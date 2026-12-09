@@ -49,6 +49,8 @@ abstract final class SettingsDataCoverage {
     'Weekly charts and their stories',
     "The Sonus 100's recorded weeks",
     'Sonus Cover Archive',
+    // Profile Title Typography: kept on this device and in local backups.
+    'Title styles, fonts and wordmarks',
     'Appearance and playback preferences',
   ];
 
@@ -93,6 +95,9 @@ abstract final class SettingsDataCoverage {
     DatabaseTables.sonus100WeekEntries: 'Personal charts and chart moments',
     DatabaseTables.chartCorrections: 'Chart corrections',
     DatabaseTables.chartCorrectionPlays: 'Chart corrections',
+    // Profile Title Typography (database version 51; wording for review).
+    DatabaseTables.entityTitleStyles: 'Title styles, fonts and wordmarks',
+    DatabaseTables.typographyAssets: 'Title styles, fonts and wordmarks',
     DatabaseTables.playlists: 'Playlists',
     DatabaseTables.playlistItems: 'Playlists',
     DatabaseTables.mediaFileBindings:

@@ -502,6 +502,23 @@ class PermanentDeletionService {
         whereArgs: [id],
       );
     }
+    // Profile Title Typography: the title styles of everything deleted.
+    // Imported font and wordmark files stay until the listener removes
+    // them (never deleted automatically).
+    for (final (kind, ids) in [
+      ('song', impact.songIds),
+      ('album', impact.albumIds),
+      ('album_edition', impact.editionIds),
+      ('artist', impact.artistIds),
+    ]) {
+      for (final id in ids) {
+        await txn.delete(
+          DatabaseTables.entityTitleStyles,
+          where: 'entity_kind = ? AND entity_id = ?',
+          whereArgs: [kind, id],
+        );
+      }
+    }
     for (final id in impact.artistIds) {
       await txn.delete(
         DatabaseTables.artworkCrops,

@@ -67,7 +67,7 @@ void main() {
       final db = await (await fresh('fresh.db')).database;
       expect(
         (await db.rawQuery('PRAGMA user_version')).single['user_version'],
-        50,
+        51,
       );
       expect(await db.query(table), isEmpty);
       expect(

@@ -225,6 +225,20 @@ abstract final class BackupCoverageContract {
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
     ),
+    // Profile Title Typography (database version 51): hero title styles and
+    // the fonts and wordmarks the listener imported (their files travel in
+    // the backup's typography/ folder). Local only, never synced. Backups
+    // made before restore without them (this device keeps its own).
+    BackupTableCoverage(
+      table: DatabaseTables.typographyAssets,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.entityTitleStyles,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
 
     // Never restore as another device's active sync/ownership state.
     BackupTableCoverage(

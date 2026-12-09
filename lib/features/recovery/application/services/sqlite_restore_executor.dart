@@ -96,6 +96,9 @@ class SqliteRestoreExecutor {
     DatabaseTables.sonus100WeekEntries,
     DatabaseTables.chartCorrections,
     DatabaseTables.chartCorrectionPlays,
+    // Profile Title Typography (database version 51), assets first.
+    DatabaseTables.typographyAssets,
+    DatabaseTables.entityTitleStyles,
   ];
 
   /// Optional tables cleared when the backup lacks them: corrections made

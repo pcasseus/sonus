@@ -511,6 +511,17 @@ void main() {
       'qualified_at': '2026-11-30T00:00:00.000Z',
     });
 
+    // Profile Title Typography: a release title in an imported font.
+    final typographyFont = await _seedTypographyFont(device);
+    await db.insert(DatabaseTables.typographyAssets, typographyFont);
+    await db.insert(DatabaseTables.entityTitleStyles, {
+      'entity_kind': 'album',
+      'entity_id': soundtrack,
+      'style_json':
+          '{"v":1,"source":"imported_font","fontAssetId":"${typographyFont['id']}"}',
+      'updated_at': '2026-12-09T10:00:00.000Z',
+    });
+
     // Step 5: soundtrack collaborators and user edits.
     await db.insert(DatabaseTables.albumReleaseClassifications, {
       'album_id': soundtrack,
@@ -896,4 +907,29 @@ void main() {
       }
     },
   );
+}
+
+/// Profile Title Typography: an OFL font from the bundled set, imported on
+/// [device] (its file in `sonus/typography/`, named by its content).
+Future<Map<String, Object?>> _seedTypographyFont(_Device device) async {
+  final bytes = await File(
+    path.join('assets', 'fonts', 'anton', 'Anton-Regular.ttf'),
+  ).readAsBytes();
+  final digest = sha256.convert(bytes).toString();
+  final folder = Directory(
+    path.join(device.support.path, 'sonus', 'typography'),
+  );
+  await folder.create(recursive: true);
+  await File(path.join(folder.path, '$digest.ttf')).writeAsBytes(bytes);
+  return {
+    'id': 'typography-font-1',
+    'kind': 'font',
+    'file_name': '$digest.ttf',
+    'sha256': digest,
+    'byte_size': bytes.length,
+    'family_name': 'Anton',
+    'full_name': 'Anton Regular',
+    'permission_confirmed_at': '2026-12-09T10:00:00.000Z',
+    'created_at': '2026-12-09T10:00:00.000Z',
+  };
 }
