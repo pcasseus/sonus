@@ -77,8 +77,38 @@ class _PlaybackHostState extends State<PlaybackHost> {
   /// The floating dock's state, shared with the shell (B4).
   final ShellDockController _dock = ShellDockController();
 
+  /// One focus scope around the routes and the dock (EXPR-1.5-ACCEPTANCE-
+  /// CLOSURE, keyboard access), so Tab runs top, page, mini-player, dock
+  /// and round to the top again, and Shift+Tab the other way.
+  ///
+  /// A route's focus scope already hands Tab on to its parent at either end
+  /// of the page, but that parent is the app's "Navigator Scope", which
+  /// loops back into the page: Tab never reached the dock, which is drawn
+  /// here, outside the navigator. [_letRoutesReachTheDock] gives that scope
+  /// the routes' own behaviour, so at the page's end focus moves on in this
+  /// scope: to the mini-player and the dock.
+  final FocusScopeNode _focusScope = FocusScopeNode(
+    debugLabel: 'Playback host',
+  );
+
+  /// Called as Tab or Shift+Tab is handled, not once at start-up: the
+  /// app's navigator scope is not ours and can be replaced as the app
+  /// rebuilds (a one-off setting was seen to be lost in tests), so its
+  /// edge behaviour is set at the moment it matters. Dialogs and other
+  /// modal routes still keep Tab to themselves.
+  void _letRoutesReachTheDock() {
+    if (!mounted) return;
+    final navigator = widget.navigatorKey.currentContext;
+    if (navigator == null) return;
+    final scope = FocusScope.of(navigator);
+    if (identical(scope.enclosingScope, _focusScope)) {
+      scope.traversalEdgeBehavior = TraversalEdgeBehavior.parentScope;
+    }
+  }
+
   @override
   void dispose() {
+    _focusScope.dispose();
     _dock.dispose();
     super.dispose();
   }
@@ -90,17 +120,28 @@ class _PlaybackHostState extends State<PlaybackHost> {
     return Overlay(
       initialEntries: [
         OverlayEntry(
-          builder: (context) => _PlaybackHostScope(
-            navigatorKey: widget.navigatorKey,
-            routes: widget.routes,
-            dock: _dock,
-            child: _HostLayout(
-              routes: widget.routes,
-              dock: _dock,
-              barBuilder:
-                  widget.barBuilder ??
-                  (_) => const ShellPlaybackSlot(embedded: true),
-              child: widget.child,
+          builder: (context) => FocusScope(
+            node: _focusScope,
+            child: Actions(
+              actions: {
+                NextFocusIntent: _HostNextFocusAction(_letRoutesReachTheDock),
+                PreviousFocusIntent: _HostPreviousFocusAction(
+                  _letRoutesReachTheDock,
+                ),
+              },
+              child: _PlaybackHostScope(
+                navigatorKey: widget.navigatorKey,
+                routes: widget.routes,
+                dock: _dock,
+                child: _HostLayout(
+                  routes: widget.routes,
+                  dock: _dock,
+                  barBuilder:
+                      widget.barBuilder ??
+                      (_) => const ShellPlaybackSlot(embedded: true),
+                  child: widget.child,
+                ),
+              ),
             ),
           ),
         ),
@@ -335,27 +376,33 @@ class _HostLayoutState extends State<_HostLayout>
                   heightFactor: navShown,
                   child: IgnorePointer(
                     ignoring: navShown < 0.5,
-                    child: ExcludeSemantics(
+                    // Folding away: not reachable by Tab either.
+                    child: ExcludeFocus(
                       excluding: navShown < 0.5,
-                      // The line between the mini-player and the navigation row is
-                      // drawn over the row's own height, so the dock adds no
-                      // height for it (NV-05 budget).
-                      child: showBar
-                          ? DecoratedBox(
-                              key: const ValueKey<String>('shell-dock-divider'),
-                              position: DecorationPosition.foreground,
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  top: BorderSide(
-                                    color: SonusTheme.of(
-                                      context,
-                                    ).colors.divider,
+                      child: ExcludeSemantics(
+                        excluding: navShown < 0.5,
+                        // The line between the mini-player and the navigation row is
+                        // drawn over the row's own height, so the dock adds no
+                        // height for it (NV-05 budget).
+                        child: showBar
+                            ? DecoratedBox(
+                                key: const ValueKey<String>(
+                                  'shell-dock-divider',
+                                ),
+                                position: DecorationPosition.foreground,
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    top: BorderSide(
+                                      color: SonusTheme.of(
+                                        context,
+                                      ).colors.divider,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              child: _navigationRow(navigation),
-                            )
-                          : _navigationRow(navigation),
+                                child: _navigationRow(navigation),
+                              )
+                            : _navigationRow(navigation),
+                      ),
                     ),
                   ),
                 ),
@@ -376,15 +423,32 @@ class _HostLayoutState extends State<_HostLayout>
                     math.max(SonusDockMetrics.bottomMargin, systemBottom),
                   ),
                   child: SonusDockSurface(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        KeyedSubtree(
-                          key: const ValueKey<String>('playback-host-bar'),
-                          child: widget.barBuilder(context),
-                        ),
-                        ?navPart,
-                      ],
+                    // Keyboard order: the mini-player's controls, then the
+                    // navigation row. The two rows touch, so reading order
+                    // alone would interleave them.
+                    child: FocusTraversalGroup(
+                      policy: OrderedTraversalPolicy(),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FocusTraversalOrder(
+                            order: const NumericFocusOrder(1),
+                            child: FocusTraversalGroup(
+                              child: KeyedSubtree(
+                                key: const ValueKey<String>(
+                                  'playback-host-bar',
+                                ),
+                                child: widget.barBuilder(context),
+                              ),
+                            ),
+                          ),
+                          if (navPart != null)
+                            FocusTraversalOrder(
+                              order: const NumericFocusOrder(2),
+                              child: FocusTraversalGroup(child: navPart),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -417,9 +481,12 @@ class _HostLayoutState extends State<_HostLayout>
                           child: SonusDockSurface(
                             child: IgnorePointer(
                               ignoring: navShown < 0.5,
-                              child: ExcludeSemantics(
+                              child: ExcludeFocus(
                                 excluding: navShown < 0.5,
-                                child: _navigationRow(navigation!),
+                                child: ExcludeSemantics(
+                                  excluding: navShown < 0.5,
+                                  child: _navigationRow(navigation!),
+                                ),
                               ),
                             ),
                           ),
@@ -765,4 +832,31 @@ class _RenderFloatingTray extends RenderProxyBox {
   @override
   Rect get paintBounds =>
       Rect.fromLTWH(0, -_rise, size.width, size.height + _rise);
+}
+
+/// Tab: [NextFocusAction], after [_PlaybackHostState._letRoutesReachTheDock].
+class _HostNextFocusAction extends NextFocusAction {
+  _HostNextFocusAction(this._before);
+
+  final VoidCallback _before;
+
+  @override
+  bool invoke(NextFocusIntent intent) {
+    _before();
+    return super.invoke(intent);
+  }
+}
+
+/// Shift+Tab: [PreviousFocusAction], after
+/// [_PlaybackHostState._letRoutesReachTheDock].
+class _HostPreviousFocusAction extends PreviousFocusAction {
+  _HostPreviousFocusAction(this._before);
+
+  final VoidCallback _before;
+
+  @override
+  bool invoke(PreviousFocusIntent intent) {
+    _before();
+    return super.invoke(intent);
+  }
 }

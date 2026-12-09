@@ -368,16 +368,19 @@ class _DockEntryButton extends StatelessWidget {
       child: Tooltip(
         message: entry.label,
         excludeFromSemantics: true,
-        child: InkResponse(
-          onTap: entry.onTap,
-          containedInkWell: true,
-          highlightShape: BoxShape.rectangle,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: SonusDockMetrics.minTarget,
-              minHeight: SonusDockMetrics.minTarget,
+        child: SonusDockFocusRing(
+          builder: (onFocusChange) => InkResponse(
+            onTap: entry.onTap,
+            onFocusChange: onFocusChange,
+            containedInkWell: true,
+            highlightShape: BoxShape.rectangle,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: SonusDockMetrics.minTarget,
+                minHeight: SonusDockMetrics.minTarget,
+              ),
+              child: Center(child: content),
             ),
-            child: Center(child: content),
           ),
         ),
       ),
@@ -841,4 +844,76 @@ class _EdgeFadedScrollState extends State<_EdgeFadedScroll> {
       ),
     );
   }
+}
+
+/// Outlines a dock entry in the theme's focus colour while it has keyboard
+/// focus (EXPR-1.5-ACCEPTANCE-CLOSURE, keyboard access to the dock).
+///
+/// The ink's own focus highlight is a faint wash on the dock; the ring
+/// makes the focused tab plain, in every theme and in High contrast
+/// (thicker there). It is painted over the entry and adds no layout, and
+/// nothing is drawn without keyboard focus, so the dock looks as it did.
+class SonusDockFocusRing extends StatefulWidget {
+  const SonusDockFocusRing({super.key, required this.builder});
+
+  final Widget Function(ValueChanged<bool> onFocusChange) builder;
+
+  /// The ring's colour in [context]'s theme.
+  static Color colourOf(BuildContext context) =>
+      SonusTheme.of(context).colors.focus;
+
+  /// The ring's width: thicker in High contrast.
+  static double widthOf(BuildContext context) =>
+      SonusTheme.of(context).decoration.highContrast ? 3 : 2;
+
+  @override
+  State<SonusDockFocusRing> createState() => _SonusDockFocusRingState();
+}
+
+class _SonusDockFocusRingState extends State<SonusDockFocusRing> {
+  bool _focused = false;
+
+  void _handleFocusChange(bool focused) {
+    if (focused != _focused) setState(() => _focused = focused);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // The same widget whether focused or not: changing the tree here would
+    // rebuild the entry and drop its focus.
+    return CustomPaint(
+      foregroundPainter: _focused
+          ? SonusDockFocusRingPainter(
+              colour: SonusDockFocusRing.colourOf(context),
+              width: SonusDockFocusRing.widthOf(context),
+            )
+          : null,
+      child: widget.builder(_handleFocusChange),
+    );
+  }
+}
+
+/// Paints [SonusDockFocusRing]'s ring: a rounded outline just inside the
+/// entry.
+class SonusDockFocusRingPainter extends CustomPainter {
+  const SonusDockFocusRingPainter({required this.colour, required this.width});
+
+  final Color colour;
+  final double width;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(width / 2 + 1);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(12)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..color = colour,
+    );
+  }
+
+  @override
+  bool shouldRepaint(SonusDockFocusRingPainter oldDelegate) =>
+      oldDelegate.colour != colour || oldDelegate.width != width;
 }
