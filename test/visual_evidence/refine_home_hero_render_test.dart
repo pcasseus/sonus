@@ -1,11 +1,13 @@
-// Render evidence for the device-QA refinement of the Home hero artwork
-// (2026-12-09, PROTOTYPE). The owner found the blurred extension above the
-// Song's and the Album's square artwork (and the Artist's photo)
-// artificial; this draws today's hero beside the opt-in
-// [CoverHeroTreatment] options on the real Home (shell, floating controls,
-// dock, mini-player and pager) at the S26 Ultra size, in the owner's
-// theme (Y2K Replay, Editorial typography), as the device shots; renders go
-// under <out>/y2k_replay_editorial/.
+// Render evidence for the Home hero (EXPR-1.5-REFINEMENT, owner-approved
+// direction 2026-12-09: adaptive A/C, Option A the default; no blurred
+// copy of the artwork). Draws the FINAL hero on the real Home (shell,
+// floating controls, dock, mini-player and pager) for every real cover in
+// its Artist, Song or Album state, in the owner's theme (Y2K Replay,
+// Editorial typography): S26 Ultra at text 1.0, 1.3 and 2.0, High
+// Contrast, 360 dp at text 1.0 and 2.0 and 320 dp at text 1.0. Renders go
+// under <out>/<variant>/<cover>.png; <out>/geometry.txt records each
+// hero's placement (A or C), the top-anchor rule's reason and its
+// geometry (the contrast script reads it).
 //
 // Writes PNGs only when --dart-define=SONUS_EVIDENCE_OUT=<folder> is given;
 // it is never a golden and asserts only that nothing overflows.
@@ -81,11 +83,34 @@ const SonusAppearanceSpec _y2kHighContrast = SonusAppearanceSpec(
   highContrast: true,
 );
 
-/// The theme folder the renders are written under.
-const String _theme = 'y2k_replay_editorial';
-
 const _s26 = _Device('s26', s26UltraSize, s26UltraRatio);
 const _narrow = _Device('360x780', Size(360, 780), 3.0);
+const _narrowest = _Device('320x700', Size(320, 700), 3.0);
+
+/// One rendering condition.
+class _Variant {
+  const _Variant(
+    this.name,
+    this.device, {
+    this.spec = _y2k,
+    this.textScale = 1,
+  });
+
+  final String name;
+  final _Device device;
+  final SonusAppearanceSpec spec;
+  final double textScale;
+}
+
+const List<_Variant> _variants = [
+  _Variant('s26_text1.0', _s26),
+  _Variant('s26_text1.3', _s26, textScale: 1.3),
+  _Variant('s26_text2.0', _s26, textScale: 2),
+  _Variant('s26_high_contrast', _s26, spec: _y2kHighContrast),
+  _Variant('360_text1.0', _narrow),
+  _Variant('360_text2.0', _narrow, textScale: 2),
+  _Variant('320_text1.0', _narrowest),
+];
 
 /// One hero: which cover leads the issue (and is shown) and its art.
 class _Case {
@@ -125,6 +150,22 @@ final List<_Case> _artists = [
         'artist_madison_header',
         BaselineArtwork.neutralPortrait,
       ),
+    ),
+  ),
+  _Case(
+    'artist_tate',
+    MagazineCoverKind.artist,
+    () => artistCover(
+      name: 'Tate McRae',
+      artworkPath: _art('artist_tate_header', BaselineArtwork.warmPortrait),
+    ),
+  ),
+  _Case(
+    'artist_flo',
+    MagazineCoverKind.artist,
+    () => artistCover(
+      name: 'FLO',
+      artworkPath: _art('artist_flo_header', BaselineArtwork.coolPortrait),
     ),
   ),
 ];
@@ -178,13 +219,6 @@ final List<_Case> _songs = [
       ),
     ),
 ];
-
-const Map<CoverHeroTreatment, String> _options = {
-  CoverHeroTreatment.blurExtension: '0_current',
-  CoverHeroTreatment.enlargedFill: 'A_enlarged_fill',
-  CoverHeroTreatment.tonalField: 'B_tonal_field',
-  CoverHeroTreatment.topAnchored: 'C_top_anchored',
-};
 
 final List<String> _report = [];
 
@@ -307,43 +341,30 @@ Future<void> _shot(WidgetTester tester, String folder, String name) async {
   await tester.runAsync(() async {
     final image = await captureImage(element);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    final file = File('$_out/$_theme/$folder/$name.png')
-      ..createSync(recursive: true);
+    final file = File('$_out/$folder/$name.png')..createSync(recursive: true);
     file.writeAsBytesSync(bytes!.buffer.asUint8List());
     image.dispose();
   });
 }
 
-Future<void> _render(
-  WidgetTester tester,
-  CoverHeroTreatment option,
-  _Case lead,
-  String folder, {
-  _Device device = _s26,
-  SonusAppearanceSpec spec = _y2k,
-  double textScale = 1,
-  String suffix = '',
-}) async {
-  final shipped = MagazineCoverView.debugHeroTreatment;
-  MagazineCoverView.debugHeroTreatment = option;
-  final lines = <String>{};
+Future<void> _render(WidgetTester tester, _Case lead, _Variant variant) async {
+  final lines = <String>[];
   MagazineCoverView.debugHeroReport = lines.add;
   try {
     await _pump(
       tester,
       lead: lead,
-      device: device,
-      spec: spec,
-      textScale: textScale,
+      device: variant.device,
+      spec: variant.spec,
+      textScale: variant.textScale,
     );
-    final name = '${lead.label}__${_options[option]}$suffix';
-    await _shot(tester, folder, name);
+    await _shot(tester, variant.name, lead.label);
     final mine = lines.where((l) => l.startsWith(lead.kind.name)).toList();
     _report.add(
-      '$folder/$name: ${mine.isEmpty ? '(today\'s drawing)' : mine.last}',
+      '${variant.name}/${lead.label} @${variant.device.ratio}: '
+      '${mine.isEmpty ? '(no hero)' : mine.last}',
     );
   } finally {
-    MagazineCoverView.debugHeroTreatment = shipped;
     MagazineCoverView.debugHeroReport = null;
   }
 }
@@ -356,57 +377,11 @@ void main() {
       ..writeAsStringSync('${_report.join('\n')}\n');
   });
 
-  for (final option in _options.keys) {
-    for (final lead in [..._artists, ..._songs, ..._albums]) {
-      testWidgets('${_options[option]} ${lead.label}: S26 hero', (
-        tester,
-      ) async {
-        await _render(tester, option, lead, 's26');
-      });
-    }
-  }
-
-  // Accessibility and small screens: every option on one cover of each
-  // kind.
-  final a11y = [_artists[0], _songs[3], _albums[0]];
-  for (final option in _options.keys) {
-    for (final lead in a11y) {
-      testWidgets('${_options[option]} ${lead.label}: text, contrast, 360', (
-        tester,
-      ) async {
-        await _render(
-          tester,
-          option,
-          lead,
-          'a11y',
-          textScale: 1.3,
-          suffix: '__text1.3',
-        );
-        await _render(
-          tester,
-          option,
-          lead,
-          'a11y',
-          textScale: 2,
-          suffix: '__text2',
-        );
-        await _render(
-          tester,
-          option,
-          lead,
-          'a11y',
-          spec: _y2kHighContrast,
-          suffix: '__high_contrast',
-        );
-        await _render(
-          tester,
-          option,
-          lead,
-          'a11y',
-          device: _narrow,
-          suffix: '__360x780',
-        );
-      });
-    }
+  for (final lead in [..._artists, ..._songs, ..._albums]) {
+    testWidgets('${lead.label}: the final hero, every variant', (tester) async {
+      for (final variant in _variants) {
+        await _render(tester, lead, variant);
+      }
+    });
   }
 }

@@ -521,7 +521,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
   }
 
   /// Once a cover settles, prepares it and then the covers either side of
-  /// it (artwork decoded, its small copy for the blurs, its measurements),
+  /// it (artwork decoded and measured),
   /// one at a time, so a turn slides in a finished cover instead of an
   /// empty one that fills in, and changes its masthead, mid-turn.
   void _schedulePrepare() {
