@@ -350,8 +350,9 @@ class RenderShellTopDissolve extends RenderProxyBox {
   @override
   ShaderMaskLayer? get layer => super.layer as ShaderMaskLayer?;
 
-  /// The mask: nearly clear over the first third, so a row cut at the edge
-  /// is gone rather than half legible, then opaque from
+  /// The mask: clear over the first third, so a row cut at the edge is gone
+  /// rather than faintly legible (on the device a large bold figure at a
+  /// few percent still showed a hard cut at the edge), then opaque from
   /// [ShellTopDissolve.fade].
   Shader _shader(Size size) {
     final end = size.height <= 0
@@ -362,7 +363,7 @@ class RenderShellTopDissolve extends RenderProxyBox {
     return LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
-      colors: [keep(1), keep(0.92), keep(0.5), keep(0)],
+      colors: [keep(1), keep(1), keep(0.5), keep(0)],
       stops: [0, end * 0.35, end * 0.7, end],
     ).createShader(Offset.zero & size);
   }
