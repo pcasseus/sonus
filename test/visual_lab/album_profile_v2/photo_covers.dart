@@ -162,3 +162,68 @@ Rgb photoDark(double x, double y) {
   }
   return c;
 }
+
+/// A bright beach photograph: pale sky, a thin sea, then pale sand over
+/// the lower half with a striped parasol and a towel (closure 2).
+Rgb photoSand(double x, double y) {
+  final n = photoNoise(x * 30, y * 30);
+  Rgb c = _mix((0.62, 0.78, 0.92), (0.88, 0.93, 0.96), y / 0.3);
+  if (y >= 0.3 && y < 0.38) {
+    c = _mix((0.20, 0.50, 0.64), (0.46, 0.72, 0.80), photoNoise(x * 50, y * 9));
+  }
+  if (y >= 0.38) {
+    // Pale sand with ripples and grain.
+    final ripple = 0.03 * math.sin(x * 40 + y * 90);
+    c = _mix((0.93, 0.86, 0.74), (0.86, 0.78, 0.64), n + ripple);
+  }
+  // Parasol: a striped canopy on a pole.
+  final canopy = _sq((x - 0.36) / 0.2) + _sq((y - 0.46) / 0.06) < 1 && y < 0.47;
+  if (canopy) {
+    c = ((x * 12).floor().isEven) ? (0.86, 0.22, 0.20) : (0.97, 0.95, 0.92);
+  }
+  if ((x - 0.36).abs() < 0.005 && y >= 0.46 && y < 0.7) c = (0.4, 0.35, 0.3);
+  // A towel and a reclining figure.
+  if (x > 0.52 && x < 0.86 && y > 0.66 && y < 0.74) {
+    c = ((y * 60).floor().isEven) ? (0.18, 0.42, 0.62) : (0.94, 0.93, 0.9);
+  }
+  if (_sq((x - 0.68) / 0.13) + _sq((y - 0.66) / 0.025) < 1) {
+    c = (0.80 * (0.9 + n * 0.1), 0.58, 0.44);
+  }
+  return c;
+}
+
+/// A pale sky photograph: soft clouds over almost all of it, a kite and
+/// a low line of hills at the very bottom, pale blue below (closure 2).
+Rgb photoSky(double x, double y) {
+  Rgb c = _mix((0.56, 0.74, 0.90), (0.80, 0.88, 0.95), y);
+  final cloud = photoNoise(x * 4 + 7, y * 6, octaves: 5);
+  if (cloud > 0.5) c = _mix(c, (0.98, 0.98, 0.99), (cloud - 0.5) * 2.4);
+  // A kite and its string.
+  final kite = (x - 0.62).abs() / 0.06 + (y - 0.3).abs() / 0.09 < 1;
+  if (kite) c = x < 0.62 ? (0.92, 0.36, 0.22) : (0.98, 0.78, 0.22);
+  final string = (x - (0.62 - (y - 0.39) * 0.5)).abs() < 0.002 && y > 0.39;
+  if (string) c = (0.4, 0.4, 0.45);
+  return c;
+}
+
+/// A studio portrait on a bright yellow backdrop: a figure in dark
+/// clothes, the yellow floor below (closure 2).
+Rgb photoYellow(double x, double y) {
+  final n = photoNoise(x * 16, y * 16);
+  Rgb c = _mix((0.98, 0.84, 0.16), (0.95, 0.78, 0.10), y + (n - 0.5) * 0.2);
+  // A soft floor line and shadow.
+  if (y > 0.78) c = _mix(c, (0.90, 0.72, 0.08), (y - 0.78) * 2);
+  final shadow = _sq((x - 0.56) / 0.2) + _sq((y - 0.8) / 0.03) < 1;
+  if (shadow) c = _mix(c, (0.7, 0.55, 0.06), 0.5);
+  // The figure.
+  final head = _sq((x - 0.5) / 0.06) + _sq((y - 0.2) / 0.075) < 1;
+  final body =
+      (x - 0.5).abs() < 0.1 + (y - 0.28) * 0.12 && y > 0.28 && y < 0.62;
+  final legs =
+      y >= 0.62 &&
+      y < 0.79 &&
+      ((x - 0.46).abs() < 0.03 || (x - 0.55).abs() < 0.03);
+  if (body || legs) c = (0.10 + n * 0.05, 0.10, 0.12);
+  if (head) c = (0.62, 0.42, 0.30);
+  return c;
+}

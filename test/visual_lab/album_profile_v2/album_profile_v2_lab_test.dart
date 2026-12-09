@@ -28,6 +28,12 @@ import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/features/library/application/models/library_track.dart';
 import 'package:sonus_next/features/library/domain/entities/album_edition.dart';
 import 'package:sonus_next/features/library/presentation/pages/album_profile_page.dart';
+import 'package:sonus_next/features/player/application/controllers/playback_coordinator.dart';
+import 'package:sonus_next/features/player/domain/models/playback_queue.dart';
+import 'package:sonus_next/features/player/domain/models/playback_repeat_mode.dart';
+import 'package:sonus_next/features/player/domain/models/playback_state.dart';
+import 'package:sonus_next/features/player/domain/models/playback_track.dart';
+import 'package:sonus_next/features/player/domain/services/playback_engine.dart';
 
 import '../../features/library/presentation/pages/album_profile_page_test.dart'
     as album_base;
@@ -161,6 +167,10 @@ class _Art {
     write('photo_bright', 600, 600, photoBright);
     write('photo_bright_tall', 400, 600, photoBright);
     write('photo_dark', 600, 600, photoDark);
+    // Closure 2: very bright covers of different characters.
+    write('photo_sand', 600, 600, photoSand);
+    write('photo_sky', 600, 600, photoSky);
+    write('photo_yellow', 600, 600, photoYellow);
     return _instance = _Art._(paths);
   }
 }
@@ -200,17 +210,89 @@ const _deluxeExtras = [
 /// Which release the case shows.
 enum _Release { locket, single, anthology, cover }
 
+/// A playback engine whose current song the evidence sets (paused, so the
+/// page settles; the playing row is marked the same way).
+class _MarkEngine implements PlaybackEngine {
+  final _states = StreamController<PlaybackState>.broadcast();
+  PlaybackState _state = const PlaybackState();
+
+  void mark(String songId) {
+    _state = PlaybackState(
+      status: PlaybackStatus.paused,
+      queue: PlaybackQueue(
+        tracks: [
+          PlaybackTrack(
+            songId: songId,
+            title: 'x',
+            artistId: 'artist-1',
+            artistName: 'Ayo Nova',
+            albumId: 'album-1',
+            albumTitle: 'Album',
+            filePath: '/m/$songId.mp3',
+            duration: const Duration(minutes: 3),
+          ),
+        ],
+        currentIndex: 0,
+      ),
+    );
+    _states.add(_state);
+  }
+
+  @override
+  Stream<PlaybackState> get states => _states.stream;
+  @override
+  PlaybackState get currentState => _state;
+  @override
+  Future<void> dispose() => _states.close();
+  @override
+  Future<void> loadQueue(
+    List<PlaybackTrack> tracks, {
+    int startIndex = 0,
+    bool autoPlay = false,
+  }) async {}
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(Duration position) async {}
+  @override
+  Future<void> skipNext() async {}
+  @override
+  Future<void> skipPrevious() async {}
+  @override
+  Future<void> skipToIndex(int index) async {}
+  @override
+  Future<void> insertTrack(PlaybackTrack track, {required int index}) async {}
+  @override
+  Future<void> appendTrack(PlaybackTrack track) async {}
+  @override
+  Future<void> removeTrackAt(int index) async {}
+  @override
+  Future<void> moveTrack({
+    required int oldIndex,
+    required int newIndex,
+  }) async {}
+  @override
+  Future<void> setShuffleEnabled(bool enabled) async {}
+  @override
+  Future<void> setRepeatMode(PlaybackRepeatMode mode) async {}
+  @override
+  Future<void> stop() async {}
+}
+
 Future<void> _pumpAlbum(
   WidgetTester tester, {
   required _Release release,
   String? cover,
   SonusAppearanceSpec spec = const SonusAppearanceSpec(),
   LabDevice device = LabDevice.s26,
+  String? playing,
 }) async {
   final art = _Art.ensure();
   setDevice(tester, size: device.size, ratio: device.ratio);
   final standardCover = switch (release) {
-    _Release.locket => art['locket_standard'],
+    _Release.locket => cover ?? art['locket_standard'],
     _Release.single => art['single'],
     _Release.anthology => art['anthology'],
     _Release.cover => cover,
@@ -315,10 +397,15 @@ Future<void> _pumpAlbum(
         ],
     },
   );
+  final engine = playing == null ? null : _MarkEngine();
+  if (engine != null) addTearDown(engine.dispose);
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(
     album_base.buildSubject(
       repository: repository,
+      playbackCoordinator: engine == null
+          ? null
+          : PlaybackCoordinator(engine: engine),
       theme: labExpressionTheme(spec),
       appBuilder: (context, child) => _frame(context, child, device.textScale),
     ),
@@ -336,6 +423,10 @@ Future<void> _pumpAlbum(
     ),
   );
   await settleLab(tester);
+  if (engine != null) {
+    engine.mark(playing!);
+    await settleLab(tester);
+  }
 }
 
 Future<void> _scroll(WidgetTester tester, double to) async {
@@ -430,6 +521,7 @@ void main() {
     double scroll = 0,
     SonusAppearanceSpec spec = const SonusAppearanceSpec(),
     LabDevice device = LabDevice.s26,
+    String? playing,
   }) => (tester) async {
     await _pumpAlbum(
       tester,
@@ -437,6 +529,7 @@ void main() {
       cover: cover,
       spec: spec,
       device: device,
+      playing: playing,
     );
     if (deluxe) await _selectDeluxe(tester);
     await _scroll(tester, scroll);
@@ -685,6 +778,123 @@ void main() {
       'closure_20_near_white',
       'Near-white cover',
       album(_Release.cover, cover: art['bright'], device: phone),
+    ),
+  ]);
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE, owner decisions 2 and 3: very bright
+  // covers keep a light page of their own hue under dark ink where that
+  // reads; track titles are neutral, the accent kept for the playing song.
+  // Run with `--name closure2_`.
+  cases.addAll([
+    for (final (name, key) in const [
+      ('bright_photo', 'photo_bright'),
+      ('near_white', 'bright'),
+      ('pale_sand', 'photo_sand'),
+      ('pale_sky', 'photo_sky'),
+      ('bright_yellow', 'photo_yellow'),
+      ('dark_photo', 'photo_dark'),
+    ])
+      (
+        'closure2_$name',
+        name,
+        album(_Release.cover, cover: art[key], device: phone),
+      ),
+    (
+      'closure2_playing_dark',
+      'Dark photo, second song playing',
+      album(
+        _Release.cover,
+        cover: art['photo_dark'],
+        device: phone,
+        playing: 'standard-1',
+        scroll: 300,
+      ),
+    ),
+    (
+      'closure2_playing_light',
+      'Pale sand, second song playing',
+      album(
+        _Release.cover,
+        cover: art['photo_sand'],
+        device: phone,
+        playing: 'standard-1',
+        scroll: 300,
+      ),
+    ),
+    (
+      'closure2_light_scrolled',
+      'Pale sand, Locket-length list scrolled (toolbar)',
+      album(
+        _Release.locket,
+        cover: art['photo_sand'],
+        device: phone,
+        scroll: 2000,
+      ),
+    ),
+    (
+      'closure2_light_text2x',
+      'Pale sky, 2x text',
+      album(
+        _Release.cover,
+        cover: art['photo_sky'],
+        device: phone.withText(2.0),
+      ),
+    ),
+    (
+      'closure2_light_text2x_scrolled',
+      'Pale sky, 2x text, scrolled',
+      album(
+        _Release.locket,
+        cover: art['photo_sky'],
+        device: phone.withText(2.0),
+        scroll: 2000,
+      ),
+    ),
+    (
+      'closure2_light_high_contrast',
+      'Pale sand, High contrast',
+      album(
+        _Release.cover,
+        cover: art['photo_sand'],
+        spec: contrast,
+        device: phone,
+      ),
+    ),
+    (
+      'closure2_light_release_menu',
+      'Pale sand, release actions open',
+      (tester) async {
+        await album(_Release.cover, cover: art['photo_sand'], device: phone)(
+          tester,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('album-profile-artwork-menu')),
+        );
+        await settleLab(tester);
+      },
+    ),
+    (
+      'closure2_light_track_menu',
+      'Pale sand, a song menu open',
+      (tester) async {
+        await album(_Release.cover, cover: art['photo_sand'], device: phone)(
+          tester,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('album-track-menu-standard-1')),
+        );
+        await settleLab(tester);
+      },
+    ),
+    (
+      'closure2_light_daylight',
+      'Pale sand, Daylight',
+      album(
+        _Release.cover,
+        cover: art['photo_sand'],
+        spec: daylight,
+        device: phone,
+      ),
     ),
   ]);
 
