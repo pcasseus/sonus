@@ -7,10 +7,19 @@ import '../../domain/models/app_destination.dart';
 /// App Update 1.5 Expression, B4: only the four primary destinations
 /// (Home, Sonus 100, Library, Insights) can be current; Tracks, Playlists
 /// and Settings open as pushed pages and leave it unchanged.
+///
+/// The seven-destination dock candidates (EXPR-1.5-ACCEPTANCE-CLOSURE
+/// navigation amendment) pass all seven as [pages]: each is then a page of
+/// the shell and can be current.
 class AppShellController extends ChangeNotifier {
-  AppShellController({AppDestination initialDestination = AppDestination.home})
-    : assert(initialDestination.isPrimary),
-      _currentDestination = initialDestination;
+  AppShellController({
+    AppDestination initialDestination = AppDestination.home,
+    this.pages = AppDestination.primary,
+  }) : assert(pages.contains(initialDestination)),
+       _currentDestination = initialDestination;
+
+  /// The destinations that are pages of the shell, in page order.
+  final List<AppDestination> pages;
 
   AppDestination _currentDestination;
 
@@ -18,12 +27,12 @@ class AppShellController extends ChangeNotifier {
 
   /// The current destination's position among the primary destinations,
   /// which is its page in the shell.
-  int get currentIndex => _currentDestination.primaryIndex;
+  int get currentIndex => pages.indexOf(_currentDestination);
 
   /// Makes [destination] current. A destination More opens is not a page
   /// of the shell, so it never becomes current.
   void selectDestination(AppDestination destination) {
-    if (!destination.isPrimary || _currentDestination == destination) {
+    if (!pages.contains(destination) || _currentDestination == destination) {
       return;
     }
 
@@ -33,16 +42,11 @@ class AppShellController extends ChangeNotifier {
 
   /// Makes the primary destination at [index] current.
   void selectIndex(int index) {
-    if (index < 0 || index >= AppDestination.primary.length) {
-      throw RangeError.range(
-        index,
-        0,
-        AppDestination.primary.length - 1,
-        'index',
-      );
+    if (index < 0 || index >= pages.length) {
+      throw RangeError.range(index, 0, pages.length - 1, 'index');
     }
 
-    selectDestination(AppDestination.primary[index]);
+    selectDestination(pages[index]);
   }
 
   // App Update 1.4 Phase 4 (NAV-HOMECOMING-1): a page may ask the shell to

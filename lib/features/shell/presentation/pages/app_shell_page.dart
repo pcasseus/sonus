@@ -83,7 +83,7 @@ class _AppShellPageState extends State<AppShellPage> {
   void initState() {
     super.initState();
 
-    _shellController = AppShellController();
+    _shellController = AppShellController(pages: _pages);
     _pageController = PageController(
       initialPage: _shellController.currentIndex,
     );
@@ -118,6 +118,7 @@ class _AppShellPageState extends State<AppShellPage> {
         autoHide: _shellController.currentDestination != AppDestination.library,
         onSearch: widget.chrome == ShellChrome.dockSearch ? _openSearch : null,
         tray: _trayOpen ? _trayItems() : null,
+        sevenLayout: _sevenLayout,
       ),
       owner: this,
     );
@@ -143,7 +144,7 @@ class _AppShellPageState extends State<AppShellPage> {
 
   void _updateHeaderFraction() {
     final homeShare =
-        (1 - (_pagePosition - AppDestination.home.primaryIndex).abs()).clamp(
+        (1 - (_pagePosition - _pages.indexOf(AppDestination.home)).abs()).clamp(
           0.0,
           1.0,
         );
@@ -151,10 +152,11 @@ class _AppShellPageState extends State<AppShellPage> {
   }
 
   void _selectDestination(AppDestination destination) {
-    if (!destination.isPrimary) {
+    if (!_pages.contains(destination)) {
       _openSecondary(destination);
       return;
     }
+    _noteReturn(destination);
 
     // The dock stays above More's sheet: a destination chosen there closes
     // the sheet first.
@@ -162,7 +164,7 @@ class _AppShellPageState extends State<AppShellPage> {
     _setTray(false);
 
     final motion = SonusTheme.of(context).motion;
-    final index = destination.primaryIndex;
+    final index = _pages.indexOf(destination);
 
     _shellController.selectDestination(destination);
     _dock?.reveal();
@@ -204,8 +206,39 @@ class _AppShellPageState extends State<AppShellPage> {
       _animatingTo = null;
     }
 
+    _noteReturn(_pages[index]);
     _shellController.selectIndex(index);
     _dock?.reveal();
+  }
+
+  /// The destinations that are pages of the shell: the four primary ones,
+  /// or all seven in the seven-destination candidates.
+  List<AppDestination> get _pages => widget.chrome.hasSevenDestinations
+      ? SonusDockSeven.destinations
+      : AppDestination.primary;
+
+  SonusSevenDockLayout? get _sevenLayout => switch (widget.chrome) {
+    ShellChrome.sevenSelectedLabel => SonusSevenDockLayout.selectedLabel,
+    ShellChrome.sevenScroll => SonusSevenDockLayout.scroll,
+    ShellChrome.sevenTwoTier => SonusSevenDockLayout.twoTier,
+    _ => null,
+  };
+
+  /// Seven-destination candidates: Tracks, Playlists and Settings were
+  /// pushed pages that Back closed, returning to the destination they were
+  /// opened from. As dock destinations they keep that: Back from one of
+  /// them returns to the primary destination it was reached from (Back on
+  /// a primary destination behaves as before).
+  AppDestination? _returnTo;
+
+  void _noteReturn(AppDestination next) {
+    if (!widget.chrome.hasSevenDestinations) return;
+    final current = _shellController.currentDestination;
+    final AppDestination? returnTo = next.isPrimary
+        ? null
+        : (_returnTo ?? (current.isPrimary ? current : null));
+    if (returnTo == _returnTo) return;
+    setState(() => _returnTo = returnTo);
   }
 
   /// App Update 1.2 (BUG-02): a horizontal list or pager inside a
@@ -646,7 +679,7 @@ class _AppShellPageState extends State<AppShellPage> {
         controller: _pageController,
         onPageChanged: _handlePageChanged,
         children: [
-          for (final destination in AppDestination.primary)
+          for (final destination in _pages)
             _placed(destination, _buildDestinationPage(destination), inset),
         ],
       ),
@@ -665,9 +698,14 @@ class _AppShellPageState extends State<AppShellPage> {
       // Only the header rebuilds as the title row collapses; the pages are
       // the same widget. Back folds the expanded dock's second row first.
       child: PopScope(
-        canPop: !_trayOpen,
+        canPop: !_trayOpen && _returnTo == null,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _setTray(false);
+          if (didPop) return;
+          if (_trayOpen) {
+            _setTray(false);
+          } else if (_returnTo case final returnTo?) {
+            _selectDestination(returnTo);
+          }
         },
         child: ValueListenableBuilder<double>(
           valueListenable: _headerFraction,
@@ -697,9 +735,9 @@ class _AppShellPageState extends State<AppShellPage> {
                               overArtwork:
                                   (1 -
                                           (_pagePosition -
-                                                  AppDestination
-                                                      .home
-                                                      .primaryIndex)
+                                                  _pages.indexOf(
+                                                    AppDestination.home,
+                                                  ))
                                               .abs())
                                       .clamp(0.0, 1.0),
                               onSearch: _openSearch,
@@ -722,6 +760,7 @@ class _AppShellPageState extends State<AppShellPage> {
                           ? _openSearch
                           : null,
                       tray: _trayOpen ? _trayItems() : null,
+                      sevenLayout: _sevenLayout,
                     ),
                   )
                 : null,
@@ -766,12 +805,14 @@ class _StandaloneDock extends StatelessWidget {
     required this.onMore,
     this.onSearch,
     this.tray,
+    this.sevenLayout,
   });
 
   final AppDestination selected;
   final ValueChanged<AppDestination> onSelect;
   final VoidCallback onMore;
   final VoidCallback? onSearch;
+  final SonusSevenDockLayout? sevenLayout;
 
   /// The expanded dock's second row while More has unfolded it.
   final List<ShellDockTrayItem>? tray;
@@ -807,36 +848,43 @@ class _StandaloneDock extends StatelessWidget {
                   ],
                 ),
               ),
-            SonusDockNavigationRow(
-              entries: [
-                for (final destination in AppDestination.primary)
+            if (sevenLayout case final layout?)
+              SonusSevenDockRow(
+                layout: layout,
+                selected: selected,
+                onSelect: onSelect,
+              )
+            else
+              SonusDockNavigationRow(
+                entries: [
+                  for (final destination in AppDestination.primary)
+                    SonusDockEntry(
+                      key: 'dock-destination-${destination.name}',
+                      label: destination.label,
+                      icon: sonusDockIcon(destination, selected: false),
+                      selectedIcon: sonusDockIcon(destination, selected: true),
+                      selected: selected == destination,
+                      onTap: () => onSelect(destination),
+                    ),
+                  if (onSearch case final onSearch?)
+                    SonusDockEntry(
+                      key: 'dock-search',
+                      label: 'Search',
+                      icon: Icons.search_rounded,
+                      selectedIcon: Icons.search_rounded,
+                      onTap: onSearch,
+                    ),
                   SonusDockEntry(
-                    key: 'dock-destination-${destination.name}',
-                    label: destination.label,
-                    icon: sonusDockIcon(destination, selected: false),
-                    selectedIcon: sonusDockIcon(destination, selected: true),
-                    selected: selected == destination,
-                    onTap: () => onSelect(destination),
+                    key: 'dock-more',
+                    label: 'More',
+                    icon: Icons.more_horiz_rounded,
+                    selectedIcon: Icons.expand_more_rounded,
+                    selected: tray != null,
+                    labelWhenCrowded: false,
+                    onTap: onMore,
                   ),
-                if (onSearch case final onSearch?)
-                  SonusDockEntry(
-                    key: 'dock-search',
-                    label: 'Search',
-                    icon: Icons.search_rounded,
-                    selectedIcon: Icons.search_rounded,
-                    onTap: onSearch,
-                  ),
-                SonusDockEntry(
-                  key: 'dock-more',
-                  label: 'More',
-                  icon: Icons.more_horiz_rounded,
-                  selectedIcon: Icons.expand_more_rounded,
-                  selected: tray != null,
-                  labelWhenCrowded: false,
-                  onTap: onMore,
-                ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
       ),

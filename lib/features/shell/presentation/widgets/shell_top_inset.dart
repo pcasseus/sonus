@@ -24,10 +24,33 @@ enum ShellChrome {
   /// The recommendation (EXPR-1.5-ACCEPTANCE): C's overlay at the top, and
   /// More unfolding B's second dock row (Tracks, Playlists, Settings)
   /// instead of a sheet.
-  overlayTray;
+  overlayTray,
+
+  /// Seven-destination candidate A (EXPR-1.5-ACCEPTANCE-CLOSURE navigation
+  /// amendment, no More): C's overlay at the top; the dock's one row holds
+  /// all seven destinations, icon first. Every label shows when every
+  /// label fits; otherwise only the current destination's, which may run
+  /// under its unlabelled neighbours. Where seven 48 dp targets cannot fit
+  /// (narrower than 360 dp) the row scrolls.
+  sevenSelectedLabel,
+
+  /// Seven-destination candidate B: C's overlay; one row of seven, every
+  /// label always shown; the row scrolls sideways when they do not fit,
+  /// keeping the current destination in view, with an edge fade.
+  sevenScroll,
+
+  /// Seven-destination candidate C: C's overlay; two rows always shown,
+  /// all labelled: Tracks, Playlists and Settings over the four primary
+  /// destinations.
+  sevenTwoTier;
 
   /// Whether the top is C's transparent overlay.
-  bool get hasOverlay => this == overlay || this == overlayTray;
+  bool get hasOverlay =>
+      this == overlay || this == overlayTray || hasSevenDestinations;
+
+  /// Whether the dock holds all seven destinations directly (no More).
+  bool get hasSevenDestinations =>
+      this == sevenSelectedLabel || this == sevenScroll || this == sevenTwoTier;
 
   /// Whether More unfolds a second dock row instead of opening a sheet.
   bool get hasTray => this == expandedDock || this == overlayTray;

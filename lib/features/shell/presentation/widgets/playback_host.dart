@@ -249,6 +249,15 @@ class _HostLayoutState extends State<_HostLayout>
   }
 
   Widget _primaryRow(ShellDockNavigation navigation) {
+    // The seven-destination candidates (EXPR-1.5-ACCEPTANCE-CLOSURE
+    // navigation amendment): every destination, no More.
+    if (navigation.sevenLayout case final layout?) {
+      return SonusSevenDockRow(
+        layout: layout,
+        selected: navigation.selected,
+        onSelect: navigation.onSelect,
+      );
+    }
     return SonusDockNavigationRow(
       entries: [
         for (final destination in AppDestination.primary)

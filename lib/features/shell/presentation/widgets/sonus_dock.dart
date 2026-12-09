@@ -1,8 +1,11 @@
 import 'dart:math' as math;
+import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 
 import '../../../../core/design/sonus_theme.dart';
+import '../../application/controllers/shell_dock_controller.dart';
 import '../../domain/models/app_destination.dart';
 
 /// The floating dock's measurements (App Update 1.5 Expression, B4).
@@ -104,7 +107,14 @@ class SonusDockEntry {
     required this.onTap,
     this.selected = false,
     this.labelWhenCrowded = true,
+    this.tabIndex,
+    this.tabCount,
   });
+
+  /// In the seven-destination dock: the entry's place among [tabCount]
+  /// tabs (0-based), announced as "Tab n of 7" with its tab role.
+  final int? tabIndex;
+  final int? tabCount;
 
   final String key;
   final String label;
@@ -263,11 +273,23 @@ class _DockEntryButton extends StatelessWidget {
     required this.entry,
     required this.showLabel,
     required this.wrapLabel,
+    this.labelLane,
+    this.fixedPill = false,
   });
 
   final SonusDockEntry entry;
   final bool showLabel;
   final bool wrapLabel;
+
+  /// Seven-destination dock: the height of the label line kept empty under
+  /// an unlabelled entry, so every icon sits at the same height as the
+  /// labelled one's (its label is drawn by the row).
+  final double? labelLane;
+
+  /// Seven-destination dock: the pill keeps its full width even in a slot
+  /// narrower than it (an unselected 48 dp slot, where the pill is not
+  /// drawn), instead of squeezing the icon.
+  final bool fixedPill;
 
   @override
   Widget build(BuildContext context) {
@@ -284,29 +306,35 @@ class _DockEntryButton extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
-          AnimatedContainer(
-            duration: tokens.motion.short,
-            curve: Curves.easeOutCubic,
-            height: SonusDockNavigationRow._pillHeight,
-            padding: const EdgeInsets.symmetric(
-              horizontal: SonusDockNavigationRow._pillPadding,
-            ),
-            decoration: BoxDecoration(
-              color: selected
-                  ? colors.accentPrimary.withValues(
-                      alpha: tokens.decoration.highContrast ? 0.32 : 0.18,
-                    )
-                  : null,
-              borderRadius: BorderRadius.circular(
-                SonusDockNavigationRow._pillHeight / 2,
+          _pill(
+            AnimatedContainer(
+              duration: tokens.motion.short,
+              curve: Curves.easeOutCubic,
+              height: SonusDockNavigationRow._pillHeight,
+              padding: const EdgeInsets.symmetric(
+                horizontal: SonusDockNavigationRow._pillPadding,
+              ),
+              decoration: BoxDecoration(
+                color: selected
+                    ? colors.accentPrimary.withValues(
+                        alpha: tokens.decoration.highContrast ? 0.32 : 0.18,
+                      )
+                    : null,
+                borderRadius: BorderRadius.circular(
+                  SonusDockNavigationRow._pillHeight / 2,
+                ),
+              ),
+              child: Icon(
+                selected ? entry.selectedIcon : entry.icon,
+                size: 24,
+                color: selected ? colors.accentPrimary : colors.textSecondary,
               ),
             ),
-            child: Icon(
-              selected ? entry.selectedIcon : entry.icon,
-              size: 24,
-              color: selected ? colors.accentPrimary : colors.textSecondary,
-            ),
           ),
+          if (labelLane case final lane? when !showLabel) ...[
+            const SizedBox(height: SonusDockNavigationRow._gap),
+            SizedBox(height: lane),
+          ],
           if (showLabel) ...[
             const SizedBox(height: SonusDockNavigationRow._gap),
             Text(
@@ -326,11 +354,15 @@ class _DockEntryButton extends StatelessWidget {
       ),
     );
 
+    final tabCount = entry.tabCount;
     return Semantics(
       key: ValueKey<String>(entry.key),
-      button: true,
+      button: tabCount == null,
+      role: tabCount == null ? null : SemanticsRole.tab,
       selected: selected,
-      label: entry.label,
+      label: tabCount == null
+          ? entry.label
+          : '${entry.label}\n${MaterialLocalizations.of(context).tabLabel(tabIndex: entry.tabIndex! + 1, tabCount: tabCount)}',
       onTap: entry.onTap,
       excludeSemantics: true,
       child: Tooltip(
@@ -348,6 +380,464 @@ class _DockEntryButton extends StatelessWidget {
             child: Center(child: content),
           ),
         ),
+      ),
+    );
+  }
+
+  /// The pill at its own width: in a narrower slot it extends past the
+  /// slot's padding rather than squeezing the icon.
+  Widget _pill(Widget pill) => fixedPill
+      ? OverflowBox(
+          minWidth: SonusDockSeven.pillWidth,
+          maxWidth: SonusDockSeven.pillWidth,
+          fit: OverflowBoxFit.deferToChild,
+          child: pill,
+        )
+      : pill;
+}
+
+/// The seven-destination dock (EXPR-1.5-ACCEPTANCE-CLOSURE navigation
+/// amendment): every destination directly in the dock, no More. The
+/// entries, pill, colours and label style are the dock's own; only the
+/// arrangement differs, per [SonusSevenDockLayout].
+abstract final class SonusDockSeven {
+  /// The destinations, in dock order: the four primary destinations as
+  /// before, then Tracks, Playlists and Settings.
+  static const List<AppDestination> destinations = [
+    AppDestination.home,
+    AppDestination.hot100,
+    AppDestination.library,
+    AppDestination.insights,
+    AppDestination.tracks,
+    AppDestination.playlists,
+    AppDestination.settings,
+  ];
+
+  /// The selected pill's width: the icon and its padding.
+  static const double pillWidth = 24 + 2 * SonusDockNavigationRow._pillPadding;
+
+  /// The selected slot's smallest width: the pill and the entry's padding.
+  static const double selectedMinWidth = pillWidth + 4;
+
+  /// The narrowest row that fits seven entries without scrolling: the
+  /// selected one at [selectedMinWidth], the others at 48 dp.
+  static const double minRowWidth =
+      selectedMinWidth + 6 * SonusDockMetrics.minTarget;
+}
+
+/// The seven destinations in the dock, arranged by [layout].
+class SonusSevenDockRow extends StatelessWidget {
+  const SonusSevenDockRow({
+    super.key,
+    required this.layout,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final SonusSevenDockLayout layout;
+  final AppDestination selected;
+  final ValueChanged<AppDestination> onSelect;
+
+  List<SonusDockEntry> _entries(List<AppDestination> destinations) => [
+    for (final destination in destinations)
+      SonusDockEntry(
+        key: 'dock-destination-${destination.name}',
+        label: destination.label,
+        icon: sonusDockIcon(destination, selected: false),
+        selectedIcon: sonusDockIcon(destination, selected: true),
+        selected: selected == destination,
+        onTap: () => onSelect(destination),
+        tabIndex: SonusDockSeven.destinations.indexOf(destination),
+        tabCount: SonusDockSeven.destinations.length,
+      ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    const all = SonusDockSeven.destinations;
+    return switch (layout) {
+      SonusSevenDockLayout.selectedLabel => _SelectedLabelRow(
+        entries: _entries(all),
+      ),
+      SonusSevenDockLayout.scroll => _ScrollingRow(entries: _entries(all)),
+      SonusSevenDockLayout.twoTier => Semantics(
+        role: SemanticsRole.tabBar,
+        container: true,
+        explicitChildNodes: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Tracks, Playlists and Settings over the four primary
+            // destinations, which stay where they always were.
+            SonusDockNavigationRow(
+              key: const ValueKey<String>('dock-seven-upper'),
+              alwaysLabelled: true,
+              entries: _entries(all.sublist(4)),
+            ),
+            SonusDockNavigationRow(
+              key: const ValueKey<String>('dock-seven-lower'),
+              alwaysLabelled: true,
+              entries: _entries(all.sublist(0, 4)),
+            ),
+          ],
+        ),
+      ),
+    };
+  }
+}
+
+/// Text measurements shared by the seven-destination rows.
+mixin _DockLabelMetrics {
+  Size labelSize(BuildContext context, String label) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: SonusDockNavigationRow._labelStyle(context, selected: true),
+      ),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+      maxLines: 1,
+    )..layout();
+    final size = painter.size;
+    painter.dispose();
+    return size;
+  }
+
+  /// The row's height: the pill, the label line and their padding, never
+  /// less than the dock's row height.
+  double rowHeight(double labelHeight) => math.max(
+    SonusDockMetrics.rowHeight,
+    2 * SonusDockNavigationRow._verticalPadding +
+        SonusDockNavigationRow._pillHeight +
+        SonusDockNavigationRow._gap +
+        labelHeight,
+  );
+}
+
+/// Candidate A: one row of seven. While every label fits its equal share,
+/// every entry is labelled. Otherwise only the current destination is: its
+/// slot widens toward its label (others keep at least 48 dp) and the label
+/// may run under its unlabelled neighbours' empty label line, so it never
+/// wraps and the row is no taller than the five-entry row was. The others'
+/// icons stay level with its pill. Narrower than
+/// [SonusDockSeven.minRowWidth], the row scrolls (with an edge fade).
+class _SelectedLabelRow extends StatelessWidget with _DockLabelMetrics {
+  const _SelectedLabelRow({required this.entries});
+
+  final List<SonusDockEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final n = entries.length;
+        final sizes = [for (final e in entries) labelSize(context, e.label)];
+        final labelHeight = sizes.map((s) => s.height).reduce(math.max);
+        final share = width / n;
+        final allFit =
+            share >= SonusDockSeven.selectedMinWidth &&
+            sizes.every((size) => size.width + 8 <= share);
+        final selectedIndex = entries.indexWhere((e) => e.selected);
+
+        final fits = width >= SonusDockSeven.minRowWidth;
+        final rowWidth = fits ? width : SonusDockSeven.minRowWidth;
+        final widths = List<double>.filled(n, share);
+        if (!allFit) {
+          final others = n - 1;
+          final selectedWidth = !fits
+              ? SonusDockSeven.selectedMinWidth
+              : (sizes[math.max(selectedIndex, 0)].width + 16).clamp(
+                  SonusDockSeven.selectedMinWidth,
+                  width - others * SonusDockMetrics.minTarget,
+                );
+          for (var i = 0; i < n; i++) {
+            widths[i] = selectedIndex < 0
+                ? rowWidth / n
+                : i == selectedIndex
+                ? selectedWidth
+                : (rowWidth - selectedWidth) / others;
+          }
+        }
+        final height = rowHeight(labelHeight);
+
+        // The current destination's label, drawn by the row so it may run
+        // past its slot; kept inside the row.
+        Widget? label;
+        if (!allFit && selectedIndex >= 0) {
+          final entry = entries[selectedIndex];
+          // Kept clear of the dock's rounded ends.
+          const inset = 8.0;
+          final labelWidth = math.min(
+            sizes[selectedIndex].width,
+            rowWidth - 2 * inset,
+          );
+          var left = 0.0;
+          for (var i = 0; i < selectedIndex; i++) {
+            left += widths[i];
+          }
+          final centre = left + widths[selectedIndex] / 2;
+          final x = (centre - labelWidth / 2).clamp(
+            inset,
+            rowWidth - labelWidth - inset,
+          );
+          final contentHeight =
+              2 * SonusDockNavigationRow._verticalPadding +
+              SonusDockNavigationRow._pillHeight +
+              SonusDockNavigationRow._gap +
+              labelHeight;
+          final top =
+              (height - contentHeight) / 2 +
+              SonusDockNavigationRow._verticalPadding +
+              SonusDockNavigationRow._pillHeight +
+              SonusDockNavigationRow._gap;
+          label = Positioned(
+            left: x,
+            top: top,
+            width: labelWidth,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Text(
+                  entry.label,
+                  key: ValueKey<String>('${entry.key}-label'),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: SonusDockNavigationRow._labelStyle(
+                    context,
+                    selected: true,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final row = SizedBox(
+          width: rowWidth,
+          height: height,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Semantics(
+                role: SemanticsRole.tabBar,
+                container: true,
+                explicitChildNodes: true,
+                child: Row(
+                  key: const ValueKey<String>('shell-dock-navigation'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < n; i++)
+                      SizedBox(
+                        width: widths[i],
+                        child: _DockEntryButton(
+                          entry: entries[i],
+                          showLabel: allFit,
+                          wrapLabel: false,
+                          labelLane: allFit ? null : labelHeight,
+                          fixedPill: true,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              ?label,
+            ],
+          ),
+        );
+        if (fits) return row;
+        // Keep the slot and its label in view.
+        var start = _startOf(widths, selectedIndex);
+        var end = selectedIndex < 0 ? 0.0 : start + widths[selectedIndex];
+        if (label case Positioned(:final left?, :final width?)) {
+          start = math.min(start, left);
+          end = math.max(end, left + width);
+        }
+        return _EdgeFadedScroll(
+          selectedStart: start,
+          selectedWidth: end - start,
+          child: row,
+        );
+      },
+    );
+  }
+}
+
+double _startOf(List<double> widths, int index) {
+  var start = 0.0;
+  for (var i = 0; i < index; i++) {
+    start += widths[i];
+  }
+  return start;
+}
+
+/// Candidate B: one row of seven, every label always shown on one line.
+/// Each entry is as wide as its label (at least the pill's width); spare
+/// width is shared out. When the row is wider than the dock it scrolls
+/// sideways, keeping the current destination in view, with an edge fade
+/// where more entries wait.
+class _ScrollingRow extends StatelessWidget with _DockLabelMetrics {
+  const _ScrollingRow({required this.entries});
+
+  final List<SonusDockEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final sizes = [for (final e in entries) labelSize(context, e.label)];
+        final labelHeight = sizes.map((s) => s.height).reduce(math.max);
+        final natural = [
+          for (final size in sizes)
+            math.max(SonusDockSeven.selectedMinWidth, size.width + 16),
+        ];
+        final total = natural.fold<double>(0, (a, b) => a + b);
+        final fits = total <= width;
+        final widths = fits
+            ? [for (final w in natural) w + (width - total) / natural.length]
+            : natural;
+        final selectedIndex = entries.indexWhere((e) => e.selected);
+        final row = SizedBox(
+          height: rowHeight(labelHeight),
+          child: Semantics(
+            role: SemanticsRole.tabBar,
+            container: true,
+            explicitChildNodes: true,
+            child: Row(
+              key: const ValueKey<String>('shell-dock-navigation'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < entries.length; i++)
+                  SizedBox(
+                    width: widths[i],
+                    child: _DockEntryButton(
+                      entry: entries[i],
+                      showLabel: true,
+                      wrapLabel: false,
+                      fixedPill: true,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+        if (fits) return row;
+        return _EdgeFadedScroll(
+          selectedStart: _startOf(widths, selectedIndex),
+          selectedWidth: selectedIndex < 0 ? 0 : widths[selectedIndex],
+          child: row,
+        );
+      },
+    );
+  }
+}
+
+/// A row wider than the dock: scrolls sideways, brings the current
+/// destination into view whenever it changes, and fades the edge where
+/// more entries wait (the dock's own fill shows through the fade).
+class _EdgeFadedScroll extends StatefulWidget {
+  const _EdgeFadedScroll({
+    required this.selectedStart,
+    required this.selectedWidth,
+    required this.child,
+  });
+
+  final double selectedStart;
+  final double selectedWidth;
+  final Widget child;
+
+  static const double fade = 24;
+
+  @override
+  State<_EdgeFadedScroll> createState() => _EdgeFadedScrollState();
+}
+
+class _EdgeFadedScrollState extends State<_EdgeFadedScroll> {
+  final ScrollController _controller = ScrollController();
+  bool _first = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_changed);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+  }
+
+  @override
+  void didUpdateWidget(_EdgeFadedScroll oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedStart != widget.selectedStart ||
+        oldWidget.selectedWidth != widget.selectedWidth) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    }
+  }
+
+  void _changed() => setState(() {});
+
+  /// Scrolls just enough that the current destination, and a fade's width
+  /// beyond it, is in view.
+  void _reveal() {
+    if (!mounted || !_controller.hasClients) return;
+    final position = _controller.position;
+    final start = widget.selectedStart - _EdgeFadedScroll.fade;
+    final end =
+        widget.selectedStart + widget.selectedWidth + _EdgeFadedScroll.fade;
+    var target = position.pixels;
+    if (start < target) target = start;
+    if (end > target + position.viewportDimension) {
+      target = end - position.viewportDimension;
+    }
+    target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (target == position.pixels) return;
+    final motion = SonusTheme.of(context).motion;
+    if (_first || motion.reduced) {
+      _controller.jumpTo(target);
+    } else {
+      _controller.animateTo(
+        target,
+        duration: motion.medium,
+        curve: Curves.easeOutCubic,
+      );
+    }
+    _first = false;
+  }
+
+  @override
+  void dispose() {
+    _controller
+      ..removeListener(_changed)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final has = _controller.hasClients;
+    final before = has && _controller.position.extentBefore > 0.5;
+    final after = !has || _controller.position.extentAfter > 0.5;
+    return ShaderMask(
+      key: const ValueKey<String>('dock-seven-edge-fade'),
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) {
+        final f = (_EdgeFadedScroll.fade / bounds.width).clamp(0.0, 0.5);
+        return LinearGradient(
+          colors: [
+            before ? Colors.transparent : Colors.black,
+            Colors.black,
+            Colors.black,
+            after ? Colors.transparent : Colors.black,
+          ],
+          stops: [0, f, 1 - f, 1],
+        ).createShader(bounds);
+      },
+      child: SingleChildScrollView(
+        key: const ValueKey<String>('dock-seven-scroll'),
+        controller: _controller,
+        scrollDirection: Axis.horizontal,
+        child: widget.child,
       ),
     );
   }

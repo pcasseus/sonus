@@ -15,7 +15,13 @@ class ShellDockNavigation {
     this.autoHide = true,
     this.onSearch,
     this.tray,
+    this.sevenLayout,
   });
+
+  /// The seven-destination candidates (EXPR-1.5-ACCEPTANCE-CLOSURE
+  /// navigation amendment): how the dock arranges all seven destinations,
+  /// with no More. Null keeps the four primary destinations and More.
+  final SonusSevenDockLayout? sevenLayout;
 
   /// Option B (EXPR-1.5-ACCEPTANCE), the expanded dock: the entries of the
   /// second row More has unfolded inside the dock. Null while it is folded
@@ -45,6 +51,21 @@ class ShellDockNavigation {
   /// Off on the Library, whose roster sizes itself from the height left
   /// (NV-05).
   final bool autoHide;
+}
+
+/// How a dock with all seven destinations and no More arranges them
+/// (EXPR-1.5-ACCEPTANCE-CLOSURE navigation amendment candidates).
+enum SonusSevenDockLayout {
+  /// A: one row, icon first; only the current destination labelled when
+  /// the labels do not all fit.
+  selectedLabel,
+
+  /// B: one row, every label shown; it scrolls sideways when they do not
+  /// fit.
+  scroll,
+
+  /// C: two rows, every label shown.
+  twoTier,
 }
 
 /// One entry of the expanded dock's second row.
@@ -90,6 +111,7 @@ class ShellDockController extends ChangeNotifier {
         _navigation?.selected != navigation.selected ||
         _navigation?.autoHide != navigation.autoHide ||
         _navigation?.covered != navigation.covered ||
+        _navigation?.sevenLayout != navigation.sevenLayout ||
         (_navigation?.tray == null) != (navigation.tray == null);
     _owner = owner;
     _navigation = navigation;
