@@ -13,6 +13,7 @@
 //
 // Writes PNGs only with --dart-define=SONUS_EVIDENCE_OUT=<folder>; never a
 // golden, and it asserts only that nothing throws or overflows.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -47,7 +48,11 @@ import 'package:sonus_next/features/player/presentation/controllers/lyrics_contr
 import 'package:sonus_next/features/player/presentation/controllers/playback_state_controller.dart';
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
 import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
+import 'package:sonus_next/features/library/presentation/pages/tracks_page.dart';
+import 'package:sonus_next/features/playlists/presentation/pages/playlists_page.dart';
+import 'package:sonus_next/features/settings/presentation/pages/settings_page.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.dart';
 import 'package:sonus_next/features/song_stats/application/song_stats_service.dart';
 
 import '../features/analytics/presentation/support/pulse_rails_fixtures.dart';
@@ -285,11 +290,15 @@ Future<ChartsController> _charts(BaselineLibrary library) async {
 /// Home). After the change a custom page builder has to say so through
 /// `homeFullBleed`; before it, that parameter does not exist and the header
 /// sits above every page. Resolved at run time so one file renders both.
-Widget _shell(Widget Function(AppDestination destination) pageBuilder) {
+Widget _shell(
+  Widget Function(AppDestination destination) pageBuilder, {
+  ShellChrome? chrome,
+}) {
   try {
     return Function.apply(AppShellPage.new, const [], {
           #pageBuilder: pageBuilder,
           #homeFullBleed: true,
+          #chrome: ?chrome,
         })
         as Widget;
   } on NoSuchMethodError {
@@ -318,6 +327,7 @@ Future<void> _pump(
   (String, String)? nowPlaying,
   Size size = s26UltraSize,
   String? leadCover,
+  ShellChrome? chrome,
 }) async {
   final art = BaselineArtworkFiles.ensure();
   final library = BaselineLibrary(art);
@@ -418,8 +428,11 @@ Future<void> _pump(
                 value: insights,
                 child: PulseInsightsPage(nowLocal: () => railsNow),
               ),
-            _ => Center(child: Text('${destination.label} page')),
+            AppDestination.tracks => const TracksPage(),
+            AppDestination.playlists => const PlaylistsPage(),
+            AppDestination.settings => const SettingsPage(),
           },
+          chrome: chrome,
         ),
       ),
     ),
@@ -714,4 +727,158 @@ void main() {
       });
     }
   }
+
+  // -------------------------------------------------------------------------
+  // The seven-destination dock (EXPR-1.5-ACCEPTANCE-CLOSURE navigation
+  // amendment, no More): today's dock (C+B, More) beside candidates A, B and
+  // C, over the real pages, with the mini-player tinted by a warm cover.
+  // Each scene also records the dock's and the page's measurements in
+  // dock7_metrics.jsonl.
+  _dockSeven();
+}
+
+const Map<String, ShellChrome> _dockSevenChromes = {
+  'current': ShellChrome.overlayTray,
+  'A_selected_label': ShellChrome.sevenSelectedLabel,
+  'B_scroll': ShellChrome.sevenScroll,
+  'C_two_tier': ShellChrome.sevenTwoTier,
+};
+
+/// (name, width, height, text scale, High contrast, destinations shown).
+const List<(String, Size, double, bool, List<AppDestination>)>
+_dockSevenScenes = [
+  ('s26', Size(384, 832), 1, false, AppDestination.values),
+  ('w320', Size(320, 640), 1, false, _dockSevenFew),
+  ('w360', Size(360, 780), 1, false, _dockSevenFew),
+  ('w412', Size(412, 915), 1, false, _dockSevenFew),
+  ('s26_text13', Size(384, 832), 1.3, false, _dockSevenFew),
+  ('s26_text20', Size(384, 832), 2, false, _dockSevenFew),
+  ('w360_text13', Size(360, 780), 1.3, false, _dockSevenFew),
+  ('w360_text20', Size(360, 780), 2, false, _dockSevenFew),
+  ('w320_text20', Size(320, 640), 2, false, _dockSevenFew),
+  ('w412_text20', Size(412, 915), 2, false, _dockSevenFew),
+  ('s26_hc', Size(384, 832), 1, true, _dockSevenFew),
+  ('s26_hc_text20', Size(384, 832), 2, true, _dockSevenFew),
+];
+
+const List<AppDestination> _dockSevenFew = [
+  AppDestination.hot100,
+  AppDestination.library,
+  AppDestination.settings,
+];
+
+void _dockSeven() {
+  for (final MapEntry(key: candidate, value: chrome)
+      in _dockSevenChromes.entries) {
+    for (final (scene, size, scale, highContrast, destinations)
+        in _dockSevenScenes) {
+      testWidgets('dock7 $candidate $scene', (tester) async {
+        final art = BaselineArtworkFiles.ensure();
+        await _pump(
+          tester,
+          chrome: chrome,
+          size: size,
+          textScale: scale,
+          spec: SonusAppearanceSpec(highContrast: highContrast),
+          nowPlaying: ('Ember Season', art.path(BaselineArtwork.warmCover)),
+        );
+        for (final destination in destinations) {
+          await _dockSevenGo(tester, chrome, destination);
+          final name = 'dock7_${candidate}__${scene}__${destination.name}';
+          await _shot(tester, name);
+          _dockSevenMeasure(tester, name, destination);
+        }
+      });
+    }
+  }
+}
+
+/// Today's dock reaches Tracks, Playlists and Settings through More's row
+/// (pushed pages); the candidates reach every destination directly.
+Future<void> _dockSevenGo(
+  WidgetTester tester,
+  ShellChrome chrome,
+  AppDestination destination,
+) async {
+  final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+  if (navigator.canPop()) {
+    navigator.popUntil((route) => route.isFirst);
+    await _settle(tester);
+  }
+  if (!chrome.hasSevenDestinations && !destination.isPrimary) {
+    await _openMore(tester);
+    await tester.tap(byKey('dock-tray-${destination.name}'));
+    await _settle(tester);
+    return;
+  }
+  final entry = byKey('dock-destination-${destination.name}');
+  if (byKey('dock-seven-scroll').evaluate().isNotEmpty) {
+    await Scrollable.ensureVisible(tester.element(entry), alignment: 0.5);
+    await _settle(tester);
+  }
+  await tester.tap(entry);
+  await _settle(tester);
+}
+
+/// The dock's and the page's measurements for one scene, appended to
+/// dock7_metrics.jsonl: the dock's height, the height left for the page
+/// between the top overlay and the dock, every entry's width, and the
+/// selected pill's rectangle (for the styling comparison).
+void _dockSevenMeasure(
+  WidgetTester tester,
+  String name,
+  AppDestination selected,
+) {
+  if (_out.isEmpty) return;
+  Map<String, double> rect(Rect r) => {
+    'l': r.left,
+    't': r.top,
+    'w': r.width,
+    'h': r.height,
+  };
+  final dock = byKey('shell-dock-surface');
+  final view = tester.view;
+  final screen = view.physicalSize / view.devicePixelRatio;
+  final statusBar = view.padding.top / view.devicePixelRatio;
+  final dockRect = dock.evaluate().isEmpty ? null : tester.getRect(dock.first);
+  // The page area: below the status bar and the 52 dp overlay, above the
+  // dock (or the screen's bottom when it is folded away).
+  final top = statusBar + 52;
+  final bottom = dockRect == null
+      ? screen.height
+      : dockRect.top - 6; // SonusDockMetrics.topMargin
+  final entries = <String, Map<String, double>>{};
+  for (final d in AppDestination.values) {
+    final f = byKey('dock-destination-${d.name}');
+    if (f.evaluate().isNotEmpty) entries[d.name] = rect(tester.getRect(f));
+  }
+  for (final extra in ['dock-more']) {
+    final f = byKey(extra);
+    if (f.evaluate().isNotEmpty) entries[extra] = rect(tester.getRect(f));
+  }
+  Map<String, double>? pill;
+  final selectedEntry = byKey('dock-destination-${selected.name}');
+  if (selectedEntry.evaluate().isNotEmpty) {
+    final icon = find.descendant(
+      of: selectedEntry,
+      matching: find.byType(Icon),
+    );
+    if (icon.evaluate().isNotEmpty) {
+      final r = tester.getRect(icon.first);
+      pill = rect(Rect.fromCenter(center: r.center, width: 52, height: 28));
+    }
+  }
+  final label = byKey('dock-destination-${selected.name}-label');
+  final record = {
+    'name': name,
+    'screen': {'w': screen.width, 'h': screen.height},
+    'dock': dockRect == null ? null : rect(dockRect),
+    'page_height': bottom - top,
+    'entries': entries,
+    'pill': pill,
+    'label': label.evaluate().isEmpty ? null : rect(tester.getRect(label)),
+  };
+  File('$_out/dock7_metrics.jsonl')
+    ..createSync(recursive: true)
+    ..writeAsStringSync('${jsonEncode(record)}\n', mode: FileMode.append);
 }
