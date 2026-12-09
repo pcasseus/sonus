@@ -747,10 +747,11 @@ void main() {
       expect(byKey('library-view-reel'), findsNothing);
       expect(byKey('film-reel-pages'), findsNothing);
 
-      // B4: Playlists opens from More as a pushed page.
+      // B4: Playlists opens from More as a pushed page; More unfolds it
+      // in the dock (EXPR-1.5-ACCEPTANCE, the expanded dock).
       await tester.tap(byKey('dock-more'));
       await tester.pumpAndSettle();
-      await tester.tap(byKey('more-destination-playlists'));
+      await tester.tap(byKey('dock-tray-playlists'));
       await tester.pumpAndSettle();
       expect(find.text('Playlists page'), findsOneWidget);
     });
