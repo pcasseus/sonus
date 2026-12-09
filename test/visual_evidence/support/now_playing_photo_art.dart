@@ -140,7 +140,8 @@ _Rgb _poster(double x, double y) {
   return c;
 }
 
-/// The colours of [NowPlayingPhotoArt.markedPoster]'s two marks.
+/// The colours of the two marks of [NowPlayingPhotoArt.markedPoster] and
+/// [NowPlayingPhotoArt.markedSquare].
 const markTop = (0.98, 0.98, 0.98);
 const markFoot = (0.98, 0.84, 0.20);
 
@@ -153,6 +154,9 @@ _Rgb _markedPoster(double x, double y) {
   return _mix(c, (0.98, 0.70, 0.40), _ellipse(x, y, 0.5, 0.5, 0.3, 0.17));
 }
 
+/// A square cover with the same marks at its very top and foot.
+_Rgb _markedSquare(double x, double y) => _markedPoster(x, y);
+
 /// Writes the generated pictures once per test isolate.
 class NowPlayingPhotoArt {
   NowPlayingPhotoArt._(
@@ -161,6 +165,7 @@ class NowPlayingPhotoArt {
     this.photoLandscape,
     this.poster,
     this.markedPoster,
+    this.markedSquare,
   );
 
   static NowPlayingPhotoArt? _instance;
@@ -195,6 +200,7 @@ class NowPlayingPhotoArt {
       write('photo_landscape', 640, 360, (x, y) => _scene(x, 0.18 + 0.64 * y)),
       write('poster', 360, 640, _poster),
       write('marked_poster', 360, 640, _markedPoster),
+      write('marked_square', 480, 480, _markedSquare),
     );
   }
 
@@ -203,4 +209,5 @@ class NowPlayingPhotoArt {
   final String photoLandscape;
   final String poster;
   final String markedPoster;
+  final String markedSquare;
 }

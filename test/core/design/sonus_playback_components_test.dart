@@ -228,23 +228,36 @@ void main() {
   });
 
   group('SonusNowPlayingView', () {
-    Widget view({VoidCallback? onQueue, VoidCallback? onLyrics}) =>
-        SonusNowPlayingView(
-          title: 'An Exceptionally Long Fixture Song Title That Has To Wrap',
-          artist: 'The Extraordinarily Long Fixture Ensemble',
-          album: 'Fixture Album (Deluxe Edition)',
-          artworkPath: '/art/cover.png',
-          artworkPalette: _FakePalette(),
-          position: const Duration(minutes: 1),
-          duration: minute,
-          isPlaying: true,
-          onSeek: (_) {},
-          onPlayPause: () {},
-          onPrevious: () {},
-          onNext: () {},
-          onOpenQueue: onQueue,
-          onOpenLyrics: onLyrics,
-        );
+    Widget view({
+      VoidCallback? onQueue,
+      VoidCallback? onLyrics,
+      SonusNowPlayingArtworkTones? tones,
+    }) => SonusNowPlayingView(
+      title: 'An Exceptionally Long Fixture Song Title That Has To Wrap',
+      artist: 'The Extraordinarily Long Fixture Ensemble',
+      album: 'Fixture Album (Deluxe Edition)',
+      artworkPath: '/art/cover.png',
+      artworkPalette: _FakePalette(),
+      position: const Duration(minutes: 1),
+      duration: minute,
+      isPlaying: true,
+      onSeek: (_) {},
+      onPlayPause: () {},
+      onPrevious: () {},
+      onNext: () {},
+      onOpenQueue: onQueue,
+      onOpenLyrics: onLyrics,
+      artworkTones: tones,
+    );
+
+    // A square cover whose top is plain (sky, a gradient): no detail.
+    const plainTop = SonusNowPlayingArtworkTones(
+      aspect: 1,
+      brightest: [Color(0xFF808080)],
+      top: Color(0xFF808080),
+      foot: Color(0xFF808080),
+      detail: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+    );
 
     for (final id in SonusThemeId.values) {
       testWidgets('${id.label} fits 320dp at 2x text', (tester) async {
@@ -352,6 +365,7 @@ void main() {
           view(
             onQueue: () => opened.add('queue'),
             onLyrics: () => opened.add('lyrics'),
+            tones: plainTop,
           ),
         ),
         size: const Size(320, 640),
@@ -364,7 +378,7 @@ void main() {
       final art = tester.getRect(
         find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
       );
-      expect(art.top, 0, reason: 'from the top edge');
+      expect(art.top, 0, reason: 'a plain top: from the top edge');
       expect(art.height, greaterThanOrEqualTo(200));
       expect(
         art.width,
@@ -384,7 +398,7 @@ void main() {
     testWidgets('a square cover runs the full width from the top edge, and '
         'grows into a tall screen by at most its sides', (tester) async {
       const size = Size(411, 1400);
-      await pump(tester, withInsets(view()), size: size);
+      await pump(tester, withInsets(view(tones: plainTop)), size: size);
       await tester.pumpAndSettle();
 
       final art = tester.getRect(
@@ -434,8 +448,8 @@ void main() {
           .toSet()
           .single;
 
-      testWidgets('the artwork is the screen: from behind the status bar, '
-          'across the full width, with no frame; its continuation fills the '
+      testWidgets('the artwork is the screen: below Close and More while '
+          'its top is unknown, with no frame; its continuation fills the '
           'screen and the title sits where it dissolves', (tester) async {
         const size = Size(384, 832);
         await pump(tester, withInsets(view()), size: size);
@@ -449,10 +463,16 @@ void main() {
         final art = tester.getRect(
           find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
         );
-        expect(art.top, 0, reason: 'behind the status bar');
-        // Three lines of title here: the whole square narrows a little
-        // rather than being cropped; it stays centred.
-        expect(art.width, greaterThan(size.width * 0.9));
+        // Tones unknown here: the top counts as content, so the picture
+        // starts below Close and More (80 dp here), never under them.
+        expect(art.top, 80, reason: 'below Close and More');
+        // Three lines of title and two of artist here, below the
+        // controls: the whole square narrows (to about 82%) rather than
+        // being cropped or pushing the controls off screen; it stays
+        // centred.
+        expect(art.width, greaterThan(size.width * 0.8));
+        expect(art.width, closeTo(art.height, 0.01));
+        expect(scrollOf(tester).maxScrollExtent, 0);
         expect(art.center.dx, closeTo(size.width / 2, 0.01));
         // No card: no frame, corner or shadow around the picture.
         expect(
@@ -620,13 +640,19 @@ void main() {
               greaterThanOrEqualTo(visible.bottom - 0.01),
             );
             expect(geometry.textTop, greaterThanOrEqualTo(visible.bottom));
-            if (aspect < RenderNowPlayingStage.squareAspect && content) {
+            if (content) {
               expect(
                 visible.top,
                 greaterThanOrEqualTo(80),
                 reason:
-                    'a tall picture with lettering at its top starts '
-                    'below Close and More',
+                    'a picture with lettering at its top starts below '
+                    'Close and More',
+              );
+            } else if (aspect < RenderNowPlayingStage.wideAspect) {
+              expect(
+                visible.top,
+                0,
+                reason: 'a plain top stays full bleed, behind the status bar',
               );
             }
             expect(scrollOf(tester).maxScrollExtent, 0);

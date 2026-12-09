@@ -33,9 +33,9 @@ import 'sonus_playback_progress.dart';
 /// rest of the screen. Nothing of the picture is cropped top or foot or
 /// dissolved: square covers take the full width from the top (growing by
 /// a few percent of their sides on tall screens); tall ones are whole at a
-/// bounded height, narrowing over their continuation, and start below
-/// Close and More when their top holds lettering; wide ones the full width
-/// at their own shape with the continuation above and below. The title
+/// bounded height, narrowing over their continuation; wide ones the full
+/// width at their own shape with the continuation above and below. Any
+/// picture whose top holds lettering starts below Close and More. The title
 /// and artist sit just below the picture's foot; the progress, the
 /// transport (with a glass play button) and quiet Queue and Lyrics
 /// controls are spread over the continuation.
@@ -2255,12 +2255,17 @@ class RenderNowPlayingStage extends RenderBox
     if (aspect >= wideAspect) {
       // A wide picture at its own shape, with its continuation above
       // (behind the status bar) and below it.
-      final stageBottom = math.max(
+      var stageBottom = math.max(
         math.min(room, math.max(width, _insets.top + natural + 40)),
         natural + 16,
       );
+      // A top that holds content starts below Close and More.
+      final topContent =
+          tones?.hasContent(0, math.min(1.0, _insets.top / natural)) ?? true;
       final free = stageBottom - natural;
-      visible = Rect.fromLTWH(0, free * 0.62, width, natural);
+      final top = topContent ? math.max(free * 0.62, _insets.top) : free * 0.62;
+      stageBottom = math.max(stageBottom, top + natural + 16);
+      visible = Rect.fromLTWH(0, top, width, natural);
       drawn = visible;
       topFade = visible.top > 0.5
           ? feather(natural, content: tones?.hasContent(0, 0.08) ?? true)
@@ -2273,11 +2278,14 @@ class RenderNowPlayingStage extends RenderBox
     } else {
       // Square and tall pictures whole: never cropped top or foot. Tall
       // ones are bounded so the details fit (narrowing, with soft sides,
-      // over their continuation); a tall picture whose top holds content
-      // starts below Close and More so they never hide it.
+      // over their continuation). A picture whose top holds content
+      // (lettering, a crown) starts below Close and More so they never hide
+      // it, narrowing a little if the details need the room; a plain top
+      // (sky, gradient) stays full bleed behind the status bar.
       final tall = aspect < squareAspect;
       final guess = math.max(1.0, math.min(natural, room - minTransition));
-      final top = tall && (tones?.hasContent(0, _insets.top / guess) ?? true)
+      final top =
+          tones?.hasContent(0, math.min(1.0, _insets.top / guess)) ?? true
           ? _insets.top
           : 0.0;
       final maxVisible = room - minTransition - top;
@@ -2318,6 +2326,9 @@ class RenderNowPlayingStage extends RenderBox
             (room - visible.bottom).clamp(minTransition, transition),
         _insets.top + 8,
       );
+      // Lowered below the controls, its top meets the continuation in
+      // the thinnest feather (it holds content).
+      topFade = top > 0.5 ? feather(visible.height, content: true) : 0;
       fadeEnd = visible.bottom;
       fadeStart =
           fadeEnd -

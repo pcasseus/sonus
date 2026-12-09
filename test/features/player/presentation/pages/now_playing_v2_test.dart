@@ -382,91 +382,123 @@ void main() {
     });
   });
 
-  // Closure follow-up: no artwork content is lost. A poster with a solid
-  // mark at its very top and its very foot shows both whole: not cropped,
-  // not under Close and More, not dissolved and not under any scrim.
-  group('a poster keeps its top and foot content', () {
-    final poster = NowPlayingPhotoArt.ensure().markedPoster;
-    const capture = ValueKey<String>('np-poster-capture');
+  // Closure follow-up: no artwork content is lost. A poster and a square
+  // cover, each with a solid mark at its very top and its very foot, show
+  // both whole: not cropped, not under Close and More (or their hit
+  // areas), not dissolved and not under any scrim.
+  group('covers keep their top and foot content', () {
+    final art = NowPlayingPhotoArt.ensure();
+    const capture = ValueKey<String>('np-marked-capture');
 
-    for (final (name, size, ratio) in const [
-      ('412x915', Size(412, 915), 2.625),
-      ('S26 Ultra', s26UltraSize, s26UltraRatio),
-      ('360x780', Size(360, 780), 3.0),
+    for (final (shape, aspect, path) in [
+      ('poster', 9 / 16, art.markedPoster),
+      ('square', 1.0, art.markedSquare),
     ]) {
-      testWidgets(name, (tester) async {
-        await pumpPage(
-          tester,
-          size: size,
-          ratio: ratio,
-          captureKey: capture,
-          track: PlaybackTrack(
-            songId: 'song-1',
-            title: 'Harbour Theme',
-            artistId: 'artist-1',
-            artistName: 'Ayo Nova',
-            albumId: 'album-1',
-            albumTitle: 'Harbour Lights',
-            filePath: '/music/first.mp3',
-            duration: const Duration(minutes: 3),
-            artworkPath: poster,
-          ),
-        );
-        await settleArtwork(tester);
+      for (final (device, size, ratio, textScale) in const [
+        ('412x915', Size(412, 915), 2.625, 1.0),
+        ('S26 Ultra', s26UltraSize, s26UltraRatio, 1.0),
+        ('360x780', Size(360, 780), 3.0, 1.0),
+        ('412x915 at 2x text', Size(412, 915), 2.625, 2.0),
+        ('S26 Ultra at 2x text', s26UltraSize, s26UltraRatio, 2.0),
+        ('360x780 at 2x text', Size(360, 780), 3.0, 2.0),
+      ]) {
+        testWidgets('$shape, $device', (tester) async {
+          await pumpPage(
+            tester,
+            size: size,
+            ratio: ratio,
+            textScale: textScale,
+            captureKey: capture,
+            track: PlaybackTrack(
+              songId: 'song-1',
+              title: 'Harbour Theme',
+              artistId: 'artist-1',
+              artistName: 'Ayo Nova',
+              albumId: 'album-1',
+              albumTitle: 'Harbour Lights',
+              filePath: '/music/first.mp3',
+              duration: const Duration(minutes: 3),
+              artworkPath: path,
+            ),
+          );
+          await settleArtwork(tester);
 
-        final art = tester.getRect(key('now-playing-artwork'));
-        // Whole: the picture's own shape, on screen.
-        expect(art.width / art.height, closeTo(9 / 16, 0.01));
-        expect(art.top, greaterThanOrEqualTo(0));
-        expect(art.bottom, lessThanOrEqualTo(size.height));
-        // Its top content is below Close and More.
-        final close = tester.getRect(key('now-playing-close'));
-        expect(art.top + art.height * 0.015, greaterThan(close.bottom));
+          final picture = tester.getRect(key('now-playing-artwork'));
+          // Whole: the picture's own shape (a square may lose a few
+          // percent of its sides), on screen.
+          expect(
+            picture.width / picture.height,
+            inInclusiveRange(aspect * 0.96 - 0.001, aspect + 0.001),
+          );
+          expect(picture.top, greaterThanOrEqualTo(0));
+          expect(picture.bottom, lessThanOrEqualTo(size.height));
 
-        final boundary = tester.renderObject<RenderRepaintBoundary>(
-          find.byKey(capture),
-        );
-        ByteData? pixels;
-        var width = 0;
-        await tester.runAsync(() async {
-          final image = await boundary.toImage();
-          width = image.width;
-          pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-          image.dispose();
-        });
-        void expectMark(double fraction, (double, double, double) colour) {
-          // Across the mark's middle, every pixel is the mark itself.
-          final y = (art.top + art.height * fraction).round();
-          for (
-            var x = (art.left + art.width * 0.25).round();
-            x < (art.left + art.width * 0.75).round();
-            x += 4
-          ) {
-            final i = (y * width + x) * 4;
-            final got = [
-              pixels!.getUint8(i),
-              pixels!.getUint8(i + 1),
-              pixels!.getUint8(i + 2),
-            ];
+          // The marks' whole areas (x 15-85%; top 1.5-7%, foot 93-98.5%)
+          // clear Close and More, hit areas included.
+          Rect mark(double top, double bottom) => Rect.fromLTRB(
+            picture.left + picture.width * 0.15,
+            picture.top + picture.height * top,
+            picture.left + picture.width * 0.85,
+            picture.top + picture.height * bottom,
+          );
+          final topMark = mark(0.015, 0.07);
+          for (final control in ['now-playing-close', 'now-playing-more']) {
+            final hit = tester.getRect(key(control));
+            expect(
+              hit.overlaps(topMark),
+              isFalse,
+              reason: '$control $hit over the top mark $topMark',
+            );
+          }
+
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(capture),
+          );
+          ByteData? pixels;
+          var width = 0;
+          await tester.runAsync(() async {
+            final image = await boundary.toImage();
+            width = image.width;
+            pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+            image.dispose();
+          });
+          void expectMark(Rect area, (double, double, double) colour) {
+            // Every sampled pixel inside the mark (a pixel in from its
+            // edges, which are antialiased) is the mark itself.
             final want = [
               colour.$1,
               colour.$2,
               colour.$3,
             ].map((v) => (v * 255).round()).toList();
-            for (var c = 0; c < 3; c++) {
-              expect(
-                (got[c] - want[c]).abs(),
-                lessThanOrEqualTo(16),
-                reason: 'mark at $fraction, x $x: $got, not $want',
-              );
+            final inner = area.deflate(2);
+            for (var y = inner.top.ceil(); y <= inner.bottom.floor(); y += 2) {
+              for (
+                var x = inner.left.ceil();
+                x <= inner.right.floor();
+                x += 6
+              ) {
+                final i = (y * width + x) * 4;
+                final got = [
+                  pixels!.getUint8(i),
+                  pixels!.getUint8(i + 1),
+                  pixels!.getUint8(i + 2),
+                ];
+                for (var c = 0; c < 3; c++) {
+                  expect(
+                    (got[c] - want[c]).abs(),
+                    lessThanOrEqualTo(16),
+                    reason: 'mark $area at ($x, $y): $got, not $want',
+                  );
+                }
+              }
             }
           }
-        }
 
-        expectMark(0.0425, markTop);
-        expectMark(0.9575, markFoot);
-        expect(tester.takeException(), isNull);
-      });
+          expectMark(topMark, markTop);
+          expectMark(mark(0.93, 0.985), markFoot);
+          expect(tester.takeException(), isNull);
+        });
+      }
     }
   });
 }

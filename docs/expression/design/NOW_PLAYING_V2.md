@@ -35,15 +35,22 @@ now a **stage**:
   crop meaningful subjects or embedded lettering). Every shape is shown
   whole: nothing is cropped at its top or foot, and nothing of it is
   dissolved beyond a thin feather at its foot.
+- **Top content clears Close and More, for every shape** (closure r5).
+  When a cover's top band (the part the status bar and the Close/More row
+  would cover) holds content (lettering, a crown, a subject's edge), the
+  picture starts below that row, with a 1% feather at its top and the
+  blurred continuation filling above it. A square keeps the full width
+  where it can and otherwise narrows (never below the floor) so the title
+  and controls still fit; a wide picture is placed no higher than the
+  row. A plain top (sky, gradient, photo texture) stays full bleed behind
+  the status bar. Until the tones are read, the top counts as content.
 - **Image-aware, not one composition** (`RenderNowPlayingStage`):
   - *Square*: full width from the top. On a tall screen it grows into the
     spare room by at most 4% of its sides (`maxGrowthCrop`); where the
     details need the room it narrows a little instead, never cropped.
   - *Tall* (portrait, poster, below 0.85:1): whole, at a height bounded so
     the details fit, narrowing over its continuation with soft side edges
-    (at most 3% of each side, 10 dp). When its top holds content
-    (lettering, a subject's edge) it starts below Close and More so they
-    never hide it; otherwise it starts at the top edge.
+    (at most 3% of each side, 10 dp). Top content: as above.
   - *Wide* (at least 1.2:1): full width at its own shape, placed in a
     square-ish stage with its continuation above (behind the status bar)
     and below; not cropped to square.
@@ -254,8 +261,9 @@ controls and their disabled states, coordinator calls, the media session.
   whole from the title; none for a dark cover, more for a bright one;
   wide covers keep their shape with continuation above and below; for
   square, 2:3, 9:16 and 16:9, plain and with edge content: never cropped
-  top or foot, foot feather at most 8% (2% with content), a tall picture
-  with top content below Close and More, everything on screen; High
+  top or foot, foot feather at most 8% (2% with content), any picture
+  with top content below Close and More and a plain top full bleed,
+  everything on screen; High
   contrast solid, Low effects
   and Decoration Off flat, never a blur widget); square covers full width
   from the top and growing by at most their sides; 2x text at 320 dp
@@ -271,9 +279,10 @@ controls and their disabled states, coordinator calls, the media session.
 - `test/features/player/presentation/pages/now_playing_v2_test.dart`:
   Lyrics availability, semantics, no badge, 2x text on the S26 Ultra and
   360x780, the **composited contrast measured on the rendered page**, and
-  a poster with solid marks at its very top and foot keeping both marks'
-  exact colours (not cropped, hidden, dissolved or scrimmed) on 412x915,
-  the S26 Ultra and 360x780.
+  a poster and a square cover with solid marks at their very top and foot
+  keeping both marks' exact colours over their whole area (not cropped,
+  hidden, dissolved or scrimmed), clear of Close's and More's hit areas,
+  on 412x915, the S26 Ultra and 360x780, at 1x and 2x text.
 - `now_playing_immersive_test.dart`: unchanged (swipe-down, Close,
   scroll-first collapse, seeking all pass as before).
 
