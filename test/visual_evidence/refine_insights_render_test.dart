@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
+import 'package:sonus_next/core/design/sonus_typography.dart';
 import 'package:sonus_next/features/analytics/application/models/pulse/pulse_period_data.dart';
 import 'package:sonus_next/features/analytics/application/services/pulse/pulse_entity_directory.dart';
 import 'package:sonus_next/features/analytics/presentation/controllers/pulse_insights_controller.dart';
@@ -326,6 +327,31 @@ void main() {
         await _scrollSequence(tester, '${name}_year_$tag');
       });
     }
+
+    // The owner's phone: Y2K Replay with Editorial typography.
+    const y2k = SonusAppearanceSpec(
+      themeId: SonusThemeId.y2kReplay,
+      typography: SonusTypographyPreset.editorial,
+    );
+    for (final scale in const [1.0, 2.0]) {
+      testWidgets('$name: Y2K Replay, rankings, s26, text $scale', (
+        tester,
+      ) async {
+        setDevice(tester);
+        await _pump(tester, layout: layout, spec: y2k, textScale: scale);
+        await _rankings(tester, '${name}_y2k_s26_text${_scaleTag(scale)}');
+      });
+    }
+
+    testWidgets('$name: Y2K Replay, year page, scroll sequence, s26', (
+      tester,
+    ) async {
+      setDevice(tester);
+      await _pump(tester, layout: layout, spec: y2k);
+      await tester.tap(find.text('Year'));
+      await _settle(tester);
+      await _scrollSequence(tester, '${name}_y2k_year_s26_text1');
+    });
 
     testWidgets('$name: month page, scroll sequence, w360', (tester) async {
       setDevice(tester, size: const Size(360, 780), ratio: 3.0);
