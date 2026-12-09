@@ -25,6 +25,7 @@ import '../../domain/repositories/track_lyrics_repository.dart';
 import '../../domain/services/playback_engine.dart';
 import '../controllers/lyrics_controller.dart';
 import '../controllers/playback_state_controller.dart';
+import '../widgets/now_playing_artwork_tones.dart';
 
 typedef PlaybackEngineFactory = PlaybackEngine Function();
 
@@ -66,6 +67,7 @@ class _PlaybackScopeState extends State<PlaybackScope>
   late final PlaybackEngine _engine;
   late final PlaybackCoordinator _coordinator;
   late final PlaybackStateController _stateController;
+  late final NowPlayingArtworkPrefetcher _artworkPrefetcher;
   late final PlaybackPreferencesController _preferencesController;
   late final PlaybackRestorationController _restoration;
   late final Future<void> _preferencesLoaded;
@@ -89,6 +91,9 @@ class _PlaybackScopeState extends State<PlaybackScope>
     _engine = widget.engineFactory?.call() ?? JustAudioPlaybackEngine();
     _coordinator = PlaybackCoordinator(engine: _engine);
     _stateController = PlaybackStateController(coordinator: _coordinator);
+    // Now Playing's cover placement, read ahead for the current and next
+    // songs so the page opens with it known.
+    _artworkPrefetcher = NowPlayingArtworkPrefetcher(state: _stateController);
     _preferencesController = PlaybackPreferencesController(
       store: widget.preferencesStore ?? PlaybackPreferencesStore(),
       coordinator: _coordinator,
@@ -286,6 +291,7 @@ class _PlaybackScopeState extends State<PlaybackScope>
     WidgetsBinding.instance.removeObserver(this);
     _restoration.dispose();
     _preferencesController.dispose();
+    _artworkPrefetcher.dispose();
     _stateController.dispose();
     unawaited(_engine.dispose());
     super.dispose();

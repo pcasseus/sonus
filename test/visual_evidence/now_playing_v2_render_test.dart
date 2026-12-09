@@ -30,6 +30,8 @@ import 'package:sonus_next/features/player/domain/repositories/track_lyrics_repo
 import 'package:sonus_next/features/player/domain/services/playback_engine.dart';
 import 'package:sonus_next/features/player/presentation/controllers/lyrics_controller.dart';
 import 'package:sonus_next/features/player/presentation/controllers/playback_state_controller.dart';
+import 'package:sonus_next/features/player/presentation/pages/now_playing_page.dart';
+import 'package:sonus_next/features/player/presentation/widgets/now_playing_artwork_tones.dart';
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
 import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
@@ -489,6 +491,76 @@ void main() {
         await tester.tap(byKey('mini-player-open'));
         await settleArtwork(tester);
         await _shotApp(tester, scenario.name);
+      });
+    }
+  });
+
+  // Closure r5b: when a cover's tones arrive while it is shown, the
+  // picture moves into its placement (eased), or crossfades with reduced
+  // motion; frames at 0, 70, 140, 210 ms and settled. A plain-top square
+  // not yet read starts in the safe placement (below Close and More).
+  group('placement motion', () {
+    for (final (name, spec) in const [
+      ('slide', SonusAppearanceSpec()),
+      ('crossfade', SonusAppearanceSpec(reduceMotion: true)),
+    ]) {
+      _evidence('placement motion 412x915 $name', (tester) async {
+        final sampler = NowPlayingArtworkToneSampler.shared..clear();
+        final copy = File(
+          '${Directory.systemTemp.createTempSync('np_motion').path}/c.png',
+        );
+        File(NowPlayingPhotoArt.ensure().photoSquare).copySync(copy.path);
+        final path = copy.path;
+        const device = _phone;
+        setDevice(tester, size: device.size, ratio: device.ratio);
+        final engine = _Engine(_track(path), playing: false);
+        addTearDown(engine.dispose);
+        final coordinator = PlaybackCoordinator(engine: engine);
+        await tester.pumpWidget(const SizedBox.shrink());
+        // The picture itself already decoded (as it would be in moments):
+        // only its tones are late.
+        final width = device.size.width * device.ratio;
+        final decode = ((width / 64).ceil() * 64).clamp(64, 2048);
+        await tester.runAsync(() async {
+          final context = tester.element(find.byType(SizedBox));
+          await precacheImage(
+            ResizeImage(FileImage(copy), width: decode),
+            context,
+          );
+          await SonusArtworkPalette.shared.colorsFor(
+            path,
+            brightness: Brightness.dark,
+          );
+        });
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              Provider<PlaybackCoordinator>.value(value: coordinator),
+              ChangeNotifierProvider<PlaybackStateController>.value(
+                value: PlaybackStateController(coordinator: coordinator),
+              ),
+              ChangeNotifierProvider<LyricsController?>.value(value: null),
+            ],
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: labExpressionTheme(spec),
+              builder: (context, child) =>
+                  RepaintBoundary(key: _captureKey, child: child),
+              home: const NowPlayingPage(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await _shot(tester, 'motion/${name}_0_unread');
+        await tester.runAsync(() => sampler.tonesFor(path));
+        await tester.pump();
+        await tester.pump();
+        for (final ms in const [70, 140, 210]) {
+          await tester.pump(const Duration(milliseconds: 70));
+          await _shot(tester, 'motion/${name}_${ms}ms');
+        }
+        await settleArtwork(tester);
+        await _shot(tester, 'motion/${name}_settled');
       });
     }
   });

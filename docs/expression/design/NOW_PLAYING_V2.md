@@ -43,7 +43,34 @@ now a **stage**:
   where it can and otherwise narrows (never below the floor) so the title
   and controls still fit; a wide picture is placed no higher than the
   row. A plain top (sky, gradient, photo texture) stays full bleed behind
-  the status bar. Until the tones are read, the top counts as content.
+  the status bar.
+- **Known before it is shown; never a snap** (closure r5b). The placement
+  depends on the cover's tones, so they are read ahead:
+  `NowPlayingArtworkPrefetcher` (owned by `PlaybackScope`) reads the
+  current song's cover as soon as playback knows it, then the next two in
+  the queue (wrapping with repeat all), one at a time, each once, through
+  the same cache as the page (`NowPlayingArtworkToneSampler`, 96 px
+  decode, the 24 most recent). It only acts when the current song or the
+  queue around it changes, never on playback ticks, and adds no blur. The
+  read is needed in every appearance, Low effects included, as it sets
+  the placement and the scrim. Reads run in the root zone, so they fill
+  the cache even when nobody waits for them.
+  - Opening Now Playing, or the next song arriving on it, normally finds
+    the tones known: the first frame is final and nothing moves.
+  - Not yet read: if the cover shown before it (or, on opening, the last
+    one Now Playing showed) is the same shape, its placement is kept;
+    while the new cover's shape is unknown too it is taken to be that
+    one's (the likeliest). A cover known to be another shape starts in
+    the safe placement, below Close and More. The scrim always assumes
+    the brightest cover until the tones are read.
+  - When the tones arrive while the cover is shown and the placement
+    changes, the picture, details and scrim move there over 280 ms
+    (`SonusNowPlayingView.placementMotion`, ease in-out cubic); the scrim
+    stays at the stronger of the two on the way. With reduced motion
+    (the app's or the system's) or Low effects nothing slides: the
+    picture dissolves from the old placement into the new one, and the
+    text and controls fade out and then in, so they never show twice.
+    A new song is placed at once.
 - **Image-aware, not one composition** (`RenderNowPlayingStage`):
   - *Square*: full width from the top. On a tall screen it grows into the
     spare room by at most 4% of its sides (`maxGrowthCrop`); where the
@@ -283,6 +310,15 @@ controls and their disabled states, coordinator calls, the media session.
   keeping both marks' exact colours over their whole area (not cropped,
   hidden, dissolved or scrimmed), clear of Close's and More's hit areas,
   on 412x915, the S26 Ultra and 360x780, at 1x and 2x text.
+- `test/features/player/presentation/pages/now_playing_placement_motion_test.dart`:
+  the covers read ahead (current and next two, wrapping only with repeat
+  all); with them read by the prefetcher before the page opens, the first
+  frame is final and changing song moves nothing; a late result moves the
+  picture through frames between its start and end; with reduced motion
+  or Low effects it crossfades instead (laid out where it ends); an unread
+  square after a plain-top square keeps that placement, and an unread
+  cover known to be tall starts below Close and More. No timers are left
+  pending.
 - `now_playing_immersive_test.dart`: unchanged (swipe-down, Close,
   scroll-first collapse, seeking all pass as before).
 

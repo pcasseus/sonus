@@ -6,6 +6,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../../domain/models/playback_repeat_mode.dart';
+import '../../domain/models/playback_state.dart';
+import '../controllers/playback_state_controller.dart';
+
 import '../../../../core/design/widgets/playback/sonus_now_playing_view.dart';
 
 /// Reads, from a cover file, what Now Playing needs to lay the artwork out
@@ -40,26 +44,35 @@ class NowPlayingArtworkToneSampler {
   /// The tones read for [path], if any.
   SonusNowPlayingArtworkTones? cached(String path) => _results[path];
 
-  /// Reads [path] once; later calls share the result.
+  /// The tones of the cover Now Playing showed last: while a new cover is
+  /// read, a cover of the same shape keeps that placement.
+  SonusNowPlayingArtworkTones? lastShown;
+
+  /// Reads [path] once; later calls share the result. The read belongs to
+  /// no caller (it runs in the root zone), so a page that closes, or a
+  /// read ahead that nobody waits for, still fills the cache.
   Future<SonusNowPlayingArtworkTones?> tonesFor(String path) {
     if (_results.containsKey(path)) {
       return SynchronousFuture<SonusNowPlayingArtworkTones?>(_results[path]);
     }
-    return _pending[path] ??= _read(path).then((tones) {
-      _pending.remove(path);
-      _results.remove(path);
-      _results[path] = tones;
-      while (_results.length > capacity) {
-        _results.remove(_results.keys.first);
-      }
-      return tones;
-    });
+    return _pending[path] ??= Zone.root.run(
+      () => _read(path).then((tones) {
+        _pending.remove(path);
+        _results.remove(path);
+        _results[path] = tones;
+        while (_results.length > capacity) {
+          _results.remove(_results.keys.first);
+        }
+        return tones;
+      }),
+    );
   }
 
   @visibleForTesting
   void clear() {
     _results.clear();
     _pending.clear();
+    lastShown = null;
   }
 
   static Future<SonusNowPlayingArtworkTones?> _read(String path) async {
@@ -258,5 +271,85 @@ class NowPlayingArtworkToneSampler {
       foot: average(height - edge, height),
       detail: detail,
     );
+  }
+}
+
+/// Reads covers ahead for Now Playing (EXPR-1.5-ACCEPTANCE-CLOSURE): the
+/// current song's as soon as playback knows it, then the next [lookAhead]
+/// in the queue, so opening Now Playing, or the next song arriving on it,
+/// normally finds the placement already known and nothing moves.
+///
+/// Cheap: each cover is read once (a small decode, shared with the page
+/// through [NowPlayingArtworkToneSampler]), one at a time, only when the
+/// current song or the queue around it changes; never on playback ticks.
+/// The read is needed in every appearance (Low effects included: it sets
+/// where the picture sits and how strong the scrim is), and adds no blur.
+class NowPlayingArtworkPrefetcher {
+  NowPlayingArtworkPrefetcher({
+    required this._state,
+    NowPlayingArtworkToneSampler? sampler,
+    this.lookAhead = 2,
+  }) : _sampler = sampler ?? NowPlayingArtworkToneSampler.shared {
+    _state.addListener(_update);
+    _update();
+  }
+
+  final PlaybackStateController _state;
+  final NowPlayingArtworkToneSampler _sampler;
+
+  /// How many songs after the current one are read ahead.
+  final int lookAhead;
+
+  List<String> _wanted = const [];
+  bool _reading = false;
+  bool _disposed = false;
+
+  /// The covers wanted now, the current song's first.
+  static List<String> coversAround(PlaybackState state, {int lookAhead = 2}) {
+    final queue = state.queue;
+    if (!queue.hasCurrentTrack) return const [];
+    final tracks = queue.tracks;
+    final wraps = state.repeatMode == PlaybackRepeatMode.all;
+    final paths = <String>[];
+    for (var step = 0; step <= lookAhead; step++) {
+      var index = queue.currentIndex + step;
+      if (index >= tracks.length) {
+        if (!wraps) break;
+        index %= tracks.length;
+      }
+      final path = tracks[index].artworkPath?.trim();
+      if (path != null && path.isNotEmpty && !paths.contains(path)) {
+        paths.add(path);
+      }
+    }
+    return paths;
+  }
+
+  void _update() {
+    final wanted = coversAround(_state.state, lookAhead: lookAhead);
+    if (listEquals(wanted, _wanted)) return;
+    _wanted = wanted;
+    if (!_reading) unawaited(_readWanted());
+  }
+
+  Future<void> _readWanted() async {
+    _reading = true;
+    try {
+      // Re-checked after every read: the queue may have moved on.
+      while (!_disposed) {
+        final next = _wanted
+            .where((path) => !_sampler.hasResult(path))
+            .firstOrNull;
+        if (next == null) break;
+        await _sampler.tonesFor(next);
+      }
+    } finally {
+      _reading = false;
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _state.removeListener(_update);
   }
 }

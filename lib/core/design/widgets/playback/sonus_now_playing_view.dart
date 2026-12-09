@@ -82,6 +82,7 @@ class SonusNowPlayingView extends StatelessWidget {
     this.notice,
     this.keyPrefix,
     this.artworkTones,
+    this.placementHint,
   });
 
   final String title;
@@ -128,6 +129,18 @@ class SonusNowPlayingView extends StatelessWidget {
   /// is no stronger than this cover needs. Null: the shape is learnt from
   /// the decoded picture and the scrim assumes the brightest cover.
   final SonusNowPlayingArtworkTones? artworkTones;
+
+  /// While [artworkTones] are unknown: the tones of the cover shown before
+  /// this one. If the two are the same shape the picture keeps that cover's
+  /// placement (below Close and More or behind the status bar) until this
+  /// one is read, rather than assuming the safe placement and moving once
+  /// it is; for another shape it starts in the safe placement. Never used
+  /// for the scrim.
+  final SonusNowPlayingArtworkTones? placementHint;
+
+  /// How long the picture takes to settle into its placement when a
+  /// cover's tones arrive while it is shown.
+  static const Duration placementMotion = Duration(milliseconds: 280);
 
   ValueKey<String> _key(String name) =>
       ValueKey<String>('${keyPrefix ?? 'sonus-now-playing'}-$name');
@@ -1587,6 +1600,44 @@ class NowPlayingStageGeometry {
   final double scrimStart;
   final double scrim;
 
+  /// Part way from [a] to [b] as the picture moves into a new placement.
+  /// The scrim stays at the stronger of the two until it arrives, so text
+  /// never dips below its contrast on the way.
+  static NowPlayingStageGeometry lerp(
+    NowPlayingStageGeometry a,
+    NowPlayingStageGeometry b,
+    double t,
+  ) {
+    if (t >= 1) return b;
+    double at(double x, double y) => x + (y - x) * t;
+    return NowPlayingStageGeometry(
+      picture: Rect.lerp(a.picture, b.picture, t)!,
+      visible: Rect.lerp(a.visible, b.visible, t)!,
+      fadeStart: at(a.fadeStart, b.fadeStart),
+      fadeEnd: at(a.fadeEnd, b.fadeEnd),
+      topFade: at(a.topFade, b.topFade),
+      textTop: at(a.textTop, b.textTop),
+      scrimStart: at(a.scrimStart, b.scrimStart),
+      scrim: math.max(a.scrim, b.scrim),
+    );
+  }
+
+  /// [b]'s picture with a scrim covering both [a]'s and [b]'s text, at the
+  /// stronger: while one placement crossfades into the other.
+  static NowPlayingStageGeometry cover(
+    NowPlayingStageGeometry a,
+    NowPlayingStageGeometry b,
+  ) => NowPlayingStageGeometry(
+    picture: b.picture,
+    visible: b.visible,
+    fadeStart: b.fadeStart,
+    fadeEnd: b.fadeEnd,
+    topFade: b.topFade,
+    textTop: math.min(a.textTop, b.textTop),
+    scrimStart: math.min(a.scrimStart, b.scrimStart),
+    scrim: math.max(a.scrim, b.scrim),
+  );
+
   @override
   bool operator ==(Object other) =>
       other is NowPlayingStageGeometry &&
@@ -1661,13 +1712,40 @@ class _ImmersiveStage extends StatefulWidget {
 }
 
 class _ImmersiveStageState extends State<_ImmersiveStage>
-    with SonusArtworkColorsRequest<_ImmersiveStage> {
+    with
+        SonusArtworkColorsRequest<_ImmersiveStage>,
+        SingleTickerProviderStateMixin<_ImmersiveStage> {
   final ScrollController _scroll = ScrollController();
+
+  /// Moves the picture into a new placement for the same cover (its tones
+  /// or shape arriving while it is shown): eased, or a crossfade when
+  /// motion is reduced or effects are low. Settled (1) otherwise.
+  late final AnimationController _motion = AnimationController(
+    vsync: this,
+    duration: SonusNowPlayingView.placementMotion,
+    value: 1,
+  );
+  late final CurvedAnimation _eased = CurvedAnimation(
+    parent: _motion,
+    curve: Curves.easeInOutCubic,
+  );
+  int _transition = 0;
+  bool _crossfade = false;
+
+  /// What the last build laid the picture out from, to tell a new
+  /// placement for the same cover (animated) from a new cover (at once).
+  (String, double, SonusNowPlayingArtworkTones?)? _placedFrom;
   final ValueNotifier<NowPlayingStageGeometry?> _geometry =
       ValueNotifier<NowPlayingStageGeometry?>(null);
 
   ImageStream? _stream;
   ImageInfo? _image;
+
+  /// The cover [_image] is of: the previous cover's stays (for its
+  /// continuation) until the next is decoded, but only its own counts
+  /// for the shape.
+  String? _imagePath;
+  String? _resolving;
   late final ImageStreamListener _listener = ImageStreamListener(
     (info, _) => _setImage(info),
     onError: (error, stackTrace) => _setImage(null),
@@ -1691,10 +1769,12 @@ class _ImmersiveStageState extends State<_ImmersiveStage>
     setState(() {
       _image?.dispose();
       _image = info;
+      _imagePath = info == null ? null : _resolving;
     });
   }
 
   void _resolve() {
+    _resolving = widget.path;
     _stream?.removeListener(_listener);
     _stream = ResizeImage(
       FileImage(File(widget.path)),
@@ -1722,6 +1802,8 @@ class _ImmersiveStageState extends State<_ImmersiveStage>
     _image?.dispose();
     _scroll.dispose();
     _geometry.dispose();
+    _eased.dispose();
+    _motion.dispose();
     super.dispose();
   }
 
@@ -1742,9 +1824,41 @@ class _ImmersiveStageState extends State<_ImmersiveStage>
           );
     final image = _image?.image;
     final tones = view.artworkTones;
+    final hint = view.placementHint;
+    final ownImage = _imagePath == widget.path ? image : null;
     final aspect =
         tones?.aspect ??
-        (image == null ? 1.0 : image.width / math.max(1, image.height));
+        (ownImage == null
+            ? (hint?.aspect ?? 1.0)
+            : ownImage.width / math.max(1, ownImage.height));
+    // Until this cover is read, a cover of the same shape before it lends
+    // its placement (while this one's shape is not known either, it is
+    // taken to be that cover's, the likeliest); a cover known to be
+    // another shape starts in the safe placement.
+    final placement =
+        tones ??
+        (hint != null &&
+                RenderNowPlayingStage.shapeOf(hint.aspect) ==
+                    RenderNowPlayingStage.shapeOf(aspect)
+            ? hint
+            : null);
+    final placedFrom = (widget.path, aspect, placement);
+    final previous = _placedFrom;
+    _placedFrom = placedFrom;
+    if (previous != null && previous != placedFrom) {
+      if (previous.$1 == widget.path) {
+        // The same cover, newly read: move into its placement.
+        _transition++;
+        _crossfade =
+            tokens.motion.reduced ||
+            tokens.decoration.lowEffects ||
+            MediaQuery.disableAnimationsOf(context);
+        _motion.forward(from: 0);
+      } else if (_motion.isAnimating) {
+        // A new cover is placed at once.
+        _motion.value = 1;
+      }
+    }
     final fallback = widget.atmosphere.background;
 
     final colors = tokens.colors.copyWith(
@@ -1782,6 +1896,10 @@ class _ImmersiveStageState extends State<_ImmersiveStage>
             builder: (context) => _Stage(
               aspect: aspect,
               tones: tones,
+              placementTones: placement,
+              motion: _eased,
+              transition: _transition,
+              crossfade: _crossfade,
               mode: mode,
               fallbackGround: fallback,
               insets: widget.insets,
@@ -2013,6 +2131,10 @@ class _Stage extends MultiChildRenderObjectWidget {
   _Stage({
     required this.aspect,
     required this.tones,
+    required this.placementTones,
+    required this.motion,
+    required this.transition,
+    required this.crossfade,
     required this.mode,
     required this.fallbackGround,
     required this.insets,
@@ -2029,6 +2151,10 @@ class _Stage extends MultiChildRenderObjectWidget {
 
   final double aspect;
   final SonusNowPlayingArtworkTones? tones;
+  final SonusNowPlayingArtworkTones? placementTones;
+  final Animation<double> motion;
+  final int transition;
+  final bool crossfade;
   final NowPlayingStageMode mode;
   final Color fallbackGround;
   final EdgeInsets insets;
@@ -2041,6 +2167,10 @@ class _Stage extends MultiChildRenderObjectWidget {
       RenderNowPlayingStage(
         aspect: aspect,
         tones: tones,
+        placementTones: placementTones,
+        motion: motion,
+        transitionId: transition,
+        crossfade: crossfade,
         mode: mode,
         fallbackGround: fallbackGround,
         insets: insets,
@@ -2057,6 +2187,10 @@ class _Stage extends MultiChildRenderObjectWidget {
     renderObject
       ..aspect = aspect
       ..tones = tones
+      ..placementTones = placementTones
+      ..motion = motion
+      ..crossfade = crossfade
+      ..transitionId = transition
       ..mode = mode
       ..fallbackGround = fallbackGround
       ..insets = insets
@@ -2068,6 +2202,33 @@ class _Stage extends MultiChildRenderObjectWidget {
 
 class _StageParentData extends ContainerBoxParentData<RenderBox> {}
 
+/// Where the stage puts everything: the picture's geometry, the details'
+/// offsets and its height.
+class _StagePlacement {
+  const _StagePlacement({
+    required this.geometry,
+    required this.offsets,
+    required this.width,
+    required this.height,
+  });
+
+  final NowPlayingStageGeometry geometry;
+  final List<Offset> offsets;
+  final double width;
+  final double height;
+
+  static _StagePlacement lerp(_StagePlacement a, _StagePlacement b, double t) =>
+      _StagePlacement(
+        geometry: NowPlayingStageGeometry.lerp(a.geometry, b.geometry, t),
+        offsets: [
+          for (var i = 0; i < b.offsets.length; i++)
+            Offset.lerp(a.offsets[i], b.offsets[i], t)!,
+        ],
+        width: b.width,
+        height: math.max(a.height, b.height),
+      );
+}
+
 /// The render object of Now Playing's stage (public for tests only).
 class RenderNowPlayingStage extends RenderBox
     with
@@ -2076,13 +2237,17 @@ class RenderNowPlayingStage extends RenderBox
   RenderNowPlayingStage({
     required this._aspect,
     required this._tones,
+    required this._placementTones,
+    required this._motion,
+    required int transitionId,
+    required this._crossfade,
     required this._mode,
     required this._fallbackGround,
     required this._insets,
     required this._gutter,
     required this._viewportHeight,
     required this._geometry,
-  });
+  }) : _transition = transitionId;
 
   /// Pictures at least this wide (width over height) keep their own shape
   /// with the continuation above and below.
@@ -2090,6 +2255,13 @@ class RenderNowPlayingStage extends RenderBox
 
   /// Pictures narrower than this (width over height) are tall.
   static const double squareAspect = 0.85;
+
+  /// The shape class of a picture: 0 tall, 1 square, 2 wide.
+  static int shapeOf(double aspect) => aspect >= wideAspect
+      ? 2
+      : aspect < squareAspect
+      ? 0
+      : 1;
 
   /// The continuation between a square or tall picture's foot and the
   /// title: the longer transition happens here, below the picture.
@@ -2126,6 +2298,66 @@ class RenderNowPlayingStage extends RenderBox
     if (value == _tones) return;
     _tones = value;
     markNeedsLayout();
+  }
+
+  /// What the placement (below Close and More or not) is read from: the
+  /// tones, or while they are unknown a same-shaped cover's before it.
+  SonusNowPlayingArtworkTones? _placementTones;
+  set placementTones(SonusNowPlayingArtworkTones? value) {
+    if (value == _placementTones) return;
+    _placementTones = value;
+    markNeedsLayout();
+  }
+
+  /// Progress (eased, 0 to 1) of a move into a new placement.
+  Animation<double> _motion;
+  set motion(Animation<double> value) {
+    if (value == _motion) return;
+    if (attached) _motion.removeListener(markNeedsLayout);
+    _motion = value;
+    if (attached) _motion.addListener(markNeedsLayout);
+    markNeedsLayout();
+  }
+
+  /// Bumped when a move begins: the placement shown then is where it
+  /// moves from.
+  int _transition;
+  set transitionId(int value) {
+    if (value == _transition) return;
+    _transition = value;
+    _from = _shown;
+    markNeedsLayout();
+  }
+
+  /// Crossfade (reduced motion, low effects) rather than slide.
+  bool _crossfade;
+  set crossfade(bool value) {
+    if (value == _crossfade) return;
+    _crossfade = value;
+    markNeedsLayout();
+  }
+
+  _StagePlacement? _shown;
+  _StagePlacement? _from;
+
+  /// Whether a move into a new placement is under way, for tests.
+  @visibleForTesting
+  bool get moving => _from != null;
+
+  /// Whether the current move is a crossfade, for tests.
+  @visibleForTesting
+  bool get crossfading => _from != null && _crossfade;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _motion.addListener(markNeedsLayout);
+  }
+
+  @override
+  void detach() {
+    _motion.removeListener(markNeedsLayout);
+    super.detach();
   }
 
   NowPlayingStageMode _mode;
@@ -2173,6 +2405,17 @@ class RenderNowPlayingStage extends RenderBox
   final LayerHandle<ShaderMaskLayer> _verticalMask =
       LayerHandle<ShaderMaskLayer>();
   final LayerHandle<ShaderMaskLayer> _sideMask = LayerHandle<ShaderMaskLayer>();
+  // A crossfade's outgoing picture and both halves' opacity.
+  final LayerHandle<ShaderMaskLayer> _fromVerticalMask =
+      LayerHandle<ShaderMaskLayer>();
+  final LayerHandle<ShaderMaskLayer> _fromSideMask =
+      LayerHandle<ShaderMaskLayer>();
+  final LayerHandle<TransformLayer> _fromTransform =
+      LayerHandle<TransformLayer>();
+  final List<LayerHandle<OpacityLayer>> _fades = List.generate(
+    4,
+    (_) => LayerHandle<OpacityLayer>(),
+  );
 
   NowPlayingStageGeometry? _laidOut;
   Color _scrimColour = const Color(0xFF000000);
@@ -2199,7 +2442,17 @@ class RenderNowPlayingStage extends RenderBox
   void dispose() {
     _verticalMask.layer = null;
     _sideMask.layer = null;
+    _clearFadeLayers();
     super.dispose();
+  }
+
+  void _clearFadeLayers() {
+    _fromVerticalMask.layer = null;
+    _fromSideMask.layer = null;
+    _fromTransform.layer = null;
+    for (final fade in _fades) {
+      fade.layer = null;
+    }
   }
 
   List<RenderBox> get _children {
@@ -2261,7 +2514,11 @@ class RenderNowPlayingStage extends RenderBox
       );
       // A top that holds content starts below Close and More.
       final topContent =
-          tones?.hasContent(0, math.min(1.0, _insets.top / natural)) ?? true;
+          _placementTones?.hasContent(
+            0,
+            math.min(1.0, _insets.top / natural),
+          ) ??
+          true;
       final free = stageBottom - natural;
       final top = topContent ? math.max(free * 0.62, _insets.top) : free * 0.62;
       stageBottom = math.max(stageBottom, top + natural + 16);
@@ -2285,7 +2542,8 @@ class RenderNowPlayingStage extends RenderBox
       final tall = aspect < squareAspect;
       final guess = math.max(1.0, math.min(natural, room - minTransition));
       final top =
-          tones?.hasContent(0, math.min(1.0, _insets.top / guess)) ?? true
+          _placementTones?.hasContent(0, math.min(1.0, _insets.top / guess)) ??
+              true
           ? _insets.top
           : 0.0;
       final maxVisible = room - minTransition - top;
@@ -2355,18 +2613,14 @@ class RenderNowPlayingStage extends RenderBox
 
     var y = textTop;
     final left = (width - inner) / 2;
+    final offsets = <Offset>[];
     for (final (index, child) in [title, progress, controls, actions].indexed) {
-      _place(child, Offset(left, y));
+      offsets.add(Offset(left, y));
       y += child.size.height + gaps[index];
     }
     // Taller than the screen only when the details truly do not fit (not
     // by a rounding error).
     final height = y > _viewportHeight + 0.01 ? y : _viewportHeight;
-
-    field.layout(BoxConstraints.tight(Size(width, height)));
-    _place(field, Offset.zero);
-    picture.layout(BoxConstraints.tight(visible.size));
-    _place(picture, visible.topLeft);
 
     // The scrim: no stronger than what is behind the text needs.
     final double scrim;
@@ -2416,21 +2670,47 @@ class RenderNowPlayingStage extends RenderBox
               );
     }
 
-    final geometry = NowPlayingStageGeometry(
-      picture: drawn,
-      visible: visible,
-      fadeStart: fadeStart,
-      fadeEnd: fadeEnd,
-      topFade: topFade,
-      textTop: textTop,
-      // Strictly below the picture's foot.
-      scrimStart: math.max(visible.bottom, textTop - 72),
-      scrim: scrim,
+    final target = _StagePlacement(
+      geometry: NowPlayingStageGeometry(
+        picture: drawn,
+        visible: visible,
+        fadeStart: fadeStart,
+        fadeEnd: fadeEnd,
+        topFade: topFade,
+        textTop: textTop,
+        // Strictly below the picture's foot.
+        scrimStart: math.max(visible.bottom, textTop - 72),
+        scrim: scrim,
+      ),
+      offsets: offsets,
+      width: width,
+      height: height,
     );
-    _laidOut = geometry;
-    _geometry.value = geometry;
 
-    size = constraints.constrain(Size(width, height));
+    // A move into a new placement: slid (eased) or, when motion is reduced
+    // or effects are low, laid out at once and crossfaded when painted.
+    final from = _from;
+    final t = _motion.value;
+    if (from == null || t >= 1 || (from.width - width).abs() > 0.5) {
+      _from = null;
+    }
+    final shown = _from == null || _crossfade
+        ? target
+        : _StagePlacement.lerp(from!, target, t);
+    _shown = shown;
+
+    for (final (i, child) in [title, progress, controls, actions].indexed) {
+      _place(child, shown.offsets[i]);
+    }
+    field.layout(BoxConstraints.tight(Size(width, shown.height)));
+    _place(field, Offset.zero);
+    picture.layout(BoxConstraints.tight(shown.geometry.visible.size));
+    _place(picture, shown.geometry.visible.topLeft);
+
+    _laidOut = shown.geometry;
+    _geometry.value = shown.geometry;
+
+    size = constraints.constrain(Size(width, shown.height));
   }
 
   /// A colour at least as bright as [a], [b] and any blend of them.
@@ -2529,45 +2809,141 @@ class RenderNowPlayingStage extends RenderBox
     );
   }
 
+  /// Paints [picture] (laid out for the shown placement) masked by [g],
+  /// stretched into [rect] when that differs from where it was laid out.
+  void _paintPicture(
+    PaintingContext context,
+    Offset offset,
+    RenderBox picture,
+    NowPlayingStageGeometry g,
+    LayerHandle<ShaderMaskLayer> verticalMask,
+    LayerHandle<ShaderMaskLayer> sideMask, {
+    LayerHandle<TransformLayer>? transform,
+  }) {
+    final rect = g.visible;
+    final maskRect = rect.shift(offset);
+    void paintPicture(PaintingContext context, Offset _) {
+      if (transform == null) {
+        context.paintChild(picture, maskRect.topLeft);
+        return;
+      }
+      transform.layer = context.pushTransform(
+        true,
+        maskRect.topLeft,
+        Matrix4.diagonal3Values(
+          rect.width / math.max(1, picture.size.width),
+          rect.height / math.max(1, picture.size.height),
+          1,
+        ),
+        (context, o) => context.paintChild(picture, o),
+        oldLayer: transform.layer,
+      );
+    }
+
+    final narrowed = rect.width < size.width - 0.5;
+    final vertical = verticalMask.layer ??= ShaderMaskLayer();
+    vertical
+      ..shader = _verticalShader(g, rect.size)
+      ..maskRect = maskRect
+      ..blendMode = BlendMode.dstIn;
+    context.pushLayer(vertical, (context, o) {
+      if (!narrowed) {
+        paintPicture(context, o);
+        return;
+      }
+      final side = sideMask.layer ??= ShaderMaskLayer();
+      side
+        ..shader = _sideShader(rect.size)
+        ..maskRect = maskRect
+        ..blendMode = BlendMode.dstIn;
+      context.pushLayer(side, paintPicture, o);
+    }, offset);
+    if (!narrowed) sideMask.layer = null;
+  }
+
+  void _paintDetails(
+    PaintingContext context,
+    Offset offset,
+    List<RenderBox> details,
+    List<Offset> at,
+  ) {
+    for (var i = 0; i < details.length; i++) {
+      context.paintChild(details[i], offset + at[i]);
+    }
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final [field, picture, ...details] = _children;
     final g = _laidOut;
+    final shown = _shown;
     context.paintChild(field, offset);
-    if (g != null) {
-      final pictureOffset =
-          offset + (picture.parentData! as _StageParentData).offset;
-      final maskRect = pictureOffset & picture.size;
-      void paintPicture(PaintingContext context, Offset _) =>
-          context.paintChild(picture, pictureOffset);
-      final narrowed = picture.size.width < size.width - 0.5;
-      final vertical = _verticalMask.layer ??= ShaderMaskLayer();
-      vertical
-        ..shader = _verticalShader(g, picture.size)
-        ..maskRect = maskRect
-        ..blendMode = BlendMode.dstIn;
-      context.pushLayer(vertical, (context, o) {
-        if (!narrowed) {
-          paintPicture(context, o);
-          return;
-        }
-        final side = _sideMask.layer ??= ShaderMaskLayer();
-        side
-          ..shader = _sideShader(picture.size)
-          ..maskRect = maskRect
-          ..blendMode = BlendMode.dstIn;
-        context.pushLayer(side, paintPicture, o);
-      }, offset);
-      if (!narrowed) _sideMask.layer = null;
-      _paintScrim(context.canvas, offset, g);
+    final from = _from;
+    final fading = from != null && _crossfade && g != null && shown != null;
+    if (!fading) {
+      _clearFadeLayers();
+      if (g != null) {
+        _paintPicture(context, offset, picture, g, _verticalMask, _sideMask);
+        _paintScrim(context.canvas, offset, g);
+      }
+      if (debugPaintGroundOnly) return;
+      for (final child in details) {
+        context.paintChild(
+          child,
+          offset + (child.parentData! as _StageParentData).offset,
+        );
+      }
+      return;
     }
+
+    // A crossfade: the outgoing placement fades out as the new one fades
+    // in, nothing slides. The picture dissolves from one into the other;
+    // the text and controls fade out, then in, so they are never shown
+    // twice. The scrim covers both, at the stronger.
+    final t = _motion.value.clamp(0.0, 1.0);
+    final out = ((1 - t) * 255).round();
+    final into = (t * 255).round();
+    final detailsOut = ((1 - 2 * t).clamp(0.0, 1.0) * 255).round();
+    final detailsIn = ((2 * t - 1).clamp(0.0, 1.0) * 255).round();
+    _fades[0].layer = context.pushOpacity(
+      offset,
+      out,
+      (context, o) => _paintPicture(
+        context,
+        o,
+        picture,
+        from.geometry,
+        _fromVerticalMask,
+        _fromSideMask,
+        transform: _fromTransform,
+      ),
+      oldLayer: _fades[0].layer,
+    );
+    _fades[1].layer = context.pushOpacity(
+      offset,
+      into,
+      (context, o) =>
+          _paintPicture(context, o, picture, g, _verticalMask, _sideMask),
+      oldLayer: _fades[1].layer,
+    );
+    _paintScrim(
+      context.canvas,
+      offset,
+      NowPlayingStageGeometry.cover(from.geometry, g),
+    );
     if (debugPaintGroundOnly) return;
-    for (final child in details) {
-      context.paintChild(
-        child,
-        offset + (child.parentData! as _StageParentData).offset,
-      );
-    }
+    _fades[2].layer = context.pushOpacity(
+      offset,
+      detailsOut,
+      (context, o) => _paintDetails(context, o, details, from.offsets),
+      oldLayer: _fades[2].layer,
+    );
+    _fades[3].layer = context.pushOpacity(
+      offset,
+      detailsIn,
+      (context, o) => _paintDetails(context, o, details, shown.offsets),
+      oldLayer: _fades[3].layer,
+    );
   }
 
   // The continuation and the picture are decoration: never hit.

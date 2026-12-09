@@ -287,9 +287,10 @@ class _NowPlayingContent extends StatelessWidget {
 
     return _ArtworkTones(
       path: track.artworkPath,
-      builder: (context, tones) => SonusNowPlayingView(
+      builder: (context, tones, previous) => SonusNowPlayingView(
         keyPrefix: 'now-playing',
         artworkTones: tones,
+        placementHint: previous,
         title: track.displayTitle,
         artist: track.displayArtist,
         album: track.displayAlbum,
@@ -348,12 +349,19 @@ class _NowPlayingContent extends StatelessWidget {
 
 /// Reads the cover's shape and brightness for the stage
 /// ([NowPlayingArtworkToneSampler]), once per cover, and builds with them
-/// (null until read, or for no cover).
+/// (null until read, or for no cover) and, while they are unknown, the
+/// tones of the cover shown before it (its placement is kept for a cover
+/// of the same shape). Usually they are already known: the player reads
+/// covers ahead ([NowPlayingArtworkPrefetcher]).
 class _ArtworkTones extends StatefulWidget {
   const _ArtworkTones({required this.path, required this.builder});
 
   final String? path;
-  final Widget Function(BuildContext context, SonusNowPlayingArtworkTones?)
+  final Widget Function(
+    BuildContext context,
+    SonusNowPlayingArtworkTones? tones,
+    SonusNowPlayingArtworkTones? previous,
+  )
   builder;
 
   @override
@@ -363,24 +371,28 @@ class _ArtworkTones extends StatefulWidget {
 class _ArtworkTonesState extends State<_ArtworkTones> {
   String? _path;
   SonusNowPlayingArtworkTones? _tones;
+  SonusNowPlayingArtworkTones? _previous;
+
+  NowPlayingArtworkToneSampler get _sampler =>
+      NowPlayingArtworkToneSampler.shared;
 
   void _read() {
     final path = widget.path?.trim();
     if (path == _path) return;
     _path = path;
-    final sampler = NowPlayingArtworkToneSampler.shared;
+    _previous = _tones ?? _previous ?? _sampler.lastShown;
     if (path == null || path.isEmpty) {
       _tones = null;
       return;
     }
-    if (sampler.hasResult(path)) {
-      _tones = sampler.cached(path);
+    if (_sampler.hasResult(path)) {
+      _tones = _sampler.cached(path);
       return;
     }
     // Until read, the stage assumes the brightest cover (safe for text).
     _tones = null;
     unawaited(
-      sampler.tonesFor(path).then((tones) {
+      _sampler.tonesFor(path).then((tones) {
         if (!mounted || _path != path) return;
         setState(() => _tones = tones);
       }),
@@ -400,7 +412,11 @@ class _ArtworkTonesState extends State<_ArtworkTones> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _tones);
+  Widget build(BuildContext context) {
+    final tones = _tones;
+    if (tones != null) _sampler.lastShown = tones;
+    return widget.builder(context, tones, tones == null ? _previous : null);
+  }
 }
 
 enum _NowPlayingAction { endSession }
