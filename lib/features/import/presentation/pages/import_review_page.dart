@@ -18,12 +18,14 @@ import '../../../library/domain/entities/song.dart';
 import '../../../library/presentation/widgets/album_profile_edit_dialog.dart';
 import '../../../library/presentation/models/track_profile_edit_draft.dart';
 import '../../../library/presentation/widgets/track_profile_edit_dialog.dart';
+import '../../application/models/import_release_review.dart';
 import '../../application/services/import_review_service.dart';
 import '../../application/services/possible_recording_review_service.dart';
-import '../../domain/entities/song_import_review.dart';
 import '../../domain/models/pending_possible_recording.dart';
 import '../controllers/import_review_controller.dart';
 import '../widgets/import_help.dart';
+import '../widgets/import_release_review_sheet.dart';
+import '../widgets/import_review_reason_label.dart';
 
 class ImportReviewPage extends StatefulWidget {
   const ImportReviewPage({
@@ -202,7 +204,11 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                           runSpacing: 8,
                           children: [
                             for (final reason in item.review.reasons)
-                              Chip(label: Text(_labelForReason(reason))),
+                              Chip(
+                                label: Text(
+                                  importReviewReasonLabelFor(reason, item),
+                                ),
+                              ),
                           ],
                         ),
                         const SizedBox(height: 20),
@@ -344,6 +350,19 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                     ),
                   ),
                 ),
+                // The release this song is on (EXPR-1.5-ACCEPTANCE-CLOSURE,
+                // imports).
+                if (_controller.currentRelease case final release?) ...[
+                  const SizedBox(height: 16),
+                  _ReleaseReviewCard(
+                    release: release,
+                    isBusy: _controller.isBusy,
+                    isMarking: _controller.isMarkingRelease,
+                    onMark: () {
+                      unawaited(_markCurrentRelease());
+                    },
+                  ),
+                ],
                 if (_controller.hasError) ...[
                   const SizedBox(height: 16),
                   const SonusNoticeCard(
@@ -659,6 +678,85 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
     }
   }
 
+  /// "Mark release as reviewed": reads what it would do, shows it, and
+  /// confirms only what the user saw.
+  Future<void> _markCurrentRelease() async {
+    void tell(String message) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+
+    final ImportReleaseReviewPreview? preview;
+
+    try {
+      preview = await _controller.previewCurrentRelease();
+    } catch (error, stackTrace) {
+      developer.log(
+        'Import Review could not read a release (${error.runtimeType})',
+        name: 'sonus.import',
+        level: 900,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) tell('Could not open this release. Try again.');
+      return;
+    }
+
+    if (!mounted || preview == null) {
+      return;
+    }
+
+    if (!preview.canConfirm) {
+      tell("This release can't be marked as reviewed yet.");
+      return;
+    }
+
+    final includeTitles = await showImportReleaseReviewSheet(context, preview);
+
+    if (!mounted || includeTitles == null) {
+      return;
+    }
+
+    try {
+      final result = await _controller.markReleaseReviewed(
+        preview,
+        includeTitles: includeTitles,
+      );
+
+      if (!mounted || result == null) {
+        return;
+      }
+
+      tell(switch (result.resolved) {
+        0 =>
+          'Release marked as reviewed. Its songs stay in review for other '
+              'reasons.',
+        1 => 'Release marked as reviewed. 1 song left Import Review.',
+        final count =>
+          'Release marked as reviewed. $count songs left Import Review.',
+      });
+    } on ImportReleaseReviewChangedException {
+      if (mounted) {
+        tell(
+          'This release changed while you were checking it. Nothing was '
+          'saved. Try again.',
+        );
+      }
+    } catch (error, stackTrace) {
+      developer.log(
+        'Import Review could not mark a release (${error.runtimeType})',
+        name: 'sonus.import',
+        level: 900,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        tell('Could not mark this release as reviewed. Nothing was changed.');
+      }
+    }
+  }
+
   Future<void> _editCurrent() async {
     final item = _controller.currentItem;
 
@@ -740,33 +838,99 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
     );
   }
 
-  String _labelForReason(ImportReviewReason reason) {
-    switch (reason) {
-      case ImportReviewReason.fallbackMetadata:
-        return 'Metadata guessed from file or folder';
-      case ImportReviewReason.unknownArtist:
-        return 'Unknown artist';
-      case ImportReviewReason.unknownAlbum:
-        return 'Unknown album';
-      case ImportReviewReason.missingTrackNumber:
-        return 'Missing track number';
-      case ImportReviewReason.missingDuration:
-        return 'Missing duration';
-      case ImportReviewReason.looseFolder:
-        return 'Loose folder structure';
-      case ImportReviewReason.ambiguousArtistCredit:
-        return 'Artist credit needs confirmation';
-      case ImportReviewReason.alternateRecording:
-        return 'Possibly a different recording of an existing song';
-      case ImportReviewReason.tagsNameAnotherRelease:
-        return "The file's tags now name another artist or release";
-    }
-  }
-
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+}
+
+/// The current song's release and the action that confirms its artist and
+/// album for every song of it in review (EXPR-1.5-ACCEPTANCE-CLOSURE,
+/// imports).
+class _ReleaseReviewCard extends StatelessWidget {
+  const _ReleaseReviewCard({
+    required this.release,
+    required this.isBusy,
+    required this.isMarking,
+    required this.onMark,
+  });
+
+  final ImportReviewReleaseSummary release;
+  final bool isBusy;
+  final bool isMarking;
+  final VoidCallback onMark;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colors = SonusTheme.of(context).colors;
+    final count = release.songsInReview;
+
+    return SonusSurfaceCard(
+      key: const ValueKey<String>('import-review-release-card'),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'This release',
+              style: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            release.albumTitle,
+            style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          Text(
+            release.albumArtistName,
+            style: textTheme.bodyMedium?.copyWith(color: colors.textSecondary),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            count == 1
+                ? '1 song from this release needs review'
+                : '$count songs from this release need review',
+            key: const ValueKey<String>('import-review-release-count'),
+            style: textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 14),
+          if (release.isPlaceholder)
+            Text(
+              'Name this album and its artist before marking the release '
+              'as reviewed.',
+              key: const ValueKey<String>('import-review-release-unnamed'),
+              style: textTheme.bodyMedium?.copyWith(
+                color: colors.textSecondary,
+              ),
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const ValueKey<String>(
+                  'import-review-mark-release-button',
+                ),
+                onPressed: isBusy ? null : onMark,
+                icon: isMarking
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.done_all_rounded),
+                label: Text(
+                  isMarking ? 'Marking release...' : 'Mark release as reviewed',
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
