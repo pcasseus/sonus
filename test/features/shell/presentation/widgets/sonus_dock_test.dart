@@ -26,6 +26,7 @@ import 'package:sonus_next/features/shell/application/controllers/app_shell_cont
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
 import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/sonus_dock.dart';
 
 import '../../../../support/device_layout.dart';
@@ -116,7 +117,13 @@ void main() {
               child: navigator!,
             ),
           ),
-          home: const AppShellPage(pageBuilder: _page),
+          // The four primary destinations and More (overlayTray), still
+          // available; the seven-destination default (Option A) has its own
+          // tests in app_shell_seven_dock_test.dart.
+          home: const AppShellPage(
+            pageBuilder: _page,
+            chrome: ShellChrome.overlayTray,
+          ),
         ),
       ),
     );

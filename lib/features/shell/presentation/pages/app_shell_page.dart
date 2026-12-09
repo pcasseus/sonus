@@ -25,11 +25,13 @@ import '../widgets/sonus_dock.dart';
 
 /// The app shell (App Update 1.5 Expression, B4).
 ///
-/// A slim header (the Sonus mark, Search and Import) above the four primary
-/// destinations, Home, Sonus 100, Library and Insights, which a sideways
-/// swipe moves between (Model B, NV-02). The floating dock below every
-/// route carries their navigation row and More, which opens Tracks,
-/// Playlists and Settings as pushed pages with a back control.
+/// A slim header (the Sonus mark, Search and Import) above the
+/// destinations, which a sideways swipe moves between (Model B, NV-02). By
+/// default ([ShellChrome.sevenSelectedLabel], the owner's choice in
+/// EXPR-1.5-ACCEPTANCE-CLOSURE) those are all seven, Home, Sonus 100,
+/// Library, Insights, Tracks, Playlists and Settings, in one navigation row
+/// on the floating dock below every route, with no More. The earlier
+/// variants (four destinations and More) remain as other [chrome]s.
 ///
 /// Scrolling a page forward tucks the navigation row away; scrolling back,
 /// reaching the end, or changing destination brings it back (NV-01). The
@@ -39,7 +41,7 @@ class AppShellPage extends StatefulWidget {
   const AppShellPage({
     super.key,
     this.pageBuilder,
-    this.chrome = ShellChrome.overlayTray,
+    this.chrome = ShellChrome.sevenSelectedLabel,
     this.homeFullBleed,
   });
 

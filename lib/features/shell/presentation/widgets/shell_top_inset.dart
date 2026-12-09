@@ -27,7 +27,7 @@ enum ShellChrome {
   overlayTray,
 
   /// Seven-destination candidate A (EXPR-1.5-ACCEPTANCE-CLOSURE navigation
-  /// amendment, no More): C's overlay at the top; the dock's one row holds
+  /// amendment, no More), the shell's default since the owner chose it: C's overlay at the top; the dock's one row holds
   /// all seven destinations, icon first. Every label shows when every
   /// label fits; otherwise only the current destination's, which may run
   /// under its unlabelled neighbours. Where seven 48 dp targets cannot fit
