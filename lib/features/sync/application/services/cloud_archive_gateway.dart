@@ -36,6 +36,11 @@ abstract interface class CloudArchiveGateway {
   /// no changes on a signed-in device.
   Future<bool> supportsChartCorrections();
 
+  /// True when the server carries Stage 2 moment records (migration
+  /// 20261210000001: the moment_event, moment_rule_start and moment_wording
+  /// kinds). Until then none of them is sent or read, exactly as before.
+  Future<bool> supportsMomentRecords();
+
   /// Every record of one kind, by key after [afterKey]. For a device that
   /// learned the kind after its pull cursor had already passed such
   /// records (an app update).

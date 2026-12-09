@@ -6,6 +6,7 @@ import '../identity/entity_id.dart';
 import '../identity/text_normalizer.dart';
 import 'database_tables.dart';
 import 'schema/sonus100_schema.dart';
+import 'schema/moment_records_schema.dart';
 import 'schema/album_edition_disc_label_schema.dart';
 import 'schema/magazine_cover_archive_schema.dart';
 import 'schema/new_release_publication_schema.dart';
@@ -596,6 +597,15 @@ abstract final class DatabaseMigrations {
         // is untouched. The history begins when it is first used: weeks
         // that closed before are never backfilled.
         await Sonus100Schema.create(db);
+        return;
+
+      case 51:
+        // Stage 2 (Moments compatibility migration): where each Moments
+        // rule started, and the words each published story was first told
+        // with. Two new, empty tables; every existing row is untouched.
+        // Starts are mirrored from preferences on the next Moments load;
+        // a story's words are kept when it is next shown.
+        await MomentRecordsSchema.create(db);
         return;
 
       default:

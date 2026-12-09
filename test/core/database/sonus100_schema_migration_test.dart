@@ -95,7 +95,7 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 50);
+      expect(AppDatabase.databaseVersion, 51);
       for (final table in _tables) {
         expect(await db.query(table), isEmpty, reason: table);
       }
@@ -305,6 +305,9 @@ void main() {
     expect(SqliteRestoreExecutor.clearedWhenAbsentTables, [
       DatabaseTables.chartCorrections,
       DatabaseTables.chartCorrectionPlays,
+      // Stage 2 (version 51): published wording goes with the Moments a
+      // backup replaces.
+      DatabaseTables.momentStoryWordings,
     ]);
     expect(
       BackupCoverageContract.tables

@@ -280,6 +280,27 @@ class RestoreLedgerFilter {
       };
     });
 
+    // Stage 2: a story's published words go with the Moments it tells.
+    final keptMoments = {
+      for (final row
+          in out[DatabaseTables.chartMomentEvents] ??
+              const <Map<String, Object?>>[])
+        row['deduplication_key'],
+    };
+    keep(DatabaseTables.momentStoryWordings, (row) {
+      final Object? keys;
+      try {
+        keys = jsonDecode(row['event_keys'] as String? ?? '[]');
+      } on FormatException {
+        return null;
+      }
+      if (keys is! List) return null;
+      for (final key in keys) {
+        if (_in('moment', key) || !keptMoments.contains(key)) return null;
+      }
+      return row;
+    });
+
     // Playlists keep their place; deleted songs leave, merged ones follow.
     final seen = <(Object?, Object?)>{};
     final touched = <Object?>{};

@@ -26,6 +26,9 @@ import '../../application/services/moments_last_seen_store.dart';
 import '../../data/repositories/sqlite_chart_moment_repository.dart';
 import '../../data/repositories/sqlite_chart_repository.dart';
 import '../../data/repositories/sqlite_new_release_publication_repository.dart';
+import '../../data/repositories/sqlite_moment_rule_start_mirror.dart';
+import '../../data/repositories/sqlite_moment_wording_repository.dart';
+import '../../application/services/moment_records_hold.dart';
 import '../../data/services/shared_preferences_moment_rules_activation_store.dart';
 import '../../data/services/sqlite_chart_song_credit_reader.dart';
 import '../../data/services/sqlite_new_release_evidence_reader.dart';
@@ -110,6 +113,8 @@ MomentRulesActivation deviceMomentRulesActivation(
     milestoneRecords: MomentHeadlines.milestoneRecordsApproved(approved)
         ? store
         : null,
+    // Stage 2: every story shown from this start keeps its first words.
+    wordingSnapshots: store,
   );
 }
 
@@ -229,6 +234,10 @@ class _ChartsScopeState extends State<ChartsScope> {
     final charts = SqliteChartRepository(database);
 
     final moments = SqliteChartMomentRepository(database);
+    // Stage 2: the starts' backed-up, synced copy (a restored backup or
+    // another device's start is considered on the next load).
+    final activation = widget.momentRulesActivation ?? _deviceRulesActivation;
+    activation.attachStartMirror(SqliteMomentRuleStartMirror(database));
     final organization = _organizationOf(context);
     final attribution = listeningArtistAttributionOf(context);
     final releaseEligibility = organization == null
@@ -310,6 +319,8 @@ class _ChartsScopeState extends State<ChartsScope> {
       artistAttribution: attribution,
       momentsCutoff: deletionJournal.momentsCutoff,
       corrections: corrections,
+      // Stage 2: none recorded during the first sync with stored Moments.
+      milestoneRecordsHeld: () => MomentRecordsHold.shared.held,
     );
 
     // App Update 1.5 Expression (B7): each closed week's lifetime Sonus 100
@@ -358,6 +369,8 @@ class _ChartsScopeState extends State<ChartsScope> {
       // Published once, then told from the record (user decision
       // 2026-11-16).
       newReleasePublications: SqliteNewReleasePublicationRepository(database),
+      // Stage 2: each published story keeps its first words.
+      momentWordings: SqliteMomentWordingRepository(database),
       // Proof for a new one (user rules 2026-11-16): read-only.
       newReleaseEvidence: SqliteNewReleaseEvidenceReader(
         database,

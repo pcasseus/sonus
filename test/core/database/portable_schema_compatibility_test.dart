@@ -91,8 +91,9 @@ void main() {
       48,
       49,
       50,
+      51,
     });
-    expect(AppDatabase.databaseVersion, 50);
+    expect(AppDatabase.databaseVersion, 51);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -155,7 +156,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 50);
+      expect(await userVersion(await v48.database), 51);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -239,7 +240,7 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 50);
+      expect(await userVersion(db), 51);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);
@@ -256,6 +257,10 @@ void main() {
         DatabaseTables.sonus100HistoryState,
         DatabaseTables.chartCorrections,
         DatabaseTables.chartCorrectionPlays,
+        // Migration 51 (Stage 2) adds the Moments starts and published
+        // wording, empty.
+        DatabaseTables.momentRuleStarts,
+        DatabaseTables.momentStoryWordings,
       ]) {
         expect(rowsAfter[table], isEmpty, reason: table);
       }
@@ -323,6 +328,8 @@ void main() {
         ..remove(DatabaseTables.sonus100HistoryState)
         ..remove(DatabaseTables.chartCorrections)
         ..remove(DatabaseTables.chartCorrectionPlays)
+        ..remove(DatabaseTables.momentRuleStarts)
+        ..remove(DatabaseTables.momentStoryWordings)
         ..remove(DatabaseTables.chartHistoryOrigin)
         ..remove(DatabaseTables.libraryDeletionLedger)
         ..remove(DatabaseTables.libraryDeletionJournal)

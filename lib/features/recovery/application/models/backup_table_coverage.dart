@@ -225,6 +225,20 @@ abstract final class BackupCoverageContract {
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
     ),
+    // Stage 2 (database version 51): where each Moments rule started and
+    // the words each published story was first told with, so a restore
+    // onto a new install tells every story as it was. Backups made before
+    // restore without them (the install keeps its own starts).
+    BackupTableCoverage(
+      table: DatabaseTables.momentRuleStarts,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.momentStoryWordings,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
 
     // Never restore as another device's active sync/ownership state.
     BackupTableCoverage(

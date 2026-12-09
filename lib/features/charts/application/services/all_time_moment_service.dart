@@ -71,7 +71,9 @@ class AllTimeMomentService {
     ListeningArtistAttribution? artistAttribution,
     Future<DateTime?> Function()? momentsCutoff,
     ChartCorrectionReader? corrections,
+    bool Function()? milestoneRecordsHeld,
   }) : _corrections = corrections,
+       _milestoneRecordsHeld = milestoneRecordsHeld,
        _qualifiedPlays = qualifiedPlays,
        _library = library,
        _moments = moments,
@@ -93,6 +95,10 @@ class AllTimeMomentService {
   /// standings stories are told from are the Sonus 100's. A correction
   /// itself tells no story.
   final ChartCorrectionReader? _corrections;
+
+  /// Stage 2: true while the first sync with stored Moments in the cloud
+  /// has not finished (MomentRecordsHold); milestone records then wait.
+  final bool Function()? _milestoneRecordsHeld;
 
   final QualifiedPlayRepository _qualifiedPlays;
   final LibraryQueryRepository _library;
@@ -176,7 +182,9 @@ class AllTimeMomentService {
     final singles = await excludedReleaseIds(_releaseEligibility);
     entities[ChartType.albums]!.removeWhere((id, _) => singles.contains(id));
     final createdAt = _now().toUtc();
-    final records = rules.milestoneRecordsFromUtc == null
+    final records =
+        rules.milestoneRecordsFromUtc == null ||
+            (_milestoneRecordsHeld?.call() ?? false)
         ? null
         : await _milestoneRecords(
             plays: plays,

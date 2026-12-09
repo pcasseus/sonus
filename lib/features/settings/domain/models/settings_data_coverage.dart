@@ -93,6 +93,9 @@ abstract final class SettingsDataCoverage {
     DatabaseTables.sonus100WeekEntries: 'Personal charts and chart moments',
     DatabaseTables.chartCorrections: 'Chart corrections',
     DatabaseTables.chartCorrectionPlays: 'Chart corrections',
+    // Stage 2: Moments starting points and published wording.
+    DatabaseTables.momentRuleStarts: 'Personal charts and chart moments',
+    DatabaseTables.momentStoryWordings: 'Personal charts and chart moments',
     DatabaseTables.playlists: 'Playlists',
     DatabaseTables.playlistItems: 'Playlists',
     DatabaseTables.mediaFileBindings:
@@ -151,7 +154,12 @@ abstract final class SettingsDataCoverage {
     CloudArchiveKind.releaseClassification ||
     CloudArchiveKind.projectAssignment =>
       'Soundtrack and collaborator organization',
-    CloudArchiveKind.allTimeMoment => 'Sonus 100 Moments',
+    // Stage 2: stored Moments, their starts and their words are the same
+    // Moments to the listener (no new wording).
+    CloudArchiveKind.allTimeMoment ||
+    CloudArchiveKind.momentEvent ||
+    CloudArchiveKind.momentRuleStart ||
+    CloudArchiveKind.momentWording => 'Sonus 100 Moments',
     CloudArchiveKind.libraryDeletion =>
       'What you permanently deleted, so it never comes back',
     CloudArchiveKind.chartCorrection => 'Chart corrections',

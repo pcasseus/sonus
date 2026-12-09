@@ -11,7 +11,8 @@ import '../../../../core/database/schema/sync_schema.dart';
 import '../../../../core/events/library_change_signal.dart';
 import '../../application/services/cloud_archive_sync_service.dart';
 import '../../domain/models/cloud_archive_record.dart';
-import '../../../charts/domain/moments/milestone_record_fact.dart';
+import '../../../charts/application/services/moment_wording_store.dart';
+import '../../../charts/domain/moments/moment_archive_compatibility.dart';
 import '../../domain/models/lyrics_archive_sync_gate.dart';
 import '../../../../core/lyrics/lyrics_provenance.dart';
 import '../../../../core/lyrics/sqlite_lyrics_provenance_store.dart';
@@ -31,9 +32,10 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
 
   static const _cursorEntity = 'archive';
 
-  /// Moment event types never uploaded to the cloud archive.
-  static final List<String> _localOnlyMomentTypes = [
-    for (final type in MilestoneRecordFact.localOnlyTypes) type.name,
+  /// The Moment event types Sonus 1.0 can read: only these go to the
+  /// all_time_moment kind every version reads.
+  static final List<String> _sonus10Types = [
+    ...MomentArchiveCompatibility.sonus10EventTypes,
   ];
 
   /// The table each kind's main row lives in.
@@ -44,6 +46,7 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
         DatabaseTables.albumReleaseClassifications,
     CloudArchiveKind.projectAssignment: DatabaseTables.artistProjectAssignments,
     CloudArchiveKind.allTimeMoment: DatabaseTables.chartMomentEvents,
+    CloudArchiveKind.momentEvent: DatabaseTables.chartMomentEvents,
   };
 
   @override
@@ -79,15 +82,17 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
           row['artist_id']! as String,
           row,
         ),
-      // App Update 1.5 milestone records stay on the device: a Sonus 1.0
-      // build sharing the account would fail to load Moments on an event
-      // type it does not know (MilestoneRecordFact.localOnlyTypes).
+      // Only event types Sonus 1.0 can read go to all_time_moment: a 1.0
+      // build sharing the account would fail to load Moments on a type it
+      // does not know (MomentArchiveCompatibility). The App Update 1.5
+      // milestone records and any later type go to moment_event (Stage 2),
+      // which no earlier version reads.
       for (final row in await db.query(
         DatabaseTables.chartMomentEvents,
         where:
-            'scope = ? AND event_type NOT IN '
-            '(${List.filled(_localOnlyMomentTypes.length, '?').join(', ')})',
-        whereArgs: ['allTime', ..._localOnlyMomentTypes],
+            'scope = ? AND event_type IN '
+            '(${List.filled(_sonus10Types.length, '?').join(', ')})',
+        whereArgs: ['allTime', ..._sonus10Types],
       ))
         _record(
           CloudArchiveKind.allTimeMoment,
@@ -95,6 +100,50 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
           row,
           updatedColumn: 'created_at',
         ),
+      ...await _momentRecords(db),
+    ];
+  }
+
+  /// Stage 2 (moment_records_v1 only; the sync service sends none
+  /// without it): the stored Moments 1.0 cannot read or never received,
+  /// the starts of the Moments rules, and each published story's words.
+  Future<List<CloudArchiveRecord>> _momentRecords(Database db) async {
+    final prefixes = MomentArchiveCompatibility.weeklySourcePrefixes;
+    return [
+      for (final row in await db.query(
+        DatabaseTables.chartMomentEvents,
+        where:
+            "(scope = 'allTime' AND event_type NOT IN "
+            '(${List.filled(_sonus10Types.length, '?').join(', ')})) OR '
+            "(scope = 'finalized' AND "
+            '(${List.filled(prefixes.length, 'source_id LIKE ?').join(' OR ')}))',
+        whereArgs: [..._sonus10Types, for (final p in prefixes) '$p%'],
+      ))
+        _record(
+          CloudArchiveKind.momentEvent,
+          row['deduplication_key']! as String,
+          row,
+          updatedColumn: 'created_at',
+        ),
+      for (final row in await db.query(DatabaseTables.momentRuleStarts))
+        CloudArchiveRecord(
+          kind: CloudArchiveKind.momentRuleStart,
+          key: row['name']! as String,
+          payload: {'name': row['name'], 'from_utc': row['from_utc']},
+          clientUpdatedAt: _latest([row['from_utc']]),
+        ),
+      for (final row in await db.query(DatabaseTables.momentStoryWordings))
+        if (MomentStoryWording.fromRow(row) case final wording?)
+          CloudArchiveRecord(
+            kind: CloudArchiveKind.momentWording,
+            key: wording.storyKey,
+            payload: {
+              ...wording.toRow(),
+              // As a list in the cloud, not a JSON string.
+              'event_keys': wording.eventKeys,
+            },
+            clientUpdatedAt: _latest([wording.capturedAtUtc]),
+          ),
     ];
   }
 
@@ -436,7 +485,7 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
         }
         await _upsert(txn, _tables[record.kind]!, payload, ['artist_id']);
 
-      case CloudArchiveKind.allTimeMoment:
+      case CloudArchiveKind.allTimeMoment || CloudArchiveKind.momentEvent:
         // Stories deleted with their subject never come back either.
         final ledger = SqliteLibraryDeletionLedger(txn);
         if (await ledger.contains(DeletionLedgerEntity.moment, record.key)) {
@@ -490,11 +539,99 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
 
       case CloudArchiveKind.chartCorrection:
         return _applyCorrection(txn, record);
+
+      case CloudArchiveKind.momentRuleStart:
+        return _applyRuleStart(txn, record);
+
+      case CloudArchiveKind.momentWording:
+        return _applyWording(txn, record);
     }
     return CloudArchiveApplyOutcome.applied;
   }
 
   static const _correctionKinds = {'adjust', 'removeSessions', 'reset', 'undo'};
+
+  /// Stage 2: another device's start of a Moments rule. Kept here when this
+  /// install has none on record or a later one, for
+  /// MomentRulesActivation.reconcileStarts to consider on the next Moments
+  /// load (which adopts it only when that cannot re-word a story told
+  /// here, and then records this install's own start again). Content this
+  /// version cannot read is left alone, never guessed at.
+  static Future<CloudArchiveApplyOutcome> _applyRuleStart(
+    Transaction txn,
+    CloudArchiveRecord record,
+  ) async {
+    final name = record.payload['name'];
+    final from = record.payload['from_utc'];
+    final instant = from is String ? DateTime.tryParse(from) : null;
+    if (name != record.key ||
+        record.key.isEmpty ||
+        record.key.length > 64 ||
+        from is! String ||
+        instant == null ||
+        !instant.isUtc) {
+      return CloudArchiveApplyOutcome.applied;
+    }
+    final stored = await txn.query(
+      DatabaseTables.momentRuleStarts,
+      where: 'name = ?',
+      whereArgs: [record.key],
+    );
+    final here = stored.isEmpty
+        ? null
+        : DateTime.tryParse(stored.single['from_utc']! as String);
+    if (stored.isEmpty) {
+      await txn.insert(DatabaseTables.momentRuleStarts, {
+        'name': record.key,
+        'from_utc': from,
+      });
+    } else if (here == null || instant.isBefore(here)) {
+      await txn.update(
+        DatabaseTables.momentRuleStarts,
+        {'from_utc': from},
+        where: 'name = ?',
+        whereArgs: [record.key],
+      );
+    }
+    return CloudArchiveApplyOutcome.applied;
+  }
+
+  /// The Moments a story's words tell, from a cloud copy.
+  static List<String>? _wordingEventKeys(Map<String, Object?> payload) {
+    final keys = payload['event_keys'];
+    final decoded = keys is String ? jsonDecode(keys) : keys;
+    if (decoded is! List || decoded.any((key) => key is! String)) return null;
+    return decoded.cast<String>();
+  }
+
+  /// Stage 2: a story's first words, from another device or an earlier
+  /// install. The first copy stands: they replace this device's words for
+  /// the same story. Words about a Moment the user permanently deleted
+  /// here are never kept (and are emptied in the cloud).
+  static Future<CloudArchiveApplyOutcome> _applyWording(
+    Transaction txn,
+    CloudArchiveRecord record,
+  ) async {
+    final keys = _wordingEventKeys(record.payload);
+    final wording = keys == null
+        ? null
+        : MomentStoryWording.fromRow({...record.payload, 'event_keys': keys});
+    if (wording == null || wording.storyKey != record.key) {
+      // Content this version cannot read: left waiting for an update.
+      return CloudArchiveApplyOutcome.missingDependencies;
+    }
+    if (await SqliteLibraryDeletionLedger(
+      txn,
+    ).anyDeletedByUser(DeletionLedgerEntity.moment, keys!)) {
+      return CloudArchiveApplyOutcome.deletedHere;
+    }
+    await txn.insert(
+      DatabaseTables.momentStoryWordings,
+      wording.toRow(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    return CloudArchiveApplyOutcome.applied;
+  }
 
   /// The songs a correction record is about, along their merge chains.
   static Future<List<String>> _correctionSongChain(
@@ -666,15 +803,18 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
         return false;
       }
     }
+    if (kind == CloudArchiveKind.momentWording) {
+      final keys = payload == null ? null : _wordingEventKeys(payload);
+      return keys != null &&
+          await ledger.anyDeletedByUser(DeletionLedgerEntity.moment, keys);
+    }
     return switch (kind) {
       CloudArchiveKind.listeningSession => ledger.deletedByUser(
         DeletionLedgerEntity.playbackSession,
         key,
       ),
-      CloudArchiveKind.allTimeMoment => ledger.deletedByUser(
-        DeletionLedgerEntity.moment,
-        key,
-      ),
+      CloudArchiveKind.allTimeMoment || CloudArchiveKind.momentEvent =>
+        ledger.deletedByUser(DeletionLedgerEntity.moment, key),
       _ => Future.value(false),
     };
   }
@@ -889,6 +1029,16 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
       'entity_type': _catchUpEntity(kind),
       'updated_at': _now().toUtc().toIso8601String(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  @override
+  Future<void> forgetCaughtUp(String userId, CloudArchiveKind kind) async {
+    final db = await appDatabase.database;
+    await db.delete(
+      DatabaseTables.syncState,
+      where: 'user_id = ? AND entity_type = ?',
+      whereArgs: [userId, _catchUpEntity(kind)],
+    );
   }
 
   @override

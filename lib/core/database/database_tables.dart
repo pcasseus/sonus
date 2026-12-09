@@ -43,6 +43,11 @@ abstract final class DatabaseTables {
   static const String chartCorrections = 'chart_corrections';
   static const String chartCorrectionPlays = 'chart_correction_plays';
 
+  // Moments starting points and published wording (Stage 2, database
+  // version 51).
+  static const String momentRuleStarts = 'moment_rule_starts';
+  static const String momentStoryWordings = 'moment_story_wordings';
+
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';
 

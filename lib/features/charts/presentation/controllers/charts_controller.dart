@@ -54,6 +54,8 @@ import '../models/chart_longevity.dart';
 import '../models/moment_edition_resolver.dart';
 import '../models/moment_related_songs.dart';
 import '../models/charts_presentation_mode.dart';
+import '../editorial/moment_story_wordings.dart';
+import '../../application/services/moment_wording_store.dart';
 
 typedef ChartsControllerNow = DateTime Function();
 
@@ -151,6 +153,7 @@ class ChartsController extends ChangeNotifier {
     NewReleaseDebutHistoryLoader? newReleaseDebutHistory,
     NewReleasePublicationStore? newReleasePublications,
     NewReleaseEvidenceLoader? newReleaseEvidence,
+    MomentWordingStore? momentWordings,
     bool newReleaseDebutsApproved =
         NewReleaseDebutActivation.generationApproved &&
         NewReleaseDebutHeadlines.approved,
@@ -160,6 +163,7 @@ class ChartsController extends ChangeNotifier {
        _loadNewReleaseClassifications = newReleaseClassifications,
        _loadNewReleaseDebutHistory = newReleaseDebutHistory,
        _newReleasePublications = newReleasePublications,
+       _momentWordings = momentWordings,
        _loadNewReleaseEvidence = newReleaseEvidence,
        _newReleaseDebutsApproved = newReleaseDebutsApproved,
        _loadSinglePresentations = singlePresentations,
@@ -275,6 +279,15 @@ class ChartsController extends ChangeNotifier {
   /// stored the first time it is shown and told from the record after
   /// that. Without a store no story is re-worded (fails closed).
   final NewReleasePublicationStore? _newReleasePublications;
+
+  /// Stage 2: the words each published story was first told with. A story
+  /// is kept the first time it is shown and told with those words after
+  /// that, here, after a restore and in later builds. Without a store every
+  /// story is told from its facts, as before.
+  final MomentWordingStore? _momentWordings;
+  Map<String, MomentStoryWording> _keptWordings = const {};
+  int? _keptWordingsGeneration;
+  final Set<String> _wordingsAttempted = {};
 
   /// The published stories for the current feed, composed once per load.
   List<MomentStory>? _momentStories;
@@ -443,7 +456,7 @@ class ChartsController extends ChangeNotifier {
 
   List<MomentStory> _composeMomentStories() {
     final newRelease = _newReleaseInputs;
-    final stories =
+    final composed =
         MomentEditorialDesk(
           lookups: momentLookups,
           rules: _momentRules,
@@ -465,6 +478,17 @@ class ChartsController extends ChangeNotifier {
           for (final item in _momentFeedItems)
             if (!_offReleaseChart(item)) item,
         ]);
+    // Stage 2: a story already published keeps its first words.
+    final kept = _keptWordings;
+    final stories = kept.isEmpty
+        ? composed
+        : List<MomentStory>.unmodifiable([
+            for (final story in composed)
+              MomentStoryWordings.told(
+                story,
+                kept[MomentStoryWording.keyFor(story.id)],
+              ),
+          ]);
     _newestMomentStory = _newestOf(stories);
     final pager = _momentPager;
     final contextDay = pager != null && pager.hasMore ? pager.oldestDay : null;
@@ -477,7 +501,72 @@ class ChartsController extends ChangeNotifier {
                 story,
           ]);
     _publishNewReleases(shown);
+    _keepWordings(shown);
     return shown;
+  }
+
+  /// Keeps the words of each story shown for the first time (Stage 2).
+  void _keepWordings(List<MomentStory> shown) {
+    final store = _momentWordings;
+    final generation = _keptWordingsGeneration;
+    if (store == null || generation == null) return;
+    final capturedAt = _now().toUtc();
+    final kept = _keptWordings;
+    final pending = <String, MomentStoryWording>{};
+    for (final story in shown) {
+      if (!MomentStoryWordings.keepable(story)) continue;
+      final key = MomentStoryWording.keyFor(story.id);
+      if (kept.containsKey(key) || !_wordingsAttempted.add(key)) continue;
+      pending[key] = MomentStoryWordings.of(story, capturedAt);
+    }
+    if (pending.isEmpty) return;
+    final writing = () async {
+      try {
+        await store.keep(pending.values, restoreGeneration: generation);
+        if (_isDisposed || generation != _keptWordingsGeneration) return;
+        _keptWordings = {..._keptWordings, ...pending};
+      } catch (error, stackTrace) {
+        for (final key in pending.keys) {
+          _wordingsAttempted.remove(key);
+        }
+        developer.log(
+          'Published Moments words could not be kept '
+          '(${error.runtimeType}); they are kept when next shown',
+          name: 'sonus.charts',
+          level: 900,
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }();
+    _wordingWrites = Future.wait([_wordingWrites, writing]);
+    unawaited(writing);
+  }
+
+  Future<void> _wordingWrites = Future<void>.value();
+
+  /// Completes once every kept wording sent so far is stored (or failed,
+  /// logged). Tests only.
+  @visibleForTesting
+  Future<void> get wordingWritesSettled => _wordingWrites;
+
+  /// Every kept wording, or none (logged): stories are then told from
+  /// their facts this load, and kept again when next shown.
+  Future<Map<String, MomentStoryWording>?> _readKeptWordings() async {
+    final store = _momentWordings;
+    if (store == null) return null;
+    try {
+      return await store.readAll();
+    } catch (error, stackTrace) {
+      developer.log(
+        'Published Moments words could not be read (${error.runtimeType})',
+        name: 'sonus.charts',
+        level: 900,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
   }
 
   /// Stores the publication of each new-release story shown for the first
@@ -1842,6 +1931,7 @@ class ChartsController extends ChangeNotifier {
     // Before anything is read: a restore after it stores no new-release
     // publication composed from what this load read.
     final publicationGeneration = _newReleasePublications?.restoreGeneration;
+    final wordingGeneration = _momentWordings?.restoreGeneration;
 
     _isLoading = true;
     _error = null;
@@ -1940,6 +2030,8 @@ class ChartsController extends ChangeNotifier {
         restoreGeneration: publicationGeneration,
       );
 
+      final keptWordings = await _readKeptWordings();
+
       var momentFeedItems = _momentFeedItems;
       var momentPager = _momentPager;
       Object? momentFeedError = allTimeMomentsError;
@@ -1993,6 +2085,9 @@ class ChartsController extends ChangeNotifier {
 
       _momentRules = momentRules;
       _newReleaseInputs = newReleaseInputs;
+      _keptWordings = keptWordings ?? const {};
+      _keptWordingsGeneration = keptWordings == null ? null : wordingGeneration;
+      _wordingsAttempted.clear();
       _momentFeedItems = List<ChartMomentFeedItem>.unmodifiable(
         momentFeedItems,
       );

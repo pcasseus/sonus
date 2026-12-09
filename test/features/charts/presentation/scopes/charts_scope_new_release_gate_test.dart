@@ -60,7 +60,8 @@ void main() {
     expect(preferences.values, isNot(contains(_key)));
     // App Update 1.5: the song milestone cadence records its own start on
     // every build, and so do the milestone records, approved 2026-12-09
-    // (charts_scope_milestone_records_test); nothing else is written.
+    // (charts_scope_milestone_records_test), and Stage 2 records when it
+    // began keeping each story's first words; nothing else is written.
     expect(
       {...preferences.values}
         ..remove(
@@ -68,6 +69,9 @@ void main() {
         )
         ..remove(
           SharedPreferencesMomentRulesActivationStore.milestoneRecordsKey,
+        )
+        ..remove(
+          SharedPreferencesMomentRulesActivationStore.wordingSnapshotsKey,
         ),
       _earlier,
     );

@@ -2,6 +2,7 @@ import 'dart:developer' as developer;
 
 import 'package:uuid/uuid.dart';
 
+import '../../../charts/application/services/moment_records_hold.dart';
 import '../../domain/models/cloud_archive_record.dart';
 import '../../domain/models/lyrics_archive_sync_gate.dart';
 import 'cloud_archive_gateway.dart';
@@ -59,6 +60,11 @@ abstract interface class CloudArchiveLocalStore {
   Future<bool> caughtUp(String userId, CloudArchiveKind kind);
 
   Future<void> saveCaughtUp(String userId, CloudArchiveKind kind);
+
+  /// Stage 2: forgets that [kind] was read once, so it is read again (a
+  /// pass on a server without the kind's capability may let the pull
+  /// cursor pass records of it).
+  Future<void> forgetCaughtUp(String userId, CloudArchiveKind kind);
 
   Future<CloudArchiveApplyOutcome> apply(CloudArchiveRecord record);
 
@@ -132,6 +138,17 @@ typedef QueueLibraryUpload =
 /// deleted here, when the cloud copy is emptied instead. A device updated
 /// from a version that did not know corrections reads every one once,
 /// since its pull cursor may already have passed them.
+///
+/// Stage 2 moment records (moment_event, moment_rule_start, moment_wording)
+/// are sent and read only on a server with the moment_records_v1
+/// capability; without it, this service behaves exactly as before Stage 2
+/// for them (none sent, none applied), and they are read once again when
+/// the capability is next present. Every one is history: the first copy
+/// stands. A starting point or a story's words found already in the cloud
+/// is applied here (the store keeps the earliest starting point for the
+/// Moments rules to consider, and the cloud's words). While the first
+/// catch-up of moment_event has not finished, milestone records wait
+/// ([MomentRecordsHold]).
 class CloudArchiveSyncService {
   CloudArchiveSyncService({
     required this._gateway,
@@ -141,6 +158,7 @@ class CloudArchiveSyncService {
     DateTime Function()? now,
     this.pageSize = 200,
     this.uploadLyrics = LyricsArchiveSyncGate.uploadsEnabled,
+    this._momentRecordsHold,
   }) : _newId = newId ?? const Uuid().v4,
        _now = now ?? DateTime.now;
 
@@ -163,6 +181,15 @@ class CloudArchiveSyncService {
   /// Whether this pass's server takes chart corrections.
   bool _correctionsSupported = false;
 
+  /// Whether this pass's server carries Stage 2 moment records.
+  bool _momentsSupported = false;
+
+  final MomentRecordsHold? _momentRecordsHold;
+
+  /// Whether [kind] may be sent or applied on this pass.
+  bool _kindSupported(CloudArchiveKind kind) =>
+      !CloudArchiveKind.momentRecords.contains(kind) || _momentsSupported;
+
   Future<CloudArchiveSyncReport> synchronize(String userId) async {
     final report = CloudArchiveSyncReport();
 
@@ -178,11 +205,28 @@ class CloudArchiveSyncService {
     final deletionSupported = await _gateway.supportsPermanentDeletion();
     _deletionSupported = deletionSupported;
     _correctionsSupported = await _gateway.supportsChartCorrections();
-    await _push(userId, report, deletionSupported: deletionSupported);
-    // Records left waiting by an earlier pass; the pull handles the rest.
-    await _retryPending(userId, report);
-    await _pull(userId, report);
-    await _catchUp(userId, report);
+    _momentsSupported = await _gateway.supportsMomentRecords();
+    if (!_momentsSupported) {
+      // Read them all again once the server carries them.
+      for (final kind in CloudArchiveKind.momentRecords) {
+        if (await _store.caughtUp(userId, kind)) {
+          await _store.forgetCaughtUp(userId, kind);
+        }
+      }
+    }
+    final hold =
+        _momentsSupported &&
+        !await _store.caughtUp(userId, CloudArchiveKind.momentEvent);
+    if (hold) _momentRecordsHold?.hold();
+    try {
+      await _push(userId, report, deletionSupported: deletionSupported);
+      // Records left waiting by an earlier pass; the pull handles the rest.
+      await _retryPending(userId, report);
+      await _pull(userId, report);
+      await _catchUp(userId, report);
+    } finally {
+      if (hold) _momentRecordsHold?.release();
+    }
     return report;
   }
 
@@ -209,6 +253,8 @@ class CloudArchiveSyncService {
         continue;
       }
       if (record.kind == CloudArchiveKind.lyrics && !uploadLyrics) continue;
+      // A server without moment records would refuse the kinds.
+      if (!_kindSupported(record.kind)) continue;
       final state = states[record.recordId];
       if (state != null && state.pendingApply) continue;
       if (state != null && state.fingerprint == record.fingerprint) continue;
@@ -234,7 +280,7 @@ class CloudArchiveSyncService {
 
     // Removed here since the last sync: marked removed in the cloud, which
     // keeps the content so it can still be recovered.
-    final missingCorrections = <String>[];
+    final missing = <CloudArchiveKind, List<String>>{};
     for (final MapEntry(key: recordId, value: state) in states.entries) {
       SyncCancellation.checkpoint();
       if (seen.contains(recordId) || state.pendingApply || state.cloudDeleted) {
@@ -244,9 +290,22 @@ class CloudArchiveSyncService {
       final kind = CloudArchiveKind.fromWire(recordId.substring(0, separator));
       if (kind == null || kind == CloudArchiveKind.libraryDeletion) continue;
       if (kind == CloudArchiveKind.lyrics && !uploadLyrics) continue;
+      // A starting point is never removed from the cloud.
+      if (!_kindSupported(kind) || kind == CloudArchiveKind.momentRuleStart) {
+        continue;
+      }
       final key = recordId.substring(separator + 1);
+      // A correction, a Stage 2 Moment or a story's words missing here is
+      // never removed from the cloud by its absence: it is applied again
+      // (a restored backup from before it), or, when what it is about was
+      // permanently deleted here, emptied in the cloud (by _download).
       if (kind == CloudArchiveKind.chartCorrection) {
-        if (_correctionsSupported) missingCorrections.add(key);
+        if (_correctionsSupported) (missing[kind] ??= []).add(key);
+        continue;
+      }
+      if (kind == CloudArchiveKind.momentEvent ||
+          kind == CloudArchiveKind.momentWording) {
+        (missing[kind] ??= []).add(key);
         continue;
       }
       // History (listening, Moments) leaves the cloud only when the user
@@ -294,20 +353,19 @@ class CloudArchiveSyncService {
       }
     }
 
-    // A correction is never removed from the cloud by its absence here: it
-    // is applied again (only Undo takes one back), or, when its song was
-    // permanently deleted here, emptied in the cloud (by _download).
-    for (var start = 0; start < missingCorrections.length; start += pageSize) {
-      final end = start + pageSize > missingCorrections.length
-          ? missingCorrections.length
-          : start + pageSize;
-      for (final cloud in await _gateway.fetch(
-        userId: userId,
-        kind: CloudArchiveKind.chartCorrection,
-        keys: missingCorrections.sublist(start, end),
-      )) {
-        SyncCancellation.checkpoint();
-        await _download(userId, cloud, report);
+    for (final MapEntry(key: kind, value: keys) in missing.entries) {
+      for (var start = 0; start < keys.length; start += pageSize) {
+        final end = start + pageSize > keys.length
+            ? keys.length
+            : start + pageSize;
+        for (final cloud in await _gateway.fetch(
+          userId: userId,
+          kind: kind,
+          keys: keys.sublist(start, end),
+        )) {
+          SyncCancellation.checkpoint();
+          await _download(userId, cloud, report);
+        }
       }
     }
   }
@@ -325,6 +383,7 @@ class CloudArchiveSyncService {
       if (kind == CloudArchiveKind.chartCorrection && !_correctionsSupported) {
         continue;
       }
+      if (!_kindSupported(kind)) continue;
       if (await _store.caughtUp(userId, kind)) continue;
       local ??= {
         for (final record in await _store.collect()) record.recordId: record,
@@ -405,6 +464,15 @@ class CloudArchiveSyncService {
       return;
     }
 
+    if (local.kind == CloudArchiveKind.momentRuleStart ||
+        local.kind == CloudArchiveKind.momentWording) {
+      // Stage 2: the first copy stands on every device. Another device's
+      // starting point is kept here for the Moments rules to consider; a
+      // story's first words replace this device's.
+      await _download(userId, cloud, report);
+      return;
+    }
+
     if (!local.kind.mutable) {
       // Immutable: the first copy stands; nothing here is changed.
       await _agree(userId, cloud, cloud.serverRevision!);
@@ -462,6 +530,15 @@ class CloudArchiveSyncService {
 
       for (final cloud in page) {
         SyncCancellation.checkpoint();
+        if (!_kindSupported(cloud.kind)) {
+          // Not read on this server (Stage 2 kinds without their
+          // capability); read once again when it is present.
+          cursor = CloudArchiveCursor(
+            serverUpdatedAt: cloud.serverUpdatedAt!,
+            recordId: cloud.recordId,
+          );
+          continue;
+        }
         final state = states[cloud.recordId];
         final here = local[cloud.recordId];
 
@@ -504,7 +581,7 @@ class CloudArchiveSyncService {
       if (!state.pendingApply) continue;
       final separator = recordId.indexOf(':');
       final kind = CloudArchiveKind.fromWire(recordId.substring(0, separator));
-      if (kind == null) continue;
+      if (kind == null || !_kindSupported(kind)) continue;
       pending
           .putIfAbsent(kind, () => [])
           .add(recordId.substring(separator + 1));

@@ -1027,6 +1027,38 @@ void main() {
     },
   );
 
+  // Stage 2: a story's published words go with the Moments it tells, in
+  // the same step; every other story keeps its words.
+  test('published words of a deleted story go; others stay', () async {
+    await seedWorld();
+    await moment('m_opening', entity: 'opening', artistId: 'nova');
+    await moment('m_echo', entity: 'echo', artistId: 'echo');
+    Future<void> words(String key, List<String> events) =>
+        db.insert(DatabaseTables.momentStoryWordings, {
+          'story_key': key,
+          'story_id': 'story-$key',
+          'family': 'songStreamMilestone',
+          'event_keys': '[${events.map((e) => '"$e"').join(',')}]',
+          'occurred_at': stamp,
+          'publisher': 'pulsePop',
+          'variant_id': 'v1',
+          'headline': 'Words of $key',
+          'kicker': 'K',
+          'status': 'S',
+          'captured_at': stamp,
+        });
+    await words('w1:opening', ['m_opening']);
+    await words('w1:both', ['m_echo', 'm_opening']);
+    await words('w1:echo', ['m_echo']);
+
+    await service.delete(
+      await service.preview(const PermanentDeletionTarget.song('opening')),
+    );
+
+    final left = await db.query(DatabaseTables.momentStoryWordings);
+    expect([for (final r in left) r['story_key']], ['w1:echo']);
+  });
+
   test("a release: its stories and its songs' stories go", () async {
     await seedWorld();
     await moment('m_bonus', entity: 'bonus', artistId: 'nova');

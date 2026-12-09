@@ -51,6 +51,10 @@ abstract final class BackupCompatibility {
     // App Update 1.5 (B7): adds the Sonus 100's recorded weeks and the
     // chart correction ledger (optional tables).
     50,
+    // Stage 2 (Moments compatibility migration): adds the Moments starts
+    // and published wording (optional tables). A build of version 50 or
+    // earlier refuses a version 51 backup (not in its set), cleanly.
+    51,
   };
 
   static bool canRestore(BackupManifest manifest) =>
