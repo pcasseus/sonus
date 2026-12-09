@@ -316,10 +316,12 @@ Future<void> _pump(
   SonusAppearanceSpec spec = const SonusAppearanceSpec(),
   double textScale = 1,
   (String, String)? nowPlaying,
+  Size size = s26UltraSize,
+  String? leadCover,
 }) async {
   final art = BaselineArtworkFiles.ensure();
   final library = BaselineLibrary(art);
-  setDevice(tester);
+  setDevice(tester, size: size);
   await tester.runAsync(() async {
     for (final path in [...art.allPaths, ..._drawn.values]) {
       await SonusArtworkPalette.shared.colorsFor(
@@ -338,7 +340,9 @@ Future<void> _pump(
 
   final sources = HomePageSources()
     ..issue = issueOf([
-      artistCover(artworkPath: art.path(BaselineArtwork.warmPortrait)),
+      artistCover(
+        artworkPath: leadCover ?? art.path(BaselineArtwork.warmPortrait),
+      ),
       songCover(artworkPath: art.path(BaselineArtwork.coolCover)),
       albumCover(artworkPath: art.path(BaselineArtwork.neutralCover)),
     ]);
@@ -585,6 +589,40 @@ void main() {
     await _shot(tester, '5_2_hot100_text2');
     await _openMore(tester);
     await _shot(tester, '5_3_hot100_text2_more');
+  });
+
+  // The overlay's discs over other Home covers: the blue cover, and a
+  // cream cover whose top is near white (the hardest case for the S).
+  for (final (name, cover) in const [
+    ('blue', 'cool'),
+    ('cream', 'housewife_like'),
+  ]) {
+    testWidgets('Home overlay over the $name cover', (tester) async {
+      final art = BaselineArtworkFiles.ensure();
+      await _pump(
+        tester,
+        leadCover: cover == 'cool'
+            ? art.path(BaselineArtwork.coolCover)
+            : _drawn[cover]!,
+      );
+      await _shot(tester, '7_${name}_home_cover');
+    });
+  }
+
+  testWidgets('2x text at 360x780: Sonus 100 with More', (tester) async {
+    await _pump(tester, textScale: 2, size: const Size(360, 780));
+    await _go(tester, AppDestination.hot100);
+    await _openMore(tester);
+    await _shot(tester, '5_4_hot100_text2_more_360');
+  });
+
+  testWidgets('Insights scrolled further (the Pulse ring under the top)', (
+    tester,
+  ) async {
+    await _pump(tester);
+    await _go(tester, AppDestination.insights);
+    await _scroll(tester, AppDestination.insights, 200);
+    await _shot(tester, '2_5_insights_scrolled_ring');
   });
 
   for (final (name, title) in const [
