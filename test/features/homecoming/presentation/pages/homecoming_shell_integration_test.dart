@@ -91,6 +91,18 @@ bool _searchIgnoresPointer(WidgetTester tester) {
   return ignoring;
 }
 
+/// The page-colour protection at the top of [destination]'s page, or null
+/// while nothing is drawn (EXPR-1.5-ACCEPTANCE-CLOSURE).
+LinearGradient? _topEdge(WidgetTester tester, String destination) {
+  final box = find.descendant(
+    of: _key('shell-top-edge-$destination'),
+    matching: find.byType(DecoratedBox),
+  );
+  if (box.evaluate().isEmpty) return null;
+  final decoration = tester.widget<DecoratedBox>(box).decoration;
+  return (decoration as BoxDecoration).gradient! as LinearGradient;
+}
+
 Future<void> _scrollTo(WidgetTester tester, double offset) async {
   _pagePosition(tester).jumpTo(offset);
   await tester.pump();
@@ -530,6 +542,39 @@ void main() {
       expect(_collapse(tester).applied, 0);
       expect(_searchIgnoresPointer(tester), isFalse);
     });
+
+    // EXPR-1.5-ACCEPTANCE-CLOSURE: once Home's content scrolls, the
+    // status-bar band takes the page colour, solid, and fades below it; at
+    // rest the cover's artwork stays behind the status bar.
+    for (final reader in [false, true]) {
+      testWidgets(
+        'scrolled, the status-bar band is the solid page colour, '
+        'fading below it; nothing at rest${reader ? ' (screen reader)' : ''}',
+        (tester) async {
+          tester.view.padding = const FakeViewPadding(top: 80);
+          await pumpShell(
+            tester,
+            homeFullBleed: true,
+            accessibleNavigation: reader,
+          );
+          expect(_topEdge(tester, 'home'), isNull);
+          expect(tester.getTopLeft(_key('homecoming-cover')).dy, 0);
+
+          await _scrollTo(tester, 600);
+          final edge = _topEdge(tester, 'home')!;
+          final rect = tester.getRect(_key('shell-top-edge-home'));
+          expect(rect.top, 0);
+          expect(rect.height, 40 + 24);
+          expect(edge.colors.first.a, 1);
+          expect(edge.colors[1].a, 1);
+          expect(edge.stops![1], closeTo(40 / 64, 1e-9));
+          expect(edge.colors.last.a, 0);
+
+          await _scrollTo(tester, 0);
+          expect(_topEdge(tester, 'home'), isNull);
+        },
+      );
+    }
 
     testWidgets('other destinations sit below the status bar and overlay; '
         'Home without full bleed is placed the same way', (tester) async {

@@ -446,6 +446,59 @@ void main() {
     }
   });
 
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: a page's content no longer ends on a hard
+  // edge under the overlay; it fades out in the page colour over the last
+  // 24 dp. Nothing is drawn at rest.
+  group('top edge', () {
+    LinearGradient? edge(WidgetTester tester, String destination) {
+      final box = find.descendant(
+        of: _key('shell-top-edge-$destination'),
+        matching: find.byType(DecoratedBox),
+      );
+      if (box.evaluate().isEmpty) return null;
+      final decoration = tester.widget<DecoratedBox>(box).decoration;
+      return (decoration as BoxDecoration).gradient! as LinearGradient;
+    }
+
+    for (final destination in const [
+      AppDestination.hot100,
+      AppDestination.insights,
+    ]) {
+      testWidgets('${destination.name}: content scrolled under the overlay '
+          'fades out at the page top; nothing at rest', (tester) async {
+        await pumpShell(tester);
+        await tester.tap(_key('dock-destination-${destination.name}'));
+        await tester.pumpAndSettle();
+        final list = _key('list-${destination.name}');
+        expect(edge(tester, destination.name), isNull);
+
+        await tester.drag(list, const Offset(0, -200));
+        await tester.pumpAndSettle();
+        final gradient = edge(tester, destination.name)!;
+        final rect = tester.getRect(_key('shell-top-edge-${destination.name}'));
+        // It starts where the page starts, below the overlay, and is the
+        // page colour fading to clear.
+        expect(rect.top, tester.getRect(list).top);
+        expect(rect.height, 24);
+        expect(gradient.colors.first.a, 1);
+        expect(gradient.colors.last.a, 0);
+
+        await tester.drag(list, const Offset(0, 400));
+        await tester.pumpAndSettle();
+        expect(edge(tester, destination.name), isNull);
+      });
+    }
+
+    testWidgets('a sideways swipe between destinations does not draw it', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      await tester.drag(_key('list-home'), const Offset(-60, 0));
+      await tester.pumpAndSettle();
+      expect(edge(tester, 'home'), isNull);
+    });
+  });
+
   group('accessibility', () {
     testWidgets('each entry is a named button; only the current one is '
         'selected', (tester) async {

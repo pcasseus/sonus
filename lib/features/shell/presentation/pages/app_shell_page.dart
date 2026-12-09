@@ -543,19 +543,91 @@ class _AppShellPageState extends State<AppShellPage> {
   /// Options A–C: Home draws to the top edge (its cover keeps its text
   /// below [inset]); every other page sits below [inset], exactly where it
   /// sits under the header.
+  ///
+  /// EXPR-1.5-ACCEPTANCE-CLOSURE: once a page's own content scrolls, its
+  /// top edge is protected by the page colour ([_TopEdge]). On a full-bleed
+  /// Home that is the status-bar band, solid, fading below it; elsewhere
+  /// content fades out over the last [_TopEdge.fade] dp before the overlay
+  /// instead of being cut on a hard edge. At rest nothing is drawn, so
+  /// every resting layout (Home's artwork behind the status bar included)
+  /// is unchanged.
   Widget _placed(AppDestination destination, Widget page, double inset) {
     if (widget.chrome == ShellChrome.header) return page;
+    final scrolled = _scrolledUnderOf(destination);
+    final tracked = NotificationListener<ScrollNotification>(
+      onNotification: (notification) =>
+          _trackScrolledUnder(scrolled, notification),
+      child: page,
+    );
     if (destination == AppDestination.home && _homeFullBleed(context)) {
-      return ShellTopInset(extent: inset, child: page);
+      final statusBar = MediaQuery.paddingOf(context).top;
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: ShellTopInset(extent: inset, child: tracked),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: statusBar + _TopEdge.fade,
+            child: _TopEdge(
+              key: ValueKey<String>('shell-top-edge-${destination.name}'),
+              scrolled: scrolled,
+              solid: statusBar,
+            ),
+          ),
+        ],
+      );
     }
     return Padding(
       padding: EdgeInsets.only(top: inset),
       child: MediaQuery.removePadding(
         context: context,
         removeTop: true,
-        child: page,
+        child: Stack(
+          children: [
+            Positioned.fill(child: tracked),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: _TopEdge.fade,
+              child: _TopEdge(
+                key: ValueKey<String>('shell-top-edge-${destination.name}'),
+                scrolled: scrolled,
+                solid: 0,
+              ),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  /// How far each destination's page has scrolled its own content under
+  /// the top: 0 at rest, 1 once [_TopEdge.fade] dp have passed. Kept per
+  /// destination, so a page that returns scrolled keeps its protection.
+  final Map<AppDestination, ValueNotifier<double>> _scrolledUnder = {};
+
+  ValueNotifier<double> _scrolledUnderOf(AppDestination destination) =>
+      _scrolledUnder.putIfAbsent(destination, () => ValueNotifier<double>(0));
+
+  /// Only the page's own vertical scroll view counts (depth 0 here), not a
+  /// list nested inside it or a sideways pager.
+  static bool _trackScrolledUnder(
+    ValueNotifier<double> scrolled,
+    ScrollNotification notification,
+  ) {
+    final metrics = notification.metrics;
+    if (notification.depth == 0 && metrics.axis == Axis.vertical) {
+      scrolled.value =
+          ((metrics.pixels - metrics.minScrollExtent) / _TopEdge.fade).clamp(
+            0.0,
+            1.0,
+          );
+    }
+    return false;
   }
 
   bool _homeFullBleed(BuildContext context) =>
@@ -608,17 +680,9 @@ class _AppShellPageState extends State<AppShellPage> {
                 ? body
                 : Stack(
                     children: [
+                      // Each page protects its own top edge as it scrolls
+                      // ([_placed]).
                       Positioned.fill(child: body!),
-                      // Status-bar contrast once Home's content scrolls under
-                      // it (Home's cover is dark at the top; other pages sit
-                      // below the inset and never pass under it).
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: MediaQuery.paddingOf(context).top + 16,
-                        child: _StatusScrim(opacity: fraction),
-                      ),
                       if (chrome.hasOverlay)
                         Positioned(
                           top: 0,
@@ -676,6 +740,9 @@ class _AppShellPageState extends State<AppShellPage> {
 
   @override
   void dispose() {
+    for (final scrolled in _scrolledUnder.values) {
+      scrolled.dispose();
+    }
     _dock?.detach(this);
     _shellController.detachNavigator(_selectDestination);
     _shellController.removeListener(_publishDock);
@@ -1004,34 +1071,42 @@ class _TopOverlay extends StatelessWidget {
   }
 }
 
-/// Options A–C: a soft fade from the page colour under the status bar,
-/// shown as Home scrolls its content beneath it.
-class _StatusScrim extends StatelessWidget {
-  const _StatusScrim({required this.opacity});
+/// Options A–C (EXPR-1.5-ACCEPTANCE-CLOSURE): the page colour at the top
+/// of a page whose content has scrolled: [solid] dp opaque (the status-bar
+/// band on a full-bleed Home, so nothing beneath it is legible), then a
+/// fade to clear over [fade] dp. Nothing is drawn at rest.
+class _TopEdge extends StatelessWidget {
+  const _TopEdge({super.key, required this.scrolled, required this.solid});
 
-  final double opacity;
+  /// How far below the protected band the fade runs.
+  static const double fade = 24;
+
+  final ValueNotifier<double> scrolled;
+  final double solid;
 
   @override
   Widget build(BuildContext context) {
-    if (opacity <= 0) return const SizedBox.shrink();
-    final background = SonusTheme.pageBackgroundOf(context);
     return IgnorePointer(
-      child: Opacity(
-        opacity: opacity.clamp(0.0, 1.0),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                background.withValues(alpha: 0.92),
-                background.withValues(alpha: 0.7),
-                background.withValues(alpha: 0),
-              ],
-              stops: const [0, 0.7, 1],
+      child: ValueListenableBuilder<double>(
+        valueListenable: scrolled,
+        builder: (context, amount, _) {
+          if (amount <= 0) return const SizedBox.shrink();
+          final background = SonusTheme.pageBackgroundOf(context);
+          final total = solid + fade;
+          final edge = solid / total;
+          Color at(double alpha) =>
+              background.withValues(alpha: background.a * alpha * amount);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [at(1), at(1), at(0.55), at(0)],
+                stops: [0, edge, edge + (1 - edge) * 0.45, 1],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
