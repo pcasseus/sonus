@@ -28,16 +28,20 @@ import 'sonus_playback_progress.dart';
 ///
 /// On a phone the artwork is the screen itself: it runs from the top edge
 /// (behind the status bar) across the full width, at its own shape, with
-/// no card, corner or border, and dissolves at its foot into a soft, blurred
-/// continuation of its own colours that fills the rest of the screen. The
-/// title and artist sit where the picture dissolves; the progress, the
-/// transport (the visual anchor, with a glass play button) and quiet
-/// Queue and Lyrics controls are spread over the continuation. Square
-/// covers take the full width from the top; tall ones the full width at a
-/// bounded height (cropping at most [maxStageCrop]); wide ones the full
-/// width at their own shape with the continuation above and below.
+/// no card, corner or border, and meets, with only a thin feather at its
+/// foot, a soft, blurred continuation of its own colours that fills the
+/// rest of the screen. Nothing of the picture is cropped top or foot or
+/// dissolved: square covers take the full width from the top (growing by
+/// a few percent of their sides on tall screens); tall ones are whole at a
+/// bounded height, narrowing over their continuation, and start below
+/// Close and More when their top holds lettering; wide ones the full width
+/// at their own shape with the continuation above and below. The title
+/// and artist sit just below the picture's foot; the progress, the
+/// transport (with a glass play button) and quiet Queue and Lyrics
+/// controls are spread over the continuation.
 ///
-/// An adaptive scrim, only where text and controls sit, keeps the title,
+/// An adaptive scrim, only below the picture where text and controls
+/// sit, keeps the title,
 /// artist, album and times at [minTextContrast] or more against what is
 /// actually behind them (from [artworkTones], or for any cover when they
 /// are unknown), so dark covers get little or none and the picture itself
@@ -144,10 +148,6 @@ class SonusNowPlayingView extends StatelessWidget {
   /// The blur (sigma, dp) of the artwork's continuation on a phone.
   static const double stageBlurSigma = 36;
 
-  /// The most of a tall cover's height cropped to fit the screen; beyond
-  /// it the picture narrows instead, with its continuation at the sides.
-  static const double maxStageCrop = 0.1;
-
   @override
   Widget build(BuildContext context) {
     return SonusArtworkAtmosphereBuilder(
@@ -211,7 +211,10 @@ class SonusNowPlayingView extends StatelessWidget {
                       left: 0,
                       right: 0,
                       top: 0,
-                      height: MediaQuery.paddingOf(context).top + 96,
+                      // On a phone it ends where the toolbar does, so a
+                      // picture placed below Close and More is never dimmed.
+                      height:
+                          MediaQuery.paddingOf(context).top + (wide ? 96 : 0),
                       child: IgnorePointer(
                         child: DecoratedBox(
                           key: const ValueKey<String>(
@@ -1381,6 +1384,7 @@ class SonusNowPlayingArtworkTones {
     required this.brightest,
     required this.top,
     required this.foot,
+    this.detail = const [],
   });
 
   /// Width over height of the original picture.
@@ -1396,6 +1400,28 @@ class SonusNowPlayingArtworkTones {
 
   /// The average colour along the picture's foot.
   final Color foot;
+
+  /// How much detail (lettering, hard edges) each band down the picture
+  /// holds: the mean step in brightness between neighbouring pixels in
+  /// its busiest row. Empty when unknown.
+  final List<double> detail;
+
+  /// Detail above this is content (lettering, a subject's edge) that must
+  /// not be dissolved or hidden.
+  static const double contentDetail = 0.08;
+
+  /// Whether the picture holds content between [from] and [to] (fractions
+  /// of its height). Unknown counts as content.
+  bool hasContent(double from, double to) {
+    if (detail.isEmpty) return true;
+    final last = detail.length;
+    final first = (from * last).floor().clamp(0, last - 1);
+    final end = (to * last).ceil().clamp(first + 1, last);
+    for (var i = first; i < end; i++) {
+      if (detail[i] > contentDetail) return true;
+    }
+    return false;
+  }
 
   /// The brightest colour of the continuation from [fraction] of the
   /// picture's height (0 top, 1 foot) to its foot.
@@ -1418,10 +1444,17 @@ class SonusNowPlayingArtworkTones {
       other.aspect == aspect &&
       listEquals(other.brightest, brightest) &&
       other.top == top &&
-      other.foot == foot;
+      other.foot == foot &&
+      listEquals(other.detail, detail);
 
   @override
-  int get hashCode => Object.hash(aspect, Object.hashAll(brightest), top, foot);
+  int get hashCode => Object.hash(
+    aspect,
+    Object.hashAll(brightest),
+    top,
+    foot,
+    Object.hashAll(detail),
+  );
 }
 
 /// The colours of the stage's text and controls, and the scrim that keeps
@@ -1781,7 +1814,6 @@ class _ImmersiveStageState extends State<_ImmersiveStage>
                       width: decodeWidth,
                     ),
                     fit: BoxFit.cover,
-                    alignment: _Stage.cropAlignment,
                     gaplessPlayback: true,
                     filterQuality: FilterQuality.medium,
                     errorBuilder: (context, error, stackTrace) =>
@@ -1995,10 +2027,6 @@ class _Stage extends MultiChildRenderObjectWidget {
     required Widget actions,
   }) : super(children: [field, picture, title, progress, controls, actions]);
 
-  /// Where a cropped tall picture is held: a little above centre, as more
-  /// of its foot dissolves anyway.
-  static const Alignment cropAlignment = Alignment(0, -0.4);
-
   final double aspect;
   final SonusNowPlayingArtworkTones? tones;
   final NowPlayingStageMode mode;
@@ -2060,13 +2088,22 @@ class RenderNowPlayingStage extends RenderBox
   /// with the continuation above and below.
   static const double wideAspect = 1.2;
 
-  /// How far the title reaches up into the dissolving foot of a square or
-  /// tall picture.
-  static const double overlap = 28;
+  /// Pictures narrower than this (width over height) are tall.
+  static const double squareAspect = 0.85;
 
-  /// The most of a whole picture's sides cropped when it grows into a
+  /// The continuation between a square or tall picture's foot and the
+  /// title: the longer transition happens here, below the picture.
+  static const double transition = 40;
+  static const double minTransition = 16;
+
+  /// The feather at a picture's edge: soft where the edge is plain, the
+  /// thinnest where it holds content. Never more than 8% of the picture.
+  static const double softFeather = 0.07;
+  static const double thinFeather = 0.01;
+
+  /// The most of a square picture's sides cropped when it grows into a
   /// tall screen's spare room.
-  static const double maxGrowthCrop = 0.08;
+  static const double maxGrowthCrop = 0.04;
 
   /// How much the continuation's reflection of the picture is stretched,
   /// so it reaches far with the picture's own colours.
@@ -2204,6 +2241,11 @@ class RenderNowPlayingStage extends RenderBox
 
     final aspect = _aspect.clamp(0.45, 2.4);
     final natural = width / aspect;
+    final tones = _tones;
+    // Content at an edge (lettering, a subject) is never dissolved: the
+    // feather there is the thinnest; unknown pictures count as content.
+    double feather(double length, {required bool content}) =>
+        content ? math.max(2.0, length * thinFeather) : length * softFeather;
     Rect visible;
     Rect drawn;
     double textTop;
@@ -2220,47 +2262,48 @@ class RenderNowPlayingStage extends RenderBox
       final free = stageBottom - natural;
       visible = Rect.fromLTWH(0, free * 0.62, width, natural);
       drawn = visible;
-      topFade = visible.top > 0.5 ? (natural * 0.14).clamp(16.0, 44.0) : 0;
+      topFade = visible.top > 0.5
+          ? feather(natural, content: tones?.hasContent(0, 0.08) ?? true)
+          : 0;
       fadeEnd = visible.bottom;
-      fadeStart = fadeEnd - (natural * 0.2).clamp(24.0, 64.0);
+      fadeStart =
+          fadeEnd -
+          feather(natural, content: tones?.hasContent(0.92, 1) ?? true);
       textTop = stageBottom;
     } else {
-      // Square and tall pictures from the top edge, full width; a tall
-      // one bounded so the details fit, cropped by at most maxStageCrop
-      // and narrowed beyond that.
-      final maxVisible = room + overlap;
+      // Square and tall pictures whole: never cropped top or foot. Tall
+      // ones are bounded so the details fit (narrowing, with soft sides,
+      // over their continuation); a tall picture whose top holds content
+      // starts below Close and More so they never hide it.
+      final tall = aspect < squareAspect;
+      final guess = math.max(1.0, math.min(natural, room - minTransition));
+      final top = tall && (tones?.hasContent(0, _insets.top / guess) ?? true)
+          ? _insets.top
+          : 0.0;
+      final maxVisible = room - minTransition - top;
       final minVisible = math.min(natural, math.max(width * 0.62, 200.0));
       final visibleHeight = natural <= maxVisible
           ? natural
           : math.max(maxVisible, minVisible);
-      final visibleWidth = math.min(
-        width,
-        visibleHeight * aspect / (1 - SonusNowPlayingView.maxStageCrop),
-      );
+      final visibleWidth = math.min(width, visibleHeight * aspect);
       visible = Rect.fromLTWH(
         (width - visibleWidth) / 2,
-        0,
+        top,
         visibleWidth,
         visibleHeight,
       );
-      final drawnHeight = math.max(visibleHeight, visibleWidth / aspect);
-      drawn = Rect.fromLTWH(
-        visible.left,
-        (visibleHeight - drawnHeight) * (1 + _Stage.cropAlignment.y) / 2,
-        visibleWidth,
-        drawnHeight,
-      );
-      // On a tall screen a whole picture grows into the spare room, up
-      // to the screen's full width ([maxGrowthCrop] of its sides).
+      drawn = visible;
+      // A square picture on a tall screen grows into the spare room by a
+      // few percent of its sides at most.
       final spare =
-          _viewportHeight - gaps[3] - (visibleHeight - overlap + details);
-      if (spare > 0 && visibleWidth >= width && drawnHeight <= visibleHeight) {
+          _viewportHeight - gaps[3] - (visible.bottom + transition + details);
+      if (!tall && spare > 0 && visibleWidth >= width - 0.01) {
         final grown = math.min(
           visibleHeight + spare * 0.5,
           natural / (1 - maxGrowthCrop),
         );
         if (grown > visibleHeight) {
-          visible = Rect.fromLTWH(0, 0, width, grown);
+          visible = Rect.fromLTWH(0, top, width, grown);
           drawn = Rect.fromCenter(
             center: visible.center,
             width: grown * aspect,
@@ -2268,9 +2311,20 @@ class RenderNowPlayingStage extends RenderBox
           );
         }
       }
-      textTop = math.max(visible.height - overlap, _insets.top + 8);
-      fadeEnd = textTop;
-      fadeStart = textTop - (visible.height * 0.22).clamp(72.0, 140.0);
+      // The longer transition is the continuation below the foot: as
+      // long as the room allows, down to its least.
+      textTop = math.max(
+        visible.bottom +
+            (room - visible.bottom).clamp(minTransition, transition),
+        _insets.top + 8,
+      );
+      fadeEnd = visible.bottom;
+      fadeStart =
+          fadeEnd -
+          feather(
+            visible.height,
+            content: tones?.hasContent(1 - softFeather, 1) ?? true,
+          );
     }
 
     // Room left over goes between the parts (most around the transport),
@@ -2304,7 +2358,6 @@ class RenderNowPlayingStage extends RenderBox
     _place(picture, visible.topLeft);
 
     // The scrim: no stronger than what is behind the text needs.
-    final tones = _tones;
     final double scrim;
     switch (_mode) {
       case NowPlayingStageMode.solid:
@@ -2332,8 +2385,8 @@ class RenderNowPlayingStage extends RenderBox
                     NowPlayingStageContrast.roundingMargin,
               )
             : NowPlayingStageContrast.scrimFor(
-                // From the title down: the picture's foot, and as much of
-                // it as its reflection shows below.
+                // From the title down: the picture's reflection below its
+                // foot, as far up the picture as it reaches.
                 _brighter(
                   tones.brightestFrom(
                     math.min(
@@ -2359,7 +2412,8 @@ class RenderNowPlayingStage extends RenderBox
       fadeEnd: fadeEnd,
       topFade: topFade,
       textTop: textTop,
-      scrimStart: math.min(fadeStart, textTop - 72),
+      // Strictly below the picture's foot.
+      scrimStart: math.max(visible.bottom, textTop - 72),
       scrim: scrim,
     );
     _laidOut = geometry;
@@ -2412,7 +2466,11 @@ class RenderNowPlayingStage extends RenderBox
 
   /// Soft side edges for a picture narrower than the screen.
   Shader _sideShader(Size size) {
-    final edge = (24 / size.width).clamp(0.0, 0.5);
+    // At most 3% of each side, so little of the picture is softened.
+    final edge = (math.min(10.0, size.width * 0.03) / size.width).clamp(
+      0.0,
+      0.5,
+    );
     return LinearGradient(
       stops: [0, edge, 1 - edge, 1],
       colors: const [

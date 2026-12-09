@@ -11,7 +11,8 @@ import '../../../../core/design/widgets/playback/sonus_now_playing_view.dart';
 /// Reads, from a cover file, what Now Playing needs to lay the artwork out
 /// as the screen and keep its text readable (EXPR-1.5-ACCEPTANCE-CLOSURE):
 /// the picture's own shape, the brightest colour its soft continuation can
-/// show at each height, and the colours along its top and foot.
+/// show at each height, how much detail (lettering, edges) each height
+/// holds, and the colours along its top and foot.
 ///
 /// The cover is decoded once, small ([decodeWidth] px), off the frame;
 /// results are kept for the most recent [capacity] covers.
@@ -25,7 +26,7 @@ class NowPlayingArtworkToneSampler {
   final int capacity;
 
   /// Decoded this wide: enough for soft colour and brightness.
-  static const int decodeWidth = 48;
+  static const int decodeWidth = 96;
 
   final Map<String, SonusNowPlayingArtworkTones?> _results =
       <String, SonusNowPlayingArtworkTones?>{};
@@ -217,12 +218,45 @@ class NowPlayingArtworkToneSampler {
       );
     }
 
+    // Detail: per row, the mean step in brightness to the next pixel
+    // across and down; a band keeps its busiest row. Lettering and hard
+    // edges score high, sky, gradients and grain low.
+    double luminanceAt(int x, int y) {
+      final i = y * width + x;
+      return 0.2126 * channels[0][i] +
+          0.7152 * channels[1][i] +
+          0.0722 * channels[2][i];
+    }
+
+    final rowDetail = List<double>.generate(height, (y) {
+      var sum = 0.0;
+      for (var x = 0; x < width; x++) {
+        final here = luminanceAt(x, y);
+        if (x + 1 < width) sum += (luminanceAt(x + 1, y) - here).abs();
+        if (y + 1 < height) sum += (luminanceAt(x, y + 1) - here).abs();
+      }
+      return sum / width;
+    });
+    final detail = <double>[
+      for (var band = 0; band < bands; band++)
+        () {
+          final from = (band * height / bands).floor();
+          final to = math.max(from + 1, ((band + 1) * height / bands).floor());
+          var most = 0.0;
+          for (var y = from; y < math.min(to, height); y++) {
+            most = math.max(most, rowDetail[y]);
+          }
+          return most;
+        }(),
+    ];
+
     final edge = math.max(1, (height * 0.08).round());
     return SonusNowPlayingArtworkTones(
       aspect: aspect,
       brightest: brightest,
       top: average(0, edge),
       foot: average(height - edge, height),
+      detail: detail,
     );
   }
 }

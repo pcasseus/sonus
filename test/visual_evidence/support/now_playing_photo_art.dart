@@ -140,6 +140,19 @@ _Rgb _poster(double x, double y) {
   return c;
 }
 
+/// The colours of [NowPlayingPhotoArt.markedPoster]'s two marks.
+const markTop = (0.98, 0.98, 0.98);
+const markFoot = (0.98, 0.84, 0.20);
+
+/// A poster (9:16) with a solid mark at its very top and its very foot:
+/// shows whether any edge content is cropped, hidden or dissolved.
+_Rgb _markedPoster(double x, double y) {
+  if (x > 0.15 && x < 0.85 && y > 0.015 && y < 0.07) return markTop;
+  if (x > 0.15 && x < 0.85 && y > 0.93 && y < 0.985) return markFoot;
+  _Rgb c = _mix((0.12, 0.14, 0.32), (0.42, 0.16, 0.30), y);
+  return _mix(c, (0.98, 0.70, 0.40), _ellipse(x, y, 0.5, 0.5, 0.3, 0.17));
+}
+
 /// Writes the generated pictures once per test isolate.
 class NowPlayingPhotoArt {
   NowPlayingPhotoArt._(
@@ -147,6 +160,7 @@ class NowPlayingPhotoArt {
     this.photoPortrait,
     this.photoLandscape,
     this.poster,
+    this.markedPoster,
   );
 
   static NowPlayingPhotoArt? _instance;
@@ -180,6 +194,7 @@ class NowPlayingPhotoArt {
       write('photo_portrait', 400, 600, (x, y) => _scene(0.12 + 0.76 * x, y)),
       write('photo_landscape', 640, 360, (x, y) => _scene(x, 0.18 + 0.64 * y)),
       write('poster', 360, 640, _poster),
+      write('marked_poster', 360, 640, _markedPoster),
     );
   }
 
@@ -187,4 +202,5 @@ class NowPlayingPhotoArt {
   final String photoPortrait;
   final String photoLandscape;
   final String poster;
+  final String markedPoster;
 }

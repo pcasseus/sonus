@@ -362,6 +362,7 @@ void main() {
       'photo_portrait': photo.photoPortrait,
       'photo_landscape': photo.photoLandscape,
       'poster': photo.poster,
+      'marked_poster': photo.markedPoster,
       'dark': shaped.typographic,
       'mono': art.cover('neutral'),
       'white': shaped.white,

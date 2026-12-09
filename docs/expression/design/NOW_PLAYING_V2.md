@@ -28,25 +28,37 @@ extension. On a phone (narrower than 720 dp) with artwork, Now Playing is
 now a **stage**:
 
 - **Full bleed.** The picture starts at the screen's top edge (the status
-  bar and the Close/More controls sit over it, on their round scrims, with
-  a light top scrim and light status-bar icons) and spans the full width.
-  No card, corner, border or shadow.
+  bar sits over it, under a light scrim that ends with the toolbar, with
+  light status-bar icons) and spans the full width. No card, corner,
+  border or shadow.
+- **No artwork content is lost** (closure follow-up; owner rule: never
+  crop meaningful subjects or embedded lettering). Every shape is shown
+  whole: nothing is cropped at its top or foot, and nothing of it is
+  dissolved beyond a thin feather at its foot.
 - **Image-aware, not one composition** (`RenderNowPlayingStage`):
   - *Square*: full width from the top. On a tall screen it grows into the
-    spare room by at most 8% of its sides (`maxGrowthCrop`).
-  - *Tall* (portrait, poster): full width at a bounded height so the
-    details fit; cropped by at most 10% of its height
-    (`SonusNowPlayingView.maxStageCrop`, held a little above centre since
-    the foot dissolves anyway); beyond that it narrows instead, with soft
-    side edges over its continuation. Never stretched.
+    spare room by at most 4% of its sides (`maxGrowthCrop`); where the
+    details need the room it narrows a little instead, never cropped.
+  - *Tall* (portrait, poster, below 0.85:1): whole, at a height bounded so
+    the details fit, narrowing over its continuation with soft side edges
+    (at most 3% of each side, 10 dp). When its top holds content
+    (lettering, a subject's edge) it starts below Close and More so they
+    never hide it; otherwise it starts at the top edge.
   - *Wide* (at least 1.2:1): full width at its own shape, placed in a
     square-ish stage with its continuation above (behind the status bar)
     and below; not cropped to square.
   - A floor (62% of the width, at least 200 dp) instead of shrinking to a
     thumbnail; below it the details scroll.
-- **Dissolve and continuation.** The picture dissolves (eased, 72 to 140
-  dp) to nothing exactly where the title begins, 28 dp above its foot.
-  Behind the whole screen is its continuation: the picture where it is
+- **Feather and continuation.** The picture meets its continuation in a
+  feather at its foot of at most 8% of its height: 7% where the foot is
+  plain, 1% (at least 2 dp) where it holds content. Wide pictures' top
+  fade follows the same rule. The longer transition happens **below** the
+  foot: 16 to 40 dp of continuation before the title. "Content" is read
+  cheaply by `NowPlayingArtworkToneSampler`: for each of 20 bands, the mean
+  step in brightness to the next pixel across and down in its busiest row
+  (lettering and hard edges score high, sky, gradients and grain low;
+  above 0.08 is content; unknown counts as content).
+  Behind the whole screen is the continuation: the picture where it is
   drawn, its sides extended and its **reflection, stretched twofold**,
   above and below it, blurred once (sigma 36). So every edge continues
   without a seam, and the area under the controls carries the picture's own
@@ -54,7 +66,7 @@ now a **stage**:
   Farther away the reflection settles toward the picture's edge colour
   (55% over 1.2 picture heights), so no single feature (a dark mark on a
   white cover) stands out far below it.
-- **Details where the picture dissolves.** Title (bold, large, white),
+- **Details just below the picture's foot.** Title (bold, large, white),
   artist and album, left-aligned; then the progress, the transport (glass
   play button: white 18% with a 40% white rim, white icon) and the quiet
   Lyrics and Queue row. Least gaps 10/2/8 dp; room left over is shared
@@ -62,16 +74,16 @@ now a **stage**:
   the details) so little dead space collects at the bottom. Gutter is the
   page gutter + 6 dp.
 - **Adaptive scrim, only where text sits.** A black scrim eases in from
-  where the picture starts to dissolve and is whole from the title down;
-  the picture above is never washed. Its strength is the least that keeps
+  the picture's foot (never over the picture) and is whole from the title
+  down. Its strength is the least that keeps
   the title (white), artist, album and times (white 85%) at **4.5:1** and
   the glass play button's icon at 3:1 against the brightest colour behind
   them (`NowPlayingStageContrast.scrimFor`). That colour comes from
   `NowPlayingArtworkToneSampler` (the player feature): the cover decoded
-  at 48 px, blurred as the stage blurs it but lighter (so its brightest
+  at 96 px, blurred as the stage blurs it but lighter (so its brightest
   colours are, if anything, brighter than those shown), read in 20 bands;
-  the stage takes the brightest band from the title down, and as far up as
-  the reflection reaches, with a 0.5 margin for the estimate. Dark covers
+  the stage takes the brightest band as far up the picture as its
+  reflection below the foot reaches, with a 0.5 margin for the estimate. Dark covers
   get no scrim; without tones (before
   they are read, or in tests) the scrim assumes a white cover.
 - **Accent.** The cover's colour as the mini-player picks it
@@ -238,10 +250,13 @@ controls and their disabled states, coordinator calls, the media session.
 
 - `test/core/design/sonus_playback_components_test.dart`: the stage
   (picture full width from the top with no frame, continuation over the
-  whole screen, title where the picture dissolves, scrim whole from the
-  title; none for a dark cover, more for a bright one; wide covers keep
-  their shape with continuation above and below; tall covers cropped by
-  at most 10% and the details on screen; High contrast solid, Low effects
+  whole screen, title below the picture's foot, scrim below the foot and
+  whole from the title; none for a dark cover, more for a bright one;
+  wide covers keep their shape with continuation above and below; for
+  square, 2:3, 9:16 and 16:9, plain and with edge content: never cropped
+  top or foot, foot feather at most 8% (2% with content), a tall picture
+  with top content below Close and More, everything on screen; High
+  contrast solid, Low effects
   and Decoration Off flat, never a blur widget); square covers full width
   from the top and growing by at most their sides; 2x text at 320 dp
   scrolls with the picture at its floor; compact actions; Lyrics hidden
@@ -255,7 +270,10 @@ controls and their disabled states, coordinator calls, the media session.
   the sampler's bands, edge colours and file reading.
 - `test/features/player/presentation/pages/now_playing_v2_test.dart`:
   Lyrics availability, semantics, no badge, 2x text on the S26 Ultra and
-  360x780, and the **composited contrast measured on the rendered page**.
+  360x780, the **composited contrast measured on the rendered page**, and
+  a poster with solid marks at its very top and foot keeping both marks'
+  exact colours (not cropped, hidden, dissolved or scrimmed) on 412x915,
+  the S26 Ultra and 360x780.
 - `now_playing_immersive_test.dart`: unchanged (swipe-down, Close,
   scroll-first collapse, seeking all pass as before).
 
