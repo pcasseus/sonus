@@ -102,6 +102,10 @@ void main() {
       if (!directory.existsSync()) continue;
       for (final file
           in directory.listSync(recursive: true).whereType<File>()) {
+        // The restore executor carries title styles across a backup (it
+        // reads their stored form only to point them at this device's
+        // fonts and wordmarks; it draws nothing).
+        if (_backupReaders.contains(_path(file))) continue;
         expect(
           file.readAsStringSync(),
           isNot(contains('profile_title')),
@@ -111,3 +115,8 @@ void main() {
     }
   });
 }
+
+/// Backup and restore code that may read stored title styles.
+const Set<String> _backupReaders = {
+  'lib/features/recovery/application/services/sqlite_restore_executor.dart',
+};

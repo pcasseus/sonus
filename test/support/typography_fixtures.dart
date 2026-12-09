@@ -73,3 +73,35 @@ int _crc32(List<int> bytes) {
   }
   return c ^ 0xFFFFFFFF;
 }
+
+/// [font] with the table directory entry [from] renamed to [to] (so the
+/// table is missing, or stands in for another), and with [magic] as its
+/// first four bytes when given.
+Uint8List renamedSfntTable(
+  Uint8List font, {
+  required String from,
+  required String to,
+  String? magic,
+}) {
+  final copy = Uint8List.fromList(font);
+  final data = ByteData.sublistView(copy);
+  final count = data.getUint16(4);
+  for (var i = 0; i < count; i++) {
+    final record = 12 + 16 * i;
+    if (String.fromCharCodes(copy, record, record + 4) == from) {
+      copy.setRange(record, record + 4, to.codeUnits);
+    }
+  }
+  if (magic != null) copy.setRange(0, 4, magic.codeUnits);
+  return copy;
+}
+
+/// A synthetic OpenType (CFF) font: the bundled Anton's tables under the
+/// `OTTO` magic, with its outlines listed as `CFF ` (the bundled set has no
+/// OTF; the structure is what the import check reads).
+Future<Uint8List> syntheticOtfBytes() async => renamedSfntTable(
+  await bundledFontBytes(),
+  from: 'glyf',
+  to: 'CFF ',
+  magic: 'OTTO',
+);
