@@ -24,6 +24,7 @@ import '../sections/hot100_bulletin_section.dart';
 import '../sections/music_headlines_section.dart';
 import '../typography/homecoming_typography.dart';
 import '../home_experience/home_experience.dart';
+import '../../../shell/presentation/widgets/shell_top_inset.dart';
 
 /// SONUS — The Living Magazine (App Update 1.4 Phase 3): the new Home.
 ///
@@ -224,10 +225,15 @@ class HomecomingPageState extends State<HomecomingPage> {
           // cover keeps its height while the row collapses.
           final grown = _collapse?.appliedExtent ?? 0;
           _spacer = grown;
-          final height = constraints.maxHeight - grown;
+          // EXPR-1.5-FINAL-POLISH: in a shell without a header the cover
+          // runs to the top edge; its artwork fills the inset and its
+          // composition below it is the same as under a header.
+          final inset = ShellTopInset.of(context);
+          final height = constraints.maxHeight - grown - inset;
           _coverHeight =
-              widget.debugCoverHeightRule?.call(height) ??
-              HomecomingPage.coverHeightFor(height);
+              (widget.debugCoverHeightRule?.call(height) ??
+                  HomecomingPage.coverHeightFor(height)) +
+              inset;
           return CustomScrollView(
             key: const PageStorageKey<String>('homecoming-page'),
             controller: _scroll,
@@ -274,9 +280,18 @@ class HomecomingPageState extends State<HomecomingPage> {
     // The callbacks read only this page's context and [actions].
     return _memo(
       'cover',
-      [issue, active, inside, canPlay, actions, widget.insights],
+      [
+        issue,
+        active,
+        inside,
+        canPlay,
+        actions,
+        widget.insights,
+        ShellTopInset.of(context),
+      ],
       () => MagazineCoverPager(
         issue: issue,
+        topReserve: ShellTopInset.of(context),
         active: active,
         inside: inside,
         insights: widget.insights,

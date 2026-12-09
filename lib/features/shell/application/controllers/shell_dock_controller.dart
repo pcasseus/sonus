@@ -13,7 +13,12 @@ class ShellDockNavigation {
     required this.onMore,
     this.covered,
     this.autoHide = true,
+    this.onSearch,
   });
+
+  /// Option A (EXPR-1.5-FINAL-POLISH): Search as its own dock entry,
+  /// before More. Null keeps Search out of the dock.
+  final VoidCallback? onSearch;
 
   /// The current primary destination.
   final AppDestination selected;

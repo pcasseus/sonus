@@ -170,9 +170,14 @@ class SonusMiniPlayer extends StatelessWidget {
     final theme = Theme.of(context);
     // The artwork's accent once its colours are known; until then (and
     // without artwork) the theme's own playback tokens.
+    // In the dock (EXPR-1.5-FINAL-POLISH) the controls use the theme's own
+    // playback colour, readable on the dock whatever the artwork; the
+    // artwork shows in the progress line and a faint wash.
     final accent =
         accentColor ??
-        (atmosphere.isTinted ? atmosphere.accent : colors.playbackControl);
+        (atmosphere.isTinted && !embedded
+            ? atmosphere.accent
+            : colors.playbackControl);
     final progressColor =
         accentColor ??
         (atmosphere.isTinted ? atmosphere.accent : colors.progressActive);
@@ -185,12 +190,19 @@ class SonusMiniPlayer extends StatelessWidget {
     // A light surface tinted by the artwork, instead of a heavy opaque
     // slab. The atmosphere already falls back to the theme's own colours
     // for Decoration Off, High contrast and Low effects.
-    final surface = atmosphere.isTinted
+    // In the dock it is the dock: no surface of its own (High contrast and
+    // Low effects make the dock opaque).
+    final surface = embedded
+        ? Colors.transparent
+        : atmosphere.isTinted
         ? Color.alphaBlend(
             atmosphere.surface.withValues(alpha: 0.9),
             colors.background,
           )
         : colors.surface;
+    final wash = embedded && atmosphere.isTinted && !lowEffects
+        ? atmosphere.accent
+        : null;
 
     const buttonSize = BoxConstraints(minWidth: 48, minHeight: 48);
 
@@ -210,6 +222,23 @@ class SonusMiniPlayer extends StatelessWidget {
         height: barHeight(context),
         child: Stack(
           children: [
+            if (wash != null)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    key: _key('artwork-wash'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          wash.withValues(alpha: 0.16),
+                          wash.withValues(alpha: 0),
+                        ],
+                        stops: const [0, 0.6],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             LayoutBuilder(
               builder: (context, constraints) {
                 final full = constraints.maxWidth >= fullControlsWidth;

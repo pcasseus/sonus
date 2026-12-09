@@ -8,7 +8,7 @@ import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_brand_mark.dart';
 import '../../../charts/presentation/pages/charts_page.dart';
 import '../../../analytics/presentation/pages/pulse_insights_page.dart';
-import '../../../homecoming/presentation/preview/home_preview.dart';
+import '../../../homecoming/presentation/home_experience/home_experience.dart';
 import '../../../import/presentation/pages/imports_page.dart';
 import '../../../library/presentation/pages/library_page.dart';
 import '../../../library/presentation/pages/tracks_page.dart';
@@ -20,6 +20,7 @@ import '../../application/controllers/shell_dock_controller.dart';
 import '../../application/controllers/shell_home_coordination.dart';
 import '../../domain/models/app_destination.dart';
 import '../widgets/playback_host.dart';
+import '../widgets/shell_top_inset.dart';
 import '../widgets/sonus_dock.dart';
 
 /// The app shell (App Update 1.5 Expression, B4).
@@ -35,7 +36,23 @@ import '../widgets/sonus_dock.dart';
 /// Library never tucks it, since its roster sizes itself from the height
 /// left (NV-05).
 class AppShellPage extends StatefulWidget {
-  const AppShellPage({super.key, this.pageBuilder});
+  const AppShellPage({
+    super.key,
+    this.pageBuilder,
+    this.chrome = ShellChrome.overlay,
+    this.homeFullBleed,
+  });
+
+  /// Whether Home draws to the top edge. By default only the Living
+  /// Magazine does (it keeps its text below [ShellTopInset]); Legacy Home
+  /// is placed below the inset like every other page. Tests that give
+  /// their own [pageBuilder] say which kind of Home they built.
+  @visibleForTesting
+  final bool? homeFullBleed;
+
+  /// How the top of the shell is presented (EXPR-1.5-FINAL-POLISH header
+  /// options; render evidence in `test/visual_evidence/`).
+  final ShellChrome chrome;
 
   /// Replaces the destination pages, for tests of pages inside the shell.
   @visibleForTesting
@@ -99,6 +116,7 @@ class _AppShellPageState extends State<AppShellPage> {
         onMore: _openMore,
         covered: _route?.secondaryAnimation,
         autoHide: _shellController.currentDestination != AppDestination.library,
+        onSearch: widget.chrome == ShellChrome.dockSearch ? _openSearch : null,
       ),
       owner: this,
     );
@@ -330,6 +348,30 @@ class _AppShellPageState extends State<AppShellPage> {
         builder: (sheetContext) {
           _moreSheet = sheetContext;
           return _MoreSheet(
+            actions: [
+              if (widget.chrome == ShellChrome.moreLayer)
+                _MoreAction(
+                  key: 'more-action-search',
+                  icon: Icons.search_rounded,
+                  title: 'Search',
+                  subtitle: 'Songs, albums and artists',
+                  onTap: _openSearch,
+                ),
+              if (widget.chrome == ShellChrome.moreLayer ||
+                  widget.chrome == ShellChrome.dockSearch)
+                _MoreAction(
+                  key: 'more-action-imports',
+                  icon: Icons.add_rounded,
+                  title: 'Imports',
+                  subtitle: 'Add music from this device',
+                  onTap: _openImports,
+                ),
+            ],
+            onAction: (action) {
+              if (ModalRoute.of(sheetContext)?.isCurrent != true) return;
+              Navigator.of(sheetContext).pop();
+              action();
+            },
             onOpen: (destination) {
               // A second tap while the sheet is already closing.
               if (ModalRoute.of(sheetContext)?.isCurrent != true) return;
@@ -445,8 +487,41 @@ class _AppShellPageState extends State<AppShellPage> {
     );
   }
 
+  /// Options A–C: the space the status bar (and C's overlay) takes.
+  double _topInset(BuildContext context) =>
+      MediaQuery.paddingOf(context).top +
+      (widget.chrome == ShellChrome.overlay
+          ? SonusDockMetrics.headerHeight
+          : 0);
+
+  /// Options A–C: Home draws to the top edge (its cover keeps its text
+  /// below [inset]); every other page sits below [inset], exactly where it
+  /// sits under the header.
+  Widget _placed(AppDestination destination, Widget page, double inset) {
+    if (widget.chrome == ShellChrome.header) return page;
+    if (destination == AppDestination.home && _homeFullBleed(context)) {
+      return ShellTopInset(extent: inset, child: page);
+    }
+    return Padding(
+      padding: EdgeInsets.only(top: inset),
+      child: MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        child: page,
+      ),
+    );
+  }
+
+  bool _homeFullBleed(BuildContext context) =>
+      widget.homeFullBleed ??
+      (widget.pageBuilder == null &&
+          HomeDestination.experienceOf(context) ==
+              HomeExperience.livingMagazine);
+
   @override
   Widget build(BuildContext context) {
+    final chrome = widget.chrome;
+    final inset = _topInset(context);
     final body = NotificationListener<ScrollNotification>(
       onNotification: _handleScroll,
       child: PageView(
@@ -454,7 +529,7 @@ class _AppShellPageState extends State<AppShellPage> {
         onPageChanged: _handlePageChanged,
         children: [
           for (final destination in AppDestination.primary)
-            _buildDestinationPage(destination),
+            _placed(destination, _buildDestinationPage(destination), inset),
         ],
       ),
     );
@@ -475,8 +550,50 @@ class _AppShellPageState extends State<AppShellPage> {
         valueListenable: _headerFraction,
         child: body,
         builder: (context, fraction, body) => Scaffold(
-          appBar: _buildAppBar(context, fraction),
-          body: body,
+          appBar: chrome == ShellChrome.header
+              ? _buildAppBar(context, fraction)
+              : _noHeader(fraction),
+          body: chrome == ShellChrome.header
+              ? body
+              : Stack(
+                  children: [
+                    Positioned.fill(child: body!),
+                    // Status-bar contrast once Home's content scrolls under
+                    // it (Home's cover is dark at the top; other pages sit
+                    // below the inset and never pass under it).
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: MediaQuery.paddingOf(context).top + 16,
+                      child: _StatusScrim(opacity: fraction),
+                    ),
+                    if (chrome == ShellChrome.overlay)
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: inset,
+                        child: ListenableBuilder(
+                          listenable: _pageController,
+                          builder: (context, _) => _TopOverlay(
+                            fraction: fraction,
+                            // Scrims only over Home's artwork.
+                            overArtwork:
+                                (1 -
+                                        (_pagePosition -
+                                                AppDestination
+                                                    .home
+                                                    .primaryIndex)
+                                            .abs())
+                                    .clamp(0.0, 1.0),
+                            onSearch: _openSearch,
+                            onImports: _openImports,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
           // Without a playback host (tests of the shell alone) the shell
           // draws the navigation row itself.
           bottomNavigationBar: hostDock == null
@@ -486,12 +603,22 @@ class _AppShellPageState extends State<AppShellPage> {
                     selected: _shellController.currentDestination,
                     onSelect: _selectDestination,
                     onMore: _openMore,
+                    onSearch: chrome == ShellChrome.dockSearch
+                        ? _openSearch
+                        : null,
                   ),
                 )
               : null,
         ),
       ),
     );
+  }
+
+  /// Options A–C have no header: the viewport never grows, so Home adds
+  /// no spacer as it scrolls (C's overlay fades instead).
+  PreferredSizeWidget? _noHeader(double fraction) {
+    _headerCollapse.recordApplied(fraction: fraction, extent: 0);
+    return null;
   }
 
   @override
@@ -517,11 +644,13 @@ class _StandaloneDock extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     required this.onMore,
+    this.onSearch,
   });
 
   final AppDestination selected;
   final ValueChanged<AppDestination> onSelect;
   final VoidCallback onMore;
+  final VoidCallback? onSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -545,6 +674,14 @@ class _StandaloneDock extends StatelessWidget {
                 selected: selected == destination,
                 onTap: () => onSelect(destination),
               ),
+            if (onSearch case final onSearch?)
+              SonusDockEntry(
+                key: 'dock-search',
+                label: 'Search',
+                icon: Icons.search_rounded,
+                selectedIcon: Icons.search_rounded,
+                onTap: onSearch,
+              ),
             SonusDockEntry(
               key: 'dock-more',
               label: 'More',
@@ -560,10 +697,33 @@ class _StandaloneDock extends StatelessWidget {
 }
 
 /// More's sheet: Tracks, Playlists and Settings, each one tap away.
+/// An action More offers besides the destinations (Options A and B).
+class _MoreAction {
+  const _MoreAction({
+    required this.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final String key;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+}
+
 class _MoreSheet extends StatelessWidget {
-  const _MoreSheet({required this.onOpen});
+  const _MoreSheet({
+    required this.onOpen,
+    this.actions = const [],
+    this.onAction,
+  });
 
   final ValueChanged<AppDestination> onOpen;
+  final List<_MoreAction> actions;
+  final ValueChanged<VoidCallback>? onAction;
 
   static String _description(AppDestination destination) =>
       switch (destination) {
@@ -584,6 +744,14 @@ class _MoreSheet extends StatelessWidget {
           shrinkWrap: true,
           padding: EdgeInsets.zero,
           children: [
+            for (final action in actions)
+              ListTile(
+                key: ValueKey<String>(action.key),
+                leading: Icon(action.icon),
+                title: Text(action.title),
+                subtitle: Text(action.subtitle),
+                onTap: () => onAction?.call(action.onTap),
+              ),
             for (final destination in AppDestination.secondary)
               ListTile(
                 key: ValueKey<String>('more-destination-${destination.name}'),
@@ -659,6 +827,131 @@ class _SonusAppTitle extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Option C: the waveform mark, Search and Imports floating over the page,
+/// with no strip behind them. Each control carries its own small scrim, so
+/// it stays readable over Home's cover; elsewhere the scrim is barely
+/// there. It fades as Home scrolls (instantly under Reduce motion, and
+/// never while a screen reader navigates: Home then asks for nothing).
+class _TopOverlay extends StatelessWidget {
+  const _TopOverlay({
+    required this.fraction,
+    required this.overArtwork,
+    required this.onSearch,
+    required this.onImports,
+  });
+
+  final double fraction;
+
+  /// 1 over Home's cover, 0 over a plain page: how much scrim the controls
+  /// need.
+  final double overArtwork;
+  final VoidCallback onSearch;
+  final VoidCallback onImports;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final colors = tokens.colors;
+    final opaque = tokens.decoration.highContrast;
+    final scrim = opaque
+        ? colors.raisedSurface
+        : colors.background.withValues(alpha: 0.5 * overArtwork);
+    Widget control(Widget child) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: scrim,
+        shape: BoxShape.circle,
+        border: opaque ? Border.all(color: colors.border, width: 1.5) : null,
+      ),
+      child: child,
+    );
+
+    final row = SafeArea(
+      bottom: false,
+      child: SizedBox(
+        height: SonusDockMetrics.headerHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            children: [
+              Semantics(
+                key: const ValueKey<String>('shell-overlay-mark'),
+                label: 'Sonus',
+                header: true,
+                excludeSemantics: true,
+                child: control(
+                  const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: SonusBrandMark(
+                      key: ValueKey<String>('sonus-app-mark'),
+                      concept: SonusBrandConcept.selected,
+                      style: SonusBrandMarkStyle.theme,
+                      size: 28,
+                    ),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              control(
+                IconButton(
+                  key: const ValueKey<String>('shell-search-button'),
+                  tooltip: 'Search',
+                  onPressed: onSearch,
+                  color: colors.textPrimary,
+                  icon: const Icon(Icons.search_rounded),
+                ),
+              ),
+              const SizedBox(width: 8),
+              control(
+                IconButton(
+                  key: const ValueKey<String>('shell-import-button'),
+                  tooltip: 'Imports',
+                  onPressed: onImports,
+                  color: colors.textPrimary,
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return _AppShellPageState._collapsing(row, fraction);
+  }
+}
+
+/// Options A–C: a soft fade from the page colour under the status bar,
+/// shown as Home scrolls its content beneath it.
+class _StatusScrim extends StatelessWidget {
+  const _StatusScrim({required this.opacity});
+
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    if (opacity <= 0) return const SizedBox.shrink();
+    final background = SonusTheme.pageBackgroundOf(context);
+    return IgnorePointer(
+      child: Opacity(
+        opacity: opacity.clamp(0.0, 1.0),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                background.withValues(alpha: 0.92),
+                background.withValues(alpha: 0.7),
+                background.withValues(alpha: 0),
+              ],
+              stops: const [0, 0.7, 1],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

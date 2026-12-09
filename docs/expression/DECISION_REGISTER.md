@@ -259,6 +259,8 @@ Newest entries are last within each section. Working proposals, renders and meas
 | FP-7 | New Song covers read "SONUS 100 NOW" (Artist: "on the Sonus 100 now"); archived issues keep their stored weekly wording | DONE |
 | FP-8 | Version name 1.5.0 (pubspec only); versionCode still from `tool/build-release.ps1` | DONE |
 | FP-9 | FLO "Small Doses" correction (15 Nov, after 07:42 local): 29 sessions, 32 → 3, Sonus 100 #3 → #95 (real engine, on a copy). **Not executed**: it needs the owner's confirmation, and a signed-in device waits for the `chart_corrections_v1` deployment (or the owner corrects while signed out) | AWAITING OWNER |
+| FP-10 | Header: Option C, a transparent top overlay. There is no strip. The waveform S, Search and Imports float over the page (scrims only over Home's artwork; opaque in High Contrast), and the full-bleed Living Magazine cover keeps its text below the inset. Other pages, including the Library roster, are placed as before. The overlay fades on Home scroll (instant under Reduce motion, never with a screen reader). Options A (Search in the dock) and B (Search and Imports in More) were rendered and rejected (`design/NAVIGATION_OPTIONS.md`). Only on branch `expr-1.5-shell-options` | AWAITING OWNER (protected references) |
+| FP-11 | Mini-player in the dock: shares the dock's surface; controls use the theme's playback colour; artwork is only a faint wash and the progress line; no wash in High Contrast, Low effects or Decoration Off. Only on branch `expr-1.5-shell-options` | AWAITING OWNER (protected references) |
 
 ## Standing rules
 

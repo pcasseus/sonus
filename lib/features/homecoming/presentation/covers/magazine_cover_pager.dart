@@ -51,10 +51,15 @@ class MagazineCoverPager extends StatefulWidget {
     this.initialPage = 0,
     this.onOpenCover,
     this.openHintFor,
+    this.topReserve = 0,
   });
 
   /// The cover shown first (for example one restored by Phase 3).
   final int initialPage;
+
+  /// Space at the top each cover keeps free of text (its artwork fills
+  /// it): see [MagazineCoverView.topReserve].
+  final double topReserve;
 
   /// D7: one constant, inside the approved 6-8 s range.
   static const Duration rotationInterval = Duration(seconds: 7);
@@ -453,6 +458,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
       copy,
       _artworkOf(cover),
       reserve,
+      widget.topReserve,
       hint,
       multiple,
       _count,
@@ -469,6 +475,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
       copy: copy,
       artworkPath: _artworkOf(cover),
       bottomReserve: reserve,
+      topReserve: widget.topReserve,
       insights: widget.insights,
       onAction: action == null ? null : () => _runAction(index),
       semanticPosition: multiple ? index + 1 : null,

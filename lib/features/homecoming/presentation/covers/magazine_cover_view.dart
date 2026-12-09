@@ -120,6 +120,7 @@ class MagazineCoverView extends StatefulWidget {
     required this.copy,
     this.artworkPath,
     this.bottomReserve = 0,
+    this.topReserve = 0,
     this.onAction,
     this.semanticPosition,
     this.semanticCount,
@@ -136,6 +137,11 @@ class MagazineCoverView extends StatefulWidget {
 
   /// Space kept free at the bottom for the pager's indicator and control.
   final double bottomReserve;
+
+  /// Space at the top under the status bar and the shell's floating
+  /// controls (EXPR-1.5-FINAL-POLISH): the artwork fills it, the text
+  /// starts below it.
+  final double topReserve;
 
   /// Runs the cover's [MagazineCoverCopy.action]. Without it no button is
   /// shown.
@@ -432,6 +438,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
           composition: composition,
           analysis: _analysis,
           bottomReserve: widget.bottomReserve,
+          topReserve: widget.topReserve,
           hasAction: widget.onAction != null && _shown.action != null,
         );
         widget.onLayout?.call(plan.layout);
@@ -963,6 +970,7 @@ class _CoverPlan {
     required _Composition composition,
     required CoverArtworkAnalysis? analysis,
     required double bottomReserve,
+    double topReserve = 0,
     required bool hasAction,
   }) {
     final media = MediaQuery.of(context);
@@ -1075,7 +1083,7 @@ class _CoverPlan {
     // Device review 2026-12-05: the masthead sits higher and a little
     // smaller, on the text's left edge, so more of the artwork (and an
     // artist's face) shows below it on in-page covers.
-    final issueTop = 12 * u;
+    final issueTop = topReserve + 12 * u;
     final issueHeight = _height(
       copy.issueLine.toUpperCase(),
       issueStyle,

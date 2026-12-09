@@ -206,6 +206,14 @@ class _HostLayoutState extends State<_HostLayout>
             selected: navigation.selected == destination,
             onTap: () => navigation.onSelect(destination),
           ),
+        if (navigation.onSearch case final onSearch?)
+          SonusDockEntry(
+            key: 'dock-search',
+            label: 'Search',
+            icon: Icons.search_rounded,
+            selectedIcon: Icons.search_rounded,
+            onTap: onSearch,
+          ),
         SonusDockEntry(
           key: 'dock-more',
           label: 'More',

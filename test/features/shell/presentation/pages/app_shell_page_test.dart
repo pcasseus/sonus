@@ -18,11 +18,15 @@ import 'package:sonus_next/features/player/domain/services/playback_engine.dart'
 import 'package:sonus_next/features/player/presentation/controllers/playback_state_controller.dart';
 import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.dart';
 
 void main() {
   /// The shell as the app hosts it: the playback slot is the app-level
   /// playback host's, below every route, with a song queued.
-  Widget buildSubject({ThemeData? theme}) {
+  Widget buildSubject({
+    ThemeData? theme,
+    ShellChrome chrome = ShellChrome.overlay,
+  }) {
     final engine = _FakePlaybackEngine();
     final coordinator = PlaybackCoordinator(engine: engine);
     final stateController = PlaybackStateController(coordinator: coordinator);
@@ -45,7 +49,7 @@ void main() {
           routes: routes,
           child: navigator!,
         ),
-        home: const AppShellPage(),
+        home: AppShellPage(chrome: chrome),
       ),
     );
   }
@@ -114,11 +118,13 @@ void main() {
         as SonusBrandMarkPainter;
   }
 
-  testWidgets('shows the Waveform S brand mark beside the wordmark', (
-    tester,
-  ) async {
+  testWidgets('with the header: shows the Waveform S brand mark beside '
+      'the wordmark', (tester) async {
     await tester.pumpWidget(
-      buildSubject(theme: SonusThemeFactory.build(const SonusAppearanceSpec())),
+      buildSubject(
+        theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+        chrome: ShellChrome.header,
+      ),
     );
     // The dock shows the shell's navigation from the next frame.
     await tester.pump();
@@ -163,7 +169,10 @@ void main() {
     final semantics = tester.ensureSemantics();
 
     await tester.pumpWidget(
-      buildSubject(theme: SonusThemeFactory.build(const SonusAppearanceSpec())),
+      buildSubject(
+        theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+        chrome: ShellChrome.header,
+      ),
     );
     // The dock shows the shell's navigation from the next frame.
     await tester.pump();
@@ -190,6 +199,7 @@ void main() {
           textScaler: TextScaler.linear(2),
         ),
         child: buildSubject(
+          chrome: ShellChrome.header,
           theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
         ),
       ),
@@ -212,6 +222,69 @@ void main() {
             .left,
       ),
     );
+  });
+
+  testWidgets(
+    'the overlay (FP-10): the waveform S and both controls fit at 320px with 2x text, 48dp targets',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 640),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: buildSubject(
+            theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+          ),
+        ),
+      );
+      // The dock shows the shell's navigation from the next frame.
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final mark = tester.getRect(
+        find.byKey(const ValueKey<String>('sonus-app-mark')),
+      );
+      expect(mark.size, const Size(28, 28));
+      for (final control in ['shell-search-button', 'shell-import-button']) {
+        final size = tester.getSize(find.byKey(ValueKey<String>(control)));
+        expect(size.width, greaterThanOrEqualTo(48), reason: control);
+        expect(size.height, greaterThanOrEqualTo(48), reason: control);
+      }
+      expect(mark.left, greaterThanOrEqualTo(0));
+      expect(
+        mark.right,
+        lessThanOrEqualTo(
+          tester
+              .getRect(
+                find.byKey(const ValueKey<String>('shell-search-button')),
+              )
+              .left,
+        ),
+      );
+    },
+  );
+
+  testWidgets('the overlay (FP-10): the waveform S without the wordmark, '
+      'announced once, no strip', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      buildSubject(theme: SonusThemeFactory.build(const SonusAppearanceSpec())),
+    );
+    await tester.pump();
+    final mark = tester.widget<SonusBrandMark>(
+      find.byKey(const ValueKey<String>('sonus-app-mark')),
+    );
+    expect(mark.concept, SonusBrandConcept.waveformS);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byKey(const ValueKey<String>('sonus-app-title')), findsNothing);
+    expect(find.bySemanticsLabel('Sonus'), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('the dock fits and keeps 48dp targets in every theme at '
