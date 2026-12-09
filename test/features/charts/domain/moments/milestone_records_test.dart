@@ -262,7 +262,13 @@ void main() {
         [for (final m in milestones) (m.threshold, m.ordinal, m.songId)],
         [(25, 1, 'a'), (50, 1, 'a'), (25, 2, 'b'), (50, 2, 'b'), (25, 3, 'c')],
       );
-      expect(EditionMilestoneDetector.thresholds, [25, 50, 100]);
+      expect(
+        [
+          for (var total = 1; total <= 300; total++)
+            if (EditionMilestoneDetector.isThreshold(total)) total,
+        ],
+        [25, 50, 100, 150, 200, 250, 300],
+      );
     });
 
     group('corrections (item 32)', () {

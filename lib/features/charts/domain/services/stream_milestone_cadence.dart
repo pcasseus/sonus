@@ -34,6 +34,14 @@ class StreamMilestoneCadence {
   /// After [songFirsts], a song milestone every this many streams.
   static const int songEvery = 50;
 
+  /// Whether [total] is a milestone of the open-ended song cadence at any
+  /// instant: 25, 50, 100, 150, 200, 250, … every 50, without an upper
+  /// limit. Album-edition track milestones and artist fastest-to-threshold
+  /// records count these totals (EXPR-1.5-ACCEPTANCE-CLOSURE item 12):
+  /// each one is also a song milestone from the song cadence's start.
+  static bool isOpenEndedSongMilestone(int total) =>
+      total > 0 && (songFirsts.contains(total) || total % songEvery == 0);
+
   /// The milestones before the start, as first published.
   final List<int> earlier;
 

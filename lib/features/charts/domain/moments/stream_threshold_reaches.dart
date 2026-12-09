@@ -1,4 +1,5 @@
 import '../services/chart_ranking_engine.dart';
+import '../services/stream_milestone_cadence.dart';
 
 /// The play at which a song's stream total first reached [threshold]
 /// (App Update 1.5 Expression, acceptance items 30 to 32).
@@ -40,13 +41,23 @@ class StreamThresholdReach {
 abstract final class StreamThresholdReaches {
   /// Every song's reaches, by song id and then threshold. [events] are the
   /// song chart's events: qualified plays and count corrections.
+  ///
+  /// The thresholds are the listed [thresholds], or with [isThreshold]
+  /// instead every total it accepts, without an upper limit (the
+  /// open-ended cadence, see [atMilestones]).
   static Map<String, Map<int, StreamThresholdReach>> of({
     required Iterable<ChartRankingEvent> events,
-    required Iterable<int> thresholds,
+    Iterable<int>? thresholds,
+    bool Function(int total)? isThreshold,
   }) {
+    assert(
+      (thresholds == null) != (isThreshold == null),
+      'Give either thresholds or isThreshold.',
+    );
+    final listed = thresholds?.toSet();
+    final wanted = isThreshold ?? (int total) => listed!.contains(total);
     final ordered = events.toList(growable: false)
       ..sort(ChartRankingEvent.chronological);
-    final wanted = thresholds.toSet().toList()..sort();
     final states = <String, _Count>{};
     final reaches = <String, Map<int, StreamThresholdReach>>{};
 
@@ -61,24 +72,39 @@ abstract final class StreamThresholdReaches {
       state.firstPlayAt ??= at;
       state.count += 1;
       if (state.count <= state.highest) continue;
+      // Every total above the highest yet, up to this play's, is reached
+      // here: one at a time for a play, several after a correction raised
+      // the total (each still timed to this real play).
+      final from = state.highest + 1;
       state.highest = state.count;
-      final reached = reaches.putIfAbsent(event.entityId, () => {});
-      for (final threshold in wanted) {
-        if (threshold > state.count) break;
-        reached.putIfAbsent(
-          threshold,
-          () => StreamThresholdReach(
-            songId: event.entityId,
-            threshold: threshold,
-            playId: event.sourceEventId ?? '${event.entityId}@$at',
-            reachedAt: at,
-            firstPlayAt: state.firstPlayAt!,
-          ),
-        );
+      for (var total = from; total <= state.count; total++) {
+        if (!wanted(total)) continue;
+        reaches
+            .putIfAbsent(event.entityId, () => {})
+            .putIfAbsent(
+              total,
+              () => StreamThresholdReach(
+                songId: event.entityId,
+                threshold: total,
+                playId: event.sourceEventId ?? '${event.entityId}@$at',
+                reachedAt: at,
+                firstPlayAt: state.firstPlayAt!,
+              ),
+            );
       }
     }
     return reaches;
   }
+
+  /// Every song's reaches of the open-ended song cadence (25, 50, 100,
+  /// 150, 200, 250, … every 50, without end; EXPR-1.5-ACCEPTANCE-CLOSURE
+  /// item 12), as album-edition milestones and artist records count them.
+  static Map<String, Map<int, StreamThresholdReach>> atMilestones(
+    Iterable<ChartRankingEvent> events,
+  ) => of(
+    events: events,
+    isThreshold: StreamMilestoneCadence.isOpenEndedSongMilestone,
+  );
 }
 
 class _Count {

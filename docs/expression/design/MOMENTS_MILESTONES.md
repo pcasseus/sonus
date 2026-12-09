@@ -116,18 +116,33 @@ Moments). Implemented in the domain:
 - `EditionMilestoneDetector.detect(editions, reaches, fromUtc)`: for each
   edition separately, its 1st, 2nd, … and final track to reach a
   threshold; the final one `completes` the edition.
-  - Thresholds: **25, 50, 100** (each also a song milestone under both
-    cadences, so an edition story always matches the song's own count).
-  - Editions with fewer than 2 distinct songs are skipped (a one-track
-    edition's first track is its completion).
-  - A song on the Standard and the Deluxe counts once for each; a song
-    listed twice on one edition counts once there.
-  - Each edition has its own completion key, so the Deluxe completing never
-    re-tells the Standard's.
+  - Thresholds (closure item 12, approved): **25, 50, 100, 150, 200, 250,
+    then every 50 without a maximum**
+    (`StreamMilestoneCadence.isOpenEndedSongMilestone`, the song cadence
+    from its start), no volume cap, every threshold and every track set
+    its own fact (nothing collapsed). Reaches come from
+    `StreamThresholdReaches.atMilestones`.
+  - Track sets (`EditionTrackSet`): the whole edition, and for a
+    non-Standard edition (Deluxe, …) of a release that also has a Standard
+    edition, its **exclusive** tracks (on it, not on the Standard) with
+    their own ordinals and completion. Needs `EditionTrackList.releaseId`
+    and `type`; not when the edition shares no track with the Standard
+    (the set would repeat the edition).
+  - Track sets with fewer than 2 distinct songs are skipped (a one-track
+    set's first track is its completion).
+  - A song on the Standard and the Deluxe counts once for each, at the
+    same play: it is one song with one lifetime total, whichever edition
+    it was played from. A song listed twice on one edition counts once
+    there. It never counts in the Deluxe-exclusive set.
+  - Each edition and track set has its own completion key, so the Deluxe
+    completing never re-tells the Standard's.
+  - `EditionMilestone.remaining` (tracks still to go) for the wording.
   - Ordinals count the whole history; only milestones at or after
     `fromUtc` are returned.
   - Keys: `alltime|editions|trackMilestone|<editionId>|<threshold>|<ordinal>`
-    and `alltime|editions|editionComplete|<editionId>|<threshold>`. The
+    and `alltime|editions|editionComplete|<editionId>|<threshold>`;
+    exclusive set: `alltime|editions|exclusiveTrackMilestone|<editionId>|<threshold>|<ordinal>`
+    and `alltime|editions|exclusiveComplete|<editionId>|<threshold>`. The
     ordinal owns its key, so a recount that hands an ordinal to another
     song (an undo of a correction, a merge) can never tell it twice.
   - The final track's ordinal and the completion come from the same play;
@@ -138,8 +153,15 @@ Moments). Implemented in the domain:
 `ArtistFastestRecordDetector.detect(reaches, artistOf, fromUtc)`:
 
 - Per artist (listening attribution, `ArtistAttributor.artistFor`) and
-  threshold (**25, 50, 100**), the record is the shortest time from a
+  threshold (**25, 50, 100, 150, 200, 250, then every 50 without a
+  maximum**, closure item 12), the record is the shortest time from a
   song's first qualified play to the play that reached the threshold.
+  Eligible songs: those `artistOf` names (null for a blocked song or one
+  without an artist).
+- A later, faster song replaces the holder. `ArtistFastestRecordDetector.holders`
+  keeps every holder in order (the song that set the record, then each
+  one that broke it, with the record it broke), so earlier holders and
+  their stories are never taken back or re-told.
 - Decision: the artist's first song to reach a threshold only sets the
   record and is **not** a story (nothing was beaten; it is already told as
   the song's own milestone). A tie never beats the record.
@@ -166,6 +188,16 @@ Tests for each rule:
 
 No stored data is migrated; no production migration.
 
+### Edition names (closure item 12)
+
+`EditionMilestoneNames.of(baseTitle, editions)` (application layer): an
+edition reads as the library shows it (`releaseDisplayTitle`); when two
+editions of one release would read the same, each adds its label in
+parentheses (`editionLabel`): "Midnight Atlas (Standard)" and "Midnight
+Atlas (Deluxe)". An edition whose own title already differs ("Midnight
+Atlas (Deluxe Edition)") keeps it. `label` gives the word for
+"Deluxe-exclusive".
+
 ## What remains for items 30 and 31 (needs owner approval first)
 
 1. Approve or rewrite the wording below.
@@ -177,10 +209,13 @@ No stored data is migrated; no production migration.
    `editionComplete`, `artistFastestToStreams`; older builds skip unknown
    types via `ChartMomentEventRowMapper.tryFromRow`). Suggested fields:
    entity = the song (album title = edition title), related entity = the
-   edition (edition id, display title) or the record it beat; `threshold`
-   = N (fits the 1-200 check); `milestoneValue` = ordinal, track count or
-   elapsed minutes. The previous record's time has no column, so the
-   proposed lines do not state it.
+   edition (edition id, display title) or the record it beat. With the
+   open-ended thresholds (closure item 12) N can pass 200, so it no longer
+   fits `threshold` (CHECK 1 to 200 in `chart_schema.dart`): N belongs in
+   `milestoneValue`, as song stream milestones store it, and the ordinal,
+   track count and elapsed time need a home of their own (a local schema
+   step, or derived from the key and the plays). The previous record's
+   time has no column, so the proposed lines do not state it.
 4. `AllTimeMomentService`: read editions and memberships
    (`ReleaseEditionQueryRepository`, `SongEditionMembershipQueryRepository`),
    leave out Singles and blocked songs, run the detectors from
