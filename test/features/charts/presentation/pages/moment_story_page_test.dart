@@ -1,5 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sonus_next/core/design/sonus_theme.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/events/library_change_signal.dart';
 import 'package:sonus_next/features/charts/application/services/chart_moment_feed_aggregator.dart';
@@ -13,6 +18,7 @@ import 'package:sonus_next/features/charts/domain/moments/chart_moment_scope.dar
 import 'package:sonus_next/features/charts/domain/services/all_time_history_replay.dart';
 import 'package:sonus_next/features/charts/presentation/editorial/moment_editorial_desk.dart';
 import 'package:sonus_next/features/charts/presentation/editorial/moment_facts.dart';
+import 'package:sonus_next/features/charts/presentation/news/moment_story_format.dart';
 import 'package:sonus_next/features/charts/presentation/pages/moment_story_page.dart';
 import 'package:sonus_next/features/library/domain/entities/library_organization.dart';
 
@@ -362,16 +368,21 @@ void main() {
       bool reduceMotion = false,
       LibraryChangeSignal? changes,
       bool settle = true,
+      double textScale = 1,
+      SonusAppearanceSpec spec = const SonusAppearanceSpec(),
+      Size size = const Size(400, 2400),
     }) async {
-      await tester.binding.setSurfaceSize(const Size(400, 2400));
+      await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         MaterialApp(
-          theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+          theme: SonusThemeFactory.build(spec),
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(disableAnimations: reduceMotion),
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations: reduceMotion,
+              textScaler: TextScaler.linear(textScale),
+              highContrast: spec.highContrast,
+            ),
             child: child!,
           ),
           home: MomentStoryPage(
@@ -386,6 +397,23 @@ void main() {
     }
 
     Finder live() => find.byKey(const ValueKey<String>('moment-journey-live'));
+
+    /// Picks [choice] in the climb filter's menu.
+    Future<void> chooseClimb(
+      WidgetTester tester,
+      MomentStory story,
+      int choice,
+    ) async {
+      await tester.tap(
+        find.byKey(ValueKey<String>('moment-journey-threshold-${story.id}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey<String>('moment-journey-threshold-$choice')),
+      );
+      await tester.pumpAndSettle();
+    }
+
     Finder inLive(String text) =>
         find.descendant(of: live(), matching: find.text(text));
 
@@ -438,15 +466,9 @@ void main() {
           find.bySemanticsLabel(RegExp(r'#8, climbed 12 positions')),
           findsOneWidget,
         );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('moment-journey-threshold-15')),
-        );
-        await tester.pumpAndSettle();
+        await chooseClimb(tester, allTime, 15);
         expect(find.bySemanticsLabel(RegExp('climbed 12')), findsNothing);
-        await tester.tap(
-          find.byKey(const ValueKey<String>('moment-journey-threshold-5')),
-        );
-        await tester.pumpAndSettle();
+        await chooseClimb(tester, allTime, 5);
         // 8 -> LIVE 3 is a climb of 5.
         expect(
           find.bySemanticsLabel(RegExp(r'provisional: #3, climbed 5')),
@@ -504,12 +526,266 @@ void main() {
           findsOneWidget,
         );
         expect(find.bySemanticsLabel(RegExp('climbed 4')), findsNothing);
+        await chooseClimb(tester, allTime, 15);
+        expect(find.bySemanticsLabel(RegExp('climbed')), findsNothing);
+        semantics.dispose();
+      });
+
+      // EXPR-1.5-ACCEPTANCE-CLOSURE item 10: one compact climb filter.
+      testWidgets('the climb filter: one 48 dp button at 10+ by default, '
+          'a menu of 5+, 10+ and 15+ as radio items', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await open(tester, allTime, (_, _) async => withMoves(const []));
+        final filter = find.byKey(
+          ValueKey<String>('moment-journey-threshold-${allTime.id}'),
+        );
+        expect(find.text('Climbs 10+'), findsOneWidget);
+        expect(find.text('Mark climbs of'), findsNothing);
+        final size = tester.getSize(
+          find.descendant(of: filter, matching: find.byType(OutlinedButton)),
+        );
+        expect(size.width, greaterThanOrEqualTo(48));
+        expect(size.height, greaterThanOrEqualTo(48));
+        expect(
+          tester.getSemantics(
+            find.bySemanticsLabel('Mark climbs of 10 or more positions'),
+          ),
+          matchesSemantics(
+            label: 'Mark climbs of 10 or more positions',
+            isButton: true,
+            hasTapAction: true,
+            hasExpandedState: true,
+          ),
+        );
+        // Closed: no choices on screen.
+        expect(
+          find.byKey(const ValueKey<String>('moment-journey-threshold-5')),
+          findsNothing,
+        );
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        for (final choice in const [5, 10, 15]) {
+          final item = find.byKey(
+            ValueKey<String>('moment-journey-threshold-$choice'),
+          );
+          expect(item, findsOneWidget);
+          expect(
+            find.descendant(
+              of: item,
+              matching: find.text('$choice+ positions'),
+            ),
+            findsOneWidget,
+          );
+          expect(tester.getSize(item).height, greaterThanOrEqualTo(48));
+          final radio = tester.widget<RadioMenuButton<int>>(
+            find.descendant(
+              of: item,
+              matching: find.byType(RadioMenuButton<int>),
+            ),
+          );
+          expect(radio.groupValue, 10);
+        }
         await tester.tap(
           find.byKey(const ValueKey<String>('moment-journey-threshold-15')),
         );
         await tester.pumpAndSettle();
-        expect(find.bySemanticsLabel(RegExp('climbed')), findsNothing);
+        expect(find.text('Climbs 15+'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Mark climbs of 15 or more positions'),
+          findsOneWidget,
+        );
         semantics.dispose();
+      });
+
+      testWidgets('the climb filter opens and chooses from the keyboard', (
+        tester,
+      ) async {
+        await open(tester, allTime, (_, _) async => withMoves(const []));
+        final button = find.descendant(
+          of: find.byKey(
+            ValueKey<String>('moment-journey-threshold-${allTime.id}'),
+          ),
+          matching: find.byType(OutlinedButton),
+        );
+        final focus = tester.widget<OutlinedButton>(button).focusNode!;
+        focus.requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('moment-journey-threshold-5')),
+          findsOneWidget,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.text('Climbs 5+'), findsOneWidget);
+      });
+
+      final seven = MomentChartJourney(
+        chartType: ChartType.songs,
+        entityId: 'song-angel',
+        days: [
+          for (final (i, rank) in const [41, 37, 36, 22, 19, 18, 12].indexed)
+            ChartDayStanding(
+              dayStartLocal: DateTime(2026, 10, 30 + i),
+              rank: rank,
+            ),
+        ],
+        totals: const ChartDayTotals(chartDays: 7, hot100Days: 7),
+        peakRank: 3,
+        currentRank: 3,
+      );
+
+      // The test font is much wider than Roboto (a square per letter): 800
+      // dp fits the labels under their points at 1x; 420-480 dp do not at
+      // 2x. (Narrower at 2x, the facts card's "Sonus 100" alone would not
+      // fit in this font.)
+      for (final (scale, width, layout) in const [
+        (1.0, 800.0, 'columns'),
+        (1.0, 384.0, null),
+        (1.3, 384.0, null),
+        (2.0, 420.0, 'table'),
+        (2.0, 480.0, 'table'),
+      ]) {
+        testWidgets('${scale}x text at $width dp: every rank, date and LIVE '
+            'at the full size, nothing overflows', (tester) async {
+          await open(
+            tester,
+            allTime,
+            (_, _) async => seven,
+            textScale: scale,
+            size: Size(width, 2400),
+          );
+          // Large text in the test font pushes the card down the list.
+          await tester.scrollUntilVisible(
+            find.byKey(ValueKey<String>('moment-story-journey-${allTime.id}')),
+            300,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          if (layout != null) {
+            expect(
+              find.byKey(ValueKey<String>('moment-journey-labels-$layout')),
+              findsOneWidget,
+            );
+          }
+          final card = find.byKey(
+            ValueKey<String>('moment-story-journey-${allTime.id}'),
+          );
+          final cardBox = tester.renderObject<RenderBox>(card);
+          final cardRect = cardBox.localToGlobal(Offset.zero) & cardBox.size;
+          final shown = <String>[];
+          for (final e
+              in find
+                  .descendant(
+                    of: find.descendant(of: card, matching: find.byType(Text)),
+                    matching: find.byType(RichText),
+                  )
+                  .evaluate()) {
+            final p = e.renderObject! as RenderParagraph;
+            final text = p.text.toPlainText();
+            shown.add(text.replaceAll('\n', ' '));
+            expect(p.didExceedMaxLines, isFalse, reason: text);
+            expect(p.textScaler.scale(10), closeTo(scale * 10, 0.001));
+            final r = p.localToGlobal(Offset.zero) & p.size;
+            expect(r.left, greaterThanOrEqualTo(cardRect.left - 0.01));
+            expect(r.right, lessThanOrEqualTo(cardRect.right + 0.01));
+            // Each label is wide enough for its longest line, unclipped.
+            expect(
+              p.getMaxIntrinsicWidth(double.infinity) <= p.size.width + 0.5 ||
+                  text.contains(' '),
+              isTrue,
+              reason: text,
+            );
+          }
+          // Nothing scales a label down.
+          expect(
+            find.descendant(of: card, matching: find.byType(FittedBox)),
+            findsNothing,
+          );
+          for (final label in const [
+            '#41', '#37', '#36', '#22', '#19', '#18', '#12', '#3', //
+            'Oct 30', 'Oct 31', 'Nov 1', 'Nov 5', 'LIVE',
+          ]) {
+            expect(shown, contains(label), reason: label);
+          }
+        });
+      }
+
+      testWidgets('at 2x the filter moves under the view switch; at 1x they '
+          'share a row', (tester) async {
+        Future<(Rect, Rect)> rects(double scale) async {
+          await open(
+            tester,
+            allTime,
+            (_, _) async => seven,
+            textScale: scale,
+            size: const Size(600, 2400),
+          );
+          return (
+            tester.getRect(
+              find.byKey(
+                ValueKey<String>('moment-journey-views-${allTime.id}'),
+              ),
+            ),
+            tester.getRect(
+              find.byKey(
+                ValueKey<String>('moment-journey-threshold-${allTime.id}'),
+              ),
+            ),
+          );
+        }
+
+        final (views1, filter1) = await rects(1);
+        expect(filter1.left, greaterThan(views1.right));
+        final (views2, filter2) = await rects(2);
+        expect(tester.takeException(), isNull);
+        expect(filter2.top, greaterThanOrEqualTo(views2.bottom));
+      });
+
+      testWidgets('High Contrast keeps pink history, cyan LIVE and gold '
+          'climbs apart, each at least 7:1 on the card', (tester) async {
+        late MomentEditorialPalette palette;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SonusThemeFactory.build(
+              const SonusAppearanceSpec(highContrast: true),
+            ),
+            home: Builder(
+              builder: (context) {
+                final theme = SonusTheme.of(context);
+                palette = MomentEditorialPalette.of(
+                  theme.colors,
+                  theme.decoration,
+                );
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        expect(palette.highContrast, isTrue);
+        final series = MomentJourneyColors.of(palette);
+        final colors = [series.history, series.live, series.climb];
+        for (final c in colors) {
+          expect(
+            MomentEditorialPalette.contrast(c, palette.surface),
+            greaterThanOrEqualTo(MomentJourneyColors.highContrastRatio),
+          );
+        }
+        expect(colors.toSet(), hasLength(3));
+        // Distinct hues, not three shades of the text colour.
+        final hues = [for (final c in colors) HSVColor.fromColor(c).hue];
+        for (var i = 0; i < hues.length; i++) {
+          for (var j = i + 1; j < hues.length; j++) {
+            final d = (hues[i] - hues[j]).abs();
+            expect(math.min(d, 360 - d), greaterThan(40));
+          }
+        }
+        // Other Moments surfaces keep the text colour in High Contrast.
+        expect(palette.pink, palette.outline);
       });
 
       testWidgets('intraday with nothing observed today says so', (

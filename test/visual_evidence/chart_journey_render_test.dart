@@ -158,8 +158,10 @@ void main() {
 
   for (final (name, spec, scale) in [
     ('neon', const SonusAppearanceSpec(), 1.0),
+    ('neon_1.3x', const SonusAppearanceSpec(), 1.3),
     ('neon_2x', const SonusAppearanceSpec(), 2.0),
     ('hc', const SonusAppearanceSpec(highContrast: true), 1.0),
+    ('hc_2x', const SonusAppearanceSpec(highContrast: true), 2.0),
   ]) {
     testWidgets('chart journey $name', (tester) async {
       setDevice(tester);
@@ -170,6 +172,7 @@ void main() {
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(
               textScaler: TextScaler.linear(scale),
+              highContrast: spec.highContrast,
               disableAnimations: true,
             ),
             child: child!,
@@ -191,15 +194,53 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -260));
+      // The card's title at the top of the screen, under the back button.
+      final title = find.text('Chart Journey');
+      await tester.runAsync(
+        () => Scrollable.ensureVisible(
+          tester.element(title),
+          alignment: 0.0,
+          duration: Duration.zero,
+        ),
+      );
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 90));
       await tester.pumpAndSettle();
       await _shot(tester, 'journey_daily_$name');
+      // The labels under the chart, in full.
+      final live = find.byKey(const ValueKey<String>('moment-journey-live'));
+      await tester.runAsync(
+        () => Scrollable.ensureVisible(
+          tester.element(live),
+          alignment: 0.85,
+          duration: Duration.zero,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _shot(tester, 'journey_daily_labels_$name');
+      await tester.runAsync(
+        () => Scrollable.ensureVisible(
+          tester.element(title),
+          alignment: 0.0,
+          duration: Duration.zero,
+        ),
+      );
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 90));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Intraday'));
       await tester.pumpAndSettle();
       await _shot(tester, 'journey_intraday_$name');
-      await tester.tap(
-        find.byKey(const ValueKey<String>('moment-journey-threshold-5')),
+      final five = find.byKey(
+        const ValueKey<String>('moment-journey-threshold-5'),
       );
+      if (five.evaluate().isEmpty) {
+        // The compact climb filter: open its menu first.
+        await tester.tap(
+          find.byKey(ValueKey<String>('moment-journey-threshold-${story.id}')),
+        );
+        await tester.pumpAndSettle();
+        await _shot(tester, 'journey_intraday_menu_$name');
+      }
+      await tester.tap(five);
       await tester.pumpAndSettle();
       await _shot(tester, 'journey_intraday_5plus_$name');
     });

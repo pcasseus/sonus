@@ -809,7 +809,8 @@ class _JourneyViewsState extends State<_JourneyViews> {
     final days = widget.days;
     final palette = widget.palette;
     final id = widget.story.id;
-    final gold = palette.highContrast ? colors.textPrimary : palette.gold;
+    final series = MomentJourneyColors.of(palette);
+    final gold = series.climb;
 
     final Widget body;
     final String explanation;
@@ -849,7 +850,7 @@ class _JourneyViewsState extends State<_JourneyViews> {
             labelColor: colors.textSecondary,
             gridColor: colors.divider,
             climbs: climbs.keys.toSet(),
-            gold: gold,
+            series: series,
           ),
         );
       case _JourneyView.intraday:
@@ -898,7 +899,7 @@ class _JourneyViewsState extends State<_JourneyViews> {
                   observations: shown,
                   climbs: climbs,
                   palette: palette,
-                  gold: gold,
+                  series: series,
                   textColor: colors.textPrimary,
                   labelColor: colors.textSecondary,
                   gridColor: colors.divider,
@@ -920,7 +921,6 @@ class _JourneyViewsState extends State<_JourneyViews> {
         }
     }
 
-    final chipStyle = theme.textTheme.labelMedium;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -931,67 +931,150 @@ class _JourneyViewsState extends State<_JourneyViews> {
           ),
         ),
         const SizedBox(height: 10),
-        SegmentedButton<_JourneyView>(
-          key: ValueKey<String>('moment-journey-views-$id'),
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: _JourneyView.daily, label: Text('Daily')),
-            ButtonSegment(
-              value: _JourneyView.intraday,
-              label: Text('Intraday'),
+        // The view switch and the climb filter share a row when they fit;
+        // at large text the filter moves under the switch.
+        OverflowBar(
+          spacing: 8,
+          overflowSpacing: 8,
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.start,
+          children: [
+            SegmentedButton<_JourneyView>(
+              key: ValueKey<String>('moment-journey-views-$id'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: _JourneyView.daily, label: Text('Daily')),
+                ButtonSegment(
+                  value: _JourneyView.intraday,
+                  label: Text('Intraday'),
+                ),
+              ],
+              selected: {_view},
+              onSelectionChanged: (selection) =>
+                  setState(() => _view = selection.first),
+            ),
+            _ClimbFilter(
+              key: ValueKey<String>('moment-journey-threshold-$id'),
+              threshold: threshold,
+              ring: gold,
+              onChosen: (choice) {
+                if (shared != null) {
+                  shared.choose(choice);
+                } else {
+                  setState(() => _localThreshold = choice);
+                }
+              },
             ),
           ],
-          selected: {_view},
-          onSelectionChanged: (selection) =>
-              setState(() => _view = selection.first),
         ),
         const SizedBox(height: 12),
         body,
-        const SizedBox(height: 12),
-        Wrap(
-          key: ValueKey<String>('moment-journey-threshold-$id'),
-          spacing: 8,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: gold, width: 2),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Mark climbs of',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-            for (final choice in ChartJourneyJumpThreshold.choices)
-              ChoiceChip(
-                key: ValueKey<String>('moment-journey-threshold-$choice'),
-                label: Text('$choice+', style: chipStyle),
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Mark climbs of $choice or more positions',
-                selected: threshold == choice,
-                onSelected: (_) {
-                  if (shared != null) {
-                    shared.choose(choice);
-                  } else {
-                    setState(() => _localThreshold = choice);
-                  }
-                },
-              ),
-          ],
-        ),
       ],
+    );
+  }
+}
+
+/// The climb filter (EXPR-1.5-ACCEPTANCE-CLOSURE item 10): one small
+/// button with the gold ring and the current threshold ("Climbs 10+"),
+/// opening a menu of the three choices. A 48 dp target, reachable by
+/// keyboard (Enter or Space opens it, the arrow keys move through it) and
+/// announced as "Mark climbs of 10 or more positions"; the choices are
+/// radio items.
+class _ClimbFilter extends StatefulWidget {
+  const _ClimbFilter({
+    super.key,
+    required this.threshold,
+    required this.ring,
+    required this.onChosen,
+  });
+
+  final int threshold;
+  final Color ring;
+  final ValueChanged<int> onChosen;
+
+  @override
+  State<_ClimbFilter> createState() => _ClimbFilterState();
+}
+
+class _ClimbFilterState extends State<_ClimbFilter> {
+  final MenuController _menu = MenuController();
+  final FocusNode _button = FocusNode(debugLabel: 'climb filter');
+
+  @override
+  void dispose() {
+    _button.dispose();
+    super.dispose();
+  }
+
+  void _toggle() => _menu.isOpen ? _menu.close() : _menu.open();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    final theme = Theme.of(context);
+    final threshold = widget.threshold;
+    return MenuAnchor(
+      controller: _menu,
+      childFocusNode: _button,
+      onOpen: () => setState(() {}),
+      onClose: () => setState(() {}),
+      menuChildren: [
+        for (final choice in ChartJourneyJumpThreshold.choices)
+          KeyedSubtree(
+            key: ValueKey<String>('moment-journey-threshold-$choice'),
+            child: RadioMenuButton<int>(
+              value: choice,
+              groupValue: threshold,
+              style: MenuItemButton.styleFrom(minimumSize: const Size(0, 48)),
+              onChanged: (value) {
+                if (value != null) widget.onChosen(value);
+              },
+              child: Text('$choice+ positions'),
+            ),
+          ),
+      ],
+      child: Semantics(
+        container: true,
+        button: true,
+        expanded: _menu.isOpen,
+        label: 'Mark climbs of $threshold or more positions',
+        onTap: _toggle,
+        excludeSemantics: true,
+        child: OutlinedButton(
+          focusNode: _button,
+          onPressed: _toggle,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            foregroundColor: colors.textPrimary,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: widget.ring, width: 2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Climbs $threshold+',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(Icons.arrow_drop_down_rounded, color: colors.textSecondary),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -999,6 +1082,199 @@ class _JourneyViewsState extends State<_JourneyViews> {
 String _climbWords(int? gain) => gain == null
     ? ''
     : ', climbed $gain ${gain == 1 ? 'position' : 'positions'}';
+
+/// One column's labels under a journey chart: the rank, then the date,
+/// time or LIVE, always at the full text size (never shrunk to fit).
+@immutable
+class _ColumnLabel {
+  const _ColumnLabel(
+    this.rank,
+    this.caption,
+    this.rankStyle,
+    this.captionStyle, {
+    this.climbed = false,
+  });
+
+  final String rank;
+  final String caption;
+  final TextStyle? rankStyle;
+  final TextStyle? captionStyle;
+
+  /// Whether this column's point wears a climb ring.
+  final bool climbed;
+}
+
+enum _LabelLayout { columns, wrappedColumns, table }
+
+/// A journey chart and its labels (EXPR-1.5-ACCEPTANCE-CLOSURE item 10),
+/// always at the full text size:
+/// - under each point, its rank and date (or time) when they fit the
+///   column whole;
+/// - the same with the date over two lines ("Oct" / "30") when only that
+///   fits;
+/// - otherwise (large text) the chart keeps the full width and the values
+///   follow it as a small table, oldest first, two to a row where they fit:
+///   "Oct 30  #41", a gold ring beside a ringed climb, LIVE last.
+/// The points and ranks are the same in every layout.
+class _JourneyStrip extends StatelessWidget {
+  const _JourneyStrip({
+    required this.chart,
+    required this.labels,
+    required this.ring,
+    this.liveKey,
+  });
+
+  /// Draws the columns evenly across the width.
+  final Widget chart;
+  final List<_ColumnLabel> labels;
+
+  /// The climb ring's colour, for the table.
+  final Color ring;
+
+  /// Set on the last label (the daily view's LIVE).
+  final Key? liveKey;
+
+  static const double chartHeight = 96;
+  static const double columnPadding = 4;
+  static const double cellGap = 24;
+  static const double ringSize = 12;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = DefaultTextStyle.of(context).style;
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    double measure(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: base.merge(style)),
+        textDirection: direction,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    var whole = 0.0;
+    var words = 0.0;
+    var cell = 0.0;
+    var captions = 0.0;
+    for (final label in labels) {
+      final rank = measure(label.rank, label.rankStyle);
+      final caption = measure(label.caption, label.captionStyle);
+      whole = math.max(whole, math.max(rank, caption));
+      words = math.max(words, rank);
+      for (final word in label.caption.split(' ')) {
+        words = math.max(words, measure(word, label.captionStyle));
+      }
+      captions = math.max(captions, caption);
+      cell = math.max(cell, rank);
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxWidth;
+        final column = available / math.max(labels.length, 1);
+        final layout = whole.ceil() + columnPadding <= column
+            ? _LabelLayout.columns
+            : words.ceil() + columnPadding <= column
+            ? _LabelLayout.wrappedColumns
+            : _LabelLayout.table;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(height: chartHeight, child: chart),
+            const SizedBox(height: 6),
+            if (layout == _LabelLayout.table)
+              _table(available, captions.ceilToDouble(), cell.ceilToDouble())
+            else
+              _columns(wrapped: layout == _LabelLayout.wrappedColumns),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _columns({required bool wrapped}) => Row(
+    key: const ValueKey<String>('moment-journey-labels-columns'),
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (final (i, label) in labels.indexed)
+        Expanded(
+          key: i == labels.length - 1 ? liveKey : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: columnPadding / 2),
+            child: Column(
+              children: [
+                Text(
+                  label.rank,
+                  textAlign: TextAlign.center,
+                  style: label.rankStyle,
+                ),
+                Text(
+                  wrapped ? label.caption.replaceAll(' ', '\n') : label.caption,
+                  textAlign: TextAlign.center,
+                  style: label.captionStyle,
+                ),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+
+  /// [captions]: the widest date, so the ranks line up; [ranks]: the
+  /// widest rank.
+  Widget _table(double available, double captions, double ranks) {
+    final cell = captions + 8 + ringSize + 4 + ranks;
+    final perRow = cell * 2 + cellGap <= available ? 2 : 1;
+    final width = perRow == 2 ? (available - cellGap) / 2 : available;
+    return Wrap(
+      key: const ValueKey<String>('moment-journey-labels-table'),
+      spacing: cellGap,
+      runSpacing: 4,
+      children: [
+        for (final (i, label) in labels.indexed)
+          SizedBox(
+            key: i == labels.length - 1 ? liveKey : null,
+            width: width,
+            // The date and its rank sit together, the ranks lined up; the
+            // space between pairs is wider than within one. Should a pair
+            // not fit, the rank moves under its date.
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: captions),
+                  child: Text(label.caption, style: label.captionStyle),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox.square(
+                      dimension: ringSize,
+                      child: label.climbed
+                          ? DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: ring, width: 2),
+                              ),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(label.rank, style: label.rankStyle),
+                  ],
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 /// Today's observed positions, oldest first, in cyan (live and
 /// provisional), with gold rings on notable climbs.
@@ -1008,7 +1284,7 @@ class _IntradayChart extends StatelessWidget {
     required this.observations,
     required this.climbs,
     required this.palette,
-    required this.gold,
+    required this.series,
     required this.textColor,
     required this.labelColor,
     required this.gridColor,
@@ -1018,7 +1294,7 @@ class _IntradayChart extends StatelessWidget {
   final List<ChartRankObservation> observations;
   final Set<int> climbs;
   final MomentEditorialPalette palette;
-  final Color gold;
+  final MomentJourneyColors series;
   final Color textColor;
   final Color labelColor;
   final Color gridColor;
@@ -1027,49 +1303,39 @@ class _IntradayChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final liveColor = palette.highContrast ? textColor : palette.live;
-    final liveText = palette.highContrast ? textColor : palette.liveText;
     final rankStyle = theme.textTheme.labelLarge?.copyWith(
-      color: liveText,
+      color: series.liveText,
       fontWeight: FontWeight.w800,
     );
     final timeStyle = theme.textTheme.labelSmall?.copyWith(color: labelColor);
-    return Column(
-      children: [
-        SizedBox(
-          height: 96,
-          child: CustomPaint(
-            key: const ValueKey<String>('moment-journey-intraday-paint'),
-            size: Size.infinite,
-            painter: _JourneyPainter(
-              ranks: [for (final o in observations) o.rank],
-              liveRank: null,
-              liveColumn: false,
-              line: liveColor,
-              point: liveColor,
-              live: liveColor,
-              grid: gridColor,
-              glow: palette.glow,
-              pulse: 0,
-              climbs: climbs,
-              gold: gold,
-            ),
+    return _JourneyStrip(
+      chart: CustomPaint(
+        key: const ValueKey<String>('moment-journey-intraday-paint'),
+        size: Size.infinite,
+        painter: _JourneyPainter(
+          ranks: [for (final o in observations) o.rank],
+          liveRank: null,
+          liveColumn: false,
+          line: series.live,
+          point: series.live,
+          live: series.live,
+          grid: gridColor,
+          glow: palette.glow,
+          pulse: 0,
+          climbs: climbs,
+          gold: series.climb,
+        ),
+      ),
+      ring: series.climb,
+      labels: [
+        for (final (i, o) in observations.indexed)
+          _ColumnLabel(
+            '#${o.rank}',
+            time(o.at),
+            rankStyle,
+            timeStyle,
+            climbed: climbs.contains(i),
           ),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            for (final o in observations)
-              Expanded(
-                child: Column(
-                  children: [
-                    FittedBox(child: Text('#${o.rank}', style: rankStyle)),
-                    FittedBox(child: Text(time(o.at), style: timeStyle)),
-                  ],
-                ),
-              ),
-          ],
-        ),
       ],
     );
   }
@@ -1087,8 +1353,8 @@ class _JourneyChart extends StatefulWidget {
     required this.textColor,
     required this.labelColor,
     required this.gridColor,
+    required this.series,
     this.climbs = const {},
-    this.gold,
   });
 
   final List<ChartDayStanding> days;
@@ -1096,7 +1362,9 @@ class _JourneyChart extends StatefulWidget {
   /// Columns (days, then the live column) that climbed at least the
   /// chosen threshold: ringed in gold.
   final Set<int> climbs;
-  final Color? gold;
+
+  /// Pink history, cyan LIVE, gold climbs.
+  final MomentJourneyColors series;
 
   /// The rank now; null when it is not on the chart now.
   final int? liveRank;
@@ -1178,14 +1446,13 @@ class _JourneyChartState extends State<_JourneyChart>
     final dateStyle = theme.textTheme.labelSmall?.copyWith(
       color: widget.labelColor,
     );
-    final liveColor = palette.highContrast ? textColor : palette.live;
-    final liveText = palette.highContrast ? textColor : palette.liveText;
+    final series = widget.series;
     final live = widget.liveRank;
     return Column(
       children: [
-        SizedBox(
-          height: 96,
-          child: AnimatedBuilder(
+        _JourneyStrip(
+          liveKey: const ValueKey<String>('moment-journey-live'),
+          chart: AnimatedBuilder(
             animation: _pulse,
             builder: (context, _) => CustomPaint(
               key: const ValueKey<String>('moment-journey-paint'),
@@ -1193,59 +1460,37 @@ class _JourneyChartState extends State<_JourneyChart>
               painter: _JourneyPainter(
                 ranks: [for (final day in widget.days) day.rank],
                 liveRank: live,
-                line: palette.highContrast ? textColor : palette.pink,
-                point: palette.highContrast ? textColor : palette.pinkText,
-                live: liveColor,
+                line: series.history,
+                point: series.historyPoint,
+                live: series.live,
                 grid: widget.gridColor,
                 glow: palette.glow,
                 pulse: _pulse.value,
                 climbs: widget.climbs,
-                gold: widget.gold ?? palette.gold,
+                gold: series.climb,
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            for (final day in widget.days)
-              Expanded(
-                child: Column(
-                  children: [
-                    FittedBox(
-                      child: Text(
-                        day.rank == null ? '—' : '#${day.rank}',
-                        style: rankStyle,
-                      ),
-                    ),
-                    FittedBox(
-                      child: Text(_date(day.dayStartLocal), style: dateStyle),
-                    ),
-                  ],
-                ),
+          ring: series.climb,
+          labels: [
+            for (final (i, day) in widget.days.indexed)
+              _ColumnLabel(
+                day.rank == null ? '—' : '#${day.rank}',
+                _date(day.dayStartLocal),
+                rankStyle,
+                dateStyle,
+                climbed: widget.climbs.contains(i),
               ),
-            Expanded(
-              key: const ValueKey<String>('moment-journey-live'),
-              child: Column(
-                children: [
-                  FittedBox(
-                    child: Text(
-                      live == null ? '—' : '#$live',
-                      style: rankStyle?.copyWith(color: liveText),
-                    ),
-                  ),
-                  FittedBox(
-                    child: Text(
-                      'LIVE',
-                      style: dateStyle?.copyWith(
-                        color: liveText,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                  ),
-                ],
+            _ColumnLabel(
+              live == null ? '—' : '#$live',
+              'LIVE',
+              rankStyle?.copyWith(color: series.liveText),
+              dateStyle?.copyWith(
+                color: series.liveText,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
               ),
+              climbed: widget.climbs.contains(widget.days.length),
             ),
           ],
         ),
@@ -1254,7 +1499,7 @@ class _JourneyChartState extends State<_JourneyChart>
           Text(
             'Not on the all-time chart right now.',
             key: const ValueKey<String>('moment-journey-live-unranked'),
-            style: theme.textTheme.bodySmall?.copyWith(color: liveText),
+            style: theme.textTheme.bodySmall?.copyWith(color: series.liveText),
           ),
         ],
       ],

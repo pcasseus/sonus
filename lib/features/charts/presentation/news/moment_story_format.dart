@@ -506,6 +506,71 @@ class MomentEditorialPalette {
   }
 }
 
+/// The Chart Journey's three series colours (EXPR-1.5-ACCEPTANCE-CLOSURE
+/// item 10): pink for finalized history, cyan for LIVE and intraday
+/// positions, gold for the climb rings. They are the editorial palette's
+/// own colours, except in High Contrast, where the palette uses the text
+/// colour throughout: there the journey keeps the three hues, each at
+/// least 7:1 against the card surface, so finalized, live and climb stay
+/// apart by colour as well as by shape (solid, dashed, ring). Only the
+/// journey uses these; every other Moments surface is unchanged.
+@immutable
+class MomentJourneyColors {
+  const MomentJourneyColors({
+    required this.history,
+    required this.historyPoint,
+    required this.live,
+    required this.liveText,
+    required this.climb,
+  });
+
+  factory MomentJourneyColors.of(MomentEditorialPalette palette) {
+    if (!palette.highContrast) {
+      return MomentJourneyColors(
+        history: palette.pink,
+        historyPoint: palette.pinkText,
+        live: palette.live,
+        liveText: palette.liveText,
+        climb: palette.gold,
+      );
+    }
+    Color strong(Color color) => MomentEditorialPalette._readable(
+      color,
+      palette.surface,
+      highContrastRatio,
+      palette.outline,
+    );
+    final pink = strong(highContrastPink);
+    final cyan = strong(highContrastCyan);
+    return MomentJourneyColors(
+      history: pink,
+      historyPoint: pink,
+      live: cyan,
+      liveText: cyan,
+      climb: strong(highContrastGold),
+    );
+  }
+
+  /// The least contrast of each series colour against the surface in High
+  /// Contrast.
+  static const double highContrastRatio = 7;
+  static const Color highContrastPink = Color(0xFFFF7AC6);
+  static const Color highContrastCyan = Color(0xFF5CE6FA);
+  static const Color highContrastGold = Color(0xFFFFD54F);
+
+  /// Finalized history: the line, and its points.
+  final Color history;
+  final Color historyPoint;
+
+  /// LIVE and today's observed positions: the line and marker, and the
+  /// rank and LIVE labels.
+  final Color live;
+  final Color liveText;
+
+  /// The rings on notable climbs, and the climb filter's ring.
+  final Color climb;
+}
+
 /// "now", "5m", "2h", "3d", or the date for older stories.
 String momentAge(DateTime occurredAt, DateTime now) {
   final age = now.toUtc().difference(occurredAt.toUtc());
