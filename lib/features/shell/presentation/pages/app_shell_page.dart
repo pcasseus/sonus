@@ -223,6 +223,9 @@ class _AppShellPageState extends State<AppShellPage> {
     ShellChrome.sevenSelectedLabel => SonusSevenDockLayout.selectedLabel,
     ShellChrome.sevenScroll => SonusSevenDockLayout.scroll,
     ShellChrome.sevenTwoTier => SonusSevenDockLayout.twoTier,
+    ShellChrome.sevenCompactLabels => SonusSevenDockLayout.compactLabels,
+    ShellChrome.sevenRefinedSelectedLabel =>
+      SonusSevenDockLayout.refinedSelectedLabel,
     _ => null,
   };
 

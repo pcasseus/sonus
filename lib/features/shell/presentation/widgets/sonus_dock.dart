@@ -268,6 +268,112 @@ class SonusDockNavigationRow extends StatelessWidget {
   }
 }
 
+/// The vertical proportions of a dock entry: today's (the default), or one
+/// of the 2026-12-09 refinement candidates' slimmer rows.
+@immutable
+class _EntryGeometry {
+  const _EntryGeometry._({
+    required this.verticalPadding,
+    required this.gap,
+    required this.labelSize,
+    required this.labelLine,
+    double? bottomPadding,
+    this.labelTracking,
+    this.labelOverflow = TextOverflow.ellipsis,
+  }) : bottomPadding = bottomPadding ?? verticalPadding;
+
+  /// Today's entry: 3 dp padding, the 28 dp pill, a 2 dp gap and an
+  /// 11 sp label on a 16 dp line.
+  static const standard = _EntryGeometry._(
+    verticalPadding: SonusDockNavigationRow._verticalPadding,
+    gap: SonusDockNavigationRow._gap,
+    labelSize: 11,
+    labelLine: 16,
+  );
+
+  /// Candidate 2 (refined selected label): 2 dp above the pill, a 1 dp
+  /// gap, an 11 sp label on a 14 dp line and 3 dp under it, so the row is
+  /// 48 dp at normal text.
+  static const refined = _EntryGeometry._(
+    verticalPadding: 2,
+    gap: 1,
+    labelSize: 11,
+    labelLine: 14,
+    bottomPadding: 3,
+  );
+
+  /// Candidate 1 (compact, always labelled): 2 dp above the 28 dp pill, a
+  /// 2 dp gap, a 10 sp label without the style's 0.5 tracking on a 13 dp
+  /// line (the largest at which all seven fit a 360 dp phone at normal
+  /// text; 10.5 sp, or 10 sp with the tracking, does not) and 5 dp under
+  /// it, so the end labels clear the dock's rounded corners: a 50 dp row.
+  /// The row only labels every entry once it has measured that each label
+  /// fits its slot whole, so a label is never cut short.
+  static const compact = _EntryGeometry._(
+    verticalPadding: 2,
+    gap: 2,
+    labelSize: 10,
+    labelLine: 13,
+    bottomPadding: 5,
+    labelTracking: 0,
+    labelOverflow: TextOverflow.visible,
+  );
+
+  /// The space above the pill.
+  final double verticalPadding;
+
+  /// The space under the label line.
+  final double bottomPadding;
+  final double gap;
+  final double labelSize;
+  final double labelLine;
+
+  /// The label's letter spacing; null keeps the label style's.
+  final double? labelTracking;
+  final TextOverflow labelOverflow;
+
+  TextStyle labelStyle(BuildContext context, {required bool selected}) {
+    if (identical(this, standard)) {
+      return SonusDockNavigationRow._labelStyle(context, selected: selected);
+    }
+    return SonusDockNavigationRow._labelStyle(
+      context,
+      selected: selected,
+    ).copyWith(
+      fontSize: labelSize,
+      height: labelLine / labelSize,
+      letterSpacing: labelTracking,
+    );
+  }
+
+  /// The label's size at [context]'s text scale (in the selected, widest
+  /// weight).
+  Size labelSizeOf(BuildContext context, String label) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: labelStyle(context, selected: true)),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+      maxLines: 1,
+    )..layout();
+    final size = painter.size;
+    painter.dispose();
+    return size;
+  }
+
+  /// The height of the pill, the gap and a label line of [labelHeight],
+  /// with the padding above and below.
+  double contentHeight(double labelHeight) =>
+      verticalPadding +
+      bottomPadding +
+      SonusDockNavigationRow._pillHeight +
+      gap +
+      labelHeight;
+
+  /// The row's height: the content, never less than a 48 dp target.
+  double rowHeight(double labelHeight) =>
+      math.max(SonusDockMetrics.minTarget, contentHeight(labelHeight));
+}
+
 class _DockEntryButton extends StatelessWidget {
   const _DockEntryButton({
     required this.entry,
@@ -275,11 +381,20 @@ class _DockEntryButton extends StatelessWidget {
     required this.wrapLabel,
     this.labelLane,
     this.fixedPill = false,
+    this.ringPill = false,
+    this.geometry = _EntryGeometry.standard,
   });
 
   final SonusDockEntry entry;
   final bool showLabel;
   final bool wrapLabel;
+
+  /// Whether the focus ring goes round the pill even though the entry
+  /// draws its own label (candidate 1, where every entry is labelled).
+  final bool ringPill;
+
+  /// The entry's vertical proportions and label style.
+  final _EntryGeometry geometry;
 
   /// Seven-destination dock: the height of the label line kept empty under
   /// an unlabelled entry, so every icon sits at the same height as the
@@ -298,9 +413,11 @@ class _DockEntryButton extends StatelessWidget {
     final selected = entry.selected;
 
     Widget content(bool focused) => Padding(
-      padding: const EdgeInsets.symmetric(
-        vertical: SonusDockNavigationRow._verticalPadding,
-        horizontal: 2,
+      padding: EdgeInsets.fromLTRB(
+        2,
+        geometry.verticalPadding,
+        2,
+        geometry.bottomPadding,
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -336,22 +453,19 @@ class _DockEntryButton extends StatelessWidget {
             ),
           ),
           if (labelLane case final lane? when !showLabel) ...[
-            const SizedBox(height: SonusDockNavigationRow._gap),
+            SizedBox(height: geometry.gap),
             SizedBox(height: lane),
           ],
           if (showLabel) ...[
-            const SizedBox(height: SonusDockNavigationRow._gap),
+            SizedBox(height: geometry.gap),
             Text(
               entry.label,
               key: ValueKey<String>('${entry.key}-label'),
               maxLines: wrapLabel ? 2 : 1,
               softWrap: wrapLabel,
-              overflow: TextOverflow.ellipsis,
+              overflow: geometry.labelOverflow,
               textAlign: TextAlign.center,
-              style: SonusDockNavigationRow._labelStyle(
-                context,
-                selected: selected,
-              ),
+              style: geometry.labelStyle(context, selected: selected),
             ),
           ],
         ],
@@ -401,7 +515,7 @@ class _DockEntryButton extends StatelessWidget {
   /// Whether the focus ring goes round the pill rather than the whole
   /// entry: in the seven-destination row whose selected label the row
   /// draws ([labelLane]), the entries' lower part is that label's lane.
-  bool get _ringsPill => labelLane != null;
+  bool get _ringsPill => labelLane != null || ringPill;
 
   Widget _pillRing(
     BuildContext context, {
@@ -512,6 +626,12 @@ class SonusSevenDockRow extends StatelessWidget {
         entries: _entries(all),
       ),
       SonusSevenDockLayout.scroll => _ScrollingRow(entries: _entries(all)),
+      SonusSevenDockLayout.compactLabels => _CompactLabelledRow(
+        entries: _entries(all),
+      ),
+      SonusSevenDockLayout.refinedSelectedLabel => _RefinedSelectedLabelRow(
+        entries: _entries(all),
+      ),
       SonusSevenDockLayout.twoTier => Semantics(
         role: SemanticsRole.tabBar,
         container: true,
@@ -722,6 +842,234 @@ double _startOf(List<double> widths, int index) {
     start += widths[i];
   }
   return start;
+}
+
+/// Dock refinement candidate 2 (2026-12-09, opt-in prototype): A's
+/// behaviour, with steadier proportions.
+///
+/// * Equal slots at every text size and for every destination, so the
+///   icons never move when the destination changes (A widens the selected
+///   slot, shifting every icon).
+/// * A 48 dp row at normal text (A: 52): the same 28 dp pill and 11 sp
+///   label, on a 14 dp line (A: 16) with less padding.
+/// * The current destination's label, drawn by the row, is centred under
+///   its pill and may run under its unlabelled neighbours' empty label
+///   line; it keeps [endInset] clear of the dock's rounded ends.
+/// * While every label fits its equal share (wide screens), every entry is
+///   labelled, as in A.
+/// * Narrower than seven 48 dp targets (under 352 dp phones), the row
+///   scrolls with A's edge fade.
+class _RefinedSelectedLabelRow extends StatelessWidget {
+  const _RefinedSelectedLabelRow({required this.entries});
+
+  final List<SonusDockEntry> entries;
+
+  static const _EntryGeometry geometry = _EntryGeometry.refined;
+
+  /// Space kept between a run-out label and the row's ends.
+  static const double endInset = 11;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final n = entries.length;
+        final sizes = [
+          for (final e in entries) geometry.labelSizeOf(context, e.label),
+        ];
+        final labelHeight = sizes.map((s) => s.height).reduce(math.max);
+        final fits = width / n >= SonusDockMetrics.minTarget;
+        final rowWidth = fits ? width : n * SonusDockMetrics.minTarget;
+        final slot = rowWidth / n;
+        final allFit = sizes.every((size) => size.width + 8 <= slot);
+        final selectedIndex = entries.indexWhere((e) => e.selected);
+        final height = geometry.rowHeight(labelHeight);
+
+        Positioned? label;
+        if (!allFit && selectedIndex >= 0) {
+          final entry = entries[selectedIndex];
+          final labelWidth = math.min(
+            sizes[selectedIndex].width,
+            rowWidth - 2 * endInset,
+          );
+          final centre = slot * (selectedIndex + 0.5);
+          final x = (centre - labelWidth / 2).clamp(
+            endInset,
+            rowWidth - labelWidth - endInset,
+          );
+          final top =
+              (height - geometry.contentHeight(labelHeight)) / 2 +
+              geometry.verticalPadding +
+              SonusDockNavigationRow._pillHeight +
+              geometry.gap;
+          label = Positioned(
+            left: x,
+            top: top,
+            width: labelWidth,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Text(
+                  entry.label,
+                  key: ValueKey<String>('${entry.key}-label'),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: geometry.labelStyle(context, selected: true),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final row = SizedBox(
+          width: rowWidth,
+          height: height,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Semantics(
+                role: SemanticsRole.tabBar,
+                container: true,
+                explicitChildNodes: true,
+                child: Row(
+                  key: const ValueKey<String>('shell-dock-navigation'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < n; i++)
+                      SizedBox(
+                        width: slot,
+                        child: _DockEntryButton(
+                          entry: entries[i],
+                          showLabel: allFit,
+                          wrapLabel: false,
+                          labelLane: allFit ? null : labelHeight,
+                          fixedPill: true,
+                          geometry: geometry,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              ?label,
+            ],
+          ),
+        );
+        if (fits) return row;
+        var start = slot * math.max(selectedIndex, 0);
+        var end = selectedIndex < 0 ? 0.0 : start + slot;
+        if (label case Positioned(:final left?, :final width?)) {
+          start = math.min(start, left);
+          end = math.max(end, left + width);
+        }
+        return _EdgeFadedScroll(
+          selectedStart: start,
+          selectedWidth: end - start,
+          child: row,
+        );
+      },
+    );
+  }
+}
+
+/// Dock refinement candidate 1 (2026-12-09, opt-in prototype): one row of
+/// seven, every destination labelled, in a 50 dp row at normal text.
+///
+/// Large-text policy: labels follow the user's text size with no cap, are
+/// never shrunk and never cut short. Each entry needs its label's width
+/// (10 sp, measured in the selected weight) plus 4 dp (the end entries:
+/// plus [endClearance] each side), and at least a 48 dp target; spare
+/// width is shared so the slots are as even as they can be. When the
+/// seven needs no longer fit the row (on a 384 dp phone above about 1.2x
+/// text; on a 360 dp phone above 1.0x; always under 352 dp),
+/// the row becomes candidate 2's: only the current destination labelled,
+/// every name still in its tooltip and read by screen readers.
+class _CompactLabelledRow extends StatelessWidget {
+  const _CompactLabelledRow({required this.entries});
+
+  final List<SonusDockEntry> entries;
+
+  static const _EntryGeometry geometry = _EntryGeometry.compact;
+
+  /// Room each label needs beyond its own width: the entry's 2 dp padding
+  /// either side.
+  static const double labelPadding = 4;
+
+  /// Space the first and last labels keep from the row's ends, clear of
+  /// the dock's rounded corners.
+  static const double endClearance = 7;
+
+  /// The narrowest width every label fits at [context]'s text size, or
+  /// null when [width] is too narrow.
+  static List<double>? widthsFor(
+    BuildContext context,
+    List<SonusDockEntry> entries,
+    double width,
+  ) {
+    final needs = [
+      for (final e in entries)
+        math.max(
+          SonusDockMetrics.minTarget,
+          geometry.labelSizeOf(context, e.label).width +
+              (identical(e, entries.first) || identical(e, entries.last)
+                  ? 2 * endClearance
+                  : labelPadding),
+        ),
+    ];
+    if (needs.fold<double>(0, (a, b) => a + b) > width) return null;
+    // Share the spare width out evenly ("water filling"): every slot is
+    // as wide as the others unless its label needs more.
+    final sorted = [...needs]..sort((a, b) => b.compareTo(a));
+    var remaining = width;
+    var count = needs.length;
+    for (final need in sorted) {
+      if (need <= remaining / count) break;
+      remaining -= need;
+      count--;
+    }
+    final level = remaining / count;
+    return [for (final need in needs) math.max(need, level)];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final widths = widthsFor(context, entries, constraints.maxWidth);
+        if (widths == null) return _RefinedSelectedLabelRow(entries: entries);
+        final labelHeight = entries
+            .map((e) => geometry.labelSizeOf(context, e.label).height)
+            .reduce(math.max);
+        return SizedBox(
+          height: geometry.rowHeight(labelHeight),
+          child: Semantics(
+            role: SemanticsRole.tabBar,
+            container: true,
+            explicitChildNodes: true,
+            child: Row(
+              key: const ValueKey<String>('shell-dock-navigation'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < entries.length; i++)
+                  SizedBox(
+                    width: widths[i],
+                    child: _DockEntryButton(
+                      entry: entries[i],
+                      showLabel: true,
+                      wrapLabel: false,
+                      fixedPill: true,
+                      ringPill: true,
+                      geometry: geometry,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Candidate B: one row of seven, every label always shown on one line.

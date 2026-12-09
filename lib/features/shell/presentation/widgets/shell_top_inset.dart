@@ -42,7 +42,19 @@ enum ShellChrome {
   /// Seven-destination candidate C: C's overlay; two rows always shown,
   /// all labelled: Tracks, Playlists and Settings over the four primary
   /// destinations.
-  sevenTwoTier;
+  sevenTwoTier,
+
+  /// Dock refinement candidate 1 (2026-12-09, opt-in prototype; the
+  /// default stays [sevenSelectedLabel]): A's overlay and seven
+  /// destinations in one slimmer row, every one labelled while all seven
+  /// labels fit at the user's text size; when they do not, the row is
+  /// [sevenRefinedSelectedLabel]'s.
+  sevenCompactLabels,
+
+  /// Dock refinement candidate 2 (2026-12-09, opt-in prototype): A with
+  /// steadier proportions: a slimmer row, equal slots (icons stay put when
+  /// the destination changes), only the current destination labelled.
+  sevenRefinedSelectedLabel;
 
   /// Whether the top is C's transparent overlay.
   bool get hasOverlay =>
@@ -50,7 +62,11 @@ enum ShellChrome {
 
   /// Whether the dock holds all seven destinations directly (no More).
   bool get hasSevenDestinations =>
-      this == sevenSelectedLabel || this == sevenScroll || this == sevenTwoTier;
+      this == sevenSelectedLabel ||
+      this == sevenScroll ||
+      this == sevenTwoTier ||
+      this == sevenCompactLabels ||
+      this == sevenRefinedSelectedLabel;
 
   /// Whether More unfolds a second dock row instead of opening a sheet.
   bool get hasTray => this == expandedDock || this == overlayTray;
