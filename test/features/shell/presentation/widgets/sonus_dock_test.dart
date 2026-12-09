@@ -247,7 +247,8 @@ void main() {
       await pumpShell(tester);
       await tester.tap(_key('dock-more'));
       await tester.pumpAndSettle();
-      await tester.tap(_key('more-destination-tracks'));
+      // More unfolds the dock's second row (EXPR-1.5-ACCEPTANCE).
+      await tester.tap(_key('dock-tray-tracks'));
       await tester.pumpAndSettle();
 
       expect(navigationShown(tester), isFalse);

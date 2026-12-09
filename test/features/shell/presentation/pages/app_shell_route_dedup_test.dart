@@ -18,11 +18,12 @@ import 'package:sonus_next/features/player/presentation/controllers/playback_sta
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
 import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.dart';
 
 void main() {
   late List<String?> pushed;
 
-  Widget buildSubject() {
+  Widget buildSubject({ShellChrome chrome = ShellChrome.overlayTray}) {
     final engine = _FakePlaybackEngine();
     final coordinator = PlaybackCoordinator(engine: engine);
     final stateController = PlaybackStateController(coordinator: coordinator);
@@ -46,6 +47,7 @@ void main() {
           child: navigator!,
         ),
         home: AppShellPage(
+          chrome: chrome,
           pageBuilder: (destination) => Center(
             child: Text(
               'page ${destination.name}',
@@ -69,16 +71,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 800));
   }
 
-  Future<void> start(WidgetTester tester) async {
-    await tester.pumpWidget(buildSubject());
+  Future<void> start(
+    WidgetTester tester, {
+    ShellChrome chrome = ShellChrome.overlayTray,
+  }) async {
+    await tester.pumpWidget(buildSubject(chrome: chrome));
     // The dock shows the shell's navigation from the next frame.
     await tester.pump();
     await tester.pump();
   }
 
-  testWidgets('tapping More again while its sheet is open opens no second '
-      'sheet', (tester) async {
-    await start(tester);
+  testWidgets('C with the sheet: tapping More again while its sheet is open '
+      'opens no second sheet', (tester) async {
+    await start(tester, chrome: ShellChrome.overlay);
 
     await tester.tap(key('dock-more'));
     await tester.pump();
@@ -101,8 +106,9 @@ void main() {
     expect(sheets(), 1);
   });
 
-  testWidgets('a double tap on a More entry opens one page', (tester) async {
-    await start(tester);
+  testWidgets('C with the sheet: a double tap on a More entry opens one '
+      'page', (tester) async {
+    await start(tester, chrome: ShellChrome.overlay);
 
     await tester.tap(key('dock-more'));
     await tester.pumpAndSettle();
@@ -121,9 +127,9 @@ void main() {
     expect(key('page-settings'), findsNothing);
   });
 
-  testWidgets('choosing a primary destination while the sheet is open closes '
-      'it and moves there', (tester) async {
-    await start(tester);
+  testWidgets('C with the sheet: choosing a primary destination while the '
+      'sheet is open closes it and moves there', (tester) async {
+    await start(tester, chrome: ShellChrome.overlay);
 
     await tester.tap(key('dock-more'));
     await tester.pumpAndSettle();
@@ -163,6 +169,91 @@ void main() {
     await settle(tester);
     expect(copies(AppShellPage.importsRouteName), 2);
     expect(key('imports-page'), findsOneWidget);
+  });
+
+  group('the expanded dock (EXPR-1.5-ACCEPTANCE, the default)', () {
+    testWidgets('More unfolds the second row and opens no sheet; rapid taps '
+        'toggle it, never stack anything', (tester) async {
+      await start(tester);
+      expect(key('dock-tray'), findsNothing);
+      await tester.tap(key('dock-more'));
+      await tester.pumpAndSettle();
+      expect(key('dock-tray'), findsOneWidget);
+      expect(sheets(), 0);
+      for (final name in ['tracks', 'playlists', 'settings']) {
+        final size = tester.getSize(key('dock-tray-$name'));
+        expect(size.width, greaterThanOrEqualTo(48), reason: name);
+        expect(size.height, greaterThanOrEqualTo(48), reason: name);
+      }
+      // With the overlay, Search and Imports stay at the top, not here.
+      expect(key('dock-tray-search'), findsNothing);
+      expect(key('dock-tray-imports'), findsNothing);
+
+      await tester.tap(key('dock-more'));
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.tap(key('dock-more'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(key('dock-tray'), findsOneWidget);
+      expect(sheets(), 0);
+      expect(pushed.whereType<String>().where((n) => n != '/'), isEmpty);
+    });
+
+    testWidgets('a double tap on a tray entry opens one page and folds the '
+        'tray', (tester) async {
+      await start(tester);
+      await tester.tap(key('dock-more'));
+      await tester.pumpAndSettle();
+      // Both taps land before the next frame folds the tray.
+      final target = tester.getCenter(key('dock-tray-settings'));
+      await tester.tapAt(target);
+      await tester.tapAt(target);
+      await tester.pumpAndSettle();
+
+      expect(copies(AppShellPage.routeNameOf(AppDestination.settings)), 1);
+      expect(key('page-settings'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(key('page-settings'), findsNothing);
+      expect(key('dock-tray'), findsNothing);
+    });
+
+    testWidgets('Back folds the tray before anything else; a destination '
+        'folds it and moves there', (tester) async {
+      await start(tester);
+      await tester.tap(key('dock-more'));
+      await tester.pumpAndSettle();
+      final handled = await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(handled, isTrue);
+      expect(key('dock-tray'), findsNothing);
+      expect(find.byType(AppShellPage), findsOneWidget);
+
+      await tester.tap(key('dock-more'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('dock-destination-library'));
+      await tester.pumpAndSettle();
+      expect(key('dock-tray'), findsNothing);
+      expect(
+        tester.widget<PageView>(find.byType(PageView)).controller!.page,
+        2,
+      );
+    });
+
+    testWidgets('the expanded dock (B) holds Search and Imports too', (
+      tester,
+    ) async {
+      await start(tester, chrome: ShellChrome.expandedDock);
+      await tester.tap(key('dock-more'));
+      await tester.pumpAndSettle();
+      // Both taps land before the next frame folds the tray.
+      final target = tester.getCenter(key('dock-tray-search'));
+      await tester.tapAt(target);
+      await tester.tapAt(target);
+      // Search's field keeps a blinking cursor: it never settles.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(copies(AppShellPage.searchRouteName), 1);
+    });
   });
 }
 

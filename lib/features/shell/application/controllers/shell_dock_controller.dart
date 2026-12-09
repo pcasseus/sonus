@@ -14,7 +14,13 @@ class ShellDockNavigation {
     this.covered,
     this.autoHide = true,
     this.onSearch,
+    this.tray,
   });
+
+  /// Option B (EXPR-1.5-ACCEPTANCE), the expanded dock: the entries of the
+  /// second row More has unfolded inside the dock. Null while it is folded
+  /// (and always in the other options).
+  final List<ShellDockTrayItem>? tray;
 
   /// Option A (EXPR-1.5-FINAL-POLISH): Search as its own dock entry,
   /// before More. Null keeps Search out of the dock.
@@ -39,6 +45,22 @@ class ShellDockNavigation {
   /// Off on the Library, whose roster sizes itself from the height left
   /// (NV-05).
   final bool autoHide;
+}
+
+/// One entry of the expanded dock's second row.
+@immutable
+class ShellDockTrayItem {
+  const ShellDockTrayItem({
+    required this.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String key;
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
 }
 
 /// The floating dock's state, shared by the playback host (which draws the
@@ -67,7 +89,8 @@ class ShellDockController extends ChangeNotifier {
         !identical(_owner, owner) ||
         _navigation?.selected != navigation.selected ||
         _navigation?.autoHide != navigation.autoHide ||
-        _navigation?.covered != navigation.covered;
+        _navigation?.covered != navigation.covered ||
+        (_navigation?.tray == null) != (navigation.tray == null);
     _owner = owner;
     _navigation = navigation;
     if (changed) _notify();

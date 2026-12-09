@@ -1,4 +1,57 @@
-# Header and navigation options (EXPR-1.5-FINAL-POLISH, 2026-12-08)
+# Header and navigation options (EXPR-1.5-FINAL-POLISH, EXPR-1.5-ACCEPTANCE, 2026-12-08)
+
+## Update under EXPR-1.5-ACCEPTANCE: recommendation C+B
+
+The acceptance brief defines Option B as an **expanded dock**: more direct
+destinations without a larger footprint. That is not the first-pass B
+below (Search and Imports moved into More's sheet), so a real expanded dock
+was built (`ShellChrome.expandedDock`).
+
+- **How it works:** More unfolds a second row inside the dock (Search,
+  Imports, Tracks, Playlists, Settings), each a 48 dp target. Labels show
+  at 1× text; at 2× only the icons show, with the label kept in the
+  tooltip and for screen readers.
+- **No reflow:** the row rises over the page instead of shrinking it, so
+  nothing on the page reflows (`_FloatingTray` in `playback_host.dart`).
+- **Closing it:** Back folds it first. Choosing a destination or an entry
+  folds it.
+- **Reduce motion:** it appears at once.
+
+**Recommendation and default on `expr-1.5-acceptance`:
+`ShellChrome.overlayTray`, which is C's top plus B's inline More.**
+
+- **At the top (from C):** Search, Imports and the waveform S, one tap
+  away; a full-bleed Home; the Library roster unchanged.
+- **More (from B):** unfolds Tracks, Playlists and Settings inline. There
+  is no modal sheet, dimming or second surface, which removes the friction
+  the owner described.
+- **Unchanged:** the dock keeps all five labels, and the dock footprint is
+  unchanged until More is tapped.
+- **The alternatives stay selectable** through `ShellChrome` for the
+  renders: header, A, first-pass B, expanded-dock B, C with the sheet.
+
+Evidence, in `test_runs/2026-12-08-acceptance-evidence/`:
+
+| Board | Shows |
+|---|---|
+| `boards/01` | Options on S26 Home (first render; B's tray did not open, the bug fixed below) |
+| `boards/02` | Library and Low effects |
+| `boards_run2/01` | Home, then More, all options (fixed B) |
+| `boards_run2/03` | 360×780 at 2× text |
+| `boards_run2/04b` | B, C and C+B with the tray rising over the page |
+| `boards_run2/05` | C+B: Library, Low effects, High contrast, scrolled, Sonus 100 |
+
+Renders are in `renders/shell_options_run3` (all options) and
+`run4`–`run7` (the B and C+B fixes); earlier runs are kept.
+
+**Two fixes found by the renders:**
+- `ShellDockController.attach` ignored a republished navigation whose only
+  change was the tray, so the tray never opened.
+- The tray first shrank the page, which made Home's cover re-flow.
+
+**Still the owner's visual sign-off:** this is a material choice between
+alternatives, and it changes protected Navigation, Home and Roster
+references.
 
 Branch `expr-1.5-shell-options`, a proposal branch off `app-update-1.5`. It
 changes protected files (the shell, the dock and the mini-player), so the

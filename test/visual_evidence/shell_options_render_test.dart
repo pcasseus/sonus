@@ -214,8 +214,10 @@ void main() {
   const chromes = {
     ShellChrome.header: '0_current',
     ShellChrome.dockSearch: 'A_dock_search',
-    ShellChrome.moreLayer: 'B_more_layer',
+    ShellChrome.moreLayer: 'B0_more_layer',
+    ShellChrome.expandedDock: 'B_expanded_dock',
     ShellChrome.overlay: 'C_overlay',
+    ShellChrome.overlayTray: 'CB_overlay_tray',
   };
 
   for (final MapEntry(key: chrome, value: label) in chromes.entries) {
@@ -283,6 +285,26 @@ void main() {
         spec: const SonusAppearanceSpec(themeId: SonusThemeId.monochrome),
       );
       await _shot(tester, '${label}__s26__10_home_monochrome');
+    });
+
+    testWidgets('$label s26: Low effects, Home and Library', (tester) async {
+      await _pump(
+        tester,
+        chrome: chrome,
+        device: _s26,
+        spec: const SonusAppearanceSpec(lowEffects: true),
+      );
+      await _shot(tester, '${label}__s26__11_home_low_effects');
+      await tester.tap(byKey('dock-destination-library'));
+      await _settle(tester);
+      await _shot(tester, '${label}__s26__12_library_low_effects');
+    });
+
+    testWidgets('$label 360x780: More at 2x text', (tester) async {
+      await _pump(tester, chrome: chrome, device: _small, textScale: 2);
+      await tester.tap(byKey('dock-more'));
+      await _settle(tester);
+      await _shot(tester, '${label}__360x780__13_more_text2');
     });
   }
 }

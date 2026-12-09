@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
@@ -194,7 +195,59 @@ class _HostLayoutState extends State<_HostLayout>
     super.dispose();
   }
 
+  /// How far the expanded dock's second row (EXPR-1.5-ACCEPTANCE) makes
+  /// the navigation area taller than its one row: that much rises over the
+  /// page instead of shrinking it.
+  final _TrayExtent _trayExtent = _TrayExtent();
+
   Widget _navigationRow(ShellDockNavigation navigation) {
+    final row = _ReportHeight(
+      onLayout: (height) => _trayExtent.row = height,
+      child: _primaryRow(navigation),
+    );
+    final tray = navigation.tray;
+    // Option B (EXPR-1.5-ACCEPTANCE): More unfolds a second row inside the
+    // dock, above the destinations, with the same 48 dp entries.
+    final motion = SonusTheme.of(context).motion;
+    final Widget area = tray == null
+        ? row
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              KeyedSubtree(
+                key: const ValueKey<String>('dock-tray'),
+                child: SonusDockNavigationRow(
+                  entries: [
+                    for (final item in tray)
+                      SonusDockEntry(
+                        key: item.key,
+                        label: item.label,
+                        icon: item.icon,
+                        selectedIcon: item.icon,
+                        onTap: item.onTap,
+                      ),
+                  ],
+                ),
+              ),
+              row,
+            ],
+          );
+    return _ReportHeight(
+      onLayout: (height) => _trayExtent.area = height,
+      // Reduce motion: the row appears and goes at once (an AnimatedSize
+      // with no duration may not be used).
+      child: motion.medium == Duration.zero
+          ? area
+          : AnimatedSize(
+              duration: motion.medium,
+              curve: motion.curve,
+              alignment: Alignment.bottomCenter,
+              child: area,
+            ),
+    );
+  }
+
+  Widget _primaryRow(ShellDockNavigation navigation) {
     return SonusDockNavigationRow(
       entries: [
         for (final destination in AppDestination.primary)
@@ -218,7 +271,8 @@ class _HostLayoutState extends State<_HostLayout>
           key: 'dock-more',
           label: 'More',
           icon: Icons.more_horiz_rounded,
-          selectedIcon: Icons.more_horiz_rounded,
+          selectedIcon: Icons.expand_more_rounded,
+          selected: navigation.tray != null,
           onTap: navigation.onMore,
         ),
       ],
@@ -387,17 +441,20 @@ class _HostLayoutState extends State<_HostLayout>
                       : widget.child,
                 ),
                 if (reserves)
-                  ClipRect(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      heightFactor: shown,
-                      child: ExcludeFocus(
-                        // Folding away under Now Playing: not reachable, not
-                        // announced.
-                        excluding: coverage > 0,
-                        child: ExcludeSemantics(
+                  _FloatingTray(
+                    extent: _trayExtent,
+                    child: ClipRect(
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        heightFactor: shown,
+                        child: ExcludeFocus(
+                          // Folding away under Now Playing: not reachable, not
+                          // announced.
                           excluding: coverage > 0,
-                          child: bottom,
+                          child: ExcludeSemantics(
+                            excluding: coverage > 0,
+                            child: bottom,
+                          ),
                         ),
                       ),
                     ),
@@ -574,4 +631,127 @@ class PlaybackHostRouteObserver extends NavigatorObserver {
     if (newRoute != null) _track(newRoute);
     _update();
   }
+}
+
+/// The heights [_FloatingTray] needs, written by the dock's navigation
+/// area and its primary row as each lays itself out (an ancestor may not
+/// read a descendant's size directly).
+class _TrayExtent {
+  double area = 0;
+  double row = 0;
+
+  double get rise => math.max(0, area - row);
+}
+
+/// Records its child's height every time it lays out; 0 once removed.
+class _ReportHeight extends SingleChildRenderObjectWidget {
+  const _ReportHeight({required this.onLayout, required super.child});
+
+  final ValueChanged<double> onLayout;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderReportHeight(onLayout);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderReportHeight renderObject,
+  ) {
+    renderObject.onLayout = onLayout;
+  }
+}
+
+class _RenderReportHeight extends RenderProxyBox {
+  _RenderReportHeight(this.onLayout);
+
+  ValueChanged<double> onLayout;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    onLayout(size.height);
+  }
+
+  @override
+  void detach() {
+    onLayout(0);
+    super.detach();
+  }
+}
+
+/// Reserves the bottom area's height without the expanded dock's second
+/// row, which rises over the page instead (EXPR-1.5-ACCEPTANCE). The page
+/// above keeps its size, so nothing on it reflows while More is unfolded;
+/// it is only covered.
+class _FloatingTray extends SingleChildRenderObjectWidget {
+  const _FloatingTray({required this.extent, required super.child});
+
+  final _TrayExtent extent;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFloatingTray(extent);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderFloatingTray renderObject,
+  ) {
+    renderObject.extent = extent;
+  }
+}
+
+class _RenderFloatingTray extends RenderProxyBox {
+  _RenderFloatingTray(this.extent);
+
+  _TrayExtent extent;
+  double _rise = 0;
+
+  @override
+  void performLayout() {
+    final child = this.child!;
+    child.layout(constraints.loosen(), parentUsesSize: true);
+    _rise = math.min(extent.rise, child.size.height);
+    size = constraints.constrain(
+      Size(child.size.width, child.size.height - _rise),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    context.paintChild(child!, offset.translate(0, -_rise));
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    transform.translateByDouble(0, -_rise, 0, 1);
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (position.dx < 0 ||
+        position.dx > size.width ||
+        position.dy < -_rise ||
+        position.dy > size.height) {
+      return false;
+    }
+    final hit = hitTestChildren(result, position: position);
+    if (hit) result.add(BoxHitTestEntry(this, position));
+    return hit;
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    return result.addWithPaintOffset(
+      offset: Offset(0, -_rise),
+      position: position,
+      hitTest: (result, transformed) =>
+          child!.hitTest(result, position: transformed),
+    );
+  }
+
+  @override
+  Rect get paintBounds =>
+      Rect.fromLTWH(0, -_rise, size.width, size.height + _rise);
 }

@@ -39,7 +39,7 @@ class AppShellPage extends StatefulWidget {
   const AppShellPage({
     super.key,
     this.pageBuilder,
-    this.chrome = ShellChrome.overlay,
+    this.chrome = ShellChrome.overlayTray,
     this.homeFullBleed,
   });
 
@@ -117,6 +117,7 @@ class _AppShellPageState extends State<AppShellPage> {
         covered: _route?.secondaryAnimation,
         autoHide: _shellController.currentDestination != AppDestination.library,
         onSearch: widget.chrome == ShellChrome.dockSearch ? _openSearch : null,
+        tray: _trayOpen ? _trayItems() : null,
       ),
       owner: this,
     );
@@ -158,6 +159,7 @@ class _AppShellPageState extends State<AppShellPage> {
     // The dock stays above More's sheet: a destination chosen there closes
     // the sheet first.
     _closeMore();
+    _setTray(false);
 
     final motion = SonusTheme.of(context).motion;
     final index = destination.primaryIndex;
@@ -334,8 +336,54 @@ class _AppShellPageState extends State<AppShellPage> {
   BuildContext? _moreSheet;
   bool _moreOpen = false;
 
+  /// Option B (EXPR-1.5-ACCEPTANCE): whether More has unfolded the dock's
+  /// second row.
+  bool _trayOpen = false;
+
+  void _setTray(bool open) {
+    if (_trayOpen == open) return;
+    setState(() => _trayOpen = open);
+    _publishDock();
+  }
+
+  List<ShellDockTrayItem> _trayItems() {
+    void Function() closingThen(void Function() action) => () {
+      _setTray(false);
+      action();
+    };
+    return [
+      // With the overlay, Search and Imports are already one tap away at
+      // the top.
+      if (!widget.chrome.hasOverlay) ...[
+        ShellDockTrayItem(
+          key: 'dock-tray-search',
+          label: 'Search',
+          icon: Icons.search_rounded,
+          onTap: closingThen(_openSearch),
+        ),
+        ShellDockTrayItem(
+          key: 'dock-tray-imports',
+          label: 'Imports',
+          icon: Icons.add_rounded,
+          onTap: closingThen(_openImports),
+        ),
+      ],
+      for (final destination in AppDestination.secondary)
+        ShellDockTrayItem(
+          key: 'dock-tray-${destination.name}',
+          label: destination.label,
+          icon: sonusDockIcon(destination, selected: true),
+          onTap: closingThen(() => _openSecondary(destination)),
+        ),
+    ];
+  }
+
   /// More: the destinations that are not in the dock (NV-02).
   void _openMore() {
+    if (widget.chrome.hasTray) {
+      _setTray(!_trayOpen);
+      return;
+    }
     if (_moreOpen) return;
     _moreOpen = true;
     unawaited(
@@ -490,9 +538,7 @@ class _AppShellPageState extends State<AppShellPage> {
   /// Options A–C: the space the status bar (and C's overlay) takes.
   double _topInset(BuildContext context) =>
       MediaQuery.paddingOf(context).top +
-      (widget.chrome == ShellChrome.overlay
-          ? SonusDockMetrics.headerHeight
-          : 0);
+      (widget.chrome.hasOverlay ? SonusDockMetrics.headerHeight : 0);
 
   /// Options A–C: Home draws to the top edge (its cover keeps its text
   /// below [inset]); every other page sits below [inset], exactly where it
@@ -545,70 +591,77 @@ class _AppShellPageState extends State<AppShellPage> {
         ChangeNotifierProvider<ShellTransition>.value(value: _transition),
       ],
       // Only the header rebuilds as the title row collapses; the pages are
-      // the same widget.
-      child: ValueListenableBuilder<double>(
-        valueListenable: _headerFraction,
-        child: body,
-        builder: (context, fraction, body) => Scaffold(
-          appBar: chrome == ShellChrome.header
-              ? _buildAppBar(context, fraction)
-              : _noHeader(fraction),
-          body: chrome == ShellChrome.header
-              ? body
-              : Stack(
-                  children: [
-                    Positioned.fill(child: body!),
-                    // Status-bar contrast once Home's content scrolls under
-                    // it (Home's cover is dark at the top; other pages sit
-                    // below the inset and never pass under it).
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: MediaQuery.paddingOf(context).top + 16,
-                      child: _StatusScrim(opacity: fraction),
-                    ),
-                    if (chrome == ShellChrome.overlay)
+      // the same widget. Back folds the expanded dock's second row first.
+      child: PopScope(
+        canPop: !_trayOpen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _setTray(false);
+        },
+        child: ValueListenableBuilder<double>(
+          valueListenable: _headerFraction,
+          child: body,
+          builder: (context, fraction, body) => Scaffold(
+            appBar: chrome == ShellChrome.header
+                ? _buildAppBar(context, fraction)
+                : _noHeader(fraction),
+            body: chrome == ShellChrome.header
+                ? body
+                : Stack(
+                    children: [
+                      Positioned.fill(child: body!),
+                      // Status-bar contrast once Home's content scrolls under
+                      // it (Home's cover is dark at the top; other pages sit
+                      // below the inset and never pass under it).
                       Positioned(
                         top: 0,
                         left: 0,
                         right: 0,
-                        height: inset,
-                        child: ListenableBuilder(
-                          listenable: _pageController,
-                          builder: (context, _) => _TopOverlay(
-                            fraction: fraction,
-                            // Scrims only over Home's artwork.
-                            overArtwork:
-                                (1 -
-                                        (_pagePosition -
-                                                AppDestination
-                                                    .home
-                                                    .primaryIndex)
-                                            .abs())
-                                    .clamp(0.0, 1.0),
-                            onSearch: _openSearch,
-                            onImports: _openImports,
+                        height: MediaQuery.paddingOf(context).top + 16,
+                        child: _StatusScrim(opacity: fraction),
+                      ),
+                      if (chrome.hasOverlay)
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: inset,
+                          child: ListenableBuilder(
+                            listenable: _pageController,
+                            builder: (context, _) => _TopOverlay(
+                              fraction: fraction,
+                              // Scrims only over Home's artwork.
+                              overArtwork:
+                                  (1 -
+                                          (_pagePosition -
+                                                  AppDestination
+                                                      .home
+                                                      .primaryIndex)
+                                              .abs())
+                                      .clamp(0.0, 1.0),
+                              onSearch: _openSearch,
+                              onImports: _openImports,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-          // Without a playback host (tests of the shell alone) the shell
-          // draws the navigation row itself.
-          bottomNavigationBar: hostDock == null
-              ? ListenableBuilder(
-                  listenable: _shellController,
-                  builder: (context, _) => _StandaloneDock(
-                    selected: _shellController.currentDestination,
-                    onSelect: _selectDestination,
-                    onMore: _openMore,
-                    onSearch: chrome == ShellChrome.dockSearch
-                        ? _openSearch
-                        : null,
+                    ],
                   ),
-                )
-              : null,
+            // Without a playback host (tests of the shell alone) the shell
+            // draws the navigation row itself.
+            bottomNavigationBar: hostDock == null
+                ? ListenableBuilder(
+                    listenable: _shellController,
+                    builder: (context, _) => _StandaloneDock(
+                      selected: _shellController.currentDestination,
+                      onSelect: _selectDestination,
+                      onMore: _openMore,
+                      onSearch: chrome == ShellChrome.dockSearch
+                          ? _openSearch
+                          : null,
+                      tray: _trayOpen ? _trayItems() : null,
+                    ),
+                  )
+                : null,
+          ),
         ),
       ),
     );
@@ -645,12 +698,16 @@ class _StandaloneDock extends StatelessWidget {
     required this.onSelect,
     required this.onMore,
     this.onSearch,
+    this.tray,
   });
 
   final AppDestination selected;
   final ValueChanged<AppDestination> onSelect;
   final VoidCallback onMore;
   final VoidCallback? onSearch;
+
+  /// The expanded dock's second row while More has unfolded it.
+  final List<ShellDockTrayItem>? tray;
 
   @override
   Widget build(BuildContext context) {
@@ -663,31 +720,53 @@ class _StandaloneDock extends StatelessWidget {
         SonusDockMetrics.bottomMargin,
       ),
       child: SonusDockSurface(
-        child: SonusDockNavigationRow(
-          entries: [
-            for (final destination in AppDestination.primary)
-              SonusDockEntry(
-                key: 'dock-destination-${destination.name}',
-                label: destination.label,
-                icon: sonusDockIcon(destination, selected: false),
-                selectedIcon: sonusDockIcon(destination, selected: true),
-                selected: selected == destination,
-                onTap: () => onSelect(destination),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (tray case final tray?)
+              KeyedSubtree(
+                key: const ValueKey<String>('dock-tray'),
+                child: SonusDockNavigationRow(
+                  entries: [
+                    for (final item in tray)
+                      SonusDockEntry(
+                        key: item.key,
+                        label: item.label,
+                        icon: item.icon,
+                        selectedIcon: item.icon,
+                        onTap: item.onTap,
+                      ),
+                  ],
+                ),
               ),
-            if (onSearch case final onSearch?)
-              SonusDockEntry(
-                key: 'dock-search',
-                label: 'Search',
-                icon: Icons.search_rounded,
-                selectedIcon: Icons.search_rounded,
-                onTap: onSearch,
-              ),
-            SonusDockEntry(
-              key: 'dock-more',
-              label: 'More',
-              icon: Icons.more_horiz_rounded,
-              selectedIcon: Icons.more_horiz_rounded,
-              onTap: onMore,
+            SonusDockNavigationRow(
+              entries: [
+                for (final destination in AppDestination.primary)
+                  SonusDockEntry(
+                    key: 'dock-destination-${destination.name}',
+                    label: destination.label,
+                    icon: sonusDockIcon(destination, selected: false),
+                    selectedIcon: sonusDockIcon(destination, selected: true),
+                    selected: selected == destination,
+                    onTap: () => onSelect(destination),
+                  ),
+                if (onSearch case final onSearch?)
+                  SonusDockEntry(
+                    key: 'dock-search',
+                    label: 'Search',
+                    icon: Icons.search_rounded,
+                    selectedIcon: Icons.search_rounded,
+                    onTap: onSearch,
+                  ),
+                SonusDockEntry(
+                  key: 'dock-more',
+                  label: 'More',
+                  icon: Icons.more_horiz_rounded,
+                  selectedIcon: Icons.expand_more_rounded,
+                  selected: tray != null,
+                  onTap: onMore,
+                ),
+              ],
             ),
           ],
         ),
