@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -27,11 +28,18 @@ import '../widgets/sonus_dock.dart';
 ///
 /// A slim header (the Sonus mark, Search and Import) above the
 /// destinations, which a sideways swipe moves between (Model B, NV-02). By
-/// default ([ShellChrome.sevenSelectedLabel], the owner's choice in
-/// EXPR-1.5-ACCEPTANCE-CLOSURE) those are all seven, Home, Sonus 100,
-/// Library, Insights, Tracks, Playlists and Settings, in one navigation row
-/// on the floating dock below every route, with no More. The earlier
-/// variants (four destinations and More) remain as other [chrome]s.
+/// default ([ShellChrome.sevenCompactLabels]: the owner's choice in
+/// EXPR-1.5-ACCEPTANCE-CLOSURE, refined in EXPR-1.5-REFINEMENT) those are
+/// all seven, Home, Sonus 100, Library, Insights, Tracks, Playlists and
+/// Settings, in one navigation row on the floating dock below every route,
+/// with no More. The earlier variants (four destinations and More) remain
+/// as other [chrome]s.
+///
+/// EXPR-1.5-REFINEMENT (owner-approved direction, 2026-12-09): under the
+/// overlay chromes the waveform mark, Search and Imports sit on Home's
+/// floating discs on every destination, with no strip across the top
+/// (Settings paints no colour of its own), and a page's content, once
+/// scrolled, dissolves into what is behind it as it reaches them.
 ///
 /// Scrolling a page forward tucks the navigation row away; scrolling back,
 /// reaching the end, or changing destination brings it back (NV-01). The
@@ -41,7 +49,7 @@ class AppShellPage extends StatefulWidget {
   const AppShellPage({
     super.key,
     this.pageBuilder,
-    this.chrome = ShellChrome.sevenSelectedLabel,
+    this.chrome = ShellChrome.sevenCompactLabels,
     this.homeFullBleed,
   });
 
@@ -150,7 +158,8 @@ class _AppShellPageState extends State<AppShellPage> {
           0.0,
           1.0,
         );
-    _headerFraction.value = _headerCollapse.requested * homeShare;
+    _headerFraction.value =
+        math.max(_headerCollapse.requested, _homeCoverScrolled) * homeShare;
   }
 
   void _selectDestination(AppDestination destination) {
@@ -223,6 +232,7 @@ class _AppShellPageState extends State<AppShellPage> {
     ShellChrome.sevenSelectedLabel => SonusSevenDockLayout.selectedLabel,
     ShellChrome.sevenScroll => SonusSevenDockLayout.scroll,
     ShellChrome.sevenTwoTier => SonusSevenDockLayout.twoTier,
+    ShellChrome.sevenCompactLabels => SonusSevenDockLayout.compactLabels,
     _ => null,
   };
 
@@ -579,13 +589,16 @@ class _AppShellPageState extends State<AppShellPage> {
   /// below [inset]); every other page sits below [inset], exactly where it
   /// sits under the header.
   ///
-  /// EXPR-1.5-ACCEPTANCE-CLOSURE: once a page's own content scrolls, its
-  /// top edge is protected by the page colour ([_TopEdge]). On a full-bleed
-  /// Home that is the status-bar band, solid, fading below it; elsewhere
-  /// content fades out over the last [_TopEdge.fade] dp before the overlay
-  /// instead of being cut on a hard edge. At rest nothing is drawn, so
-  /// every resting layout (Home's artwork behind the status bar included)
-  /// is unchanged.
+  /// EXPR-1.5-ACCEPTANCE-CLOSURE: once a full-bleed Home's content scrolls,
+  /// the status-bar band takes the page colour ([_TopEdge]), solid, fading
+  /// below it. At rest nothing is drawn, so the cover's artwork stays
+  /// behind the status bar.
+  ///
+  /// EXPR-1.5-REFINEMENT: every other page, once its content scrolls,
+  /// dissolves into what is behind it over its top [_TopDissolve.fade] dp
+  /// ([_TopDissolve]) instead of being covered by a colour, so content
+  /// disappears beneath the top controls with no edge across the screen. At
+  /// rest the page is painted exactly as it is, with no extra layer.
   Widget _placed(AppDestination destination, Widget page, double inset) {
     if (widget.chrome == ShellChrome.header) return page;
     final scrolled = _scrolledUnderOf(destination);
@@ -599,7 +612,16 @@ class _AppShellPageState extends State<AppShellPage> {
       return Stack(
         children: [
           Positioned.fill(
-            child: ShellTopInset(extent: inset, child: tracked),
+            child: ShellTopInset(
+              key: _homeKey,
+              extent: inset,
+              // The vertical scroll views inside Home (the cover's own text
+              // at large sizes) report here ([_measureHomeInner]).
+              child: PrimaryScrollController(
+                controller: _homeInner,
+                child: tracked,
+              ),
+            ),
           ),
           Positioned(
             top: 0,
@@ -608,7 +630,7 @@ class _AppShellPageState extends State<AppShellPage> {
             height: statusBar + _TopEdge.fade,
             child: _TopEdge(
               key: ValueKey<String>('shell-top-edge-${destination.name}'),
-              scrolled: scrolled,
+              scrolled: _homeTop,
               solid: statusBar,
             ),
           ),
@@ -620,21 +642,14 @@ class _AppShellPageState extends State<AppShellPage> {
       child: MediaQuery.removePadding(
         context: context,
         removeTop: true,
-        child: Stack(
-          children: [
-            Positioned.fill(child: tracked),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: _TopEdge.fade,
-              child: _TopEdge(
-                key: ValueKey<String>('shell-top-edge-${destination.name}'),
-                scrolled: scrolled,
-                solid: 0,
-              ),
-            ),
-          ],
+        child: ValueListenableBuilder<double>(
+          valueListenable: scrolled,
+          child: tracked,
+          builder: (context, amount, page) => _TopDissolve(
+            key: ValueKey<String>('shell-top-dissolve-${destination.name}'),
+            amount: amount,
+            child: page,
+          ),
         ),
       ),
     );
@@ -646,7 +661,13 @@ class _AppShellPageState extends State<AppShellPage> {
   final Map<AppDestination, ValueNotifier<double>> _scrolledUnder = {};
 
   ValueNotifier<double> _scrolledUnderOf(AppDestination destination) =>
-      _scrolledUnder.putIfAbsent(destination, () => ValueNotifier<double>(0));
+      _scrolledUnder.putIfAbsent(destination, () {
+        final scrolled = ValueNotifier<double>(0);
+        if (destination == AppDestination.home) {
+          scrolled.addListener(_updateHomeTop);
+        }
+        return scrolled;
+      });
 
   /// Only the page's own vertical scroll view counts (depth 0 here), not a
   /// list nested inside it or a sideways pager.
@@ -665,6 +686,134 @@ class _AppShellPageState extends State<AppShellPage> {
     return false;
   }
 
+  /// How much of each destination is on screen, by page position.
+  double _shareOf(int index) =>
+      (1 - (_pagePosition - index).abs()).clamp(0.0, 1.0);
+
+  /// How far the page on screen has scrolled content up to the top
+  /// controls (0 at rest), blended across a swipe between destinations.
+  /// Home's own content is excluded: its discs are always as dark as over
+  /// its artwork.
+  double _visibleScrolledUnder() {
+    var amount = 0.0;
+    for (final (index, destination) in _pages.indexed) {
+      if (destination == AppDestination.home) continue;
+      final share = _shareOf(index);
+      if (share == 0) continue;
+      amount += share * _scrolledUnderOf(destination).value;
+    }
+    return amount.clamp(0.0, 1.0);
+  }
+
+  // ------------------------------------------------ Home's inner scrolling
+
+  /// EXPR-1.5-REFINEMENT: at large text sizes the Living Magazine's cover
+  /// scrolls its own text (the masthead with it) inside a cover that stays
+  /// put, so Home's list does not move and Home never asks the controls to
+  /// collapse: the masthead slid under the mark, Search and Imports (360 dp
+  /// at 2x text). The shell watches the vertical scroll views inside a
+  /// full-bleed Home through a [PrimaryScrollController] of its own
+  /// ([_homeInner], which they take up by default on phones) and treats
+  /// content they scroll under the controls as Home's own scroll: the
+  /// controls collapse over the same first [ShellHeaderCollapse.extent]
+  /// (or [kToolbarHeight]) dp, and the status-bar band appears. Only a
+  /// scroll view that starts under the controls counts, weighted by how
+  /// much of it is on screen, so a cover turned away (kept built beside the
+  /// current one) never collapses them. With a screen reader the controls
+  /// never collapse, as for Home's own scroll.
+  ///
+  /// How far the controls collapse for it (0 when nothing inside Home is
+  /// scrolled).
+  double _homeCoverScrolled = 0;
+
+  /// How far the status-bar band shows for it.
+  double _homeCoverEdge = 0;
+
+  late final _InnerScrollWatch _homeInner = _InnerScrollWatch(
+    onChange: _scheduleHomeInnerMeasure,
+  );
+
+  /// Home's placed page (a full-bleed Home's [ShellTopInset]).
+  final GlobalKey _homeKey = GlobalKey(debugLabel: 'shell-home-page');
+
+  /// What a full-bleed Home's status-bar band follows: Home's own scroll or
+  /// its inner scroll views', whichever is further.
+  final ValueNotifier<double> _homeTop = ValueNotifier<double>(0);
+
+  void _updateHomeTop() {
+    _homeTop.value = math.max(
+      _scrolledUnderOf(AppDestination.home).value,
+      _homeCoverEdge,
+    );
+  }
+
+  bool _homeInnerMeasureScheduled = false;
+
+  /// Measures after the frame: a scroll view may be attached or detached
+  /// while the tree is built, and where it is is known only after layout.
+  void _scheduleHomeInnerMeasure() {
+    if (_homeInnerMeasureScheduled) return;
+    _homeInnerMeasureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _homeInnerMeasureScheduled = false;
+      _measureHomeInner();
+    });
+  }
+
+  void _measureHomeInner() {
+    if (!mounted) return;
+    var collapse = 0.0;
+    var edge = 0.0;
+    var anyScrolled = false;
+    final home = _homeKey.currentContext?.findRenderObject();
+    if (home is RenderBox && home.attached && home.hasSize) {
+      final controls = _topInset(context);
+      final extent = _headerCollapse.extent > 0
+          ? _headerCollapse.extent
+          : kToolbarHeight;
+      for (final position in _homeInner.positions) {
+        if (!position.hasPixels || !position.hasContentDimensions) continue;
+        final scrolled = position.pixels - position.minScrollExtent;
+        if (scrolled <= 0) continue;
+        anyScrolled = true;
+        final box = position.context.notificationContext?.findRenderObject();
+        if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+        // A scroll view kept built but not painted (a cover turned away)
+        // has no transform to Home, so it measures empty.
+        final rect = MatrixUtils.transformRect(
+          box.getTransformTo(home),
+          Offset.zero & box.size,
+        );
+        if (rect.width <= 0 || rect.top >= controls) continue;
+        final shown =
+            ((math.min(rect.right, home.size.width) - math.max(rect.left, 0)) /
+                    rect.width)
+                .clamp(0.0, 1.0);
+        collapse = math.max(
+          collapse,
+          shown * (scrolled / extent).clamp(0.0, 1.0),
+        );
+        edge = math.max(
+          edge,
+          shown * (scrolled / _TopEdge.fade).clamp(0.0, 1.0),
+        );
+      }
+    }
+    // With a screen reader the controls stay (Search and Imports remain
+    // reachable), as for Home's own scroll.
+    if (MediaQuery.accessibleNavigationOf(context)) collapse = 0;
+    if (collapse != _homeCoverScrolled || edge != _homeCoverEdge) {
+      _homeCoverScrolled = collapse;
+      _homeCoverEdge = edge;
+      _updateHeaderFraction();
+      _updateHomeTop();
+    }
+    // A cover may turn away from (or back to) its scrolled text without a
+    // scroll: while any is scrolled, measure again after each frame (this
+    // schedules no frame of its own).
+    if (anyScrolled) _scheduleHomeInnerMeasure();
+  }
+
   bool _homeFullBleed(BuildContext context) =>
       widget.homeFullBleed ??
       (widget.pageBuilder == null &&
@@ -675,16 +824,17 @@ class _AppShellPageState extends State<AppShellPage> {
   Widget build(BuildContext context) {
     final chrome = widget.chrome;
     final inset = _topInset(context);
+    final pages = PageView(
+      controller: _pageController,
+      onPageChanged: _handlePageChanged,
+      children: [
+        for (final destination in _pages)
+          _placed(destination, _buildDestinationPage(destination), inset),
+      ],
+    );
     final body = NotificationListener<ScrollNotification>(
       onNotification: _handleScroll,
-      child: PageView(
-        controller: _pageController,
-        onPageChanged: _handlePageChanged,
-        children: [
-          for (final destination in _pages)
-            _placed(destination, _buildDestinationPage(destination), inset),
-        ],
-      ),
+      child: pages,
     );
     final hostDock = _dock;
     return MultiProvider(
@@ -730,10 +880,16 @@ class _AppShellPageState extends State<AppShellPage> {
                           right: 0,
                           height: inset,
                           child: ListenableBuilder(
-                            listenable: _pageController,
+                            listenable: Listenable.merge([
+                              _pageController,
+                              for (final destination in _pages)
+                                _scrolledUnderOf(destination),
+                            ]),
                             builder: (context, _) => _TopOverlay(
                               fraction: fraction,
-                              // Scrims only over Home's artwork.
+                              scrolledUnder: _visibleScrolledUnder(),
+                              // Home's discs over its artwork; a little
+                              // lighter over a plain page at rest.
                               overArtwork:
                                   (1 -
                                           (_pagePosition -
@@ -784,6 +940,8 @@ class _AppShellPageState extends State<AppShellPage> {
     for (final scrolled in _scrolledUnder.values) {
       scrolled.dispose();
     }
+    _homeInner.dispose();
+    _homeTop.dispose();
     _dock?.detach(this);
     _shellController.detachNavigator(_selectDestination);
     _shellController.removeListener(_publishDock);
@@ -1030,20 +1188,33 @@ class _SonusAppTitle extends StatelessWidget {
 }
 
 /// Option C: the waveform mark, Search and Imports floating over the page,
-/// with no strip behind them. Each control carries its own small scrim, so
-/// it stays readable over Home's cover; elsewhere the scrim is barely
-/// there. It fades as Home scrolls (instantly under Reduce motion, and
-/// never while a screen reader navigates: Home then asks for nothing).
+/// with no strip behind them, each on its own 48 dp disc.
+///
+/// EXPR-1.5-REFINEMENT: Home's discs on every destination. Over Home's
+/// cover the discs are at [artworkScrimOpacity]; over a plain page they are
+/// quieter at rest ([restingDiscOpacity]) and as dark as Home's once the
+/// page's content has scrolled up to them. High contrast draws them opaque
+/// with a border. They fade as Home scrolls (instantly under Reduce motion,
+/// and never while a screen reader navigates: Home then asks for nothing).
 class _TopOverlay extends StatelessWidget {
   const _TopOverlay({
     required this.fraction,
     required this.overArtwork,
     required this.onSearch,
     required this.onImports,
+    this.scrolledUnder = 0,
   });
 
   /// The discs' opacity over Home's artwork.
   static const double artworkScrimOpacity = 0.8;
+
+  /// The discs' opacity over a plain page at rest: enough to read as
+  /// Home's disc; scrolling content up to the controls takes it to
+  /// [artworkScrimOpacity].
+  static const double restingDiscOpacity = 0.45;
+
+  /// How far the page on screen has scrolled content up to the controls.
+  final double scrolledUnder;
 
   final double fraction;
 
@@ -1062,11 +1233,16 @@ class _TopOverlay extends StatelessWidget {
     // same size, colour and opacity behind the waveform S as behind Search
     // and Imports. Over artwork it is dark enough that the S's coloured
     // strokes keep 3:1 even on a white cover top (the white icons then
-    // keep more than 9:1); over a plain page there is none.
+    // keep more than 9:1).
+    final plainPage =
+        restingDiscOpacity +
+        (artworkScrimOpacity - restingDiscOpacity) * scrolledUnder;
     final scrim = opaque
         ? colors.raisedSurface
         : colors.background.withValues(
-            alpha: _TopOverlay.artworkScrimOpacity * overArtwork,
+            alpha:
+                _TopOverlay.artworkScrimOpacity * overArtwork +
+                plainPage * (1 - overArtwork),
           );
     Widget control(Widget child) => DecoratedBox(
       decoration: BoxDecoration(
@@ -1132,10 +1308,11 @@ class _TopOverlay extends StatelessWidget {
   }
 }
 
-/// Options A–C (EXPR-1.5-ACCEPTANCE-CLOSURE): the page colour at the top
-/// of a page whose content has scrolled: [solid] dp opaque (the status-bar
-/// band on a full-bleed Home, so nothing beneath it is legible), then a
-/// fade to clear over [fade] dp. Nothing is drawn at rest.
+/// Options A–C (EXPR-1.5-ACCEPTANCE-CLOSURE): on a full-bleed Home whose
+/// content has scrolled, the page colour over the status bar: [solid] dp
+/// opaque (so nothing beneath the status bar is legible), then a fade to
+/// clear over [fade] dp. Nothing is drawn at rest. (Every other page
+/// dissolves instead: [_TopDissolve].)
 class _TopEdge extends StatelessWidget {
   const _TopEdge({super.key, required this.scrolled, required this.solid});
 
@@ -1170,5 +1347,116 @@ class _TopEdge extends StatelessWidget {
         },
       ),
     );
+  }
+}
+
+/// EXPR-1.5-REFINEMENT: a scrolled page's content dissolves over its top
+/// [fade] dp, an alpha fade, so whatever is behind the page (the theme's
+/// backdrop) shows through unchanged: no colour is painted over the content
+/// and there is no edge. [amount] is how far the page has scrolled under
+/// the top (0 at rest, 1 once [_TopEdge.fade] dp have passed).
+///
+/// Cost: at rest ([amount] 0) the page is painted directly, with no layer
+/// of its own; the widget stays in the tree, so starting to scroll never
+/// rebuilds the page. Once scrolled, the page is painted into one shader
+/// mask layer (an offscreen pass the page's size, masked by one gradient
+/// rectangle) on each frame that repaints it.
+class _TopDissolve extends SingleChildRenderObjectWidget {
+  const _TopDissolve({super.key, required this.amount, super.child});
+
+  /// How far the dissolve runs into the page.
+  static const double fade = 48;
+
+  final double amount;
+
+  @override
+  _RenderTopDissolve createRenderObject(BuildContext context) =>
+      _RenderTopDissolve(amount);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderTopDissolve renderObject,
+  ) {
+    renderObject.amount = amount;
+  }
+}
+
+class _RenderTopDissolve extends RenderProxyBox {
+  _RenderTopDissolve(this._amount);
+
+  double _amount;
+
+  /// How far the page has scrolled under the top, 0–1.
+  double get amount => _amount;
+  set amount(double value) {
+    if (value == _amount) return;
+    final masked = _masks;
+    _amount = value;
+    if (_masks != masked) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  bool get _masks => _amount > 0;
+
+  @override
+  bool get alwaysNeedsCompositing => child != null && _masks;
+
+  @override
+  ShaderMaskLayer? get layer => super.layer as ShaderMaskLayer?;
+
+  /// The mask: nearly clear over the first third, so a row cut at the edge
+  /// is gone rather than half legible, then opaque from [_TopDissolve.fade].
+  Shader _shader(Size size) {
+    final end = size.height <= 0
+        ? 1.0
+        : (_TopDissolve.fade / size.height).clamp(0.0, 1.0);
+    Color keep(double alpha) =>
+        const Color(0xFFFFFFFF).withValues(alpha: 1 - _amount * alpha);
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [keep(1), keep(0.92), keep(0.5), keep(0)],
+      stops: [0, end * 0.35, end * 0.7, end],
+    ).createShader(Offset.zero & size);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null || !_masks) {
+      layer = null;
+      if (child != null) context.paintChild(child, offset);
+      return;
+    }
+    layer ??= ShaderMaskLayer();
+    layer!
+      ..shader = _shader(size)
+      ..maskRect = offset & size
+      ..blendMode = BlendMode.dstIn;
+    context.pushLayer(layer!, super.paint, offset);
+  }
+}
+
+/// The controller the vertical scroll views inside a full-bleed Home take
+/// up ([PrimaryScrollController]); [onChange] runs whenever one of them is
+/// attached, detached or scrolled.
+class _InnerScrollWatch extends ScrollController {
+  _InnerScrollWatch({required this.onChange}) {
+    addListener(onChange);
+  }
+
+  final VoidCallback onChange;
+
+  @override
+  void attach(ScrollPosition position) {
+    super.attach(position);
+    onChange();
+  }
+
+  @override
+  void detach(ScrollPosition position) {
+    super.detach(position);
+    onChange();
   }
 }

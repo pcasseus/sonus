@@ -251,8 +251,10 @@ void main() {
     bool? homeFullBleed,
     ChartsController? charts,
     HomeExperienceController? experiences,
+    Size size = const Size(393, 852),
+    double textScale = 1,
   }) async {
-    setPhone(tester);
+    setPhone(tester, size: size);
     controller = HomePageSources().controller();
     addTearDown(controller.dispose);
     await controller.load();
@@ -263,6 +265,7 @@ void main() {
           data: MediaQuery.of(context).copyWith(
             accessibleNavigation: accessibleNavigation,
             disableAnimations: disableAnimations,
+            textScaler: TextScaler.linear(textScale),
           ),
           child: child!,
         ),
@@ -304,6 +307,146 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
   }
+
+  // EXPR-1.5-REFINEMENT: at large text sizes the cover scrolls its own
+  // text (the masthead with it) while Home's list stays put, so Home never
+  // asked the controls to collapse and the masthead slid under them (360 dp
+  // at 2x text). The shell now collapses them for that scroll as it does
+  // for Home's own.
+  group("the cover's own text scroll (overlay)", () {
+    /// The vertical scroll views inside the covers.
+    List<ScrollableState> coverScrolls(WidgetTester tester) => tester
+        .stateList<ScrollableState>(
+          find.descendant(
+            of: find.byType(MagazineCoverPager),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Scrollable &&
+                  axisDirectionToAxis(w.axisDirection) == Axis.vertical,
+            ),
+          ),
+        )
+        .toList();
+
+    /// The scroll view of the cover on screen.
+    ScrollPosition shownCoverText(WidgetTester tester) {
+      final pager = tester.getRect(_coverPageView);
+      final shown = [
+        for (final state in coverScrolls(tester))
+          if ((tester.getRect(find.byWidget(state.widget)).left - pager.left)
+                  .abs() <
+              0.5)
+            state.position,
+      ];
+      expect(shown, hasLength(1));
+      return shown.single;
+    }
+
+    /// The top controls' opacity (1 when nothing is collapsed).
+    double controls(WidgetTester tester) {
+      final fade = find.ancestor(
+        of: _key('shell-search-button'),
+        matching: find.byType(Opacity),
+      );
+      return fade.evaluate().isEmpty
+          ? 1
+          : tester.widget<Opacity>(fade.first).opacity;
+    }
+
+    Future<void> scrollCoverText(
+      WidgetTester tester,
+      ScrollPosition position,
+      double offset,
+    ) async {
+      position.jumpTo(offset);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('360 dp with large text: the masthead scrolling inside the '
+        'cover '
+        'collapses the controls as Home\'s own scroll does, and the '
+        'status-bar band appears', (tester) async {
+      await pumpShell(
+        tester,
+        chrome: ShellChrome.sevenCompactLabels,
+        homeFullBleed: true,
+        size: const Size(360, 780),
+        // Large enough for the cover's text to scroll with the test fonts
+        // (on the phone's fonts it scrolls from 2x).
+        textScale: 3,
+      );
+      final text = shownCoverText(tester);
+      expect(text.maxScrollExtent, greaterThan(56), reason: 'precondition');
+      expect(controls(tester), 1);
+      expect(_topEdge(tester, 'home'), isNull);
+
+      await scrollCoverText(tester, text, 28);
+      // Home's own list has not moved and Home asked for nothing.
+      expect(_pagePosition(tester).pixels, 0);
+      expect(_collapse(tester).requested, 0);
+      expect(controls(tester), closeTo(1 - 28 / kToolbarHeight, 0.01));
+      expect(_topEdge(tester, 'home'), isNotNull);
+
+      await scrollCoverText(tester, text, text.maxScrollExtent);
+      expect(controls(tester), 0);
+      expect(_searchIgnoresPointer(tester), isTrue);
+
+      await scrollCoverText(tester, text, 0);
+      expect(controls(tester), 1);
+      expect(_searchIgnoresPointer(tester), isFalse);
+      expect(_topEdge(tester, 'home'), isNull);
+    });
+
+    testWidgets('a cover turned away with its text scrolled leaves the '
+        'controls to the cover on screen', (tester) async {
+      await pumpShell(
+        tester,
+        chrome: ShellChrome.sevenCompactLabels,
+        homeFullBleed: true,
+        size: const Size(360, 780),
+        // Large enough for the cover's text to scroll with the test fonts
+        // (on the phone's fonts it scrolls from 2x).
+        textScale: 3,
+      );
+      final first = shownCoverText(tester);
+      await scrollCoverText(tester, first, first.maxScrollExtent);
+      expect(controls(tester), 0);
+
+      _pager(tester).showCover(1);
+      await tester.pumpAndSettle();
+      final second = shownCoverText(tester);
+      expect(
+        controls(tester),
+        closeTo(1 - (second.pixels / kToolbarHeight).clamp(0, 1), 0.01),
+      );
+
+      _pager(tester).showCover(0);
+      await tester.pumpAndSettle();
+      final back = shownCoverText(tester);
+      expect(
+        controls(tester),
+        closeTo(1 - (back.pixels / kToolbarHeight).clamp(0, 1), 0.01),
+      );
+    });
+
+    testWidgets('with a screen reader the controls stay', (tester) async {
+      await pumpShell(
+        tester,
+        chrome: ShellChrome.sevenCompactLabels,
+        homeFullBleed: true,
+        accessibleNavigation: true,
+        size: const Size(360, 780),
+        // Large enough for the cover's text to scroll with the test fonts
+        // (on the phone's fonts it scrolls from 2x).
+        textScale: 3,
+      );
+      final text = shownCoverText(tester);
+      await scrollCoverText(tester, text, text.maxScrollExtent);
+      expect(controls(tester), 1);
+      expect(_searchIgnoresPointer(tester), isFalse);
+    });
+  });
 
   group('the header (D-3; ShellChrome.header)', () {
     testWidgets('scrolling collapses only the title-and-actions row; the '

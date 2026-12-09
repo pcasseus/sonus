@@ -27,6 +27,8 @@ import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.d
 import 'package:sonus_next/features/shell/presentation/widgets/sonus_dock.dart';
 
 const _candidates = [
+  // The default since EXPR-1.5-REFINEMENT.
+  ShellChrome.sevenCompactLabels,
   ShellChrome.sevenSelectedLabel,
   ShellChrome.sevenScroll,
   ShellChrome.sevenTwoTier,
@@ -135,6 +137,7 @@ void main() {
   // top and the dock, so a one-row candidate must not make the dock
   // taller than today's (four destinations and More).
   for (final chrome in [
+    ShellChrome.sevenCompactLabels,
     ShellChrome.sevenSelectedLabel,
     ShellChrome.sevenScroll,
   ]) {

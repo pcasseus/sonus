@@ -34,107 +34,105 @@ class SettingsPage extends StatelessWidget {
     final tokens = SonusTheme.of(context);
     final gutter = tokens.metrics.pageGutter;
 
-    return ColoredBox(
-      color: tokens.colors.background,
-      child: ListView(
-        key: const ValueKey<String>('settings-landing'),
-        padding: EdgeInsets.fromLTRB(
-          gutter,
-          0,
-          gutter,
-          32 + MediaQuery.paddingOf(context).bottom,
-        ),
-        children: [
-          const SonusPageHeader(
-            title: 'Settings',
-            padding: EdgeInsets.fromLTRB(0, 20, 0, 18),
-          ),
-          SettingsSection(
-            title: 'Account',
-            children: [const _AccountCloudTile()],
-          ),
-          SettingsSection(
-            title: 'Experience',
-            children: [
-              const _AppearanceTile(),
-              const _HomeTile(),
-              const _AccessibilityTile(),
-              const _PlaybackTile(),
-            ],
-          ),
-          SettingsSection(
-            title: 'Library',
-            children: [
-              SettingsNavTile(
-                key: const ValueKey<String>('settings-library'),
-                icon: Icons.library_music_outlined,
-                title: 'Library & Imports',
-                subtitle:
-                    'Import music, review imports and find songs that will '
-                    'not play.',
-                onTap: () =>
-                    pushSettingsPage(context, const LibrarySettingsPage()),
-              ),
-              const _MetadataIntelligenceTile(),
-            ],
-          ),
-          SettingsSection(
-            title: 'Listening',
-            children: [
-              SettingsNavTile(
-                key: const ValueKey<String>('settings-listening'),
-                icon: Icons.insights_rounded,
-                title: 'Listening & Charts',
-                subtitle: 'History, insights, Year in Sonus and your charts.',
-                onTap: () =>
-                    pushSettingsPage(context, const ListeningSettingsPage()),
-              ),
-            ],
-          ),
-          SettingsSection(
-            title: 'Data',
-            children: [
-              const _BackupRestoreTile(),
-              SettingsNavTile(
-                key: const ValueKey<String>('settings-data-privacy'),
-                icon: Icons.privacy_tip_outlined,
-                title: 'Your data & privacy',
-                subtitle: 'What Sonus stores, backs up and syncs.',
-                onTap: () => pushSettingsPage(context, const DataPrivacyPage()),
-              ),
-            ],
-          ),
-          // App Update 1.5 Expression (B7): only where the Sonus 100 is.
-          if (context.watch<ChartCorrectionService?>() != null)
-            SettingsSection(
-              title: 'Advanced',
-              children: [
-                SettingsNavTile(
-                  key: const ValueKey<String>('settings-chart-administration'),
-                  icon: Icons.tune_rounded,
-                  title: 'Chart Administration',
-                  subtitle: 'Correct accidental streams on your Sonus 100.',
-                  onTap: () => pushSettingsPage(
-                    context,
-                    const ChartAdministrationPage(),
-                  ),
-                ),
-              ],
-            ),
-          SettingsSection(
-            title: 'About',
-            children: [
-              SettingsNavTile(
-                key: const ValueKey<String>('settings-about'),
-                icon: Icons.info_outline_rounded,
-                title: 'About Sonus',
-                subtitle: 'Version, licenses and help.',
-                onTap: () => pushSettingsPage(context, const AboutSonusPage()),
-              ),
-            ],
-          ),
-        ],
+    // No colour of its own: in the shell the theme's backdrop runs from the
+    // status bar down behind Settings, as behind every other destination
+    // (EXPR-1.5-REFINEMENT).
+    return ListView(
+      key: const ValueKey<String>('settings-landing'),
+      padding: EdgeInsets.fromLTRB(
+        gutter,
+        0,
+        gutter,
+        32 + MediaQuery.paddingOf(context).bottom,
       ),
+      children: [
+        const SonusPageHeader(
+          title: 'Settings',
+          padding: EdgeInsets.fromLTRB(0, 20, 0, 18),
+        ),
+        SettingsSection(
+          title: 'Account',
+          children: [const _AccountCloudTile()],
+        ),
+        SettingsSection(
+          title: 'Experience',
+          children: [
+            const _AppearanceTile(),
+            const _HomeTile(),
+            const _AccessibilityTile(),
+            const _PlaybackTile(),
+          ],
+        ),
+        SettingsSection(
+          title: 'Library',
+          children: [
+            SettingsNavTile(
+              key: const ValueKey<String>('settings-library'),
+              icon: Icons.library_music_outlined,
+              title: 'Library & Imports',
+              subtitle:
+                  'Import music, review imports and find songs that will '
+                  'not play.',
+              onTap: () =>
+                  pushSettingsPage(context, const LibrarySettingsPage()),
+            ),
+            const _MetadataIntelligenceTile(),
+          ],
+        ),
+        SettingsSection(
+          title: 'Listening',
+          children: [
+            SettingsNavTile(
+              key: const ValueKey<String>('settings-listening'),
+              icon: Icons.insights_rounded,
+              title: 'Listening & Charts',
+              subtitle: 'History, insights, Year in Sonus and your charts.',
+              onTap: () =>
+                  pushSettingsPage(context, const ListeningSettingsPage()),
+            ),
+          ],
+        ),
+        SettingsSection(
+          title: 'Data',
+          children: [
+            const _BackupRestoreTile(),
+            SettingsNavTile(
+              key: const ValueKey<String>('settings-data-privacy'),
+              icon: Icons.privacy_tip_outlined,
+              title: 'Your data & privacy',
+              subtitle: 'What Sonus stores, backs up and syncs.',
+              onTap: () => pushSettingsPage(context, const DataPrivacyPage()),
+            ),
+          ],
+        ),
+        // App Update 1.5 Expression (B7): only where the Sonus 100 is.
+        if (context.watch<ChartCorrectionService?>() != null)
+          SettingsSection(
+            title: 'Advanced',
+            children: [
+              SettingsNavTile(
+                key: const ValueKey<String>('settings-chart-administration'),
+                icon: Icons.tune_rounded,
+                title: 'Chart Administration',
+                subtitle: 'Correct accidental streams on your Sonus 100.',
+                onTap: () =>
+                    pushSettingsPage(context, const ChartAdministrationPage()),
+              ),
+            ],
+          ),
+        SettingsSection(
+          title: 'About',
+          children: [
+            SettingsNavTile(
+              key: const ValueKey<String>('settings-about'),
+              icon: Icons.info_outline_rounded,
+              title: 'About Sonus',
+              subtitle: 'Version, licenses and help.',
+              onTap: () => pushSettingsPage(context, const AboutSonusPage()),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
