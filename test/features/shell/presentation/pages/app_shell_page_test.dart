@@ -270,6 +270,52 @@ void main() {
     },
   );
 
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: the waveform S sits on the same disc as
+  // Search and Imports (size, colour, opacity), dark enough over Home's
+  // artwork for the S's coloured strokes; opaque and bordered in High
+  // Contrast.
+  for (final highContrast in [false, true]) {
+    testWidgets('the overlay: the waveform S, Search and Imports share one '
+        '48dp disc${highContrast ? ' (High contrast)' : ''}', (tester) async {
+      await tester.pumpWidget(
+        buildSubject(
+          theme: SonusThemeFactory.build(
+            SonusAppearanceSpec(highContrast: highContrast),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      (Size, BoxDecoration) disc(String control) {
+        final box = find
+            .ancestor(of: key(control), matching: find.byType(DecoratedBox))
+            .first;
+        return (
+          tester.getSize(box),
+          tester.widget<DecoratedBox>(box).decoration as BoxDecoration,
+        );
+      }
+
+      final (markSize, mark) = disc('sonus-app-mark');
+      for (final control in ['shell-search-button', 'shell-import-button']) {
+        final (size, decoration) = disc(control);
+        expect(markSize, size, reason: control);
+        expect(mark, decoration, reason: control);
+      }
+      expect(markSize, const Size(48, 48));
+      expect(mark.shape, BoxShape.circle);
+      if (highContrast) {
+        expect(mark.color!.a, 1);
+        expect(mark.border, isNotNull);
+      } else {
+        // Over Home's cover.
+        expect(mark.color!.a, closeTo(0.8, 0.01));
+        expect(mark.border, isNull);
+      }
+    });
+  }
+
   testWidgets('the overlay (FP-10): the waveform S without the wordmark, '
       'announced once, no strip', (tester) async {
     final semantics = tester.ensureSemantics();

@@ -992,6 +992,9 @@ class _TopOverlay extends StatelessWidget {
     required this.onImports,
   });
 
+  /// The discs' opacity over Home's artwork.
+  static const double artworkScrimOpacity = 0.8;
+
   final double fraction;
 
   /// 1 over Home's cover, 0 over a plain page: how much scrim the controls
@@ -1005,9 +1008,16 @@ class _TopOverlay extends StatelessWidget {
     final tokens = SonusTheme.of(context);
     final colors = tokens.colors;
     final opaque = tokens.decoration.highContrast;
+    // One disc for all three controls (EXPR-1.5-ACCEPTANCE-CLOSURE): the
+    // same size, colour and opacity behind the waveform S as behind Search
+    // and Imports. Over artwork it is dark enough that the S's coloured
+    // strokes keep 3:1 even on a white cover top (the white icons then
+    // keep more than 9:1); over a plain page there is none.
     final scrim = opaque
         ? colors.raisedSurface
-        : colors.background.withValues(alpha: 0.5 * overArtwork);
+        : colors.background.withValues(
+            alpha: _TopOverlay.artworkScrimOpacity * overArtwork,
+          );
     Widget control(Widget child) => DecoratedBox(
       decoration: BoxDecoration(
         color: scrim,
@@ -1030,9 +1040,10 @@ class _TopOverlay extends StatelessWidget {
                 label: 'Sonus',
                 header: true,
                 excludeSemantics: true,
+                // A 48 dp disc, the size of the IconButtons' discs.
                 child: control(
                   const Padding(
-                    padding: EdgeInsets.all(8),
+                    padding: EdgeInsets.all(10),
                     child: SonusBrandMark(
                       key: ValueKey<String>('sonus-app-mark'),
                       concept: SonusBrandConcept.selected,
