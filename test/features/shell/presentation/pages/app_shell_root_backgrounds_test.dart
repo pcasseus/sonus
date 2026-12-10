@@ -15,6 +15,8 @@
 // 20c4247, before the fix (SHELL_GEOMETRY_RECORD=<file> writes them again).
 // The Sonus 100 dateline reads the harness clock (Nov 16, 2026), not the
 // machine's, so this test passes on any day (EXPR-1.5-FINAL).
+// The text-1.0 Home-scrolled, Library and Tracks pins were re-measured when
+// the navigation row regained its 52 dp floor, 2 dp taller (EXPR-1.5-FINAL).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -138,12 +140,12 @@ const Map<String, List<String>> _pinned = {
     '1,204 streams@19.54,481.36,181.08x18.00',
   ],
   's26_t10_home_scrolled': [
-    'DECEMBER 2026 ISSUE@19.54,100.60,344.92x15.00',
-    'SONUS@19.54,117.55,296.63x59.62',
-    'TOP ARTIST · DECEMBER SO@28.56,313.72,326.88x28.00',
-    'Mira Solenne@19.54,356.60,344.92x60.00',
-    'SETTING THE PACE THIS MO@19.54,424.41,344.92x46.00',
-    '1,204 streams@19.54,478.23,181.08x18.00',
+    'DECEMBER 2026 ISSUE@19.54,96.60,344.92x15.00',
+    'SONUS@19.54,113.55,296.63x59.62',
+    'TOP ARTIST · DECEMBER SO@28.56,309.72,326.88x28.00',
+    'Mira Solenne@19.54,352.60,344.92x60.00',
+    'SETTING THE PACE THIS MO@19.54,420.41,344.92x46.00',
+    '1,204 streams@19.54,474.23,181.08x18.00',
   ],
   's26_t10_hot100_rest': [
     'THE LIFETIME CHART@20.00,114.00,295.20x20.00',
@@ -168,15 +170,15 @@ const Map<String, List<String>> _pinned = {
     'A–Z@317.70,110.00,42.30x20.00',
     'SELECT AN ARTIST@84.80,152.00,214.40x16.00',
     'MADISON BEER@16.00,170.00,352.00x30.14',
-    'artist-roster@0.00,92.00,384.00x574.00',
+    'artist-roster@0.00,92.00,384.00x570.00',
     'roster-find@12.00,96.00,48.00x48.00',
     'roster-sort@68.00,96.00,229.70x48.00',
     'roster-featured-name@16.00,170.00,352.00x30.14',
-    'roster-featured-frame@12.00,230.14,182.00x190.84',
-    'roster-featured-stats@204.00,226.56,168.00x198.00',
-    'roster-pages@32.00,426.98,320.00x145.02',
-    'roster-page-indicator@231.60,576.00,136.40x16.00',
-    'roster-select@49.00,602.00,286.00x56.00',
+    'roster-featured-frame@12.00,230.14,182.00x186.84',
+    'roster-featured-stats@204.00,224.56,168.00x198.00',
+    'roster-pages@32.00,422.98,320.00x145.02',
+    'roster-page-indicator@231.60,572.00,136.40x16.00',
+    'roster-select@49.00,598.00,286.00x56.00',
   ],
   's26_t10_insights_rest': [
     'Sonus Pulse@20.00,104.00,344.00x39.00',
@@ -195,11 +197,11 @@ const Map<String, List<String>> _pinned = {
     'vs previous month@34.00,506.03,242.25x22.00',
   ],
   's26_t10_tracks_rest': [
-    '#@364.25,109.04,11.50x11.00',
+    '#@364.25,108.89,11.50x11.00',
     'Tracks@20.00,112.00,176.64x39.00',
-    'A@364.25,129.07,11.50x11.00',
-    'B@364.25,149.11,11.50x11.00',
-    'C@364.25,169.14,11.50x11.00',
+    'A@364.25,128.79,11.50x11.00',
+    'B@364.25,148.68,11.50x11.00',
+    'C@364.25,168.57,11.50x11.00',
     '30 songs in your library@20.00,171.00,334.00x40.00',
   ],
   's26_t10_tracks_scrolled': [

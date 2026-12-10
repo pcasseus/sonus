@@ -294,8 +294,8 @@ class _EntryGeometry {
   );
 
   /// The refined selected-label row: 2 dp above the pill, a 1 dp
-  /// gap, an 11 sp label on a 14 dp line and 3 dp under it, so the row is
-  /// 48 dp at normal text.
+  /// gap, an 11 sp label on a 14 dp line and 3 dp under it: 48 dp of
+  /// content, centred in the 52 dp row at normal text.
   static const refined = _EntryGeometry._(
     verticalPadding: 2,
     gap: 1,
@@ -308,7 +308,8 @@ class _EntryGeometry {
   /// 2 dp gap, a 10 sp label without the style's 0.5 tracking on a 13 dp
   /// line (the largest at which all seven fit a 360 dp phone at normal
   /// text; 10.5 sp, or 10 sp with the tracking, does not) and 5 dp under
-  /// it, so the end labels clear the dock's rounded corners: a 50 dp row.
+  /// it, so the end labels clear the dock's rounded corners: 50 dp of
+  /// content, centred in the 52 dp row at normal text.
   /// The row only labels every entry once it has measured that each label
   /// fits its slot whole, so a label is never cut short.
   static const compact = _EntryGeometry._(
@@ -371,9 +372,11 @@ class _EntryGeometry {
       gap +
       labelHeight;
 
-  /// The row's height: the content, never less than a 48 dp target.
+  /// The row's height: the content, never less than the dock's 52 dp
+  /// navigation row ([SonusDockMetrics.rowHeight]); a shorter content is
+  /// centred in it.
   double rowHeight(double labelHeight) =>
-      math.max(SonusDockMetrics.minTarget, contentHeight(labelHeight));
+      math.max(SonusDockMetrics.rowHeight, contentHeight(labelHeight));
 }
 
 class _DockEntryButton extends StatelessWidget {

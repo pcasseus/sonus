@@ -458,13 +458,12 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       }
-      // The approved S26 Ultra picture: near-square, as V3 shipped (2 dp
-      // taller since EXPR-1.5-REFINEMENT: the compact dock is 2 dp slimmer
-      // and the roster sizes itself from the height left, NV-05).
+      // The approved S26 Ultra picture: near-square, as V3 shipped (the
+      // seven-label dock keeps the 52 dp row, EXPR-1.5-FINAL).
       await pumpInShell(tester, withTrack: false);
       final approved = tester.getSize(byKey('roster-featured-frame'));
       expect(approved.width, closeTo(182, 0.5));
-      expect(approved.height, closeTo(188.8, 0.5));
+      expect(approved.height, closeTo(186.8, 0.5));
     });
 
     testWidgets('384 x 832: the Sonus bar and mini-player stay; controls, '
@@ -489,9 +488,9 @@ void main() {
       // B4: down to the floating dock, whose top margin sits above the
       // mini-player row.
       expect(roster.bottom, tester.getTopLeft(byKey('playback-host-dock')).dy);
-      // EXPR-1.5-REFINEMENT: the compact seven-label dock is 2 dp slimmer
-      // than the earlier row (50 dp, not 52), so the roster gains 2 dp.
-      expect(roster.height, closeTo(572, 0.01), reason: 'NV-05');
+      // EXPR-1.5-FINAL: the compact seven-label dock keeps the 52 dp row,
+      // so the roster keeps its approved height.
+      expect(roster.height, closeTo(570, 0.01), reason: 'NV-05');
 
       expect(tilesInView(tester), 10, reason: 'five portraits, two rows');
       expect(byKey('roster-tile-artist-10'), findsNothing, reason: 'page 2');
