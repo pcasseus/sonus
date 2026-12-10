@@ -17,6 +17,7 @@ import '../../domain/moments/chart_moment_event_type.dart';
 import '../../domain/moments/chart_moment_rules.dart';
 import '../../domain/moments/artist_fastest_record_detector.dart';
 import '../../domain/moments/chart_moment_scope.dart';
+import '../../domain/moments/correction_moment_guard.dart';
 import '../../domain/moments/edition_milestone_detector.dart';
 import '../../domain/moments/stream_threshold_reaches.dart';
 import '../../domain/repositories/chart_moment_repository.dart';
@@ -71,7 +72,11 @@ class AllTimeMomentService {
     ListeningArtistAttribution? artistAttribution,
     Future<DateTime?> Function()? momentsCutoff,
     ChartCorrectionReader? corrections,
+    Future<List<ChartCorrectionStamp>> Function()? correctionStamps,
+    void Function(CorrectionGuardReport report)? onCorrectionGuard,
   }) : _corrections = corrections,
+       _correctionStamps = correctionStamps,
+       _onCorrectionGuard = onCorrectionGuard,
        _qualifiedPlays = qualifiedPlays,
        _library = library,
        _moments = moments,
@@ -93,6 +98,17 @@ class AllTimeMomentService {
   /// standings stories are told from are the Sonus 100's. A correction
   /// itself tells no story.
   final ChartCorrectionReader? _corrections;
+
+  /// CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): every correction
+  /// ledger entry, undos included. No story is told from before the latest
+  /// ([CorrectionMomentGuard]): what a correction newly implies about the
+  /// past is corrected history (class 3), never a back-dated story, and so
+  /// never saved here or uploaded as an all-time Moment.
+  final Future<List<ChartCorrectionStamp>> Function()? _correctionStamps;
+
+  /// Told what the guard held back on a pass (classified, class 1 or 3, or
+  /// a revised class 2). Phase 2 records class 3 with its provenance.
+  final void Function(CorrectionGuardReport report)? _onCorrectionGuard;
 
   final QualifiedPlayRepository _qualifiedPlays;
   final LibraryQueryRepository _library;
@@ -169,6 +185,123 @@ class AllTimeMomentService {
     ChartMomentRules rules = ChartMomentRules.legacy,
   }) async {
     final generation = _restoreGeneration?.call();
+    final eventsFrom = await _replayer(
+      referenceLocal: referenceLocal,
+      rules: rules,
+    );
+
+    final storiesFrom = _storiesFrom(referenceLocal);
+    var events = await eventsFrom(storiesFrom);
+    // App Update 1.2 (D5): no play before the latest permanent deletion may
+    // create a story. The journal is read only when there is something to
+    // tell, and the stories are recomputed only just after a deletion.
+    // CHART-ADMIN PHASE 1: the same for the latest correction.
+    if (events.isNotEmpty) {
+      final deletionCutoff = await _momentsCutoff?.call();
+      final guard = await _guard();
+      final cutoff = _latestOf(deletionCutoff, guard.cutoffUtc);
+      if (cutoff != null && cutoff.isAfter(storiesFrom)) {
+        final kept = await eventsFrom(cutoff);
+        if (guard.isRecalculatedHistory(storiesFrom)) {
+          await _reportWithheld(guard, candidates: events, kept: kept);
+        }
+        events = kept;
+      }
+      // Never a story from recalculated history, whatever produced it.
+      events = guard.publishable(
+        events,
+        occurredAtUtc: (event) => event.occurredAt.toUtc(),
+      );
+    }
+
+    if (events.isEmpty) return const [];
+
+    if (_restoreGeneration?.call() != generation) {
+      throw const LibraryMutationUnavailable(
+        'The library was restored while chart Moments were being recorded.',
+      );
+    }
+    await _moments.saveAll(events);
+    return List.unmodifiable(events);
+  }
+
+  /// CHART-ADMIN PHASE 1: what the history implies, from [fromUtc] on, as
+  /// [record] would tell it, without the deletion and correction cutoffs
+  /// and without saving anything. The correction impact preview compares
+  /// it before and after a correction.
+  Future<List<ChartMomentEvent>> recalculate({
+    required DateTime referenceLocal,
+    required DateTime fromUtc,
+    ChartMomentRules rules = ChartMomentRules.legacy,
+  }) async {
+    final eventsFrom = await _replayer(
+      referenceLocal: referenceLocal,
+      rules: rules,
+    );
+    return eventsFrom(fromUtc.toUtc());
+  }
+
+  Future<CorrectionMomentGuard> _guard() async {
+    final read = _correctionStamps;
+    if (read == null) return CorrectionMomentGuard.none;
+    return CorrectionMomentGuard(await read());
+  }
+
+  Future<void> _reportWithheld(
+    CorrectionMomentGuard guard, {
+    required List<ChartMomentEvent> candidates,
+    required List<ChartMomentEvent> kept,
+  }) async {
+    final keptKeys = {for (final event in kept) event.deduplicationKey};
+    final withheld = [
+      for (final event in candidates)
+        if (!keptKeys.contains(event.deduplicationKey)) event,
+    ];
+    if (withheld.isEmpty) return;
+    final report = _onCorrectionGuard;
+    if (report == null) {
+      developer.log(
+        'Corrected history: ${withheld.length} achievement(s) before the '
+        'latest correction were not told as stories',
+        name: 'sonus.charts',
+      );
+      return;
+    }
+    final published = <MomentFact>[];
+    for (final event in withheld) {
+      final told = await _moments.getById(event.id);
+      if (told != null) published.add(_factOf(told));
+    }
+    report(
+      CorrectionGuardReport(
+        cutoffUtc: guard.cutoffUtc!,
+        latestCorrectionId: guard.latest!.id,
+        withheld: guard.classify(
+          published: published,
+          recalculated: [for (final event in withheld) _factOf(event)],
+        ),
+      ),
+    );
+  }
+
+  static MomentFact _factOf(ChartMomentEvent event) => MomentFact(
+    key: event.deduplicationKey,
+    occurredAtUtc: event.occurredAt.toUtc(),
+    sourceId: event.sourceId,
+  );
+
+  static DateTime? _latestOf(DateTime? a, DateTime? b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    return a.isAfter(b) ? a : b;
+  }
+
+  /// Everything [record] replays, read once; the returned function tells
+  /// the achievements from an instant on.
+  Future<Future<List<ChartMomentEvent>> Function(DateTime from)> _replayer({
+    required DateTime referenceLocal,
+    required ChartMomentRules rules,
+  }) async {
     final plays = await _qualifiedPlays.getAll();
     final corrections = await _corrections?.countCorrections() ?? const [];
     final attributor = await ArtistAttributor.of(_artistAttribution);
@@ -225,27 +358,7 @@ class AllTimeMomentService {
       ),
     ];
 
-    final storiesFrom = _storiesFrom(referenceLocal);
-    var events = await eventsFrom(storiesFrom);
-    // App Update 1.2 (D5): no play before the latest permanent deletion may
-    // create a story. The journal is read only when there is something to
-    // tell, and the stories are recomputed only just after a deletion.
-    if (events.isNotEmpty) {
-      final cutoff = await _momentsCutoff?.call();
-      if (cutoff != null && cutoff.isAfter(storiesFrom)) {
-        events = await eventsFrom(cutoff);
-      }
-    }
-
-    if (events.isEmpty) return const [];
-
-    if (_restoreGeneration?.call() != generation) {
-      throw const LibraryMutationUnavailable(
-        'The library was restored while chart Moments were being recorded.',
-      );
-    }
-    await _moments.saveAll(events);
-    return List.unmodifiable(events);
+    return eventsFrom;
   }
 
   DateTime _storiesFrom(DateTime referenceLocal) {

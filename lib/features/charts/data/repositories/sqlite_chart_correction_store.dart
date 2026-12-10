@@ -6,6 +6,7 @@ import '../../../../core/database/schema/sonus100_schema.dart';
 import '../../../library/data/repositories/merge_history_remap.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_correction_request.dart';
+import '../../domain/moments/correction_moment_guard.dart';
 import '../../domain/services/lifetime_total.dart';
 
 /// The Chart Administration ledger (App Update 1.5 Expression, B7).
@@ -35,6 +36,26 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
   @override
   Future<List<ChartCountCorrection>> countCorrections() async =>
       _countCorrections(await _database.database);
+
+  /// CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): every ledger entry,
+  /// undos included, by the instant it was applied, oldest first. Each one
+  /// recalculated history; the all-time Moments guard tells no story from
+  /// before the latest ([CorrectionMomentGuard]).
+  Future<List<ChartCorrectionStamp>> stamps() async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT id, kind, created_at_utc FROM $_corrections '
+      'ORDER BY created_at_utc, id',
+    );
+    return [
+      for (final row in rows)
+        ChartCorrectionStamp(
+          id: row['id']! as String,
+          kind: ChartCorrectionKind.fromWire(row['kind']! as String),
+          appliedAtUtc: DateTime.parse(row['created_at_utc']! as String),
+        ),
+    ];
+  }
 
   /// The song's lifetime total, as the Sonus 100 counts it.
   Future<int> effectiveTotal(String songId) async =>

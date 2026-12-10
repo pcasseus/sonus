@@ -310,6 +310,10 @@ class _ChartsScopeState extends State<ChartsScope> {
       artistAttribution: attribution,
       momentsCutoff: deletionJournal.momentsCutoff,
       corrections: corrections,
+      // CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): no story from
+      // before the latest correction; what it newly implies about the past
+      // is corrected history, never a back-dated story or cloud Moment.
+      correctionStamps: corrections.stamps,
     );
 
     // App Update 1.5 Expression (B7): each closed week's lifetime Sonus 100
