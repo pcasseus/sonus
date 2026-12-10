@@ -1,10 +1,12 @@
 import '../../../../core/database/app_database.dart';
 import '../../domain/entities/qualified_play.dart';
+import '../../domain/repositories/qualified_play_corrections.dart';
 import '../../domain/repositories/qualified_play_repository.dart';
 import '../daos/qualified_play_dao.dart';
 import '../mappers/qualified_play_row_mapper.dart';
 
-class SqliteQualifiedPlayRepository implements QualifiedPlayRepository {
+class SqliteQualifiedPlayRepository
+    implements QualifiedPlayRepository, AllQualifiedPlays {
   const SqliteQualifiedPlayRepository(this.dao, {this.appDatabase});
 
   final QualifiedPlayDao dao;
@@ -61,6 +63,19 @@ class SqliteQualifiedPlayRepository implements QualifiedPlayRepository {
   ) async {
     final rows = await dao.findByPlaybackSessionIds(playbackSessionIds);
 
+    return rows.map(QualifiedPlayRowMapper.fromRow).toList(growable: false);
+  }
+
+  @override
+  Future<List<QualifiedPlay>> getAllQualified({
+    DateTime? qualifiedAtOrAfter,
+    DateTime? qualifiedBefore,
+  }) async {
+    final rows = await dao.findAll(
+      qualifiedAtOrAfter: qualifiedAtOrAfter,
+      qualifiedBefore: qualifiedBefore,
+      includeExcluded: true,
+    );
     return rows.map(QualifiedPlayRowMapper.fromRow).toList(growable: false);
   }
 

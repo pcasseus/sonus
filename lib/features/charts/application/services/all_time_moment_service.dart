@@ -1,5 +1,6 @@
 // ignore_for_file: prefer_initializing_formals
 
+import '../../domain/corrections/release_count_corrections.dart';
 import '../../domain/models/chart_correction.dart';
 import 'dart:developer' as developer;
 
@@ -566,6 +567,12 @@ class AllTimeMomentService {
           for (final play in plays)
             if (!singles.contains(play.albumId)) play,
         ],
+        // CHART-ADMIN PHASE 3: release Moments use the corrected totals.
+        corrections: releaseCountCorrections(
+          corrections,
+          plays,
+          excluded: singles,
+        ),
         entities: entities[ChartType.albums]!,
         blockedIds: const {},
         rules: rules,
@@ -575,6 +582,15 @@ class AllTimeMomentService {
       ),
       ..._artistEvents(
         plays: plays,
+        // Artist Moments use the corrected totals too.
+        corrections: entityCountCorrections(
+          corrections,
+          plays,
+          (play) => attributor.artistFor(
+            artistId: play.artistId,
+            albumId: play.albumId,
+          ),
+        ),
         attributor: attributor,
         names: await _artistNames(),
         referenceLocal: referenceLocal,
@@ -965,6 +981,7 @@ class AllTimeMomentService {
   /// milestones, are told; leading with no one to pass is not.
   Iterable<ChartMomentEvent> _artistEvents({
     required List<QualifiedPlay> plays,
+    List<ChartCountCorrection> corrections = const [],
     required ArtistAttributor attributor,
     required Map<String, String> names,
     required DateTime referenceLocal,
@@ -981,6 +998,13 @@ class AllTimeMomentService {
             ),
             qualifiedAt: play.qualifiedAt,
             sourceEventId: play.id,
+          ),
+        for (final correction in corrections)
+          ChartRankingEvent.correction(
+            entityId: correction.songId,
+            at: correction.atUtc,
+            countDelta: correction.countDelta,
+            correctionId: correction.id,
           ),
       ],
       referenceLocal: referenceLocal,

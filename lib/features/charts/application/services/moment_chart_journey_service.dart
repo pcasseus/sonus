@@ -2,6 +2,7 @@
 
 import '../../../analytics/domain/entities/qualified_play.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
+import '../../domain/corrections/release_count_corrections.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_type.dart';
 import '../../domain/services/all_time_chart_ranking_engine.dart';
@@ -140,8 +141,17 @@ class MomentChartJourneyService {
             qualifiedAt: play.qualifiedAt,
             sourceEventId: play.id,
           ),
-      if (chartType == ChartType.songs && _corrections != null)
-        for (final correction in await _corrections.countCorrections())
+      if (_corrections != null)
+        for (final correction in switch (chartType) {
+          ChartType.songs => await _corrections.countCorrections(),
+          // Chart Administration: a release journey moves as the corrected
+          // release chart does.
+          ChartType.albums => releaseCountCorrections(
+            await _corrections.countCorrections(),
+            plays,
+            excluded: singles,
+          ),
+        })
           ChartRankingEvent.correction(
             entityId: correction.songId,
             at: correction.atUtc,

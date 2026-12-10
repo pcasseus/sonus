@@ -1,6 +1,7 @@
 // ignore_for_file: prefer_initializing_formals
 
 import '../../domain/entities/qualified_play.dart';
+import '../../domain/repositories/qualified_play_corrections.dart';
 import '../../domain/repositories/qualified_play_repository.dart';
 import '../models/analytics_period.dart';
 import '../models/analytics_summary.dart';
@@ -35,11 +36,21 @@ class AnalyticsSummaryService {
       qualifiedAtOrAfter: window.startUtc,
       qualifiedBefore: window.endUtc,
     );
+    // CHART-ADMIN PHASE 3: a qualification correction removes streams,
+    // never listening time. Minutes come from every qualified play.
+    final source = _qualifiedPlays;
+    final listened = source is AllQualifiedPlays
+        ? await (source as AllQualifiedPlays).getAllQualified(
+            qualifiedAtOrAfter: window.startUtc,
+            qualifiedBefore: window.endUtc,
+          )
+        : plays;
 
     return _buildSummary(
       period: period,
       window: window,
       plays: plays,
+      listened: listened,
       attributor: await ArtistAttributor.of(_artistAttribution),
     );
   }
@@ -48,6 +59,7 @@ class AnalyticsSummaryService {
     required AnalyticsPeriod period,
     required AnalyticsTimeWindow window,
     required List<QualifiedPlay> plays,
+    required List<QualifiedPlay> listened,
     required ArtistAttributor attributor,
   }) {
     final songIds = <String>{};
@@ -66,8 +78,6 @@ class AnalyticsSummaryService {
       );
       albumIds.add(play.albumId);
 
-      totalListeningMilliseconds += play.listenedDuration.inMilliseconds;
-
       final qualifiedAt = play.qualifiedAt.toUtc();
 
       if (firstQualifiedAt == null || qualifiedAt.isBefore(firstQualifiedAt)) {
@@ -77,6 +87,10 @@ class AnalyticsSummaryService {
       if (lastQualifiedAt == null || qualifiedAt.isAfter(lastQualifiedAt)) {
         lastQualifiedAt = qualifiedAt;
       }
+    }
+
+    for (final play in listened) {
+      totalListeningMilliseconds += play.listenedDuration.inMilliseconds;
     }
 
     return AnalyticsSummary(

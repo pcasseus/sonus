@@ -1,6 +1,7 @@
 // ignore_for_file: prefer_initializing_formals
 
 import '../../domain/models/chart_journey_facts.dart';
+import '../../domain/corrections/release_count_corrections.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../../analytics/domain/entities/qualified_play.dart';
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
@@ -95,8 +96,17 @@ class AllTimeChartService {
             qualifiedAt: play.qualifiedAt,
             sourceEventId: play.id,
           ),
-      if (chartType == ChartType.songs && _corrections != null)
-        for (final correction in await _corrections.countCorrections())
+      if (_corrections != null)
+        for (final correction in switch (chartType) {
+          ChartType.songs => await _corrections.countCorrections(),
+          // CHART-ADMIN PHASE 3: a release loses the streams the corrected
+          // song's taken plays gave it.
+          ChartType.albums => releaseCountCorrections(
+            await _corrections.countCorrections(),
+            plays,
+            excluded: excluded,
+          ),
+        })
           ChartRankingEvent.correction(
             entityId: correction.songId,
             at: correction.atUtc,

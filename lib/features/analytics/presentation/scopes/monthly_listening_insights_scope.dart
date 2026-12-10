@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/events/library_change_signal.dart';
 
+import '../../../charts/application/services/chart_correction_service.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
 import 'listening_artist_attribution_lookup.dart';
 import '../../application/services/analytics_behavior_metrics_service.dart';
@@ -119,6 +120,8 @@ class _MonthlyListeningInsightsScopeState
       rankings: AnalyticsEntityRankingService(
         qualifiedPlays: qualifiedPlays,
         artistAttribution: attribution,
+        // Chart Administration: lifetime standings use the corrections.
+        lifetimeAdjustments: _lifetimeAdjustmentsOf(context),
       ),
       entityListeningDurations: MonthlyEntityListeningDurationService(
         playbackSessions: playbackSessions,
@@ -166,5 +169,17 @@ class _MonthlyListeningInsightsScopeState
     _refresher?.dispose();
     _controller?.dispose();
     super.dispose();
+  }
+}
+
+/// Chart Administration's lifetime adjustments, when the app provides the
+/// corrections service.
+Future<Map<String, int>> Function()? _lifetimeAdjustmentsOf(
+  BuildContext context,
+) {
+  try {
+    return context.read<ChartCorrectionService?>()?.lifetimeAdjustments;
+  } on ProviderNotFoundException {
+    return null;
   }
 }

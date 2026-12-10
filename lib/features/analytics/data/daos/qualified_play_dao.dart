@@ -86,8 +86,12 @@ class QualifiedPlayDao {
   Future<List<Map<String, Object?>>> findAll({
     DateTime? qualifiedAtOrAfter,
     DateTime? qualifiedBefore,
+    // CHART-ADMIN PHASE 3: listening time reads every qualified play.
+    bool includeExcluded = false,
   }) async {
-    final clauses = <String>[Sonus100Schema.countedPlay('id')];
+    final clauses = <String>[
+      if (!includeExcluded) Sonus100Schema.countedPlay('id'),
+    ];
     final args = <Object?>[];
 
     if (qualifiedAtOrAfter != null) {
@@ -102,7 +106,7 @@ class QualifiedPlayDao {
 
     return db.query(
       DatabaseTables.qualifiedPlays,
-      where: clauses.join(' AND '),
+      where: clauses.isEmpty ? null : clauses.join(' AND '),
       whereArgs: args.isEmpty ? null : args,
       orderBy: 'qualified_at ASC, id ASC',
     );

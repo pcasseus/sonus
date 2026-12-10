@@ -88,20 +88,34 @@ void main() {
     expect(journey.peakRank, 1);
   });
 
-  test(
-    'an adjustment of another song never moves the albums journey',
-    () async {
-      final journey = await journeys(
-        applied: [
-          ChartCountCorrection(
-            id: 'adjust-1',
-            songId: 'song-a',
-            atUtc: DateTime(2026, 11, 4, 9).toUtc(),
-            countDelta: -4,
-          ),
-        ],
-      ).load(chartType: ChartType.albums, entityId: 'album-song-a');
-      expect(journey!.currentRank, 1);
-    },
-  );
+  test('an adjustment of A takes its streams from release A too: the '
+      'release journey moves as the corrected release chart does '
+      '(Chart Administration, owner-authorised 2026-12-10)', () async {
+    final journey = await journeys(
+      applied: [
+        ChartCountCorrection(
+          id: 'adjust-1',
+          songId: 'song-a',
+          atUtc: DateTime(2026, 11, 4, 9).toUtc(),
+          countDelta: -4,
+        ),
+      ],
+    ).load(chartType: ChartType.albums, entityId: 'album-song-a');
+    expect(journey!.currentRank, 2);
+    expect(journey.peakRank, 1);
+  });
+
+  test('an adjustment of another song never moves a release journey', () async {
+    final journey = await journeys(
+      applied: [
+        ChartCountCorrection(
+          id: 'adjust-1',
+          songId: 'song-b',
+          atUtc: DateTime(2026, 11, 4, 9).toUtc(),
+          countDelta: -1,
+        ),
+      ],
+    ).load(chartType: ChartType.albums, entityId: 'album-song-a');
+    expect(journey!.currentRank, 1);
+  });
 }

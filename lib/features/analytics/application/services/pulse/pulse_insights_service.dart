@@ -40,13 +40,19 @@ class PulseInsightsService implements PulsePeriodLoader, PulseLifetimeLoader {
     ReleaseChartEligibility? releaseEligibility,
     AnalyticsBehaviorMetricsService? behaviorMetrics,
     DateTime Function()? nowLocal,
-  }) : _records = records,
+    Future<Map<String, int>> Function()? lifetimeAdjustments,
+  }) : _lifetimeAdjustments = lifetimeAdjustments,
+       _records = records,
        _artistAttribution = artistAttribution,
        _releaseEligibility = releaseEligibility,
        _behaviorMetrics = behaviorMetrics,
        _nowLocal = nowLocal ?? DateTime.now;
 
   final PulseListeningRecords _records;
+
+  /// Chart Administration: each song's lifetime adjustment (adjustments
+  /// and resets in force; negative), as the lifetime rankings use it.
+  final Future<Map<String, int>> Function()? _lifetimeAdjustments;
   final ListeningArtistAttribution? _artistAttribution;
   final ReleaseChartEligibility? _releaseEligibility;
   final AnalyticsBehaviorMetricsService? _behaviorMetrics;
@@ -184,7 +190,29 @@ class PulseInsightsService implements PulsePeriodLoader, PulseLifetimeLoader {
       };
       if (match) count++;
     }
-    return count;
+    // Chart Administration: the corrected lifetime total is official. A
+    // song's adjustment counts for its own release and artist (as in the
+    // lifetime rankings); never below zero.
+    final adjustments = await _lifetimeAdjustments?.call() ?? const {};
+    if (adjustments.isNotEmpty) {
+      final seen = <String>{};
+      for (final play in plays) {
+        final delta = adjustments[play.songId];
+        if (delta == null || !seen.add(play.songId)) continue;
+        final match = switch (kind) {
+          PulseEntityKind.track => play.songId == id,
+          PulseEntityKind.release => play.albumId == id,
+          PulseEntityKind.artist =>
+            attributor.artistFor(
+                  artistId: play.artistId,
+                  albumId: play.albumId,
+                ) ==
+                id,
+        };
+        if (match) count += delta;
+      }
+    }
+    return count < 0 ? 0 : count;
   }
 
   /// Totals of [period] alone, for comparisons.
