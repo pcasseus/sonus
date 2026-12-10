@@ -26,6 +26,17 @@
 // and optionally SONUS_PREVIEW_ZONE_OFFSET_MINUTES (checked against this
 // machine's zone on the correction date) and SONUS_PREVIEW_RULES_JSON (the
 // device's Moments rule starts, read into in-memory preferences only).
+//
+// CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): SONUS_PREVIEW_SELECTION
+// chooses the plays: `qualified` (default; the app's window: plays whose
+// qualifying instant is after the minute) or `started` (plays whose
+// playback session STARTED after the minute). Sessions on either side of
+// the boundary are flagged; neither selection is preferred. The run also
+// shows what the in-app impact preview (ChartCorrectionImpactPreviewer)
+// reports on its own copy, and what the next all-time Moments pass would
+// publish with the Phase 1 guard and without it (the 1.5 behaviour), each
+// on its own copy. The correction is applied, on the copies only, at the
+// instant the data was taken.
 import 'dart:convert';
 import 'dart:io';
 
@@ -51,6 +62,8 @@ import 'package:sonus_next/features/charts/application/services/all_time_chart_s
 import 'package:sonus_next/features/charts/application/services/all_time_moment_service.dart';
 import 'package:sonus_next/features/charts/application/services/chart_correction_service.dart';
 import 'package:sonus_next/features/charts/application/services/chart_snapshot_builder_service.dart';
+import 'package:sonus_next/features/charts/application/services/correction_impact/chart_correction_impact.dart';
+import 'package:sonus_next/features/charts/application/services/correction_impact/chart_correction_impact_previewer.dart';
 import 'package:sonus_next/features/charts/application/services/library_release_chart_eligibility.dart';
 import 'package:sonus_next/features/charts/application/services/moment_chart_journey_service.dart';
 import 'package:sonus_next/features/charts/application/services/sonus100_history_service.dart';
@@ -64,6 +77,7 @@ import 'package:sonus_next/features/charts/domain/models/chart_correction_reques
 import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_view_size.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_rules.dart';
+import 'package:sonus_next/features/charts/domain/moments/correction_moment_guard.dart';
 import 'package:sonus_next/features/charts/domain/services/all_time_history_replay.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_correction_play_window.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_ranking_engine.dart';
@@ -88,6 +102,10 @@ const String _offset = String.fromEnvironment(
   'SONUS_PREVIEW_ZONE_OFFSET_MINUTES',
 );
 const String _rulesJson = String.fromEnvironment('SONUS_PREVIEW_RULES_JSON');
+const String _selection = String.fromEnvironment(
+  'SONUS_PREVIEW_SELECTION',
+  defaultValue: 'qualified',
+);
 
 /// SN-45 activation, as ChartsScope passes it to AllTimeMomentService.
 final DateTime _momentsActivationUtc = DateTime(2026, 10, 25).toUtc();
@@ -412,6 +430,25 @@ int? _countIn(List<AnalyticsRankedEntity> list, String id) {
   return null;
 }
 
+/// The in-app preview's copies, made here by copying [source] (the BEFORE
+/// copy) to [path]; closed when disposed and kept in the run's folder.
+class _FileCopies implements CorrectionPreviewCopies {
+  _FileCopies(this.source, this.path);
+
+  final File source;
+  final String path;
+
+  @override
+  Future<CorrectionPreviewCopy> open() async {
+    final file = source.copySync(path);
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: file.path,
+    );
+    return CorrectionPreviewCopy(database, database.close);
+  }
+}
+
 void main() {
   sqfliteFfiInit();
 
@@ -487,13 +524,13 @@ void main() {
       // ---- The exact event set ------------------------------------------
       final storeBefore = SqliteChartCorrectionStore(before);
       final songPlays = await storeBefore.songPlays(_song);
-      final chosen = ChartCorrectionPlayWindow.afterLocalTime(
+      final appWindow = ChartCorrectionPlayWindow.afterLocalTime(
         songPlays,
         date: date,
         hour: hour,
         minute: minute,
       );
-      final chosenIds = {for (final p in chosen) p.playId};
+      final appWindowIds = {for (final p in appWindow) p.playId};
       final sessionRows = await bdb.rawQuery(
         'SELECT s.id, s.started_at, s.ended_at, s.listened_duration_ms, '
         's.track_duration_ms, s.end_reason, s.source_context, '
@@ -535,9 +572,49 @@ void main() {
               : songPlays.firstWhere((p) => p.playId == playId).counted,
           'started_after_cutoff': started.isAfter(cutoff),
           'qualified_after_cutoff': qualified?.isAfter(cutoff),
-          'selected_by_app_window': chosenIds.contains(playId),
+          'selected_by_app_window': appWindowIds.contains(playId),
         });
       }
+
+      // The selection this run previews (Phase 1 C: both are produced,
+      // neither is chosen).
+      expect(_selection, anyOf('qualified', 'started'));
+      final chosenIds = _selection == 'qualified'
+          ? appWindowIds
+          : {
+              for (final r in dayRows)
+                if (r['qualified'] == true &&
+                    r['started_after_cutoff'] == true &&
+                    DateTime.parse(
+                      r['started_local']! as String,
+                    ).isBefore(dayEnd) &&
+                    (songPlays
+                        .firstWhere((p) => p.playId == r['play_id'])
+                        .counted))
+                  r['play_id']! as String,
+            };
+      final chosen = [
+        for (final p in songPlays)
+          if (chosenIds.contains(p.playId)) p,
+      ];
+      for (final r in dayRows) {
+        r['selected_by_this_run'] = chosenIds.contains(r['play_id']);
+      }
+      // Sessions whose start and qualifying instant lie on different sides
+      // of the minute: the selections differ exactly here.
+      final boundary = [
+        for (final r in dayRows)
+          if (r['qualified'] == true &&
+              r['started_after_cutoff'] != r['qualified_after_cutoff'])
+            {
+              'session_id': r['session_id'],
+              'play_id': r['play_id'],
+              'started_local': r['started_local'],
+              'qualified_local': r['qualified_local'],
+              'in_started_selection': r['started_after_cutoff'],
+              'in_qualified_selection': r['qualified_after_cutoff'],
+            },
+      ];
 
       // ---- BEFORE ------------------------------------------------------
       final measureBefore = _Measure('before', before);
@@ -551,8 +628,32 @@ void main() {
       );
 
       // ---- Apply on the AFTER copy through the app's real service -------
+      // The in-app impact preview, on its own copy of BEFORE (the app's
+      // ChartCorrectionImpactPreviewer, as Chart Administration's review
+      // runs it), before anything is applied to AFTER.
+      final inAppImpact = await ChartCorrectionImpactPreviewer(
+        copies: _FileCopies(beforeFile, '${work.path}/in_app_preview.db'),
+        rules: () async => rules,
+        nowLocal: () => asOf,
+        momentsActivationUtc: _momentsActivationUtc,
+      ).preview(
+        RemoveSessionsRequest(
+          id: 'chart-admin-preview-copy-only',
+          song: ChartCorrectionSong(
+            songId: _song,
+            title: song['title']! as String,
+            artistName: song['artist']! as String,
+          ),
+          playIds: chosenIds,
+        ),
+      );
+
+      // Applied at the instant the data was taken (on the copy only).
       final service = ChartCorrectionService(
-        store: SqliteChartCorrectionStore(after),
+        store: SqliteChartCorrectionStore(
+          after,
+          nowUtc: () => asOf.toUtc(),
+        ),
         changes: LibraryChangeSignal(),
       );
       final request = RemoveSessionsRequest(
@@ -932,6 +1033,10 @@ void main() {
               'ChartCorrectionPlayWindow.afterLocalTime: a qualified play is '
               'chosen when its qualifying instant is on the date, strictly '
               'after the minute, by this machine\'s local time',
+          'this_run': _selection == 'qualified'
+              ? 'qualified: the app window above'
+              : 'started: counted qualified plays whose playback session '
+                    'started on the date, strictly after the minute (local)',
         },
         'sessions_that_day': dayRows,
         'counts': {
@@ -954,7 +1059,8 @@ void main() {
                     r['started_after_cutoff'] == true && r['qualified'] != true,
               )
               .length,
-          'qualified_after_cutoff_selected_by_app': chosen.length,
+          'qualified_after_cutoff_selected_by_app': appWindow.length,
+          'selected_by_this_run': chosen.length,
         },
         'selected_play_ids': [for (final p in chosen) p.playId],
         'service_preview': {
@@ -1065,77 +1171,221 @@ void main() {
         'moments_weekly_finalized': finalizedRows,
       };
 
-      // ---- What today's 1.5 recorder would publish next -----------------
-      // Runs the app's real AllTimeMomentService.record (as ChartsScope
-      // builds it) on BOTH copies at the same instant; it writes Moments
-      // into the copies only. The keys the AFTER copy gains that the
-      // BEFORE copy does not are the stories a correction applied under
-      // today's code would newly publish on the next pass.
-      Future<Set<String>> recordPass(_Measure m) async {
-        final db = await m.app.database;
+      // ---- What the next all-time Moments pass would publish -----------
+      // The app's real AllTimeMomentService.record (as ChartsScope builds
+      // it) at the same instant on: BEFORE; AFTER with the Phase 1 guard;
+      // and a copy of AFTER without it (the 1.5 behaviour). It writes
+      // Moments into those copies only.
+      final after15File = afterFile.copySync('${work.path}/after_1_5.db');
+      final after15 = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: after15File.path,
+      );
+      Future<(Set<String>, List<CorrectionGuardReport>)> recordPass(
+        AppDatabase app, {
+        required bool guarded,
+      }) async {
+        final db = await app.database;
         final keysBefore = {
           for (final r in await db.rawQuery(
             'SELECT deduplication_key FROM chart_moment_events',
           ))
             r['deduplication_key']! as String,
         };
+        final library = SqliteLibraryQueryRepository(LibraryQueryDao(db));
+        final organization = LibraryOrganizationService(
+          library: library,
+          collaborators: library,
+          organization: SqliteLibraryOrganizationRepository(
+            app,
+            changes: LibraryChangeSignal(),
+          ),
+        );
+        final store = SqliteChartCorrectionStore(app);
         final journal = SqliteDeletionJournalReader(() async => db);
+        final reports = <CorrectionGuardReport>[];
         await AllTimeMomentService(
-          qualifiedPlays: m.plays,
-          library: m.library,
-          moments: SqliteChartMomentRepository(m.app),
+          qualifiedPlays: SqliteQualifiedPlayRepository(QualifiedPlayDao(db)),
+          library: library,
+          moments: SqliteChartMomentRepository(app),
           playbackSessions: SqlitePlaybackSessionRepository(
             PlaybackSessionDao(db),
-            appDatabase: m.app,
+            appDatabase: app,
           ),
           activationUtc: _momentsActivationUtc,
           now: () => asOf,
-          restoreGeneration: () => m.app.mutationCoordinator.restoreGeneration,
-          releaseEligibility: m.eligibility,
-          artistAttribution: m.attribution,
+          restoreGeneration: () => app.mutationCoordinator.restoreGeneration,
+          releaseEligibility: LibraryReleaseChartEligibility(organization),
+          artistAttribution: OrganizationArtistAttribution(organization),
           momentsCutoff: journal.momentsCutoff,
-          corrections: m.store,
+          corrections: store,
+          correctionStamps: guarded ? store.stamps : null,
+          onCorrectionGuard: reports.add,
         ).record(referenceLocal: asOf, rules: rules);
-        return {
-          for (final r in await db.rawQuery(
-            'SELECT deduplication_key FROM chart_moment_events',
-          ))
-            if (!keysBefore.contains(r['deduplication_key']))
-              r['deduplication_key']! as String,
-        };
+        return (
+          {
+            for (final r in await db.rawQuery(
+              'SELECT deduplication_key FROM chart_moment_events',
+            ))
+              if (!keysBefore.contains(r['deduplication_key']))
+                r['deduplication_key']! as String,
+          },
+          reports,
+        );
       }
 
-      final newBefore = await recordPass(b);
-      final newAfter = await recordPass(a);
-      final adb = await after.database;
-      final mintedByCorrection = [
-        for (final key in newAfter.difference(newBefore))
-          (await adb.rawQuery(
-            'SELECT deduplication_key, event_type, chart_type, entity_id, '
-            'entity_title, occurred_at, current_rank, milestone_value '
-            'FROM chart_moment_events WHERE deduplication_key = ?',
-            [key],
-          )).single,
-      ];
-      report['next_recorder_pass_under_1_5'] = {
+      Future<List<Map<String, Object?>>> describe(
+        AppDatabase app,
+        Iterable<String> keys,
+      ) async {
+        final db = await app.database;
+        return [
+          for (final key in keys)
+            for (final r in await db.rawQuery(
+              'SELECT deduplication_key, event_type, chart_type, entity_id, '
+              'entity_title, occurred_at, created_at, current_rank, '
+              'milestone_value FROM chart_moment_events '
+              'WHERE deduplication_key = ?',
+              [key],
+            ))
+              {
+                'key': r['deduplication_key'],
+                'event_type': r['event_type'],
+                'chart_type': r['chart_type'],
+                'entity': titles[r['entity_id']] ?? r['entity_title'],
+                'occurred_local': _localIso(
+                  DateTime.parse(r['occurred_at']! as String),
+                ),
+                'told_as_new_at_local': _localIso(
+                  DateTime.parse(r['created_at']! as String),
+                ),
+                'rank': r['current_rank'],
+                'milestone': r['milestone_value'],
+              },
+        ]..sort(
+          (m, n) => (m['occurred_local']! as String).compareTo(
+            n['occurred_local']! as String,
+          ),
+        );
+      }
+
+      final (newBefore, _) = await recordPass(before, guarded: true);
+      final (newGuarded, guardReports) = await recordPass(
+        after,
+        guarded: true,
+      );
+      final (newUnguarded, _) = await recordPass(after15, guarded: false);
+      final correctionInstant = asOf.toUtc();
+      report['next_recorder_pass'] = {
         'reference_local': asOf.toIso8601String(),
+        'correction_applied_at_local': _localIso(correctionInstant),
         'new_on_before_copy': newBefore.length,
-        'new_on_after_copy': newAfter.length,
-        'only_after_correction': [
-          for (final r in mintedByCorrection)
+        'with_phase1_guard': {
+          'new_on_after_copy': newGuarded.length,
+          'only_after_correction': await describe(
+            after,
+            newGuarded.difference(newBefore),
+          ),
+          'told_before_the_correction_instant': [
+            for (final m in await describe(after, newGuarded))
+              if (DateTime.parse(
+                m['occurred_local']! as String,
+              ).toUtc().isBefore(correctionInstant))
+                m['key'],
+          ].length,
+          'held_back_classified': [
+            for (final r in guardReports)
+              for (final m in r.withheld)
+                {
+                  'key': m.key,
+                  'class': m.momentClass.number,
+                  'occurred_local': _localIso(
+                    (m.recalculated ?? m.published)!.occurredAtUtc,
+                  ),
+                  'correction_id': m.correctionId,
+                  'correction_applied_at_local':
+                      m.correctionAppliedAtUtc == null
+                      ? null
+                      : _localIso(m.correctionAppliedAtUtc!),
+                },
+          ],
+        },
+        'without_guard_1_5': {
+          'new_on_after_copy': newUnguarded.length,
+          'only_after_correction': await describe(
+            after15,
+            newUnguarded.difference(newBefore),
+          ),
+        },
+      };
+      await after15.close();
+
+      // ---- The in-app impact preview's figures --------------------------
+      String? figure(ImpactFigure<int> f) =>
+          f.changes ? '${f.before} -> ${f.after}' : '${f.after} (unchanged)';
+      report['in_app_impact_preview'] = {
+        'lifetime_streams': figure(inAppImpact.lifetimeStreams),
+        'sonus100_rank': figure(inAppImpact.sonus100.rank),
+        'sonus100_peak': figure(inAppImpact.sonus100.peak),
+        'sonus100_streams': figure(inAppImpact.sonus100.streams),
+        'other_songs_moved': inAppImpact.otherSongsMoved,
+        'album_rank': inAppImpact.album == null
+            ? null
+            : figure(inAppImpact.album!.rank),
+        'other_albums_moved': inAppImpact.otherAlbumsMoved,
+        'album_streams': figure(inAppImpact.albumStreams),
+        'artist_lifetime_rank': figure(inAppImpact.artistLifetime),
+        'artist_lifetime_streams': figure(inAppImpact.artistLifetimeStreams),
+        'artist_month_rank': figure(inAppImpact.artistMonth),
+        'artist_week_rank': figure(inAppImpact.artistWeek),
+        'other_artists_moved': inAppImpact.otherArtistsMoved,
+        'journey_peak': figure(inAppImpact.journeyPeak),
+        'journey_chart_days': figure(inAppImpact.journeyChartDays),
+        'journey_number_one_days': figure(inAppImpact.journeyNumberOneDays),
+        'journey_days_changed': inAppImpact.journeyDaysChanged,
+        'weeks_changed': [
+          for (final w in inAppImpact.weeks)
             {
-              'key': r['deduplication_key'],
-              'event_type': r['event_type'],
-              'chart_type': r['chart_type'],
-              'entity': titles[r['entity_id']] ?? r['entity_title'],
-              'occurred_local': _localIso(
-                DateTime.parse(r['occurred_at']! as String),
-              ),
-              'rank': r['current_rank'],
-              'milestone': r['milestone_value'],
+              'week_start_local': _day(w.weekStartUtc.toLocal()),
+              'rank': figure(w.rank),
+              'lifetime': figure(w.lifetime),
+              'recorded': w.recorded,
+              'others_changed': w.othersChanged,
             },
         ],
+        'song_stats_weeks_changed': inAppImpact.songWeeksChanged,
+        'song_stats_months_changed': inAppImpact.songMonthsChanged,
+        'moments_kept_class1': inAppImpact.momentsKept,
+        'moments_retracted_class2': [
+          for (final m in inAppImpact.retracted) m.classified.key,
+        ],
+        'moments_revised_class2': [
+          for (final m in inAppImpact.revised)
+            {
+              'key': m.classified.key,
+              'told_local': _localIso(m.classified.published!.occurredAtUtc),
+              'corrected_local': _localIso(
+                m.classified.recalculated!.occurredAtUtc,
+              ),
+            },
+        ],
+        'moments_implied_class3': [
+          for (final m in inAppImpact.implied)
+            {
+              'key': m.classified.key,
+              'occurred_local': _localIso(
+                m.classified.recalculated!.occurredAtUtc,
+              ),
+              'correction_id': m.classified.correctionId,
+              'correction_applied_at_local': _localIso(
+                m.classified.correctionAppliedAtUtc!,
+              ),
+            },
+        ],
+        'weekly_moments_kept': inAppImpact.weeklyMomentsKept,
       };
+      report['selection'] = _selection;
+      report['boundary_sessions'] = boundary;
 
       await before.close();
       await after.close();
