@@ -2,6 +2,8 @@
 
 import '../../../analytics/domain/entities/qualified_play.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
+import '../../domain/corrections/release_count_corrections.dart';
+import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_type.dart';
 import '../../domain/services/all_time_chart_ranking_engine.dart';
 import '../../domain/services/all_time_history_replay.dart';
@@ -31,6 +33,7 @@ class MomentChartJourney {
     this.peakRank,
     this.firstChartedAt,
     this.currentRank,
+    this.observations = const [],
   });
 
   final ChartType chartType;
@@ -50,12 +53,45 @@ class MomentChartJourney {
   /// Provisional and never stored.
   final int? currentRank;
 
+  /// Every Top 200 position observed on its own plays, oldest first
+  /// (EXPR-1.5-ACCEPTANCE item 25): replayed from the stored qualified
+  /// plays, exactly as the chart ranks them. A fall caused by others is
+  /// never an observation, so none is drawn.
+  final List<ChartRankObservation> observations;
+
+  /// The observations since local midnight of [nowLocal], oldest first.
+  List<ChartRankObservation> intraday(DateTime nowLocal) {
+    final local = nowLocal.toLocal();
+    final start = DateTime(local.year, local.month, local.day);
+    return [
+      for (final observation in observations)
+        if (!observation.at.toLocal().isBefore(start)) observation,
+    ];
+  }
+
   /// The last [count] completed days.
   List<ChartDayStanding> recent(int count) =>
       days.length <= count ? days : days.sublist(days.length - count);
 
   /// Whether there is anything to draw: two completed days with a rank.
   bool get hasJourney => days.where((day) => day.rank != null).length >= 2;
+}
+
+/// One observed position: [rank] at [at], after [previousRank] (null: its
+/// first appearance in the Top 200).
+class ChartRankObservation {
+  const ChartRankObservation({
+    required this.rank,
+    required this.at,
+    this.previousRank,
+  });
+
+  final int rank;
+  final DateTime at;
+  final int? previousRank;
+
+  /// Positions gained (positive) since the previous observation.
+  int? get gain => previousRank == null ? null : previousRank! - rank;
 }
 
 /// Loads [MomentChartJourney]s. Read-only: nothing is written.
@@ -67,7 +103,9 @@ class MomentChartJourneyService {
     AllTimeChartRankingEngine rankingEngine = const AllTimeChartRankingEngine(),
     BlockedSongIds? blockedSongIds,
     MomentJourneyNow? now,
+    ChartCorrectionReader? corrections,
   }) : _qualifiedPlays = qualifiedPlays,
+       _corrections = corrections,
        _releaseEligibility = releaseEligibility,
        _replay = replay,
        _rankingEngine = rankingEngine,
@@ -80,6 +118,12 @@ class MomentChartJourneyService {
   final AllTimeChartRankingEngine _rankingEngine;
   final BlockedSongIds? _blockedSongIds;
   final MomentJourneyNow _now;
+
+  /// CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): Chart
+  /// Administration's adjustments and resets, applied to the song journey
+  /// exactly as the Sonus 100 applies them (removals are already left out
+  /// of the plays). Before, the journey ignored count corrections.
+  final ChartCorrectionReader? _corrections;
 
   Future<MomentChartJourney?> load({
     required ChartType chartType,
@@ -97,6 +141,23 @@ class MomentChartJourneyService {
             qualifiedAt: play.qualifiedAt,
             sourceEventId: play.id,
           ),
+      if (_corrections != null)
+        for (final correction in switch (chartType) {
+          ChartType.songs => await _corrections.countCorrections(),
+          // Chart Administration: a release journey moves as the corrected
+          // release chart does.
+          ChartType.albums => releaseCountCorrections(
+            await _corrections.countCorrections(),
+            plays,
+            excluded: singles,
+          ),
+        })
+          ChartRankingEvent.correction(
+            entityId: correction.songId,
+            at: correction.atUtc,
+            countDelta: correction.countDelta,
+            correctionId: correction.id,
+          ),
     ];
     final now = _now();
     final result = _replay.run(
@@ -106,6 +167,17 @@ class MomentChartJourneyService {
       collectDayStandings: {entityId},
     );
     if (!result.trackedRanks.containsKey(entityId)) return null;
+    final observations = <ChartRankObservation>[];
+    _rankingEngine.rank(
+      events: events,
+      comparisonStartUtc: now.toUtc(),
+      onObserved: (id, rank, at, previous) {
+        if (id != entityId) return;
+        observations.add(
+          ChartRankObservation(rank: rank, at: at, previousRank: previous),
+        );
+      },
+    );
     return MomentChartJourney(
       chartType: chartType,
       entityId: entityId,
@@ -113,6 +185,7 @@ class MomentChartJourneyService {
       totals: result.daysOf(entityId),
       peakRank: result.trackedPeaks[entityId],
       firstChartedAt: result.trackedFirstCharted[entityId],
+      observations: List.unmodifiable(observations),
       currentRank: await _rankNow(
         chartType: chartType,
         entityId: entityId,

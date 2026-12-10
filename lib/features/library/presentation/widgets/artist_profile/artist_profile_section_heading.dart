@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../../../../core/design/sonus_text_scale.dart';
 import '../../../../../core/design/sonus_theme.dart';
 
+/// An editorial section heading (App Update 1.5 Expression, B5): the title
+/// with its count as quiet text beside it, an optional short explanation,
+/// and an optional trailing action such as See All. No accent bar, pill or
+/// panel: the page's spacing carries the structure.
 class ArtistProfileSectionHeading extends StatelessWidget {
   const ArtistProfileSectionHeading({
     super.key,
@@ -9,95 +14,81 @@ class ArtistProfileSectionHeading extends StatelessWidget {
     this.count,
     this.subtitle,
     this.accent,
+    this.action,
   });
 
   final String title;
 
-  /// A short bar before the title in the page's accent (UI redesign P1);
-  /// none when null.
+  /// The page's accent, for the trailing action's colour.
   final Color? accent;
 
-  /// Shown as a badge after the title when given.
+  /// Shown after the title when given.
   final int? count;
 
   /// A short explanation under the title.
   final String? subtitle;
 
+  /// A trailing control, such as See All.
+  final Widget? action;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tokens = SonusTheme.of(context);
+    final colors = SonusTheme.of(context).colors;
     final count = this.count;
     final subtitle = this.subtitle;
-    final accent = this.accent;
+    final action = this.action;
+    // With large text the action moves under the title, so neither is
+    // squeezed.
+    final stacked =
+        action != null &&
+        MediaQuery.textScalerOf(context).scale(1) > sonusLargeTextScale;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            if (accent != null) ...[
-              ExcludeSemantics(
-                child: Container(
-                  key: const ValueKey<String>('section-heading-accent'),
-                  width: 4,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-            ],
             Expanded(
-              child: Semantics(
-                header: true,
-                // One line that shrinks to fit, so a long heading never
-                // breaks mid-word at large text sizes.
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      color: tokens.colors.textPrimary,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Semantics(
+                      header: true,
+                      // One line that shrinks to fit, so a long heading never
+                      // breaks mid-word at large text sizes.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  if (count != null) ...[
+                    const SizedBox(width: 10),
+                    Text(
+                      '$count',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: colors.textSecondary,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-            if (count != null)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  // V1: tinted by the page's accent where one is given.
-                  color: accent != null && tokens.decoration.allowGradients
-                      ? Color.alphaBlend(
-                          accent.withValues(alpha: 0.30),
-                          tokens.colors.surface,
-                        )
-                      : tokens.colors.raisedSurface,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  child: Text(
-                    '$count',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: tokens.colors.textPrimary,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ),
+            if (!stacked) ?action,
           ],
         ),
         if (subtitle != null) ...[
@@ -105,10 +96,11 @@ class ArtistProfileSectionHeading extends StatelessWidget {
           Text(
             subtitle,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: tokens.colors.textSecondary,
+              color: colors.textSecondary,
             ),
           ),
         ],
+        if (stacked) action,
       ],
     );
   }

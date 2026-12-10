@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sonus_next/core/build/sonus_build_info.dart';
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
@@ -9,6 +10,8 @@ import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
 import 'package:sonus_next/features/account/application/controllers/account_controller.dart';
 import 'package:sonus_next/features/account/application/repositories/local_account_binding_repository.dart';
+import 'package:sonus_next/features/charts/application/services/chart_correction_service.dart';
+import 'package:sonus_next/features/charts/data/repositories/sqlite_chart_correction_store.dart';
 import 'package:sonus_next/features/import/application/services/import_review_service.dart';
 import 'package:sonus_next/features/import/application/services/import_workflow_service.dart';
 import 'package:sonus_next/features/library/application/repositories/library_query_repository.dart';
@@ -103,9 +106,11 @@ class _Harness {
     double textScale = 1,
     AccountController? account,
     SonusAppearanceSpec? spec,
+    ChartCorrectionService? corrections,
   }) {
     return MultiProvider(
       providers: [
+        Provider<ChartCorrectionService?>.value(value: corrections),
         ChangeNotifierProvider<AppearanceController>.value(value: appearance),
         ChangeNotifierProvider<PlaybackPreferencesController>.value(
           value: playback,
@@ -190,6 +195,38 @@ void main() {
       ]) {
         expect(find.byKey(_key(key)), findsOneWidget, reason: key);
       }
+      // App Update 1.5 Expression (B7): only where the Sonus 100 is.
+      expect(find.text('Advanced'), findsNothing);
+      expect(find.byKey(_key('settings-chart-administration')), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('Advanced offers Chart Administration where the Sonus 100 '
+        'is', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final semantics = tester.ensureSemantics();
+      final harness = await _Harness.create();
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      addTearDown(database.close);
+
+      await tester.pumpWidget(
+        harness.app(
+          const Scaffold(body: SettingsPage()),
+          corrections: ChartCorrectionService(
+            store: SqliteChartCorrectionStore(database),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.text('Advanced')),
+        matchesSemantics(label: 'Advanced', isHeader: true),
+      );
+      expect(find.text('Chart Administration'), findsOneWidget);
       semantics.dispose();
     });
 
@@ -535,10 +572,34 @@ void main() {
         'settings-monthly-insights',
         'settings-year-in-sonus',
         'settings-personal-charts',
+        'settings-moments-archive',
       ]) {
         expect(find.byKey(_key(key)), findsOneWidget, reason: key);
       }
-      expect(find.textContaining('cannot be edited'), findsOneWidget);
+      // App Update 1.5 (B7): the Moments archive opens from here.
+      await tester.ensureVisible(find.byKey(_key('settings-moments-archive')));
+      await tester.tap(find.byKey(_key('settings-moments-archive')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_key('moments-archive-page')), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      // B7: never backfilled; corrections can only remove streams.
+      expect(find.textContaining('never backfilled'), findsOneWidget);
+      expect(
+        find.textContaining('can only remove accidental streams'),
+        findsOneWidget,
+      );
+      // EXPR-1.5-FINAL-POLISH: history syncs; only the weekly records,
+      // recorded weeks and covers stay on the device.
+      expect(find.textContaining('not synced to the cloud'), findsNothing);
+      expect(
+        find.textContaining('sync to your account, so every device counts'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Chart corrections sync once your cloud supports'),
+        findsOneWidget,
+      );
     });
   });
 

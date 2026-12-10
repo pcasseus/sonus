@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../../core/design/sonus_atmosphere_colors.dart';
-import '../../../../../core/design/sonus_contrast.dart';
 import '../../../../../core/design/sonus_theme.dart';
 import '../../controllers/artist_profile_controller.dart';
 
+/// The artist's playback entry points (App Update 1.5 Expression, B5): a
+/// compact round Play and a Shuffle toggle beside the name, in place of the
+/// full-width Play all bar and Shuffle tile (spec 9.1). Same actions, same
+/// keys, 48 dp targets; both are named for screen readers.
 class ArtistProfilePlaybackControls extends StatelessWidget {
   const ArtistProfilePlaybackControls({
     super.key,
@@ -20,101 +23,52 @@ class ArtistProfilePlaybackControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = SonusTheme.of(context);
-    final radius = BorderRadius.circular(tokens.metrics.controlRadius);
-    // Glass whenever effects are on: over the artwork environment even
-    // untinted (neutral) artwork needs the plate under the icon.
-    final tinted = tokens.decoration.allowGradients;
-    // Profile Lab: Play all in a deep tone of the accent with a white label
-    // when it reads at 4.5:1 (otherwise the accent's own label colour).
-    final deep = HSLColor.fromColor(atmosphere.accent);
-    // Only where glow is allowed (Standard and Expressive); Subtle keeps
-    // the accent as it was.
-    final play = tokens.decoration.allowGlow && atmosphere.isTinted
-        ? deep.withLightness(deep.lightness.clamp(0.0, 0.40)).toColor()
-        : atmosphere.accent;
-    final onPlay = play == atmosphere.accent
-        ? atmosphere.onAccent
-        : SonusContrast.ratio(const Color(0xFFFFFFFF), play) >= 4.5
-        ? const Color(0xFFFFFFFF)
-        : atmosphere.onAccent;
+    final colors = tokens.colors;
+    final playable = controller.hasPlayableTracks;
+    final shuffle = controller.isShuffleEnabled;
 
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton.filledTonal(
-          key: const ValueKey<String>('artist-profile-shuffle-button'),
-          tooltip: controller.isShuffleEnabled ? 'Shuffle on' : 'Shuffle off',
-          isSelected: controller.isShuffleEnabled,
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          // V1: artwork-tinted glass with an accent rim, lit when on.
-          style: tinted
-              ? IconButton.styleFrom(
-                  side: BorderSide(
-                    color: atmosphere.accent.withValues(alpha: 0.45),
-                  ),
-                  shape: RoundedRectangleBorder(borderRadius: radius),
-                ).copyWith(
-                  backgroundColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.selected)
-                        ? atmosphere.accent
-                        : atmosphere.surface.withValues(alpha: 0.55),
-                  ),
-                  foregroundColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.disabled)
-                        ? tokens.colors.textSecondary
-                        : states.contains(WidgetState.selected)
-                        ? atmosphere.onAccent
-                        : tokens.colors.textPrimary,
-                  ),
-                )
+        IconButton.filled(
+          key: const ValueKey<String>('artist-profile-play-all-button'),
+          tooltip: 'Play all',
+          constraints: const BoxConstraints(minWidth: 52, minHeight: 52),
+          style: IconButton.styleFrom(
+            backgroundColor: atmosphere.accent,
+            foregroundColor: atmosphere.onAccent,
+            disabledBackgroundColor: colors.border,
+          ),
+          onPressed: playable
+              ? () {
+                  unawaited(controller.playAll());
+                }
               : null,
-          onPressed: controller.hasPlayableTracks
+          icon: const Icon(Icons.play_arrow_rounded, size: 30),
+        ),
+        const SizedBox(width: 8),
+        IconButton(
+          key: const ValueKey<String>('artist-profile-shuffle-button'),
+          tooltip: shuffle ? 'Shuffle on' : 'Shuffle off',
+          isSelected: shuffle,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          style: IconButton.styleFrom(foregroundColor: colors.textPrimary)
+              .copyWith(
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.disabled)
+                      ? colors.textSecondary
+                      : states.contains(WidgetState.selected)
+                      ? atmosphere.accent
+                      : colors.textPrimary,
+                ),
+              ),
+          onPressed: playable
               ? () {
                   unawaited(controller.toggleShuffle());
                 }
               : null,
           icon: Icon(
-            controller.isShuffleEnabled
-                ? Icons.shuffle_on_rounded
-                : Icons.shuffle_rounded,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: DecoratedBox(
-            // Profile Lab: a soft glow in the accent with effects on.
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              boxShadow: tokens.decoration.allowGlow && atmosphere.isTinted
-                  ? [
-                      BoxShadow(
-                        color: play.withValues(alpha: 0.42),
-                        blurRadius: 26,
-                        spreadRadius: -6,
-                        offset: const Offset(0, 8),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: FilledButton.icon(
-              key: const ValueKey<String>('artist-profile-play-all-button'),
-              onPressed: controller.hasPlayableTracks
-                  ? () {
-                      unawaited(controller.playAll());
-                    }
-                  : null,
-              style: FilledButton.styleFrom(
-                backgroundColor: play,
-                foregroundColor: onPlay,
-                minimumSize: const Size.fromHeight(48),
-                shape: RoundedRectangleBorder(borderRadius: radius),
-              ),
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: const Text(
-                'Play all',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            shuffle ? Icons.shuffle_on_rounded : Icons.shuffle_rounded,
           ),
         ),
       ],

@@ -4,6 +4,7 @@ import '../../../analytics/presentation/pages/listening_history_page.dart';
 import '../../../analytics/presentation/pages/monthly_listening_insights_page.dart';
 import '../../../analytics/presentation/pages/year_in_sonus_page.dart';
 import '../../../charts/presentation/pages/charts_page.dart';
+import '../../../charts/presentation/pages/moments_archive_page.dart';
 import '../../../wrapped/presentation/wrapped_pages.dart';
 import '../widgets/settings/settings_section.dart';
 
@@ -70,11 +71,22 @@ class ListeningSettingsPage extends StatelessWidget {
                 key: const ValueKey<String>('settings-personal-charts'),
                 icon: Icons.leaderboard_outlined,
                 title: 'Personal charts',
-                subtitle: 'Your Sonus Hot 100, extended standings and Moments.',
+                subtitle: 'Your Sonus 100, its weekly history and Moments.',
                 onTap: () => pushSettingsPage(
                   context,
-                  const _TitledPage(title: 'Hot 100', child: ChartsPage()),
+                  const _TitledPage(title: 'Sonus 100', child: ChartsPage()),
                 ),
+              ),
+              // App Update 1.5 Expression (B7): the archive opens here.
+              SettingsNavTile(
+                key: const ValueKey<String>('settings-moments-archive'),
+                icon: Icons.inventory_2_outlined,
+                title: 'Moments archive',
+                subtitle:
+                    'Every Sonus Daily and PulsePop story from finalized '
+                    'chart weeks.',
+                onTap: () =>
+                    pushSettingsPage(context, const MomentsArchivePage()),
               ),
             ],
           ),
@@ -82,8 +94,10 @@ class ListeningSettingsPage extends StatelessWidget {
             title: 'How streams are counted',
             footer:
                 'History, streams and charts are recorded by Sonus as you '
-                'listen. They cannot be edited or backfilled, which keeps '
-                'your charts trustworthy.',
+                'listen and are never backfilled, which keeps your charts '
+                'trustworthy. Chart Administration (Settings, Advanced) can '
+                'only remove accidental streams, never add them, and every '
+                'correction can be undone.',
             children: [
               SettingsInfoTile(
                 icon: Icons.timer_outlined,
@@ -96,8 +110,12 @@ class ListeningSettingsPage extends StatelessWidget {
                 icon: Icons.save_outlined,
                 title: 'Where it is kept',
                 body:
-                    'On this device and in your Sonus backups. Listening '
-                    'history and charts are not synced to the cloud.',
+                    'Listening history and qualified streams are in your '
+                    'Sonus backups and, when you are signed in, sync to '
+                    'your account, so every device counts the same streams. '
+                    'Weekly charts, the Sonus 100\'s recorded weeks and the '
+                    'Cover Archive stay on this device and in its backups. '
+                    'Chart corrections sync once your cloud supports them.',
               ),
             ],
           ),

@@ -39,9 +39,13 @@ enum ChartMoveKind {
   unknown,
 }
 
-/// The one achievement an entry's badge shows. NEW wins over a
+/// The one achievement an entry's badge shows. A debut wins over a
 /// simultaneous new peak; RE-ENTRY too.
-enum ChartAchievement { none, newEntry, reentry, newPeak }
+///
+/// [newEntry] is a first-ever appearance: a TOP 100 DEBUT in the Hot 100, a
+/// BUBBLING UNDER DEBUT below it. [top100Debut] is a first-ever arrival in
+/// the Hot 100 by a song already in Bubbling Under (EXPR-1.5-ACCEPTANCE).
+enum ChartAchievement { none, newEntry, reentry, newPeak, top100Debut }
 
 /// What a chart row shows about movement and achievements.
 ///
@@ -72,6 +76,8 @@ class ChartEntryMovement {
     required this.highlighted,
     required this.provisional,
     required this.zone,
+    this.sinceEntry,
+    this.entryRank,
   });
 
   static const highlightWindow = Duration(hours: 24);
@@ -94,6 +100,12 @@ class ChartEntryMovement {
   /// A live (not yet finalized) chart: achievements are provisional.
   final bool provisional;
   final ChartZone? zone;
+
+  /// For a debut or re-entry this period: positions gained since it entered
+  /// (EXPR-1.5-ACCEPTANCE item 22), and where it entered. Shown at once, not
+  /// a day later; null when it has not moved since or nothing was observed.
+  final int? sinceEntry;
+  final int? entryRank;
 
   factory ChartEntryMovement.of(
     ChartEntry entry, {
@@ -165,11 +177,18 @@ class ChartEntryMovement {
           weekEndUtc: weekEndUtc,
         );
 
+    final journey = entry.journey;
+    final firstHot100 =
+        zone == ChartZone.hot100 && (journey?.enteredHot100ThisPeriod ?? false);
     final achievement = switch (kind) {
       ChartMoveKind.debut => ChartAchievement.newEntry,
       ChartMoveKind.reentry => ChartAchievement.reentry,
+      _ when firstHot100 => ChartAchievement.top100Debut,
       _ => newPeak ? ChartAchievement.newPeak : ChartAchievement.none,
     };
+    final entered = kind == ChartMoveKind.debut || kind == ChartMoveKind.reentry
+        ? journey?.sinceEntry
+        : null;
 
     final appearedAt = zone == ChartZone.hot100
         ? entry.firstHot100At ?? entry.firstChartedAt
@@ -180,7 +199,7 @@ class ChartEntryMovement {
             appearedAt != null &&
             now.toUtc().difference(appearedAt.toUtc()) < highlightWindow &&
             !now.toUtc().isBefore(appearedAt.toUtc()),
-      ChartAchievement.newPeak => true,
+      ChartAchievement.newPeak || ChartAchievement.top100Debut => true,
       ChartAchievement.none => false,
     };
 
@@ -192,8 +211,24 @@ class ChartEntryMovement {
       highlighted: highlighted,
       provisional: live,
       zone: zone,
+      sinceEntry: entered != null && entered != 0 ? entered : null,
+      entryRank: entered != null && entered != 0 ? journey?.entryRank : null,
     );
   }
+
+  /// The badge: TOP 100 DEBUT, BUBBLING UNDER DEBUT, RE-ENTRY or PEAK
+  /// (EXPR-1.5-ACCEPTANCE item 23). Live status is told once, at the chart
+  /// level, never on each badge.
+  String? get badgeLabel => switch (achievement) {
+    ChartAchievement.newEntry =>
+      zone == ChartZone.bubblingUnder
+          ? 'BUBBLING UNDER DEBUT'
+          : 'TOP 100 DEBUT',
+    ChartAchievement.top100Debut => 'TOP 100 DEBUT',
+    ChartAchievement.reentry => 'RE-ENTRY',
+    ChartAchievement.newPeak => 'PEAK',
+    ChartAchievement.none => null,
+  };
 
   static bool _isNewPeak(
     ChartEntry entry, {
@@ -216,15 +251,22 @@ class ChartEntryMovement {
         at.isBefore(weekEndUtc.toUtc());
   }
 
-  /// The arrow line: "+4", "−2", "=", "NEW", "RE-ENTRY", or "".
+  /// The arrow line: "+4", "−2", "=", "NEW", "RE-ENTRY", or "". A debut
+  /// or re-entry that has moved since it entered shows that move ("+68").
   String get shortLabel => switch (kind) {
     ChartMoveKind.up || ChartMoveKind.promoted => '+${positions!}',
     ChartMoveKind.down || ChartMoveKind.demoted => '−${-positions!}',
     ChartMoveKind.same => '=',
+    ChartMoveKind.debut || ChartMoveKind.reentry when sinceEntry != null =>
+      sinceEntry! > 0 ? '+${sinceEntry!}' : '−${-sinceEntry!}',
     ChartMoveKind.debut => 'NEW',
     ChartMoveKind.reentry => 'RE-ENTRY',
     ChartMoveKind.unknown => '',
   };
+
+  /// "since entering at #190" under a debut's or re-entry's move.
+  String? get sinceEntryNote =>
+      sinceEntry == null ? null : 'since entering at #$entryRank';
 
   /// "+4% position" (whole percent, "<1%" for a real move under 0.5%).
   String? get percentLabel {
@@ -241,34 +283,36 @@ class ChartEntryMovement {
     _ => null,
   };
 
-  /// What a screen reader hears.
+  /// What a screen reader hears: "Up 1 position", "Down 2 positions",
+  /// "Unchanged", "New entry", "Re-entry". Rank movement is never spoken
+  /// as a percentage (EXPR-1.5-FINAL-POLISH).
   String spokenLabel(int rank) {
     final n = positions?.abs() ?? 0;
-    final places = n == 1 ? 'place' : 'places';
+    final places = n == 1 ? 'position' : 'positions';
     final move = switch (kind) {
       ChartMoveKind.up => 'Up $n $places',
       ChartMoveKind.down => 'Down $n $places',
-      ChartMoveKind.same => 'No change',
+      ChartMoveKind.same => 'Unchanged',
       ChartMoveKind.promoted => 'Up $n $places from Bubbling Under',
       ChartMoveKind.demoted => 'Down $n $places to Bubbling Under',
       ChartMoveKind.debut => rank == 1 ? 'New entry at number 1' : 'New entry',
       ChartMoveKind.reentry => 'Re-entry',
       ChartMoveKind.unknown => 'No earlier position',
     };
-    final p = positionPercent;
-    final percent = p == null || p == 0
-        ? ''
-        : ', ${p.abs() < 0.5 ? 'under 1' : p.abs().round()} percent position '
-              'movement';
-    final peak = achievement == ChartAchievement.newPeak
-        ? (provisional ? ', provisional new peak' : ', new peak')
-        : '';
-    // A live NEW or RE-ENTRY is provisional until the week is finalized.
-    final live =
-        provisional &&
-            (kind == ChartMoveKind.debut || kind == ChartMoveKind.reentry)
-        ? ', provisional'
-        : '';
-    return '$move$live$percent$peak';
+    final entered = switch (sinceEntry) {
+      final moved? =>
+        ', ${moved > 0 ? 'up' : 'down'} ${moved.abs()} '
+            '${moved.abs() == 1 ? 'position' : 'positions'} since it entered '
+            'at number $entryRank',
+      null => '',
+    };
+    // Live status is announced once, with the chart's LIVE status, not on
+    // every row (EXPR-1.5-ACCEPTANCE item 23).
+    final achieved = switch (achievement) {
+      ChartAchievement.newPeak => ', new peak',
+      ChartAchievement.top100Debut => ', first time in the Hot 100',
+      _ => '',
+    };
+    return '$move$entered$achieved';
   }
 }

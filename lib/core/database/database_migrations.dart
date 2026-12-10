@@ -5,6 +5,9 @@ import 'package:sqflite/sqflite.dart';
 import '../identity/entity_id.dart';
 import '../identity/text_normalizer.dart';
 import 'database_tables.dart';
+import 'schema/sonus100_schema.dart';
+import 'schema/profile_title_typography_schema.dart';
+import 'schema/moment_records_schema.dart';
 import 'schema/album_edition_disc_label_schema.dart';
 import 'schema/magazine_cover_archive_schema.dart';
 import 'schema/new_release_publication_schema.dart';
@@ -24,6 +27,7 @@ import 'schema/sync_schema.dart';
 import 'schema/organization_schema.dart';
 import 'schema/release_date_precision_backfill.dart';
 import 'schema/media_file_signature_schema.dart';
+import 'schema/chart_correction_effects_schema.dart';
 
 abstract final class DatabaseMigrations {
   static Future<void> migrate(
@@ -586,6 +590,48 @@ abstract final class DatabaseMigrations {
         // row is untouched. The archive begins when it is first used:
         // earlier weeks are never backfilled.
         await MagazineCoverArchiveSchema.create(db);
+        return;
+
+      case 50:
+        // App Update 1.5 Expression (B7): the lifetime Sonus 100's recorded
+        // weeks and the chart correction ledger. Five new, empty tables
+        // (and the triggers that keep them unchanged); every existing row
+        // is untouched. The history begins when it is first used: weeks
+        // that closed before are never backfilled.
+        await Sonus100Schema.create(db);
+        return;
+
+      case 51:
+        // Profile Title Typography (owner-approved Schema Option A,
+        // 2026-12-09): per-entity hero title styles and the fonts and PNG
+        // wordmarks the listener imports. Two new, empty tables
+        // (`CREATE TABLE IF NOT EXISTS`); every existing row is untouched.
+        // No downgrade handler: a version 51 database opened by a version
+        // 50 build is unsupported (install-device.ps1 refuses downgrades).
+        // Stage 2's Moments records, which also claimed 51 on their own
+        // branch, became `case 52` on chart-admin-phase3.
+        await ProfileTitleTypographySchema.create(db);
+        return;
+
+      case 52:
+        // Stage 2 (Moments compatibility migration), renumbered from its
+        // own branch's 51 to 52 on chart-admin-phase3 (CHART-ADMIN PHASE 3,
+        // owner-approved order: 51 Expression baseline, 52 Stage 2, 53
+        // chart correction effects). Where each Moments
+        // rule started, and the words each published story was first told
+        // with. Two new, empty tables; every existing row is untouched.
+        // Starts are mirrored from preferences on the next Moments load;
+        // a story's words are kept when it is next shown.
+        await MomentRecordsSchema.create(db);
+
+      case 53:
+        // CHART-ADMIN PHASE 2 design, taken in by CHART-ADMIN PHASE 3:
+        // correction effects, their marks and the audit standings, three new, empty tables, and
+        // chart_corrections.received_at_utc (null for every existing entry,
+        // which arrived when it was made). No existing row is rewritten.
+        // No downgrade handler: a version 53 database opened by an older
+        // build is unsupported (install-device.ps1 refuses downgrades).
+        await ChartCorrectionEffectsSchema.create(db);
         return;
 
       default:

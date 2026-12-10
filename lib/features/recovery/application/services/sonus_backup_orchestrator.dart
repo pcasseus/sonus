@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:path/path.dart' as path;
 
+import '../../../../core/typography/typography_files.dart';
 import 'backup_artwork_inventory_service.dart';
 import 'backup_artwork_staging_service.dart';
 import 'backup_integrity_codec.dart';
+import 'backup_typography_inventory_service.dart';
 import 'sqlite_backup_exporter.dart';
 import 'verified_backup_publisher.dart';
 
@@ -25,6 +27,8 @@ class SonusBackupOrchestrator {
     this.artworkStaging = const BackupArtworkStagingService(),
     this.integrityCodec = const BackupIntegrityCodec(),
     this.publisher = const VerifiedBackupPublisher(),
+    this.typographyInventory = const BackupTypographyInventoryService(),
+    this.typographyDirectory = applicationTypographyDirectory,
   });
 
   final SqliteBackupExporter exporter;
@@ -32,6 +36,13 @@ class SonusBackupOrchestrator {
   final BackupArtworkStagingService artworkStaging;
   final BackupIntegrityCodec integrityCodec;
   final VerifiedBackupPublisher publisher;
+
+  /// Profile Title Typography: imported fonts and wordmarks, in the
+  /// backup's `typography/` folder (local backups only; never uploaded).
+  final BackupTypographyInventoryService typographyInventory;
+
+  /// Read only when the database has typography assets.
+  final Future<Directory> Function() typographyDirectory;
 
   Future<File> createBackup({
     required File destination,
@@ -65,11 +76,23 @@ class SonusBackupOrchestrator {
         stagingDirectory: stagingDirectory,
       );
 
-      // Serialize only portable artwork metadata.
+      final typography = await typographyInventory.stage(
+        items: await typographyInventory.build(
+          exported.payload,
+          typographyDirectory,
+        ),
+        stagingDirectory: stagingDirectory,
+      );
+
+      // Serialize only portable artwork metadata. The typography list is
+      // written only when there are files, so a backup without any has the
+      // same two-key manifest as before.
       onProgress?.call(BackupStage.writingDocuments);
       final manifestDocument = jsonEncode({
         'manifest': exported.manifest.toJson(),
         'artwork': [for (final item in inventory) item.toPortableJson()],
+        if (typography.isNotEmpty)
+          'typography': [for (final item in typography) item.toPortableJson()],
       });
 
       final libraryDocument = integrityCodec.encode(

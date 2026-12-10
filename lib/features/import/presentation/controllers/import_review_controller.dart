@@ -10,10 +10,34 @@ import '../../../library/application/services/song_artist_credit_service.dart';
 import '../../../library/domain/entities/album_edition.dart';
 import '../../../library/domain/entities/song_artist_credit.dart';
 import '../../../library/domain/entities/release_date.dart';
+import '../../application/models/import_release_review.dart';
 import '../../application/models/import_review_queue_item.dart';
+import '../../application/services/import_review_reconciliation_rules.dart';
 import '../../application/services/import_review_service.dart';
 import '../../application/services/possible_recording_review_service.dart';
 import '../../domain/models/pending_possible_recording.dart';
+
+/// The current song's release as the review page shows it, for "Mark
+/// release as reviewed" (EXPR-1.5-ACCEPTANCE-CLOSURE, imports).
+class ImportReviewReleaseSummary {
+  const ImportReviewReleaseSummary({
+    required this.albumId,
+    required this.albumTitle,
+    required this.albumArtistName,
+    required this.songsInReview,
+    required this.isPlaceholder,
+  });
+
+  final String albumId;
+  final String albumTitle;
+  final String albumArtistName;
+
+  /// Songs of this release in the queue now.
+  final int songsInReview;
+
+  /// Unknown Album or Unknown Artist: it must be named first.
+  final bool isPlaceholder;
+}
 
 class ImportReviewController extends ChangeNotifier {
   ImportReviewController({
@@ -58,6 +82,7 @@ class ImportReviewController extends ChangeNotifier {
   bool _isUpdatingAlbum = false;
   bool _isCreatingArtist = false;
   bool _isHandlingRecording = false;
+  bool _isMarkingRelease = false;
   Object? _error;
 
   List<ImportReviewQueueItem> get items => _items;
@@ -70,6 +95,8 @@ class ImportReviewController extends ChangeNotifier {
   ];
 
   bool get isHandlingRecording => _isHandlingRecording;
+
+  bool get isMarkingRelease => _isMarkingRelease;
 
   List<LibraryArtist> get artists => _artists;
 
@@ -131,6 +158,103 @@ class ImportReviewController extends ChangeNotifier {
 
   bool get isUpdatingAlbumArtwork => _isUpdatingAlbumArtwork;
 
+  /// The current song's release, when "Mark release as reviewed" applies
+  /// to it: the action is available and at least one of the release's
+  /// songs in the queue has a reason about its artist or album identity.
+  ImportReviewReleaseSummary? get currentRelease {
+    final item = currentItem;
+
+    if (item == null || _service.releaseReview == null) {
+      return null;
+    }
+
+    final albumId = item.track.albumId.trim();
+
+    if (albumId.isEmpty) {
+      return null;
+    }
+
+    final onRelease = [
+      for (final queued in _items)
+        if (queued.track.albumId.trim() == albumId) queued,
+    ];
+
+    if (!onRelease.any(
+      (queued) => queued.review.reasons.any(
+        ImportReviewReconciliationRules.releaseIdentityReasons.contains,
+      ),
+    )) {
+      return null;
+    }
+
+    final albumArtistName = currentAlbum?.artistName ?? item.track.artistName;
+
+    return ImportReviewReleaseSummary(
+      albumId: albumId,
+      albumTitle: item.track.albumTitle,
+      albumArtistName: albumArtistName,
+      songsInReview: onRelease.length,
+      isPlaceholder:
+          ImportReviewReconciliationRules.isPlaceholderAlbum(
+            item.track.albumTitle,
+          ) ||
+          ImportReviewReconciliationRules.isPlaceholderArtist(
+            albumArtistName,
+          ) ||
+          onRelease.any(
+            (queued) => ImportReviewReconciliationRules.isPlaceholderArtist(
+              queued.track.artistName,
+            ),
+          ),
+    );
+  }
+
+  /// What marking the current song's release as reviewed would do, read
+  /// as the library is now. Throws when it cannot be read.
+  Future<ImportReleaseReviewPreview?> previewCurrentRelease() async {
+    final release = currentRelease;
+    final service = _service.releaseReview;
+
+    if (release == null || service == null || isBusy) {
+      return null;
+    }
+
+    return service.preview(release.albumId);
+  }
+
+  /// Confirms the release [preview] showed and reloads the queue, so the
+  /// count changes at once. Throws [ImportReleaseReviewChangedException]
+  /// when the release changed meanwhile (nothing is written), or the
+  /// write's error.
+  Future<ImportReleaseReviewResult?> markReleaseReviewed(
+    ImportReleaseReviewPreview preview, {
+    required bool includeTitles,
+  }) async {
+    final service = _service.releaseReview;
+
+    if (service == null || isBusy) {
+      return null;
+    }
+
+    final songId = currentItem?.track.songId;
+    final index = _currentIndex;
+
+    _isMarkingRelease = true;
+    notifyListeners();
+
+    try {
+      return await service.confirm(preview, includeTitles: includeTitles);
+    } finally {
+      try {
+        await _refreshItems(preferredSongId: songId, fallbackIndex: index);
+      } catch (_) {
+        // The confirmation stands; the list refreshes on the next visit.
+      }
+      _isMarkingRelease = false;
+      notifyListeners();
+    }
+  }
+
   bool get canEditAlbumArtwork {
     final album = currentAlbum;
 
@@ -155,7 +279,8 @@ class ImportReviewController extends ChangeNotifier {
       _isUpdatingAlbumArtwork ||
       _isUpdatingAlbum ||
       _isCreatingArtist ||
-      _isHandlingRecording;
+      _isHandlingRecording ||
+      _isMarkingRelease;
 
   Object? get error => _error;
 
@@ -506,8 +631,10 @@ class ImportReviewController extends ChangeNotifier {
         artistId: artistId,
       );
 
-      // Album editing is contextual cleanup only. It must not resolve the
-      // current song's import review.
+      // Album editing is contextual cleanup only: it never resolves the
+      // current song's review outright. Reloading reconciles the queue, so
+      // reasons the edit fixed (an Unknown Album renamed) clear, and the
+      // song leaves the list only if no reason is left.
       await _refreshItems(preferredSongId: currentItem?.track.songId);
       _artists = await _service.getArtists();
       _albums = await _service.getAlbums();

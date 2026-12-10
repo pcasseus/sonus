@@ -98,6 +98,9 @@ const List<ScreenDefinition> protectedScreens = [
       'lib/features/shell/presentation/widgets/playback_host.dart',
       'lib/features/shell/presentation/widgets/sonus_system_bars.dart',
       'lib/features/shell/presentation/pages/app_shell_page.dart',
+      // App Update 1.5 Expression, B4 (EXPR-B4-SHELL): the floating dock.
+      'lib/features/shell/presentation/widgets/sonus_dock.dart',
+      'lib/features/shell/application/controllers/shell_dock_controller.dart',
     ],
     hosts: [],
     tests: [
@@ -106,6 +109,8 @@ const List<ScreenDefinition> protectedScreens = [
       'test/features/shell/presentation/widgets/shell_playback_slot_test.dart',
       'test/features/shell/presentation/widgets/playback_host_test.dart',
       'test/features/shell/presentation/pages/app_shell_page_test.dart',
+      'test/features/shell/presentation/widgets/sonus_dock_test.dart',
+      'test/features/shell/presentation/pages/app_shell_swipe_navigation_test.dart',
     ],
   ),
   ScreenDefinition(

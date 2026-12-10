@@ -1,14 +1,27 @@
 // App Update 1.4 production Home: the Living Magazine is the default for
 // new and updating installs (the development preview's stored choice is
-// ignored); Legacy Home is chosen in Settings › Home, kept on the device,
-// and switches the Home tab in place; Legacy Home's data is read only once
-// it is chosen; the development-only Developer selector is gone.
+// ignored); the development-only Developer selector is gone.
+//
+// App Update 1.5 (EXPR-1.5-ACCEPTANCE item 18): Legacy Home is no longer
+// offered. Settings › Home has no Home Experience choice, the failed-cover
+// fallback has no "Use Legacy Home" link, and a stored Legacy Home choice
+// shows the Living Magazine (the stored value is read, never rewritten).
+// The tests that used to choose Legacy Home in Settings now check it is not
+// offered.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
+import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
 import 'package:sonus_next/features/homecoming/presentation/home_experience/home_experience.dart';
 import 'package:sonus_next/features/homecoming/presentation/pages/home_settings_page.dart';
+import 'package:sonus_next/features/homecoming/presentation/pages/homecoming_page.dart';
+import 'package:sonus_next/features/homecoming/presentation/sections/homecoming_section_copy.dart';
 import 'package:sonus_next/features/settings/presentation/pages/settings_page.dart';
+
+import '../../support/homecoming_page_fixtures.dart';
+import '../../support/homecoming_page_harness.dart';
+import '../../support/homecoming_playback_fakes.dart';
 
 class _Store implements HomeExperienceStore {
   _Store([this.value]);
@@ -62,7 +75,29 @@ void main() {
       HomeExperience.fromStorageId('original'),
       HomeExperience.livingMagazine,
     );
+    // Parsing still knows the value...
     expect(HomeExperience.fromStorageId('legacy'), HomeExperience.legacy);
+  });
+
+  test('a stored choice resolves to an offered Home: Legacy Home and '
+      'unknown values give the Living Magazine, never an error', () {
+    expect(HomeExperience.legacy.isOffered, isFalse);
+    expect(HomeExperience.livingMagazine.isOffered, isTrue);
+    for (final stored in <Object?>[
+      'legacy',
+      'living_magazine',
+      'original',
+      '',
+      null,
+      42,
+      'LEGACY',
+    ]) {
+      expect(
+        HomeExperience.resolveStored(stored),
+        HomeExperience.livingMagazine,
+        reason: '$stored',
+      );
+    }
   });
 
   group('the controller', () {
@@ -80,11 +115,23 @@ void main() {
       },
     );
 
-    test('a stored Legacy Home is kept', () async {
-      final controller = HomeExperienceController(store: _Store('legacy'));
+    test('a stored Legacy Home shows the Living Magazine; the stored value '
+        'is only read, never rewritten', () async {
+      final store = _Store('legacy');
+      final controller = HomeExperienceController(store: store);
       addTearDown(controller.dispose);
       await controller.load();
-      expect(controller.experience, HomeExperience.legacy);
+      expect(controller.hasLoaded, isTrue);
+      expect(controller.experience, HomeExperience.livingMagazine);
+      expect(store.calls, ['read']);
+      expect(store.value, 'legacy');
+    });
+
+    test('an unknown stored value settles on the Living Magazine', () async {
+      final controller = HomeExperienceController(store: _Store('mystery'));
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.experience, HomeExperience.livingMagazine);
     });
 
     test('an unreadable choice settles on the default', () async {
@@ -107,23 +154,22 @@ void main() {
     });
   });
 
-  testWidgets('Home shows nothing until the choice is read, so Legacy Home '
-      'never flashes the magazine first', (tester) async {
+  testWidgets('Home shows nothing until the choice is read, then the Living '
+      'Magazine, also for a stored Legacy Home', (tester) async {
     final store = _Store('legacy');
     await tester.pumpWidget(_app(store, const SizedBox()));
     expect(
       find.byKey(const ValueKey('home-experience-settling')),
       findsOneWidget,
     );
-    expect(find.text('living magazine'), findsNothing);
     await tester.pumpAndSettle();
-    expect(find.text('legacy home'), findsOneWidget);
+    expect(find.text('living magazine'), findsOneWidget);
+    expect(find.text('legacy home'), findsNothing);
   });
 
-  testWidgets('Settings › Home chooses the Home experience; the Home tab '
-      'switches in place and the choice is kept', (tester) async {
-    final semantics = tester.ensureSemantics();
-    final store = _Store();
+  testWidgets('Settings › Home no longer offers Legacy Home; Edit Home and '
+      'the Cover Archive stay', (tester) async {
+    final store = _Store('legacy');
     await tester.pumpWidget(_app(store, const SettingsPage()));
     await tester.pumpAndSettle();
     expect(find.text('living magazine'), findsOneWidget);
@@ -145,32 +191,60 @@ void main() {
     await tester.tap(tile);
     await tester.pumpAndSettle();
     expect(find.byType(HomeSettingsPage), findsOneWidget);
-    expect(find.text(HomeExperienceCopy.experienceHeading), findsOneWidget);
 
-    final legacy = find.byKey(const ValueKey('home-experience-legacy'));
-    final magazine = find.byKey(
-      const ValueKey('home-experience-living_magazine'),
-    );
+    expect(find.text(HomeExperienceCopy.experienceHeading), findsNothing);
+    expect(find.byKey(const ValueKey('home-experience-legacy')), findsNothing);
     expect(
-      tester.getSemantics(magazine).flagsCollection.isChecked.toString(),
-      contains('isTrue'),
+      find.byKey(const ValueKey('home-experience-living_magazine')),
+      findsNothing,
     );
-    await tester.tap(legacy);
-    await tester.pumpAndSettle();
+    expect(find.text(HomeExperienceCopy.legacy), findsNothing);
+    expect(find.text(HomeExperienceCopy.legacyDetail), findsNothing);
+    expect(find.text(HomeExperienceCopy.editHomeLegacyNote), findsNothing);
     expect(
-      tester.getSemantics(legacy).flagsCollection.isChecked.toString(),
-      contains('isTrue'),
-    );
-    expect(store.calls, ['read', 'write legacy']);
-
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.text('legacy home'), findsOneWidget);
-    expect(
-      find.descendant(of: tile, matching: find.text('Legacy Home')),
+      find.byKey(const ValueKey('home-settings-edit-home')),
       findsOneWidget,
     );
-    semantics.dispose();
+    expect(
+      find.byKey(const ValueKey('home-settings-cover-archive')),
+      findsOneWidget,
+    );
+    expect(store.calls, ['read'], reason: 'nothing written');
+  });
+
+  testWidgets('a failed cover no longer offers "Use Legacy Home"', (
+    tester,
+  ) async {
+    final sources = HomePageSources()..coverError = StateError('no covers');
+    final homecoming = sources.controller();
+    addTearDown(homecoming.dispose);
+    await homecoming.load();
+    await tester.pumpWidget(
+      HomeExperienceScope(
+        store: _Store(),
+        child: MaterialApp(
+          theme: homecomingTheme(),
+          home: Scaffold(
+            body: ChangeNotifierProvider<HomecomingController?>.value(
+              value: homecoming,
+              child: HomecomingPage(
+                actions: RecordingActions(),
+                now: () => DateTime.utc(2026, 12, 4, 21),
+                toLocal: (instant) => instant.toUtc(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text(HomecomingSectionCopy.coverFailed), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('homecoming-use-legacy-home')),
+      findsNothing,
+    );
+    expect(find.text(HomeExperienceCopy.useLegacyHome), findsNothing);
   });
 
   testWidgets('without a scope the Home tab shows the Living Magazine', (

@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:developer' as developer;
-import 'dart:io';
 import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/design/widgets/profile/sonus_immersive_profile.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/sonus_text_scale.dart';
 import '../../../../core/design/widgets/sonus_artwork_frame.dart';
@@ -31,6 +31,8 @@ import '../../domain/entities/release_date.dart';
 import '../../domain/services/album_edition_track_order.dart';
 import '../../domain/services/genre_catalog.dart';
 import '../controllers/album_profile_controller.dart';
+import '../widgets/profile_title/sonus_styled_profile_title.dart';
+import 'profile_title_style_page.dart';
 import '../widgets/album_studio/album_studio_editions_section.dart';
 import '../widgets/album_studio/album_studio_release_type.dart';
 import '../widgets/album_studio/release_date_editor.dart';
@@ -387,6 +389,10 @@ class _ReleaseStudioPageState extends State<ReleaseStudioPage> {
           if (genres.length > 1) ...[
             const SizedBox(height: 8),
             _GenreReviewNote(genres: genres),
+          ],
+          if (_titleStyleRow(context, edition: false) case final row?) ...[
+            const SizedBox(height: 16),
+            _StudioCard(children: [row]),
           ],
           if (organization != null && album != null) ...[
             const SizedBox(height: 16),
@@ -880,20 +886,76 @@ class _ReleaseStudioPageState extends State<ReleaseStudioPage> {
 
   Widget _editions(BuildContext context) {
     final management = widget.editionManagement;
+    final titleStyle = controller.editions.length > 1
+        ? _titleStyleRow(context, edition: true)
+        : null;
 
     return Padding(
       key: const ValueKey<String>('release-studio-editions'),
       padding: const EdgeInsets.only(top: 8, bottom: 8),
-      child: management == null
-          ? const _SectionNote('Editions cannot be changed here.')
-          : AlbumStudioEditionsSection(
-              controller: controller,
-              service: management,
-              dismissals: widget.editionFollowUpDismissals,
-              library: widget.library,
-              userId: widget.userId,
-              view: AlbumStudioEditionsView.editions,
-            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (titleStyle != null) ...[
+            _StudioCard(children: [titleStyle]),
+            const SizedBox(height: 12),
+          ],
+          management == null
+              ? const _SectionNote('Editions cannot be changed here.')
+              : AlbumStudioEditionsSection(
+                  controller: controller,
+                  service: management,
+                  dismissals: widget.editionFollowUpDismissals,
+                  library: widget.library,
+                  userId: widget.userId,
+                  view: AlbumStudioEditionsView.editions,
+                ),
+        ],
+      ),
+    );
+  }
+
+  /// "Title style": the release's (shared by every edition), or with
+  /// [edition] the selected edition's own. Saved on its own, at once; null
+  /// where title styles are not available.
+  Widget? _titleStyleRow(BuildContext context, {required bool edition}) {
+    final styles = profileTitleStylesOf(context);
+    final album = controller.album;
+    final selected = controller.selectedEdition;
+    if (styles == null || album == null || (edition && selected == null)) {
+      return null;
+    }
+    final subject = ReleaseTitleSubject(
+      albumId: album.albumId,
+      editionId: edition ? selected!.editionId : null,
+      title: edition
+          ? releaseDisplayTitle(
+              baseTitle: album.displayTitle,
+              editionTitle: selected!.title,
+            )
+          : album.displayTitle,
+      artistName: album.artistName,
+      artworkPath: controller.artworkPath,
+    );
+    return _ActionRow(
+      tileKey: ValueKey<String>(
+        edition
+            ? 'release-studio-edition-title-style'
+            : 'release-studio-title-style',
+      ),
+      icon: Icons.text_fields_rounded,
+      title: edition ? 'Title style for this edition' : 'Title style',
+      subtitle: profileTitleStyleSummary(
+        styles,
+        subject.key,
+        follows: subject.follows,
+        title: subject.title,
+      ),
+      onTap: () => openProfileTitleStyleEditor(
+        context,
+        repository: styles,
+        subject: subject,
+      ),
     );
   }
 
@@ -1615,6 +1677,10 @@ class _ReleaseStudioPageState extends State<ReleaseStudioPage> {
 }
 
 /// The album being edited: artwork, title, edition and track count.
+/// The release as its profile shows it (App Update 1.5 Expression, B6):
+/// the selected edition's cover at its own shape, the title in the display
+/// face, the artist, and the edition and its track count. Updates as soon
+/// as any of them changes.
 class _StudioSummary extends StatelessWidget {
   const _StudioSummary({required this.controller});
 
@@ -1631,49 +1697,65 @@ class _StudioSummary extends StatelessWidget {
     final path = editionPath != null && editionPath.isNotEmpty
         ? editionPath
         : controller.artworkPath;
-    const size = 56.0;
+    const size = 104.0;
     final count = controller.tracks.length;
+    const key = ValueKey<String>('release-studio-summary-artwork');
 
     return MergeSemantics(
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          SonusArtworkFrame(
-            key: const ValueKey<String>('release-studio-summary-artwork'),
-            size: size,
+          SizedBox(
+            width: size,
+            height: size,
             child: path == null
-                ? const _ArtworkFallback()
-                : Image.file(
-                    File(path),
-                    fit: BoxFit.cover,
-                    // Decoded at its display size, never at full resolution.
-                    cacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
-                        .round(),
-                    gaplessPlayback: true,
-                    errorBuilder: (context, error, stackTrace) =>
-                        const _ArtworkFallback(),
+                ? Align(
+                    alignment: Alignment.bottomLeft,
+                    child: SonusArtworkFrame(
+                      key: key,
+                      size: size,
+                      child: const _ArtworkFallback(),
+                    ),
+                  )
+                : Align(
+                    alignment: Alignment.bottomLeft,
+                    child: SonusShapedArtwork(
+                      key: key,
+                      path: path,
+                      maxWidth: size,
+                      maxHeight: size,
+                      fallback: const _ArtworkFallback(),
+                      borderRadius: tokens.metrics.artworkRadius,
+                      border: tokens.decoration.highContrast
+                          ? Border.all(color: colors.border)
+                          : null,
+                    ),
                   ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   album?.displayTitle ?? 'Album',
-                  maxLines: 2,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleLarge?.copyWith(
+                  style: theme.textTheme.headlineSmall?.copyWith(
                     color: colors.textPrimary,
                     fontWeight: FontWeight.w800,
+                    height: 1.1,
                   ),
                 ),
+                const SizedBox(height: 4),
                 if (album != null)
                   Text(
                     album.artistName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.textSecondary,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 Text(
@@ -1739,19 +1821,22 @@ class _SectionHeader extends StatelessWidget {
 
     return Padding(
       key: anchorKey,
-      padding: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.only(top: 12),
       child: MergeSemantics(
         child: Semantics(
           expanded: expanded,
           child: Material(
-            color: colors.surface,
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
-              side: BorderSide(color: colors.divider),
+            type: MaterialType.transparency,
+            shape: Border(
+              bottom: BorderSide(
+                color: tokens.decoration.highContrast
+                    ? colors.border
+                    : colors.divider,
+              ),
             ),
             child: ListTile(
-              minTileHeight: 56,
+              minTileHeight: 52,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
               leading: Icon(icon, color: colors.textSecondary),
               title: Semantics(
                 header: true,
@@ -1906,7 +1991,7 @@ class _TrackOrderSection extends StatelessWidget {
                 header: true,
                 child: Text(
                   'Track order',
-                  style: theme.textTheme.titleLarge?.copyWith(
+                  style: theme.textTheme.titleSmall?.copyWith(
                     color: colors.textPrimary,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1933,18 +2018,18 @@ class _TrackOrderSection extends StatelessWidget {
             color: colors.textSecondary,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: 0,
+          runSpacing: 0,
           children: [
-            OutlinedButton.icon(
+            TextButton.icon(
               key: const ValueKey<String>('album-studio-add-disc'),
               onPressed: isSaving ? null : onAddDisc,
               icon: const Icon(Icons.album_outlined),
               label: const Text('Add disc'),
             ),
-            OutlinedButton.icon(
+            TextButton.icon(
               key: const ValueKey<String>('album-studio-sort-disc-track'),
               onPressed: isSaving || onSortByDiscAndTrack == null
                   ? null
@@ -1954,7 +2039,7 @@ class _TrackOrderSection extends StatelessWidget {
               icon: const Icon(Icons.sort_rounded),
               label: const Text('Sort by disc & track'),
             ),
-            OutlinedButton.icon(
+            TextButton.icon(
               key: const ValueKey<String>('album-studio-select'),
               onPressed: isSaving ? null : onSelect,
               icon: const Icon(Icons.checklist_rounded),
@@ -2124,7 +2209,7 @@ class _StudioTrackList extends StatelessWidget {
             key: ValueKey<String>('album-studio-disc-${entry.disc}'),
             padding: EdgeInsets.fromLTRB(
               gutter,
-              index == 0 ? 4 : 14,
+              index == 0 ? 8 : 22,
               gutter,
               2,
             ),
@@ -2145,7 +2230,7 @@ class _StudioTrackList extends StatelessWidget {
 
         return Padding(
           key: ValueKey<String>('album-studio-track-${track.songId}'),
-          padding: EdgeInsets.fromLTRB(gutter, 3, gutter, 3),
+          padding: EdgeInsets.symmetric(horizontal: gutter),
           child: _StudioTrackRow(
             track: track,
             index: index,
@@ -2341,18 +2426,23 @@ class _StudioTrackRow extends StatelessWidget {
       fontFeatures: tabular,
     );
 
+    // Flat on the page with a hairline under it; the page's own colour
+    // (not transparent) so the row reads while it is dragged.
     final row = Material(
-      color: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
-        side: BorderSide(color: colors.divider),
+      color: colors.background,
+      shape: Border(
+        bottom: BorderSide(
+          color: tokens.decoration.highContrast
+              ? colors.border
+              : colors.divider,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
         minTileHeight: 56,
         textColor: colors.textPrimary,
         iconColor: colors.textSecondary,
-        contentPadding: const EdgeInsets.only(left: 12, right: 4),
+        contentPadding: const EdgeInsets.only(left: 4, right: 0),
         // At large text the number column gives its width to the title;
         // the placement is still spelled out on the line below. Otherwise
         // at least 40px, growing with the text, so "1-10" never wraps.
@@ -2813,22 +2903,22 @@ class _CoverPreview extends StatelessWidget {
         final size = constraints.maxWidth.clamp(120.0, 240.0);
         return Column(
           children: [
-            SonusArtworkFrame(
-              key: const ValueKey<String>('album-studio-artwork'),
-              size: size,
-              child: path == null
-                  ? const _ArtworkFallback()
-                  : Image.file(
-                      File(path),
-                      fit: BoxFit.cover,
-                      cacheWidth:
-                          (size * MediaQuery.devicePixelRatioOf(context))
-                              .round(),
-                      gaplessPlayback: true,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const _ArtworkFallback(),
-                    ),
-            ),
+            // At its own shape, as the Album Profile shows it.
+            if (path == null)
+              SonusArtworkFrame(
+                key: const ValueKey<String>('album-studio-artwork'),
+                size: size,
+                child: const _ArtworkFallback(),
+              )
+            else
+              SonusShapedArtwork(
+                key: const ValueKey<String>('album-studio-artwork'),
+                path: path,
+                maxWidth: size,
+                maxHeight: size,
+                fallback: const _ArtworkFallback(),
+                borderRadius: SonusTheme.of(context).metrics.artworkRadius,
+              ),
             const SizedBox(height: 8),
             Text(
               edition == null

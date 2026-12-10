@@ -2,6 +2,8 @@
 // e6ec88a performance pass): exactly as before whenever Legacy Home is
 // shown (created once, alive while the Home tab is left and re-entered, one
 // load), and never created or loaded while the Living Magazine is the Home.
+// Since App Update 1.5 (EXPR-1.5-ACCEPTANCE item 18) a stored Legacy Home
+// resolves to the Living Magazine, so only code (these tests) selects it.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -100,10 +102,15 @@ void main() {
     expect(h.libraryBelow, same(h.library));
   });
 
-  testWidgets('with Legacy Home chosen: one controller, one load, kept '
-      'across tab visits', (tester) async {
+  testWidgets('a stored Legacy Home reads nothing of it; selected in code: '
+      'one controller, one load, kept across tab visits', (tester) async {
     final h = _Harness();
     await tester.pumpWidget(h.app(stored: 'legacy'));
+    await tester.pumpAndSettle();
+    expect(h.seen.whereType<HomeController>(), isEmpty);
+    expect(h.plays.reads, 0, reason: 'it resolves to the Living Magazine');
+
+    await h.variants!.select(HomeExperience.legacy);
     await tester.pumpAndSettle();
     final controller = h.seen.last;
     expect(controller, isNotNull);

@@ -228,23 +228,36 @@ void main() {
   });
 
   group('SonusNowPlayingView', () {
-    Widget view({VoidCallback? onQueue, VoidCallback? onLyrics}) =>
-        SonusNowPlayingView(
-          title: 'An Exceptionally Long Fixture Song Title That Has To Wrap',
-          artist: 'The Extraordinarily Long Fixture Ensemble',
-          album: 'Fixture Album (Deluxe Edition)',
-          artworkPath: '/art/cover.png',
-          artworkPalette: _FakePalette(),
-          position: const Duration(minutes: 1),
-          duration: minute,
-          isPlaying: true,
-          onSeek: (_) {},
-          onPlayPause: () {},
-          onPrevious: () {},
-          onNext: () {},
-          onOpenQueue: onQueue,
-          onOpenLyrics: onLyrics,
-        );
+    Widget view({
+      VoidCallback? onQueue,
+      VoidCallback? onLyrics,
+      SonusNowPlayingArtworkTones? tones,
+    }) => SonusNowPlayingView(
+      title: 'An Exceptionally Long Fixture Song Title That Has To Wrap',
+      artist: 'The Extraordinarily Long Fixture Ensemble',
+      album: 'Fixture Album (Deluxe Edition)',
+      artworkPath: '/art/cover.png',
+      artworkPalette: _FakePalette(),
+      position: const Duration(minutes: 1),
+      duration: minute,
+      isPlaying: true,
+      onSeek: (_) {},
+      onPlayPause: () {},
+      onPrevious: () {},
+      onNext: () {},
+      onOpenQueue: onQueue,
+      onOpenLyrics: onLyrics,
+      artworkTones: tones,
+    );
+
+    // A square cover whose top is plain (sky, a gradient): no detail.
+    const plainTop = SonusNowPlayingArtworkTones(
+      aspect: 1,
+      brightest: [Color(0xFF808080)],
+      top: Color(0xFF808080),
+      foot: Color(0xFF808080),
+      detail: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+    );
 
     for (final id in SonusThemeId.values) {
       testWidgets('${id.label} fits 320dp at 2x text', (tester) async {
@@ -319,12 +332,6 @@ void main() {
         )
         .position;
 
-    double artworkSide(WidgetTester tester) => tester
-        .getSize(
-          find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
-        )
-        .width;
-
     for (final size in const [
       Size(360, 800),
       Size(384, 854),
@@ -346,8 +353,11 @@ void main() {
       });
     }
 
+    // EXPR-1.5-ACCEPTANCE-CLOSURE: the artwork is the screen. It keeps a
+    // floor (the details scroll below it) rather than shrinking to a
+    // thumbnail, and narrows rather than cropping more than its edges.
     testWidgets('still scrolls, with every control reachable, at 320dp and '
-        '2x text', (tester) async {
+        '2x text; the artwork keeps its floor', (tester) async {
       final opened = <String>[];
       await pump(
         tester,
@@ -355,6 +365,7 @@ void main() {
           view(
             onQueue: () => opened.add('queue'),
             onLyrics: () => opened.add('lyrics'),
+            tones: plainTop,
           ),
         ),
         size: const Size(320, 640),
@@ -364,10 +375,15 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(scrollOf(tester).maxScrollExtent, greaterThan(0));
+      final art = tester.getRect(
+        find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
+      );
+      expect(art.top, 0, reason: 'a plain top: from the top edge');
+      expect(art.height, greaterThanOrEqualTo(200));
       expect(
-        artworkSide(tester),
-        SonusNowPlayingView.minNarrowArtworkSize,
-        reason: 'the artwork shrinks to its floor before the page scrolls',
+        art.width,
+        closeTo(art.height, 0.01),
+        reason: 'whole: narrowed, never cropped',
       );
 
       final lyrics = find.byKey(
@@ -379,23 +395,25 @@ void main() {
       expect(opened, ['lyrics']);
     });
 
-    testWidgets('keeps its preferred artwork size when there is room', (
-      tester,
-    ) async {
+    testWidgets('a square cover runs the full width from the top edge, and '
+        'grows into a tall screen by at most its sides', (tester) async {
       const size = Size(411, 1400);
-      await pump(tester, withInsets(view()), size: size);
+      await pump(tester, withInsets(view(tones: plainTop)), size: size);
       await tester.pumpAndSettle();
 
-      final gutter = SonusThemeFactory.build(
-        const SonusAppearanceSpec(),
-      ).extension<SonusMetrics>()!.pageGutter;
-      final preferred = [
-        size.width - gutter * 2,
-        (size.height - 80) * 0.46,
-        420.0,
-      ].reduce((a, b) => a < b ? a : b);
-
-      expect(artworkSide(tester), preferred);
+      final art = tester.getRect(
+        find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
+      );
+      expect(art.left, 0);
+      expect(art.top, 0);
+      expect(art.width, size.width);
+      expect(art.height, greaterThanOrEqualTo(size.width));
+      expect(
+        art.height,
+        lessThanOrEqualTo(
+          size.width / (1 - RenderNowPlayingStage.maxGrowthCrop) + 0.01,
+        ),
+      );
       expect(scrollOf(tester).maxScrollExtent, 0);
     });
 
@@ -405,11 +423,379 @@ void main() {
       await pump(tester, view(), size: const Size(1000, 600));
       await tester.pumpAndSettle();
 
-      final art = tester.getRect(find.byType(Image).first);
+      // The cover itself (B6: the backdrop behind it is an image too).
+      final art = tester.getRect(
+        find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
+      );
       final title = tester.getRect(
         find.byKey(const ValueKey<String>('sonus-now-playing-title')),
       );
       expect(title.left, greaterThan(art.right));
+    });
+
+    // EXPR-1.5-ACCEPTANCE item 12 (Now Playing V2), and the closure review:
+    // the artwork as the screen.
+    group('V2 artwork environment', () {
+      final environment = find.byKey(
+        const ValueKey<String>('sonus-now-playing-environment'),
+      );
+      final topScrim = find.byKey(
+        const ValueKey<String>('sonus-now-playing-top-scrim'),
+      );
+      RenderNowPlayingStage stage(WidgetTester tester) => tester
+          .allRenderObjects
+          .whereType<RenderNowPlayingStage>()
+          .toSet()
+          .single;
+
+      testWidgets('the artwork is the screen: below Close and More while '
+          'its top is unknown, with no frame; its continuation fills the '
+          'screen and the title sits where it dissolves', (tester) async {
+        const size = Size(384, 832);
+        await pump(tester, withInsets(view()), size: size);
+        await tester.pumpAndSettle();
+
+        expect(environment, findsOneWidget);
+        expect(topScrim, findsOneWidget);
+        final field = tester.getRect(environment);
+        expect(field, Offset.zero & size, reason: 'the whole screen');
+
+        final art = tester.getRect(
+          find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
+        );
+        // Tones unknown here: the top counts as content, so the picture
+        // starts below Close and More (80 dp here), never under them.
+        expect(art.top, 80, reason: 'below Close and More');
+        // Three lines of title and two of artist here, below the
+        // controls: the whole square narrows (to about 82%) rather than
+        // being cropped or pushing the controls off screen; it stays
+        // centred.
+        expect(art.width, greaterThan(size.width * 0.8));
+        expect(art.width, closeTo(art.height, 0.01));
+        expect(scrollOf(tester).maxScrollExtent, 0);
+        expect(art.center.dx, closeTo(size.width / 2, 0.01));
+        // No card: no frame, corner or shadow around the picture.
+        expect(
+          find.ancestor(
+            of: find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
+            matching: find.byType(ClipRRect),
+          ),
+          findsNothing,
+        );
+
+        final geometry = stage(tester).laidOut!;
+        final title = tester.getRect(
+          find.byKey(const ValueKey<String>('sonus-now-playing-title')),
+        );
+        // The picture ends in a thin feather at its foot; the title
+        // begins below it, over the continuation.
+        expect(geometry.textTop, closeTo(title.top, 0.01));
+        expect(geometry.fadeEnd, closeTo(art.bottom, 0.01));
+        expect(geometry.fadeStart, lessThan(geometry.fadeEnd));
+        expect(title.top, greaterThanOrEqualTo(art.bottom));
+        expect(geometry.scrimStart, greaterThanOrEqualTo(art.bottom - 0.01));
+        // The scrim is whole from the title down, and no stronger than
+        // text on the brightest cover needs (tones unknown here).
+        expect(
+          geometry.scrim,
+          closeTo(
+            NowPlayingStageContrast.scrimFor(
+              NowPlayingStageContrast.text,
+              minText:
+                  SonusNowPlayingView.minTextContrast +
+                  NowPlayingStageContrast.roundingMargin,
+            ),
+            1e-9,
+          ),
+        );
+        expect(geometry.scrimStart, lessThan(geometry.textTop));
+        expect(stage(tester).mode, NowPlayingStageMode.soft);
+      });
+
+      testWidgets('the scrim follows the cover: none for a dark one, more '
+          'for a bright one', (tester) async {
+        SonusNowPlayingView toned(Color colour) => SonusNowPlayingView(
+          title: 'Fixture',
+          artist: 'Fixture Artist',
+          artworkPath: '/art/cover.png',
+          artworkPalette: _FakePalette(),
+          position: Duration.zero,
+          duration: minute,
+          isPlaying: false,
+          artworkTones: SonusNowPlayingArtworkTones(
+            aspect: 1,
+            brightest: List.filled(20, colour),
+            top: colour,
+            foot: colour,
+          ),
+        );
+
+        await pump(tester, withInsets(toned(const Color(0xFF141018))));
+        await tester.pumpAndSettle();
+        expect(stage(tester).laidOut!.scrim, 0);
+
+        await pump(tester, withInsets(toned(const Color(0xFFF2EEE8))));
+        await tester.pumpAndSettle();
+        final bright = stage(tester).laidOut!.scrim;
+        expect(bright, greaterThan(0.3));
+        // A scrim, not a wash: the continuation still shows through.
+        expect(bright, lessThan(0.75));
+      });
+
+      testWidgets('a wide cover keeps its own shape, full width, with its '
+          'continuation above and below it', (tester) async {
+        await pump(
+          tester,
+          withInsets(
+            SonusNowPlayingView(
+              title: 'Fixture',
+              artist: 'Fixture Artist',
+              artworkPath: '/art/cover.png',
+              artworkPalette: _FakePalette(),
+              position: Duration.zero,
+              duration: minute,
+              isPlaying: false,
+              artworkTones: const SonusNowPlayingArtworkTones(
+                aspect: 16 / 9,
+                brightest: [Color(0xFF808080)],
+                top: Color(0xFF808080),
+                foot: Color(0xFF808080),
+              ),
+            ),
+          ),
+          size: const Size(384, 832),
+        );
+        await tester.pumpAndSettle();
+
+        final art = tester.getRect(
+          find.byKey(const ValueKey<String>('sonus-now-playing-artwork')),
+        );
+        expect(art.width, 384);
+        expect(art.height, closeTo(384 * 9 / 16, 0.01));
+        expect(art.top, greaterThan(0), reason: 'continuation above');
+        final title = tester.getRect(
+          find.byKey(const ValueKey<String>('sonus-now-playing-title')),
+        );
+        expect(title.top, greaterThan(art.bottom), reason: 'and below');
+      });
+
+      // Closure follow-up: no artwork content is lost. Every shape is
+      // whole (no crop top or foot), its foot feather at most 8%, and the
+      // scrim and text strictly below the picture.
+      for (final (shape, aspect) in const [
+        ('square', 1.0),
+        ('portrait 2:3', 2 / 3),
+        ('poster 9:16', 9 / 16),
+        ('wide 16:9', 16 / 9),
+      ]) {
+        for (final content in const [false, true]) {
+          testWidgets('$shape${content ? ' with content at its edges' : ''}: '
+              'whole, foot feather at most 8%, scrim and text below its '
+              'foot, everything on screen', (tester) async {
+            await pump(
+              tester,
+              withInsets(
+                SonusNowPlayingView(
+                  title: 'Fixture',
+                  artist: 'Fixture Artist',
+                  artworkPath: '/art/cover-$aspect.png',
+                  artworkPalette: _FakePalette(),
+                  position: Duration.zero,
+                  duration: minute,
+                  isPlaying: false,
+                  onOpenQueue: () {},
+                  artworkTones: SonusNowPlayingArtworkTones(
+                    aspect: aspect,
+                    brightest: const [Color(0xFF808080)],
+                    top: const Color(0xFF808080),
+                    foot: const Color(0xFF808080),
+                    detail: List.filled(20, content ? 0.3 : 0.01),
+                  ),
+                ),
+              ),
+              size: const Size(384, 832),
+            );
+            await tester.pumpAndSettle();
+
+            final geometry = stage(tester).laidOut!;
+            final visible = geometry.visible;
+            final picture = geometry.picture;
+            // Never cropped top or foot (a square may lose a few percent
+            // of its sides as it grows).
+            expect(picture.top, closeTo(visible.top, 0.01));
+            expect(picture.bottom, closeTo(visible.bottom, 0.01));
+            expect(
+              visible.width / picture.width,
+              greaterThanOrEqualTo(1 - RenderNowPlayingStage.maxGrowthCrop),
+            );
+            expect(geometry.fadeEnd, closeTo(visible.bottom, 0.01));
+            final feather = geometry.fadeEnd - geometry.fadeStart;
+            expect(feather / visible.height, lessThanOrEqualTo(0.08));
+            if (content) {
+              expect(feather / visible.height, lessThanOrEqualTo(0.02));
+            }
+            expect(geometry.topFade / visible.height, lessThanOrEqualTo(0.08));
+            expect(
+              geometry.scrimStart,
+              greaterThanOrEqualTo(visible.bottom - 0.01),
+            );
+            expect(geometry.textTop, greaterThanOrEqualTo(visible.bottom));
+            if (content) {
+              expect(
+                visible.top,
+                greaterThanOrEqualTo(80),
+                reason:
+                    'a picture with lettering at its top starts below '
+                    'Close and More',
+              );
+            } else if (aspect < RenderNowPlayingStage.wideAspect) {
+              expect(
+                visible.top,
+                0,
+                reason: 'a plain top stays full bleed, behind the status bar',
+              );
+            }
+            expect(scrollOf(tester).maxScrollExtent, 0);
+            final queue = tester.getRect(
+              find.byKey(const ValueKey<String>('sonus-now-playing-queue')),
+            );
+            expect(queue.bottom, lessThanOrEqualTo(832));
+          });
+        }
+      }
+
+      for (final (name, spec, mode) in const [
+        (
+          'High contrast',
+          SonusAppearanceSpec(highContrast: true),
+          NowPlayingStageMode.solid,
+        ),
+        (
+          'Low effects',
+          SonusAppearanceSpec(lowEffects: true),
+          NowPlayingStageMode.flat,
+        ),
+        (
+          'Decoration Off',
+          SonusAppearanceSpec(decoration: SonusDecorationIntensity.off),
+          NowPlayingStageMode.flat,
+        ),
+      ]) {
+        testWidgets('$name: the artwork stays the screen, its continuation '
+            'a static gradient with no blur', (tester) async {
+          await pump(tester, view(), spec: spec);
+          await tester.pumpAndSettle();
+
+          expect(environment, findsOneWidget);
+          expect(topScrim, findsOneWidget);
+          expect(stage(tester).mode, mode);
+          expect(find.byType(BackdropFilter), findsNothing);
+          expect(find.byType(ImageFiltered), findsNothing);
+          if (mode == NowPlayingStageMode.solid) {
+            expect(stage(tester).laidOut!.scrim, 1, reason: 'solid ground');
+          }
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('no artwork, no extension', (tester) async {
+        await pump(
+          tester,
+          const SonusNowPlayingView(
+            title: 'Fixture',
+            artist: 'Fixture Artist',
+            position: Duration.zero,
+            duration: minute,
+            isPlaying: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(environment, findsNothing);
+      });
+
+      testWidgets('High contrast borders the cover and Queue and Lyrics', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          view(onQueue: () {}, onLyrics: () {}),
+          spec: const SonusAppearanceSpec(highContrast: true),
+        );
+        await tester.pumpAndSettle();
+
+        for (final name in ['queue', 'lyrics']) {
+          final button = tester.widget<TextButton>(
+            find.byKey(ValueKey<String>('sonus-now-playing-$name')),
+          );
+          final shape =
+              button.style!.shape!.resolve(<WidgetState>{})! as StadiumBorder;
+          expect(shape.side.style, BorderStyle.solid, reason: name);
+          expect(
+            button.style!.backgroundColor!.resolve(<WidgetState>{})!.a,
+            1,
+            reason: '$name is opaque',
+          );
+        }
+      });
+    });
+
+    testWidgets('Queue and Lyrics are compact: 48dp tall, quieter than the '
+        'transport', (tester) async {
+      await pump(tester, view(onQueue: () {}, onLyrics: () {}));
+      await tester.pumpAndSettle();
+
+      final play = tester.getSize(
+        find.byKey(const ValueKey<String>('sonus-play-pause-button')),
+      );
+      for (final name in ['queue', 'lyrics']) {
+        final size = tester.getSize(
+          find.byKey(ValueKey<String>('sonus-now-playing-$name')),
+        );
+        expect(size.height, 48, reason: name);
+        expect(size.height, lessThan(play.height), reason: name);
+        final button = tester.widget<TextButton>(
+          find.byKey(ValueKey<String>('sonus-now-playing-$name')),
+        );
+        // No filled capsule competing with the play button.
+        expect(
+          button.style!.backgroundColor?.resolve(<WidgetState>{}),
+          isNull,
+          reason: name,
+        );
+      }
+    });
+
+    testWidgets('without lyrics, Lyrics is gone and Queue keeps its place', (
+      tester,
+    ) async {
+      Widget withLyrics(bool show) => SonusNowPlayingView(
+        title: 'Fixture',
+        artist: 'Fixture Artist',
+        position: Duration.zero,
+        duration: minute,
+        isPlaying: false,
+        onOpenQueue: () {},
+        onOpenLyrics: () {},
+        showLyrics: show,
+      );
+      final queue = find.byKey(
+        const ValueKey<String>('sonus-now-playing-queue'),
+      );
+      final lyrics = find.byKey(
+        const ValueKey<String>('sonus-now-playing-lyrics'),
+      );
+
+      await pump(tester, withLyrics(true));
+      await tester.pumpAndSettle();
+      expect(lyrics, findsOneWidget);
+      final withRect = tester.getRect(queue);
+
+      await pump(tester, withLyrics(false));
+      await tester.pumpAndSettle();
+      expect(lyrics, findsNothing);
+      expect(find.text('Lyrics'), findsNothing);
+      expect(tester.getRect(queue), withRect);
     });
   });
 

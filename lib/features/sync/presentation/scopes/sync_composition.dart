@@ -1,3 +1,5 @@
+import '../../../charts/application/services/moment_records_hold.dart';
+import '../../application/services/cloud_correction_readiness.dart';
 import '../../application/services/cloud_deletion_readiness.dart';
 import '../../../library/data/repositories/sqlite_album_edition_disc_label_repository.dart';
 import '../../../library/data/repositories/sqlite_library_deletion_ledger.dart';
@@ -69,12 +71,14 @@ class SyncComposition {
   SyncComposition._({
     required this.service,
     required this.deletionReadiness,
+    required this.correctionReadiness,
     required this.consent,
     required this.statusStore,
   });
 
   final SyncService service;
   final CloudDeletionReadiness deletionReadiness;
+  final CloudCorrectionReadiness correctionReadiness;
   final CloudLibraryConsentStore consent;
   final SyncStatusStore statusStore;
 
@@ -224,9 +228,15 @@ class SyncComposition {
     final deletionReadiness = CloudDeletionReadiness(
       archiveGateway.supportsPermanentDeletion,
     );
+    final correctionReadiness = CloudCorrectionReadiness(
+      archiveGateway.supportsChartCorrections,
+    );
     final archive = CloudArchiveSyncService(
       gateway: archiveGateway,
       store: SqliteCloudArchiveStore(appDatabase: database, changes: changes),
+      // Stage 2: milestone records wait for the first read of the cloud's
+      // stored Moments.
+      momentRecordsHold: MomentRecordsHold.shared,
       queueArtworkUpload: ({required userId, required artworkId}) =>
           localSyncRepository.recordUpsert(
             userId: userId,
@@ -265,6 +275,7 @@ class SyncComposition {
     return SyncComposition._(
       service: service,
       deletionReadiness: deletionReadiness,
+      correctionReadiness: correctionReadiness,
       consent: consent,
       statusStore: statusStore,
     );

@@ -24,6 +24,9 @@ class SonusPlaybackControls extends StatelessWidget {
     this.onCycleRepeat,
     this.accentColor,
     this.onAccentColor,
+    this.playButtonColor,
+    this.onPlayButtonColor,
+    this.playButtonBorder,
     this.keyPrefix,
   });
 
@@ -44,6 +47,13 @@ class SonusPlaybackControls extends StatelessWidget {
   final Color? accentColor;
   final Color? onAccentColor;
 
+  /// The play button's own fill, icon colour and rim, when it differs from
+  /// the accent (Now Playing's translucent glass button over the artwork).
+  /// Selected shuffle and repeat keep [accentColor].
+  final Color? playButtonColor;
+  final Color? onPlayButtonColor;
+  final BorderSide? playButtonBorder;
+
   /// Keys the buttons `<prefix>-shuffle`, `-previous`, `-play-pause`,
   /// `-next` and `-repeat`, for players with their own tests.
   final String? keyPrefix;
@@ -58,6 +68,8 @@ class SonusPlaybackControls extends StatelessWidget {
     final colors = SonusTheme.of(context).colors;
     final accent = accentColor ?? colors.playbackControl;
     final onAccent = onAccentColor ?? colors.onPlaybackControl;
+    final playFill = playButtonColor ?? accent;
+    final onPlay = onPlayButtonColor ?? onAccent;
 
     Widget toggle({
       required Key? key,
@@ -114,9 +126,12 @@ class SonusPlaybackControls extends StatelessWidget {
                 tooltip: isPlaying ? 'Pause' : 'Play',
                 onPressed: isLoading ? null : onPlayPause,
                 style: IconButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: onAccent,
-                  disabledBackgroundColor: accent.withValues(alpha: 0.5),
+                  backgroundColor: playFill,
+                  foregroundColor: onPlay,
+                  disabledBackgroundColor: playFill.withValues(
+                    alpha: playFill.a * 0.5,
+                  ),
+                  side: playButtonBorder,
                 ),
                 iconSize: playSize * 0.5,
                 icon: isLoading
@@ -124,7 +139,7 @@ class SonusPlaybackControls extends StatelessWidget {
                         dimension: playSize * 0.36,
                         child: CircularProgressIndicator(
                           strokeWidth: 3,
-                          color: onAccent,
+                          color: onPlay,
                         ),
                       )
                     : Icon(

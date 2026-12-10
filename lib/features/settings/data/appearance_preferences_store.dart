@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/design/sonus_theme_id.dart';
 import '../domain/models/appearance_preferences.dart';
+import 'appearance_install_marker.dart';
 
 typedef AppearanceGetString = Future<String?> Function(String key);
 typedef AppearanceSetString = Future<void> Function(String key, String value);
@@ -65,13 +67,26 @@ class AppearancePreferencesStore {
   Future<AppearanceStoreSnapshot> load() async {
     final issues = <String>[];
 
+    // App Update 1.5 (B2-D3): an installation the startup classifier
+    // marked as new starts on Sonus Signal; every other installation, and
+    // any with no readable marker, keeps the historical default. Only
+    // the default moves: a stored choice always wins, and nothing is
+    // written until the user changes something.
+    final installDefaults = AppearancePreferences(
+      theme: await _installDefaultTheme(),
+    );
+
     final preferences = _decode(
       await _getString(preferencesKey),
       'preferences',
       AppearancePreferences.version,
       issues,
-      (json) => AppearancePreferences.fromJson(json, issues),
-      const AppearancePreferences(),
+      (json) => AppearancePreferences.fromJson(
+        json,
+        issues,
+        defaults: installDefaults,
+      ),
+      installDefaults,
     );
 
     final device = _decode(
@@ -88,6 +103,13 @@ class AppearancePreferencesStore {
       device: device,
       issues: List.unmodifiable(issues),
     );
+  }
+
+  Future<SonusThemeId> _installDefaultTheme() async {
+    final marker = AppearanceInstallMarker.decode(
+      await _getString(AppearanceInstallClassifier.markerKey),
+    );
+    return marker?.defaultTheme ?? SonusThemeId.defaultTheme;
   }
 
   Future<void> savePreferences(AppearancePreferences preferences) {

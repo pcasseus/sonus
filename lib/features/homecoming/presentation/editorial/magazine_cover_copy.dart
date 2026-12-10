@@ -471,11 +471,14 @@ String magazineSpokenLength(Duration d) {
 /// release; awaiting wording review). "Now" marks a live standing, never
 /// the month's result.
 abstract final class MagazineChartCopy {
-  /// The Song's figure label: "#3" over "HOT 100 NOW".
-  static const String hot100NowLabel = 'HOT 100 NOW';
+  /// The Song's figure label: "#3" over "SONUS 100 NOW". The standing is
+  /// the Sonus 100's (the lifetime chart); EXPR-1.5-FINAL-POLISH renamed it
+  /// from "HOT 100 NOW". Covers are composed when shown and archived issues
+  /// keep their own stored wording, so no earlier issue is rewritten.
+  static const String hot100NowLabel = 'SONUS 100 NOW';
 
   static String hot100NowSpoken(int rank) =>
-      'Number $rank on the Sonus Hot 100 now';
+      'Number $rank on the Sonus 100 now';
 
   /// Album fact: "#2 on Albums & EPs now".
   static String albumsNow(int rank) => '#$rank on Albums & EPs now';
@@ -483,11 +486,11 @@ abstract final class MagazineChartCopy {
   static String albumsNowSpoken(int rank) =>
       'Number $rank on the Sonus Albums & EPs chart now';
 
-  /// Artist fact: "Call Security · #4 on the Hot 100 now" (a song's
+  /// Artist fact: "Call Security · #4 on the Sonus 100 now" (a song's
   /// position: Sonus has no artist chart).
   static String artistSongNow(String song, int rank) =>
-      '$song · #$rank on the Hot 100 now';
+      '$song · #$rank on the Sonus 100 now';
 
   static String artistSongNowSpoken(String song, int rank) =>
-      '$song is number $rank on the Sonus Hot 100 now';
+      '$song is number $rank on the Sonus 100 now';
 }

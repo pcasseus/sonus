@@ -1,12 +1,17 @@
-// The real Album Profile with the approved Profile Lab rendering (artwork
-// environment, frosted track glass, cover glow, quiet edition chips,
-// translucent collapsed bar): measured on generated covers, and rendered
-// to boards for review.
+// The real Album Profile as App Update 1.5 Expression renders it: B5's one
+// info area and tracks directly on the page, with Album Profile V2's
+// artwork as the environment (acceptance item 11): the cover at its own
+// shape, edge to edge, over a layer derived from it that runs under the
+// status bar and toolbar and on into the tracklist, and a toolbar that is
+// clear over the cover and fills in with a compact title once the hero's
+// title has scrolled away. Measured on generated covers, and rendered to
+// boards for review.
 //
 // Boards are written only with --dart-define=SONUS_LAB_OUT=<folder>
 // (outside the repository); real covers only with SONUS_LAB_REAL_ART, to
 // <out>/real/. The repository is public: no real artwork is committed.
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -14,12 +19,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
-import 'package:sonus_next/core/design/widgets/sonus_artwork_environment.dart';
 import 'package:sonus_next/features/library/domain/entities/album_edition.dart';
+import 'package:sonus_next/features/library/presentation/widgets/album_profile/album_artwork_stage.dart';
 
 import '../features/library/presentation/pages/album_profile_page_test.dart'
     as base;
 import '../support/device_layout.dart';
+import '../visual_baselines/support/generated_artwork.dart';
+import 'album_profile_v2/photo_covers.dart';
 import 'support/lab_board.dart';
 import 'support/lab_harness.dart';
 import 'support/lab_metrics.dart';
@@ -157,6 +164,17 @@ ScrollableState _scrollable(WidgetTester tester) =>
           .first,
     );
 
+/// The cover file the hero shows (Album Profile V2: the derived layer and
+/// the cover come from the same file).
+String? _shownCover(WidgetTester tester) {
+  final image = tester.widget<Image>(_key('album-profile-artwork-image'));
+  return ((image.image as ResizeImage).imageProvider as FileImage).file.path;
+}
+
+/// The toolbar's compact title: 0 at rest, 1 once the hero's has gone.
+double _toolbarTitle(WidgetTester tester) =>
+    tester.widget<Opacity>(_key('album-profile-toolbar-title')).opacity;
+
 Future<void> _scroll(WidgetTester tester, double to) async {
   final position = _scrollable(tester).position;
   position.jumpTo(to.clamp(0.0, position.maxScrollExtent));
@@ -200,8 +218,65 @@ List<TextSample> _visibleTexts(WidgetTester tester) {
   ];
 }
 
+/// The closure's photo-like covers, written once (generated, no real
+/// artwork).
+String _photoCover(String name, Rgb Function(double x, double y) at) {
+  final dir = Directory('${Directory.systemTemp.path}/sonus_album_closure')
+    ..createSync(recursive: true);
+  final file = File('${dir.path}/$name.png');
+  if (file.existsSync()) return file.path;
+  const size = 300;
+  final rgb = Uint8List(size * size * 3);
+  int c(double v) => (v.clamp(0.0, 1.0) * 255).round();
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final (r, g, b) = at(x / (size - 1), y / (size - 1));
+      final i = (y * size + x) * 3;
+      rgb[i] = c(r);
+      rgb[i + 1] = c(g);
+      rgb[i + 2] = c(b);
+    }
+  }
+  file.writeAsBytesSync(encodePngRgb(size, size, rgb), flush: true);
+  return file.path;
+}
+
 void main() {
   setUpAll(loadBaselineFonts);
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: the page coloured from the cover's lower
+  // edge, measured on photo-like covers (bright and dark) on a 412x915
+  // phone: every text keeps its contrast on the ground actually under it,
+  // in the dissolve, at rest and scrolled.
+  group('closure: photo-like covers keep text readable', () {
+    for (final (name, at) in [
+      ('bright photo', photoBright),
+      ('dark photo', photoDark),
+    ]) {
+      for (final (state, to) in const [('top', 0.0), ('scrolled', 900.0)]) {
+        testWidgets('$name, $state', (tester) async {
+          final cover = _photoCover(name.replaceAll(' ', '_'), at);
+          await _pump(
+            tester,
+            standard: cover,
+            deluxe: cover,
+            device: LabDevice.large,
+          );
+          await _scroll(tester, to);
+          expect(_key('album-profile-artwork-extension'), findsOneWidget);
+          final measured = measureTextsBeside(
+            _visibleTexts(tester),
+            (await captureLab(tester)).$1,
+          );
+          expect(measured.length, greaterThan(5));
+          expect([
+            for (final t in measured)
+              if (!t.passes) '${t.text}: ${t.worst.toStringAsFixed(2)}',
+          ], isEmpty);
+        });
+      }
+    }
+  });
 
   group('Album Profile: text readable on its ground', () {
     for (final variant in [
@@ -215,7 +290,8 @@ void main() {
           final (s, d) = _covers(variant);
           await _pump(tester, standard: s, deluxe: d);
           await _scroll(tester, to);
-          expect(_key('sonus-artwork-environment-image'), findsOneWidget);
+          // Album Profile V2: the derived layer replaces B5's environment.
+          expect(_key('album-profile-artwork-extension'), findsOneWidget);
           final measured = measureTextsBeside(
             _visibleTexts(tester),
             (await captureLab(tester)).$1,
@@ -236,13 +312,15 @@ void main() {
     final (s, d) = _covers(LabVariant.cool);
     await _pump(tester, standard: s, deluxe: d);
     String? environmentPath() => tester
-        .widget<SonusArtworkEnvironment>(find.byType(SonusArtworkEnvironment))
-        .artworkPath;
+        .widget<AlbumArtworkExtension>(find.byType(AlbumArtworkExtension))
+        .path;
     expect(environmentPath(), s);
+    expect(_shownCover(tester), s);
     expect(_key('album-track-s0'), findsOneWidget);
 
     await _selectDeluxe(tester);
     expect(environmentPath(), d, reason: 'the page follows the new cover');
+    expect(_shownCover(tester), d);
     expect(_key('album-track-d0'), findsOneWidget);
     expect(_key('album-track-s0'), findsNothing);
   });
@@ -266,7 +344,9 @@ void main() {
   });
 
   // The album hero scrolls away naturally: never a cover cropped behind
-  // pinned metadata, never a second title or cover layer.
+  // pinned metadata, never a second title or cover layer. Album Profile
+  // V2: once the hero's title has gone, the toolbar fills in and names the
+  // release on one compact line.
   group('the hero scrolls away, the toolbar stays compact', () {
     for (final (name, device, spec) in [
       ('S26', LabDevice.s26, const SonusAppearanceSpec()),
@@ -293,18 +373,21 @@ void main() {
         final (s, d) = _covers(LabVariant.cool);
         await _pump(tester, standard: s, deluxe: d, device: device, spec: spec);
         final cover = _key('album-profile-artwork-album-1');
-        // Top: the full cover inside the hero, below the toolbar.
-        final bar = tester.getRect(
-          find.descendant(
-            of: _key('album-profile-app-bar'),
-            matching: find.byType(AppBar),
-          ),
-        );
+        // Top: the full cover inside the hero. Closure: a square cover
+        // runs edge to edge from the top of the screen, under the
+        // status bar and the toolbar's controls; framed (High contrast,
+        // Low effects) it sits below the toolbar.
+        final bar = tester.getRect(_key('album-profile-app-bar'));
         expect(
           find.descendant(of: _key('album-profile-hero'), matching: cover),
           findsOneWidget,
         );
-        expect(tester.getRect(cover).top, greaterThanOrEqualTo(bar.bottom));
+        final framed = spec.highContrast || spec.lowEffects;
+        expect(
+          tester.getRect(cover).top,
+          framed ? greaterThanOrEqualTo(bar.bottom) : 0,
+        );
+        expect(_toolbarTitle(tester), 0);
         final start = tester.getRect(cover);
         expect(bar.height, lessThanOrEqualTo(_barLimit(tester)));
         expect(tester.takeException(), isNull);
@@ -312,12 +395,7 @@ void main() {
           await _scroll(tester, to);
           expect(tester.takeException(), isNull);
           // The bar never grows.
-          final now = tester.getRect(
-            find.descendant(
-              of: _key('album-profile-app-bar'),
-              matching: find.byType(AppBar),
-            ),
-          );
+          final now = tester.getRect(_key('album-profile-app-bar'));
           expect(now.height, lessThanOrEqualTo(_barLimit(tester)));
           expect(_key('album-profile-collapsing-hero'), findsNothing);
           // Natural scroll: the cover keeps its full size and moves exactly
@@ -330,18 +408,10 @@ void main() {
             expect(rect.top, closeTo(start.top - moved, 0.5), reason: '$to');
           }
         }
-        // Once the hero has gone the toolbar is filled (glass or solid).
-        expect(
-          tester.widget<ColoredBox>(_key('album-profile-toolbar-fill')).color.a,
-          greaterThan(0.6),
-        );
-        // Fully scrolled: the title names the release in the toolbar.
-        expect(
-          tester
-              .widget<AnimatedOpacity>(_key('album-profile-toolbar-title'))
-              .opacity,
-          1,
-        );
+        // Album Profile V2: once the hero has gone the toolbar fills in
+        // and names the release.
+        expect(_key('album-profile-toolbar-fill'), findsOneWidget);
+        expect(_toolbarTitle(tester), 1);
       });
     }
   });
@@ -362,19 +432,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a long title stays on one line in the toolbar', (tester) async {
+  // The hero's title wraps by word within the page; Album Profile V2's
+  // toolbar title, once scrolled, keeps to one line.
+  testWidgets('a long title wraps in the hero, never in the toolbar', (
+    tester,
+  ) async {
     final (s, d) = _covers(LabVariant.cool);
     await _pump(tester, standard: s, deluxe: d, device: LabDevice.small);
     await _selectDeluxe(tester);
+    final title = tester.getRect(_key('album-profile-title-album-1'));
+    expect(title.left, greaterThanOrEqualTo(0));
+    expect(title.right, lessThanOrEqualTo(LabDevice.small.size.width));
     await _scroll(tester, 900);
-    final title = tester.widget<Text>(
+    expect(_toolbarTitle(tester), 1);
+    final toolbarTitle = tester.widget<Text>(
       find.descendant(
         of: _key('album-profile-toolbar-title'),
         matching: find.byType(Text),
       ),
     );
-    expect(title.maxLines, 1);
-    expect(title.overflow, TextOverflow.ellipsis);
+    expect(toolbarTitle.maxLines, 1);
+    expect(toolbarTitle.overflow, TextOverflow.ellipsis);
+    expect(
+      tester.getRect(_key('album-profile-app-bar')).height,
+      lessThanOrEqualTo(_barLimit(tester)),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -397,21 +479,40 @@ void main() {
     );
   });
 
-  testWidgets('the header collapses into translucent glass', (tester) async {
+  // Album Profile V2: clear over the cover at rest (only a status-bar
+  // shade where the cover's top needs it); frosted, with the page colour,
+  // once the hero's title has scrolled under it.
+  testWidgets('the toolbar is clear at rest and frosts once scrolled', (
+    tester,
+  ) async {
     final (s, d) = _covers(LabVariant.cool);
     await _pump(tester, standard: s, deluxe: d);
-    Color fill() =>
-        tester.widget<ColoredBox>(_key('album-profile-toolbar-fill')).color;
-    expect(fill().a, lessThan(0.05));
-    await _scroll(tester, 900);
-    expect(fill().a, closeTo(0.72, 0.01));
+    Finder blur() => find.descendant(
+      of: _key('album-profile-app-bar'),
+      matching: find.byType(BackdropFilter),
+    );
+    Finder fillBlur() => find.descendant(
+      of: _key('album-profile-toolbar-fill'),
+      matching: find.byType(BackdropFilter),
+    );
+    // Closure: at rest only the controls' glass discs blur (here Release
+    // actions; this page is the first route, with no Back); the bar itself
+    // is clear.
+    expect(_key('album-profile-toolbar-fill'), findsNothing);
+    expect(fillBlur(), findsNothing);
+    expect(blur(), findsOneWidget);
     expect(
       find.ancestor(
-        of: _key('album-profile-toolbar-fill'),
+        of: _key('album-profile-artwork-menu'),
         matching: find.byType(BackdropFilter),
       ),
       findsOneWidget,
     );
+    await _scroll(tester, 900);
+    expect(_key('album-profile-toolbar-fill'), findsOneWidget);
+    // Once scrolled the bar frosts and the discs give up their glass.
+    expect(fillBlur(), findsOneWidget);
+    expect(blur(), findsOneWidget);
   });
 
   testWidgets('track menus still open with their actions', (tester) async {
@@ -436,8 +537,11 @@ void main() {
             spec: const SonusAppearanceSpec(highContrast: true),
           );
           await _scroll(tester, to);
-          expect(_key('sonus-artwork-environment-image'), findsOneWidget);
-          expect(_key('sonus-artwork-environment-light'), findsNothing);
+          // Album Profile V2: High contrast is opaque, with a framed,
+          // bordered cover on the page colour; no derived layer or blur.
+          expect(_key('album-profile-artwork-extension'), findsNothing);
+          expect(find.byType(ImageFiltered), findsNothing);
+          expect(find.byType(BackdropFilter), findsNothing);
           final measured = measureTextsBeside(
             _visibleTexts(tester),
             (await captureLab(tester)).$1,
@@ -462,6 +566,8 @@ void main() {
         final (s, d) = _covers(LabVariant.cool);
         await _pump(tester, standard: s, deluxe: d, spec: spec);
         expect(_key('sonus-artwork-environment-image'), findsNothing);
+        expect(_key('album-profile-artwork-extension'), findsNothing);
+        expect(find.byType(ImageFiltered), findsNothing);
       });
     }
   });
@@ -479,8 +585,7 @@ void main() {
           device: device,
         );
         expect(tester.takeException(), isNull);
-        expect(_key('sonus-artwork-environment-image'), findsOneWidget);
-        expect(_key('sonus-artwork-environment-light'), findsOneWidget);
+        expect(_key('album-profile-artwork-extension'), findsOneWidget);
       });
     }
   });

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import '../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/sonus_text_scale.dart';
-import '../../../../core/design/widgets/sonus_artwork_image.dart';
 import '../../../library/application/models/library_track.dart';
 import '../../application/models/pulse/pulse_delta.dart';
 import '../../application/models/pulse/pulse_period.dart';
@@ -15,6 +14,7 @@ import '../../application/services/pulse/pulse_entity_directory.dart';
 import 'pulse_colors.dart';
 import 'pulse_format.dart';
 import 'pulse_hero.dart';
+import 'pulse_ranking_rails.dart';
 
 /// What a ranking card can ask the page to do. All use existing app
 /// services (the page wires them to PlaybackCoordinator and the artist and
@@ -33,8 +33,14 @@ class PulseRankingActions {
   final void Function(String albumId, String title)? openRelease;
 }
 
-/// One ranking card (spec §6): Top artists, Top tracks, or Top albums & EPs
-/// (Singles excluded by [PulsePeriodData.ranking]).
+/// One ranking section (spec §6): Top artists, Top tracks, or Top albums &
+/// EPs (Singles excluded by [PulsePeriodData.ranking]), drawn as an artwork
+/// rail ([PulseRankingRail], EXPR-1.5 acceptance items 15-17); a tapped
+/// item opens its detail under the rail.
+///
+/// No container (editorial presentation, EXPR-1.5-REFINEMENT 2026-12-09):
+/// the heading, the rail and the detail sit on the page; only an open
+/// item's artwork tint shows, as a full-width wash behind the section.
 class PulseRankingCard extends StatefulWidget {
   const PulseRankingCard({
     super.key,
@@ -50,7 +56,13 @@ class PulseRankingCard extends StatefulWidget {
     this.lifetimeStreams,
     this.actions = const PulseRankingActions(),
     this.artworkPalette,
+    this.edgeInset = 0,
   });
+
+  /// The heading's and detail's inset from this widget's edges, and the
+  /// rail's first tile's: the page gutter, as the page lays the section
+  /// out full width so the rail runs to the screen's edges.
+  final double edgeInset;
 
   final PulseEntityKind kind;
   final PulsePeriodData data;
@@ -147,9 +159,10 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
             ))
               e.id: e.rank,
           };
-    final ramp = widget.palette.rampFor(_metric);
-    final top = shown.isEmpty ? 0 : shown.first.metrics.valueOf(_metric);
     final open = _ownFocus;
+    final openEntry = open == null
+        ? null
+        : shown.where((e) => e.id == open.id).firstOrNull;
 
     return ListenableBuilder(
       listenable: widget.accent,
@@ -169,57 +182,65 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
                 artwork: widget.accent.artwork,
               )
             : null;
+        final inset = widget.edgeInset;
         return AnimatedContainer(
+          key: ValueKey('pulse-section-${widget.kind.name}'),
           duration: theme.motion.medium,
-          decoration: BoxDecoration(
-            color: tint?.surface ?? colors.surface,
-            borderRadius: BorderRadius.circular(theme.metrics.cardRadius),
-            border: widget.palette.highContrast
-                ? Border.all(color: colors.border)
-                : null,
-          ),
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+          // No container: only an open item's artwork tint shows.
+          decoration: BoxDecoration(color: tint?.surface),
+          // The rail runs to the section's edges; the header and the detail
+          // keep the inset.
+          padding: const EdgeInsets.fromLTRB(0, 10, 0, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _header(context, ranking.length),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: inset),
+                child: _header(context, ranking.length),
+              ),
               if (shown.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: inset,
+                    vertical: 16,
+                  ),
                   child: Text(
-                    'Nothing to rank by ${_metricName(_metric).toLowerCase()} '
+                    'Nothing to rank by ${PulseRankingFormat.metricName(_metric).toLowerCase()} '
                     'in ${PulseFormat.periodTitle(widget.data.period)}.',
                     style: TextStyle(color: colors.textSecondary),
                   ),
                 ),
+              if (shown.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: PulseRankingRail(
+                    key: ValueKey('pulse-ranking-${widget.kind.name}'),
+                    kind: widget.kind,
+                    entries: shown,
+                    data: widget.data,
+                    directory: widget.directory,
+                    measure: _metric,
+                    // With the open item's artwork accent for its ring.
+                    palette: accentPalette,
+                    previousRanks: previous,
+                    openId: open?.id,
+                    onTap: _toggle,
+                    edgeInset: inset,
+                  ),
+                ),
               _resizing(
                 context,
-                Column(
-                  key: ValueKey('pulse-ranking-${widget.kind.name}-$_size'),
-                  children: [
-                    for (final entry in shown) ...[
-                      _PulseRankingRow(
-                        entry: entry,
-                        info: widget.directory.infoFor(widget.kind, entry.id),
-                        measure: _metric,
-                        ramp: ramp,
-                        palette: widget.palette,
-                        share: top <= 0
-                            ? 0
-                            : (entry.metrics.valueOf(_metric) / top).toDouble(),
-                        previousRank: previous == null
-                            ? null
-                            : (previous[entry.id] ?? 0),
-                        open: open?.id == entry.id,
-                        onTap: () => _toggle(
-                          widget.directory.infoFor(widget.kind, entry.id),
-                        ),
-                      ),
-                      if (open?.id == entry.id)
-                        PulseItemDetail(
-                          key: ValueKey('pulse-detail-${entry.id}'),
-                          entry: entry,
-                          info: widget.directory.infoFor(widget.kind, entry.id),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  child: openEntry == null
+                      ? const SizedBox(width: double.infinity)
+                      : PulseItemDetail(
+                          key: ValueKey('pulse-detail-${openEntry.id}'),
+                          entry: openEntry,
+                          info: widget.directory.infoFor(
+                            widget.kind,
+                            openEntry.id,
+                          ),
                           data: widget.data,
                           directory: widget.directory,
                           measure: _metric,
@@ -227,14 +248,12 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
                           accentApplied: widget.accent.isApplied,
                           comparisonData: widget.comparisonData,
                           comparisonTitle: widget.comparisonTitle,
-                          previousRank: previous?[entry.id],
+                          previousRank: previous?[openEntry.id],
                           lifetimeStreams: widget.lifetimeStreams,
                           actions: widget.actions,
                           onResetColours: widget.accent.reset,
                           onClose: _close,
                         ),
-                    ],
-                  ],
                 ),
               ),
             ],
@@ -281,7 +300,10 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
                   PulseMeasure.minutes,
                   PulseMeasure.allPlays,
                 ])
-                  PopupMenuItem(value: m, child: Text(_metricName(m))),
+                  PopupMenuItem(
+                    value: m,
+                    child: Text(PulseRankingFormat.metricName(m)),
+                  ),
               ],
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
@@ -289,7 +311,7 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      _metricName(_metric),
+                      PulseRankingFormat.metricName(_metric),
                       style: TextStyle(
                         color: widget.palette.rampFor(_metric).at(0.85),
                         fontWeight: FontWeight.w700,
@@ -342,290 +364,7 @@ class _PulseRankingCardState extends State<PulseRankingCard> {
   }
 }
 
-String _metricName(PulseMeasure m) => switch (m) {
-  PulseMeasure.streams => 'Streams',
-  PulseMeasure.minutes => 'Minutes',
-  PulseMeasure.allPlays => 'All plays',
-};
-
-String _value(PulseMetrics m, PulseMeasure measure) => switch (measure) {
-  PulseMeasure.minutes => '${PulseFormat.grouped(m.listened.inMinutes)} min',
-  PulseMeasure.streams => PulseFormat.grouped(m.streams),
-  PulseMeasure.allPlays => PulseFormat.grouped(m.allPlays),
-};
-
-String _spokenValue(PulseMetrics m, PulseMeasure measure) => switch (measure) {
-  PulseMeasure.minutes =>
-    '${PulseFormat.grouped(m.listened.inMinutes)} minutes',
-  PulseMeasure.streams =>
-    '${PulseFormat.grouped(m.streams)} ${m.streams == 1 ? 'stream' : 'streams'}',
-  PulseMeasure.allPlays =>
-    '${PulseFormat.grouped(m.allPlays)} ${m.allPlays == 1 ? 'play' : 'plays'}',
-};
-
-class _PulseRankingRow extends StatelessWidget {
-  const _PulseRankingRow({
-    required this.entry,
-    required this.info,
-    required this.measure,
-    required this.ramp,
-    required this.palette,
-    required this.share,
-    required this.previousRank,
-    required this.open,
-    required this.onTap,
-  });
-
-  final PulseRankedEntity entry;
-  final PulseEntityInfo info;
-  final PulseMeasure measure;
-  final PulseRamp ramp;
-  final PulsePalette palette;
-
-  /// The row's value as a share of #1.
-  final double share;
-
-  /// Null without a comparison; 0 when the item is new in this period.
-  final int? previousRank;
-  final bool open;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = SonusTheme.of(context);
-    final colors = theme.colors;
-    final barColor = ramp.at(0.25 + 0.75 * share);
-    final movement = _movement();
-    final badge = info.badge;
-    final shape = info.kind == PulseEntityKind.artist ? entry.rank % 3 : 2;
-
-    return Semantics(
-      button: true,
-      expanded: open,
-      label: [
-        'Rank ${entry.rank}',
-        info.title,
-        if (info.subtitle.isNotEmpty) info.subtitle,
-        _spokenValue(entry.metrics, measure),
-        ?movement?.$3,
-        if (badge != null) badge.toLowerCase(),
-      ].join(', '),
-      excludeSemantics: true,
-      child: InkWell(
-        key: ValueKey('pulse-row-${info.kind.name}-${entry.id}'),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(theme.metrics.controlRadius),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Stack(
-            children: [
-              // The value bar: length is the share of #1, colour climbs the
-              // metric's ramp. A thin rule in high contrast.
-              Positioned.fill(
-                child: Align(
-                  alignment: palette.highContrast
-                      ? Alignment.bottomLeft
-                      : Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: share.clamp(0.0, 1.0),
-                    heightFactor: palette.highContrast ? null : 1,
-                    child: palette.highContrast
-                        ? Container(height: 2, color: ramp.tip)
-                        : DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(
-                                theme.metrics.controlRadius,
-                              ),
-                              gradient: ramp.fill == PulseFill.gradient
-                                  ? LinearGradient(
-                                      colors: [
-                                        ramp.base.withValues(alpha: 0.10),
-                                        barColor.withValues(alpha: 0.24),
-                                      ],
-                                    )
-                                  : null,
-                              color: ramp.fill == PulseFill.gradient
-                                  ? null
-                                  : barColor.withValues(alpha: 0.2),
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 26,
-                      child: Text(
-                        '${entry.rank}',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    _Artwork(
-                      path: info.artworkPath,
-                      kind: info.kind,
-                      shape: shape,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            info.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Row(
-                            children: [
-                              if (badge != null) ...[
-                                _Badge(badge),
-                                const SizedBox(width: 6),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  info.subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: colors.textSecondary,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          _value(entry.metrics, measure),
-                          style: TextStyle(
-                            color: ramp.at(0.85),
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        if (movement != null)
-                          Text(
-                            movement.$1,
-                            style: TextStyle(
-                              color: movement.$2,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// (shown, colour, spoken) or null without a comparison.
-  (String, Color, String)? _movement() {
-    final before = previousRank;
-    if (before == null) return null;
-    if (before == 0) {
-      return ('NEW', palette.allPlays.tip, 'new this period');
-    }
-    final change = before - entry.rank;
-    if (change > 0) {
-      return ('▲ $change', palette.chartUp, 'up $change from $before');
-    }
-    if (change < 0) {
-      return (
-        '▼ ${-change}',
-        palette.chartDown,
-        'down ${-change} from $before',
-      );
-    }
-    return ('=', palette.textSecondary, 'same rank');
-  }
-}
-
-class _Artwork extends StatelessWidget {
-  const _Artwork({required this.path, required this.kind, required this.shape});
-
-  final String? path;
-  final PulseEntityKind kind;
-
-  /// Artists rotate circle (0), rounded square (1), square (2) by rank;
-  /// tracks and releases are square.
-  final int shape;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = SonusTheme.of(context).metrics.artworkRadius;
-    final image = SonusArtworkImage(
-      path: path,
-      size: 44,
-      circular: kind == PulseEntityKind.artist && shape == 0,
-      placeholderIcon: switch (kind) {
-        PulseEntityKind.artist => Icons.person_rounded,
-        PulseEntityKind.track => Icons.music_note_rounded,
-        PulseEntityKind.release => Icons.album_rounded,
-      },
-    );
-    if (kind == PulseEntityKind.artist && shape == 1) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(math.max(radius, 10)),
-        child: image,
-      );
-    }
-    return image;
-  }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = SonusTheme.of(context).colors;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.border),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: colors.textSecondary,
-          fontSize: 9,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.6,
-        ),
-      ),
-    );
-  }
-}
-
-/// The inline detail under an opened row (spec §6): the item in this
+/// The inline detail under an opened rail item (spec §6): the item in this
 /// period, its lifetime streams, its trend, the comparison, related items
 /// and actions. Everything is from recorded history.
 class PulseItemDetail extends StatefulWidget {
@@ -918,7 +657,7 @@ class _PulseItemDetailState extends State<PulseItemDetail> {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Text(
-        'vs $title: ${_value(was, widget.measure)} · '
+        'vs $title: ${PulseRankingFormat.value(was, widget.measure)} · '
         '${delta.label} · $rankText',
         key: const ValueKey('pulse-detail-comparison'),
         style: TextStyle(color: muted),
@@ -953,7 +692,7 @@ class _PulseItemDetailState extends State<PulseItemDetail> {
                 for (final t in tracks)
                   (
                     name(PulseEntityKind.track, t.id),
-                    _value(t.metrics, measure),
+                    PulseRankingFormat.value(t.metrics, measure),
                   ),
               ],
             ),
@@ -964,7 +703,7 @@ class _PulseItemDetailState extends State<PulseItemDetail> {
                 for (final r in releases)
                   (
                     name(PulseEntityKind.release, r.id),
-                    _value(r.metrics, measure),
+                    PulseRankingFormat.value(r.metrics, measure),
                   ),
               ],
             ),
@@ -979,7 +718,7 @@ class _PulseItemDetailState extends State<PulseItemDetail> {
                 for (final t in tracks)
                   (
                     name(PulseEntityKind.track, t.id),
-                    _value(t.metrics, measure),
+                    PulseRankingFormat.value(t.metrics, measure),
                   ),
               ],
             ),

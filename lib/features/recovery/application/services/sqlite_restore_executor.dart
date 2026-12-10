@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'restore_ledger_filter.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -8,6 +10,8 @@ import '../../../../core/database/schema/release_date_precision_backfill.dart';
 import '../../../../core/identity/text_normalizer.dart';
 import '../../../../core/lyrics/lyrics_provenance.dart';
 import '../../../../core/lyrics/sqlite_lyrics_provenance_store.dart';
+import '../../../library/domain/profile_title/profile_title_style.dart';
+import '../../../library/domain/profile_title/typography_asset.dart';
 import '../models/backup_table_coverage.dart';
 import 'backup_json_codec.dart';
 import 'restore_planner.dart';
@@ -90,6 +94,52 @@ class SqliteRestoreExecutor {
     DatabaseTables.newReleaseDebutPublications,
     // The Sonus Cover Archive's issues (database version 49).
     DatabaseTables.magazineCoverIssues,
+    // The Sonus 100's recorded weeks and the chart correction ledger
+    // (database version 50), parents first.
+    DatabaseTables.sonus100WeekSnapshots,
+    DatabaseTables.sonus100WeekEntries,
+    DatabaseTables.chartCorrections,
+    DatabaseTables.chartCorrectionPlays,
+    // Moments starting points and published wording (database version
+    // 52, Stage 2; 51 on its own branch).
+    DatabaseTables.momentRuleStarts,
+    DatabaseTables.momentStoryWordings,
+    // CHART-ADMIN PHASE 2 (database version 53), after the
+    // ledger they belong to.
+    DatabaseTables.chartCorrectionEffects,
+    DatabaseTables.chartCorrectionEffectMarks,
+    DatabaseTables.chartAuditStandings,
+  ];
+
+  /// Profile Title Typography (database version 51), optional and merged
+  /// rather than replaced ([_restoreTypography]): imported fonts and
+  /// wordmarks are joined by content with this device's own (never
+  /// deleted, never duplicated); the backup's title styles replace this
+  /// device's, for the entities that exist after the restore. A backup
+  /// without these tables leaves both as they are.
+  static const typographyTables = [
+    DatabaseTables.typographyAssets,
+    DatabaseTables.entityTitleStyles,
+  ];
+
+  /// Optional tables cleared when the backup lacks them: corrections made
+  /// here apply to this device's plays, and a backup made before the
+  /// ledger existed restores plays that no correction has touched.
+  ///
+  /// Published wording is about the Moments it tells; a backup made before
+  /// it was kept replaces those Moments, so this device's words go too and
+  /// each restored story keeps its words from when it is next shown.
+  /// Starting points are not cleared: they mirror this device's own
+  /// preferences, which a restore never touches.
+  static const clearedWhenAbsentTables = [
+    DatabaseTables.chartCorrections,
+    DatabaseTables.chartCorrectionPlays,
+    DatabaseTables.momentStoryWordings,
+    // CHART-ADMIN PHASE 2 (v53): effects and marks are worked out
+    // again from the restored ledger; standings belong to its entries.
+    DatabaseTables.chartCorrectionEffects,
+    DatabaseTables.chartCorrectionEffectMarks,
+    DatabaseTables.chartAuditStandings,
   ];
 
   Future<void> apply({
@@ -107,7 +157,8 @@ class SqliteRestoreExecutor {
     final tables = filtered.tables;
     final expectedCounts = {
       for (final MapEntry(:key, :value) in backup.manifest.rowCounts.entries)
-        key: value - (filtered.removed[key] ?? 0),
+        if (!typographyTables.contains(key))
+          key: value - (filtered.removed[key] ?? 0),
     };
     final keys = <String, List<String>>{
       for (final coverage in BackupCoverageContract.portableTables)
@@ -134,6 +185,11 @@ class SqliteRestoreExecutor {
     // 1. Dependent tables reference anchors; clear them children first.
     for (final table in [...dependentTables, ...restoredOptional].reversed) {
       await transaction.delete(table);
+    }
+    for (final table in clearedWhenAbsentTables.reversed) {
+      if (!restoredOptional.contains(table)) {
+        await transaction.delete(table);
+      }
     }
     await afterPhase?.call(RestorePhase.clearDependentTables);
 
@@ -193,6 +249,7 @@ class SqliteRestoreExecutor {
 
       await batch.commit(noResult: true);
     }
+    await _restoreTypography(transaction, tables);
     final keptLyricsRows = await _keepLyricsEdits(transaction, lyricsEdits);
     expectedCounts[DatabaseTables.trackLyrics] =
         (expectedCounts[DatabaseTables.trackLyrics] ?? 0) + keptLyricsRows;
@@ -276,7 +333,12 @@ class SqliteRestoreExecutor {
   }
 
   void _assertCoverage() {
-    final handled = {...anchorTables, ...dependentTables, ...optionalTables};
+    final handled = {
+      ...anchorTables,
+      ...dependentTables,
+      ...optionalTables,
+      ...typographyTables,
+    };
     final portable = {
       for (final coverage in BackupCoverageContract.portableTables)
         coverage.table,
@@ -284,6 +346,99 @@ class SqliteRestoreExecutor {
 
     if (handled.length != portable.length || !handled.containsAll(portable)) {
       throw StateError('Restore does not cover every portable table.');
+    }
+  }
+
+  /// Profile Title Typography. Assets: a backup asset whose content (and,
+  /// for a wordmark, exact title) is already here is the same asset (its
+  /// styles are pointed at this device's id); any other is added, even when
+  /// its file did not come back (its titles then fall back to the default
+  /// until it is removed or imported again). This device's assets are never
+  /// removed. Styles: when the backup has them they replace this device's,
+  /// keeping only those whose artist, release, edition or song exists after
+  /// the restore.
+  static Future<void> _restoreTypography(
+    Transaction transaction,
+    Map<String, List<Map<String, Object?>>> tables,
+  ) async {
+    final ids = <String, String>{};
+    final assetRows = tables[DatabaseTables.typographyAssets];
+    if (assetRows != null) {
+      String contentKey(Object? kind, Object? sha, Object? title) =>
+          '$kind|$sha|${title ?? ''}';
+      final local = await transaction.query(DatabaseTables.typographyAssets);
+      final byContent = {
+        for (final row in local)
+          contentKey(row['kind'], row['sha256'], row['title_snapshot']):
+              row['id']! as String,
+      };
+      final localIds = {for (final row in local) row['id']! as String};
+      for (final row in assetRows) {
+        final asset = TypographyAsset.fromRow(row);
+        if (asset == null) continue;
+        final key = contentKey(
+          asset.kind.storageName,
+          asset.sha256,
+          asset.titleSnapshot,
+        );
+        final same = byContent[key];
+        if (same != null) {
+          if (same != asset.id) ids[asset.id] = same;
+          continue;
+        }
+        // An id already used here for other content: a stable new id.
+        final id = localIds.contains(asset.id)
+            ? 'r${asset.sha256.substring(0, 31)}${asset.kind.index}'
+            : asset.id;
+        if (localIds.contains(id)) continue;
+        await transaction.insert(DatabaseTables.typographyAssets, {
+          ...row,
+          'id': id,
+        }, conflictAlgorithm: ConflictAlgorithm.abort);
+        byContent[key] = id;
+        localIds.add(id);
+        if (id != asset.id) ids[asset.id] = id;
+      }
+    }
+
+    final styleRows = tables[DatabaseTables.entityTitleStyles];
+    if (styleRows == null) return;
+    await transaction.delete(DatabaseTables.entityTitleStyles);
+    for (final row in styleRows) {
+      final table = switch (row['entity_kind']) {
+        'artist' => DatabaseTables.artists,
+        'album' => DatabaseTables.albums,
+        'album_edition' => DatabaseTables.albumEditions,
+        'song' => DatabaseTables.songs,
+        _ => null,
+      };
+      final entityId = row['entity_id'];
+      if (table == null || entityId is! String) continue;
+      final exists = await transaction.query(
+        table,
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [entityId],
+        limit: 1,
+      );
+      if (exists.isEmpty) continue;
+      var json = row['style_json'];
+      if (ids.isNotEmpty && json is String) {
+        try {
+          final decoded = jsonDecode(json);
+          if (decoded is Map<String, Object?>) {
+            final style = ProfileTitleStyle.fromJson(decoded);
+            final renamed = style.withAssetIds(ids);
+            if (renamed != style) json = jsonEncode(renamed.toJson());
+          }
+        } on FormatException {
+          // Kept as it is: a damaged style draws the default title.
+        }
+      }
+      await transaction.insert(DatabaseTables.entityTitleStyles, {
+        ...row,
+        'style_json': json,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
   }
 

@@ -232,10 +232,16 @@ class SongListeningStats {
     required this.lastPlayedAt,
     required List<SongListeningWeek> weeks,
     this.historyStartedAt,
+    this.corrected = false,
   }) : weeks = List.unmodifiable(weeks);
 
-  /// Lifetime qualified streams.
+  /// Lifetime qualified streams, as the Sonus 100 counts them (with Chart
+  /// Administration corrections, App Update 1.5 Expression B7).
   final int streams;
+
+  /// Whether an adjustment or reset in force changes [streams] from the
+  /// song's counted plays.
+  final bool corrected;
 
   /// Audible listening time from listening segments.
   final Duration listened;

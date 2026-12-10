@@ -268,10 +268,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Minutes').last);
     await tester.pumpAndSettle();
-    final first = tester.getTopLeft(find.text('Song t8')).dy;
-    final second = tester.getTopLeft(find.text('Song t1')).dy;
+    // The rail reads left to right (EXPR-1.5 acceptance item 16).
+    final first = tester.getTopLeft(find.text('Song t8')).dx;
+    final second = tester.getTopLeft(find.text('Song t1')).dx;
     expect(first, lessThan(second), reason: 't8 has the most minutes');
-    expect(find.text('500 min'), findsOneWidget);
+    // Figures keep their unit on the same line (non-breaking space).
+    expect(find.text('500\u00A0min'), findsOneWidget);
   });
 
   testWidgets('releases leave out Singles; artists credit the lead artist', (
@@ -342,8 +344,8 @@ void main() {
         ),
       ),
     );
-    expect(find.text('▲ 1'), findsOneWidget, reason: 't1: 2 → 1');
-    expect(find.text('▼ 1'), findsOneWidget, reason: 't2: 1 → 2');
+    expect(find.text('▲\u00A01'), findsOneWidget, reason: 't1: 2 → 1');
+    expect(find.text('▼\u00A01'), findsOneWidget, reason: 't2: 1 → 2');
     expect(find.text('NEW'), findsNWidgets(2), reason: 't3 and t5');
     expect(find.text('='), findsOneWidget, reason: 't4 stays 4th');
   });
@@ -381,6 +383,8 @@ void main() {
     expect(find.text('Releases'), findsOneWidget);
     expect(find.text('The LP'), findsOneWidget);
 
+    // The detail opens under the rail.
+    await tester.ensureVisible(find.byKey(const ValueKey('pulse-detail-play')));
     await tester.tap(find.byKey(const ValueKey('pulse-detail-play')));
     expect(played, [
       ['t1'],
@@ -388,6 +392,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('pulse-detail-open-artist')));
     expect(openedArtists, ['a1 Artist One']);
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('pulse-detail-close')),
+    );
     await tester.tap(find.byKey(const ValueKey('pulse-detail-close')));
     await tester.pumpAndSettle();
     expect(focusLog.last, isNull);
@@ -428,11 +435,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Reset colours'), findsOneWidget);
 
+    // The editorial tiles' artwork is a little larger, so the detail sits
+    // lower: bring it into view first.
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('pulse-detail-reset-colours')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('pulse-detail-reset-colours')));
     await tester.pumpAndSettle();
     expect(accent.isApplied, isFalse);
     expect(find.text('In October 2026'), findsOneWidget, reason: 'still open');
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('pulse-detail-close')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('pulse-detail-close')));
     await tester.pumpAndSettle();
     expect(accent.isApplied, isFalse);
@@ -445,9 +462,10 @@ void main() {
     await tester.pumpWidget(
       app(_Host(kind: PulseEntityKind.track, accent: accent)),
     );
+    // The tile now also shows (and says) its listening time.
     expect(
       find.bySemanticsLabel(
-        'Rank 2, Song t2, Artist One, 8 streams, blacklisted',
+        'Rank 2, Song t2, Artist One, 8 streams, 18 minutes, blacklisted',
       ),
       findsOneWidget,
     );

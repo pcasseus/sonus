@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../../core/design/sonus_theme_id.dart';
 import '../../../../core/design/sonus_tokens.dart';
+import '../../../../core/design/sonus_type_roles.dart';
 import '../../../../core/design/sonus_typography.dart';
 
 /// A wall-clock time of day in the device's local time zone.
@@ -45,6 +46,7 @@ class AppearanceSchedule {
     this.nightTheme = SonusThemeId.concreteSpray,
     this.dayStartsAt = const AppearanceClockTime(7, 0),
     this.nightStartsAt = const AppearanceClockTime(19, 0),
+    this.configured = false,
   });
 
   final bool enabled;
@@ -56,12 +58,28 @@ class AppearanceSchedule {
   /// same morning.
   final AppearanceClockTime nightStartsAt;
 
+  /// The user has turned scheduling on or edited it at least once (App
+  /// Update 1.5). Until then the themes and times above are only defaults,
+  /// and the first time scheduling is turned on both themes start from the
+  /// active theme. Optional within version 1: absent reads as false.
+  final bool configured;
+
+  /// Whether the themes and times are still the untouched defaults.
+  bool get hasDefaultValues {
+    const defaults = AppearanceSchedule();
+    return dayTheme == defaults.dayTheme &&
+        nightTheme == defaults.nightTheme &&
+        dayStartsAt == defaults.dayStartsAt &&
+        nightStartsAt == defaults.nightStartsAt;
+  }
+
   AppearanceSchedule copyWith({
     bool? enabled,
     SonusThemeId? dayTheme,
     SonusThemeId? nightTheme,
     AppearanceClockTime? dayStartsAt,
     AppearanceClockTime? nightStartsAt,
+    bool? configured,
   }) {
     return AppearanceSchedule(
       enabled: enabled ?? this.enabled,
@@ -69,6 +87,7 @@ class AppearanceSchedule {
       nightTheme: nightTheme ?? this.nightTheme,
       dayStartsAt: dayStartsAt ?? this.dayStartsAt,
       nightStartsAt: nightStartsAt ?? this.nightStartsAt,
+      configured: configured ?? this.configured,
     );
   }
 
@@ -78,6 +97,7 @@ class AppearanceSchedule {
     'nightTheme': nightTheme.storageKey,
     'dayStartsAt': dayStartsAt.minutesOfDay,
     'nightStartsAt': nightStartsAt.minutesOfDay,
+    if (configured) 'configured': true,
   };
 
   @override
@@ -87,11 +107,18 @@ class AppearanceSchedule {
       other.dayTheme == dayTheme &&
       other.nightTheme == nightTheme &&
       other.dayStartsAt == dayStartsAt &&
-      other.nightStartsAt == nightStartsAt;
+      other.nightStartsAt == nightStartsAt &&
+      other.configured == configured;
 
   @override
-  int get hashCode =>
-      Object.hash(enabled, dayTheme, nightTheme, dayStartsAt, nightStartsAt);
+  int get hashCode => Object.hash(
+    enabled,
+    dayTheme,
+    nightTheme,
+    dayStartsAt,
+    nightStartsAt,
+    configured,
+  );
 }
 
 /// The user's appearance choices.
@@ -111,8 +138,17 @@ class AppearancePreferences {
     this.reduceMotion = false,
     this.reactivity,
     this.boldText = false,
+    this.decorativeMotion = false,
+    this.roleFonts = SonusTypeRoles.none,
+    this.favouriteThemes = const [],
+    this.recentThemes = const [],
   });
 
+  /// How many recently used themes are remembered.
+  static const int recentLimit = 12;
+
+  /// Still 1: App Update 1.5 adds only optional fields, so 1.4 keeps
+  /// reading these documents (it ignores keys it does not know).
   static const int version = 1;
 
   /// The manually selected theme, used while scheduling is off.
@@ -136,6 +172,56 @@ class AppearancePreferences {
   /// version 1: documents saved before it existed read as off.
   final bool boldText;
 
+  /// Opt-in decorative motion (App Update 1.5 Expression, TH-08). Optional
+  /// within version 1: absent reads as off. Reduce motion and low effects
+  /// still keep it off.
+  final bool decorativeMotion;
+
+  /// The user's global font per typography role (TY-02). Optional within
+  /// version 1: absent means every role follows the theme.
+  final SonusTypeRoles roleFonts;
+
+  /// Favourite themes, as storage keys in the order they were added (B3
+  /// S5). Optional within version 1: absent means none. Keys this version
+  /// does not know (a theme from a newer Sonus) are kept, never dropped,
+  /// and simply not shown.
+  final List<String> favouriteThemes;
+
+  /// Recently applied themes, newest first, as storage keys (B3 S5), at
+  /// most [recentLimit]. Unknown keys are kept like [favouriteThemes].
+  final List<String> recentThemes;
+
+  /// The favourites this version can show, in order.
+  List<SonusThemeId> get favourites => _known(favouriteThemes);
+
+  /// The recently used themes this version can show, newest first.
+  List<SonusThemeId> get recents => _known(recentThemes);
+
+  bool isFavourite(SonusThemeId id) => favouriteThemes.contains(id.storageKey);
+
+  /// [id] added to the favourites, or removed if it is one.
+  AppearancePreferences toggledFavourite(SonusThemeId id) => copyWith(
+    favouriteThemes: isFavourite(id)
+        ? [
+            for (final key in favouriteThemes)
+              if (key != id.storageKey) key,
+          ]
+        : [...favouriteThemes, id.storageKey],
+  );
+
+  /// [id] moved to the front of the recently used themes.
+  AppearancePreferences withRecent(SonusThemeId id) => copyWith(
+    recentThemes: [
+      id.storageKey,
+      for (final key in recentThemes)
+        if (key != id.storageKey) key,
+    ].take(recentLimit).toList(),
+  );
+
+  static List<SonusThemeId> _known(List<String> keys) => [
+    for (final key in keys) ?SonusThemeId.fromStorageKey(key),
+  ];
+
   /// [followThemeReactivity] clears [reactivity] back to the theme default.
   AppearancePreferences copyWith({
     SonusThemeId? theme,
@@ -147,6 +233,10 @@ class AppearancePreferences {
     SonusReactivityMode? reactivity,
     bool followThemeReactivity = false,
     bool? boldText,
+    bool? decorativeMotion,
+    SonusTypeRoles? roleFonts,
+    List<String>? favouriteThemes,
+    List<String>? recentThemes,
   }) {
     return AppearancePreferences(
       theme: theme ?? this.theme,
@@ -157,6 +247,10 @@ class AppearancePreferences {
       reduceMotion: reduceMotion ?? this.reduceMotion,
       reactivity: followThemeReactivity ? null : reactivity ?? this.reactivity,
       boldText: boldText ?? this.boldText,
+      decorativeMotion: decorativeMotion ?? this.decorativeMotion,
+      roleFonts: roleFonts ?? this.roleFonts,
+      favouriteThemes: favouriteThemes ?? this.favouriteThemes,
+      recentThemes: recentThemes ?? this.recentThemes,
     );
   }
 
@@ -170,16 +264,25 @@ class AppearancePreferences {
     'reduceMotion': reduceMotion,
     if (reactivity != null) 'reactivity': reactivity!.storageKey,
     'boldText': boldText,
+    // Written only when set, so a document with no 1.5 choices is exactly
+    // what 1.4 wrote.
+    if (decorativeMotion) 'decorativeMotion': true,
+    if (!roleFonts.isEmpty) 'roleFonts': roleFonts.toJson(),
+    if (favouriteThemes.isNotEmpty) 'favouriteThemes': favouriteThemes,
+    if (recentThemes.isNotEmpty) 'recentThemes': recentThemes,
   };
 
   /// Reads [json] field by field. A missing or invalid field falls back to
   /// its default and is reported in [issues]; the rest are kept.
+  ///
+  /// [defaults] supplies the fallbacks; the store passes the installation's
+  /// defaults (B2-D3), so an unreadable theme on a new installation falls
+  /// back to its own default theme.
   static AppearancePreferences fromJson(
     Map<String, Object?> json,
-    List<String> issues,
-  ) {
-    const defaults = AppearancePreferences();
-
+    List<String> issues, {
+    AppearancePreferences defaults = const AppearancePreferences(),
+  }) {
     T field<T>(String name, T? parsed, T fallback) {
       if (parsed == null) {
         issues.add('preferences.$name');
@@ -223,7 +326,77 @@ class AppearancePreferences {
       ),
       reactivity: _reactivity(json, issues),
       boldText: _boldText(json, issues),
+      decorativeMotion: _decorativeMotion(json, issues),
+      roleFonts: _roleFonts(json, issues),
+      favouriteThemes: _themeKeys(json, 'favouriteThemes', issues),
+      recentThemes: _themeKeys(
+        json,
+        'recentThemes',
+        issues,
+      ).take(recentLimit).toList(),
     );
+  }
+
+  /// An optional list of theme storage keys: absent means none (not an
+  /// issue). Items that are not non-empty strings are reported and
+  /// dropped; every string is kept, known or not, without duplicates.
+  static List<String> _themeKeys(
+    Map<String, Object?> json,
+    String name,
+    List<String> issues,
+  ) {
+    if (!json.containsKey(name)) return const [];
+    final raw = json[name];
+    if (raw is! List<Object?>) {
+      issues.add('preferences.$name');
+      return const [];
+    }
+    final keys = <String>[];
+    for (final item in raw) {
+      if (item is! String || item.trim().isEmpty) {
+        issues.add('preferences.$name.item');
+        continue;
+      }
+      if (!keys.contains(item)) keys.add(item);
+    }
+    return List.unmodifiable(keys);
+  }
+
+  /// The optional decorative-motion field: absent means off (not an
+  /// issue); present but not a boolean is reported and read as off.
+  static bool _decorativeMotion(
+    Map<String, Object?> json,
+    List<String> issues,
+  ) {
+    if (!json.containsKey('decorativeMotion')) return false;
+    final value = _bool(json['decorativeMotion']);
+    if (value == null) issues.add('preferences.decorativeMotion');
+    return value ?? false;
+  }
+
+  /// The optional role fonts: absent means none (not an issue). Unknown
+  /// roles and non-text families are reported and dropped; the valid
+  /// entries are kept.
+  static SonusTypeRoles _roleFonts(
+    Map<String, Object?> json,
+    List<String> issues,
+  ) {
+    if (!json.containsKey('roleFonts')) return SonusTypeRoles.none;
+    final raw = json['roleFonts'];
+    if (raw is! Map<String, Object?>) {
+      issues.add('preferences.roleFonts');
+      return SonusTypeRoles.none;
+    }
+    var roles = SonusTypeRoles.none;
+    for (final MapEntry(:key, :value) in raw.entries) {
+      final role = SonusTypeRole.fromStorageKey(key);
+      if (role == null || value is! String || value.trim().isEmpty) {
+        issues.add('preferences.roleFonts.$key');
+        continue;
+      }
+      roles = roles.withRole(role, value.trim());
+    }
+    return roles;
   }
 
   /// The optional bold-text field: absent means off (not an issue);
@@ -277,12 +450,20 @@ class AppearancePreferences {
     if (dayTheme == null) issues.add('preferences.schedule.dayTheme');
     if (nightTheme == null) issues.add('preferences.schedule.nightTheme');
 
+    var configured = false;
+    if (json.containsKey('configured')) {
+      final value = _bool(json['configured']);
+      if (value == null) issues.add('preferences.schedule.configured');
+      configured = value ?? false;
+    }
+
     return AppearanceSchedule(
       enabled: timesValid && (enabled ?? defaults.enabled),
       dayTheme: dayTheme ?? defaults.dayTheme,
       nightTheme: nightTheme ?? defaults.nightTheme,
       dayStartsAt: timesValid ? dayStartsAt : defaults.dayStartsAt,
       nightStartsAt: timesValid ? nightStartsAt : defaults.nightStartsAt,
+      configured: configured,
     );
   }
 
@@ -296,7 +477,11 @@ class AppearancePreferences {
       other.highContrast == highContrast &&
       other.reduceMotion == reduceMotion &&
       other.reactivity == reactivity &&
-      other.boldText == boldText;
+      other.boldText == boldText &&
+      other.decorativeMotion == decorativeMotion &&
+      other.roleFonts == roleFonts &&
+      listEquals(other.favouriteThemes, favouriteThemes) &&
+      listEquals(other.recentThemes, recentThemes);
 
   @override
   int get hashCode => Object.hash(
@@ -308,6 +493,10 @@ class AppearancePreferences {
     reduceMotion,
     reactivity,
     boldText,
+    decorativeMotion,
+    roleFonts,
+    Object.hashAll(favouriteThemes),
+    Object.hashAll(recentThemes),
   );
 }
 

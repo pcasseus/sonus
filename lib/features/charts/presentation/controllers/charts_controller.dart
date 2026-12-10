@@ -18,6 +18,8 @@ import '../../../library/application/repositories/library_query_repository.dart'
 import '../../../library/domain/entities/library_organization.dart';
 import '../../application/models/chart_moment_feed_item.dart';
 import '../../application/models/new_release_library_facts.dart';
+import '../../application/services/sonus100_history_service.dart';
+import '../../domain/models/sonus100_week.dart';
 import '../../application/services/chart_finalization_service.dart';
 import '../../application/services/chart_moment_feed_aggregator.dart';
 import '../../application/services/chart_moment_feed_pager.dart';
@@ -52,6 +54,8 @@ import '../models/chart_longevity.dart';
 import '../models/moment_edition_resolver.dart';
 import '../models/moment_related_songs.dart';
 import '../models/charts_presentation_mode.dart';
+import '../editorial/moment_story_wordings.dart';
+import '../../application/services/moment_wording_store.dart';
 
 typedef ChartsControllerNow = DateTime Function();
 
@@ -149,13 +153,17 @@ class ChartsController extends ChangeNotifier {
     NewReleaseDebutHistoryLoader? newReleaseDebutHistory,
     NewReleasePublicationStore? newReleasePublications,
     NewReleaseEvidenceLoader? newReleaseEvidence,
+    MomentWordingStore? momentWordings,
     bool newReleaseDebutsApproved =
         NewReleaseDebutActivation.generationApproved &&
         NewReleaseDebutHeadlines.approved,
+    Sonus100HistoryService? lifetimeHistory,
   }) : _allTimeCharts = allTimeCharts,
+       _lifetimeHistory = lifetimeHistory,
        _loadNewReleaseClassifications = newReleaseClassifications,
        _loadNewReleaseDebutHistory = newReleaseDebutHistory,
        _newReleasePublications = newReleasePublications,
+       _momentWordings = momentWordings,
        _loadNewReleaseEvidence = newReleaseEvidence,
        _newReleaseDebutsApproved = newReleaseDebutsApproved,
        _loadSinglePresentations = singlePresentations,
@@ -183,6 +191,47 @@ class ChartsController extends ChangeNotifier {
        _momentPageSize = momentPageSize;
 
   final AllTimeChartService _allTimeCharts;
+
+  /// App Update 1.5 Expression (B7): the lifetime Sonus 100's weekly
+  /// history. With it, earlier weeks are the lifetime chart at each week's
+  /// close (recorded, or reconstructed and labelled so), and the
+  /// weekly-reset views (This Week, finalized weeks) are not navigated to;
+  /// finalized weeks still feed peaks, trends and Song Stats.
+  final Sonus100HistoryService? _lifetimeHistory;
+  Sonus100Calendar _lifetimeCalendar = Sonus100Calendar.empty;
+  DateTime? _lifetimeWeekStart;
+  Sonus100Week? _lifetimeWeek;
+  List<ChartEntry> _lifetimeEntries = const [];
+  bool _lifetimeCorrectedView = false;
+  int _lifetimeWeekGeneration = 0;
+
+  /// Whether earlier weeks are the lifetime Sonus 100 (B7).
+  bool get hasLifetimeHistory => _lifetimeHistory != null;
+
+  /// Completed weeks the Sonus 100 can show, newest first.
+  Sonus100Calendar get lifetimeCalendar => _lifetimeCalendar;
+
+  /// The week shown (its standings once loaded), or null for the current
+  /// standings.
+  DateTime? get lifetimeWeekStartUtc => _lifetimeWeekStart;
+  Sonus100Week? get lifetimeWeek => _lifetimeWeek;
+  bool get isViewingLifetimeWeek => _lifetimeWeekStart != null;
+
+  /// A week is chosen and its standings are still being read.
+  bool get isLoadingLifetimeWeek =>
+      _lifetimeWeekStart != null && _lifetimeWeek == null;
+
+  /// Whether the corrected (reconstructed) view of a recorded week that a
+  /// later correction touched is shown instead of the record.
+  bool get isShowingCorrectedView => _lifetimeCorrectedView;
+
+  /// The current view of a recorded week that late listening revised (no
+  /// correction involved): told as the current view, not a corrected one
+  /// (B7 release hardening).
+  bool get isShowingRevisedView =>
+      _lifetimeCorrectedView && _lifetimeViewIsRevision;
+  bool _lifetimeViewIsRevision = false;
+
   final ChartFinalizationService _finalization;
   final ChartRepository _charts;
   final LibraryQueryRepository _library;
@@ -230,6 +279,15 @@ class ChartsController extends ChangeNotifier {
   /// stored the first time it is shown and told from the record after
   /// that. Without a store no story is re-worded (fails closed).
   final NewReleasePublicationStore? _newReleasePublications;
+
+  /// Stage 2: the words each published story was first told with. A story
+  /// is kept the first time it is shown and told with those words after
+  /// that, here, after a restore and in later builds. Without a store every
+  /// story is told from its facts, as before.
+  final MomentWordingStore? _momentWordings;
+  Map<String, MomentStoryWording> _keptWordings = const {};
+  int? _keptWordingsGeneration;
+  final Set<String> _wordingsAttempted = {};
 
   /// The published stories for the current feed, composed once per load.
   List<MomentStory>? _momentStories;
@@ -357,16 +415,18 @@ class ChartsController extends ChangeNotifier {
 
   bool get hasError => _error != null;
 
-  bool get isViewingHistory => _historyIndex != null;
+  bool get isViewingHistory => _historyIndex != null || isViewingLifetimeWeek;
 
   /// The provisional chart of the week in progress (SN-50 E-Q5).
   bool get isViewingThisWeek => _isViewingThisWeek;
 
   /// The default view: the permanent career standings. Older views are This
   /// Week, when offered, then the finalized weekly charts kept as history.
-  bool get isViewingAllTime => _historyIndex == null && !_isViewingThisWeek;
+  bool get isViewingAllTime =>
+      _historyIndex == null && !_isViewingThisWeek && !isViewingLifetimeWeek;
 
-  bool get _offersThisWeek => _thisWeekCharts != null;
+  bool get _offersThisWeek =>
+      _thisWeekCharts != null && _lifetimeHistory == null;
 
   List<ChartSnapshot> get history => _history;
 
@@ -396,7 +456,7 @@ class ChartsController extends ChangeNotifier {
 
   List<MomentStory> _composeMomentStories() {
     final newRelease = _newReleaseInputs;
-    final stories =
+    final composed =
         MomentEditorialDesk(
           lookups: momentLookups,
           rules: _momentRules,
@@ -418,6 +478,17 @@ class ChartsController extends ChangeNotifier {
           for (final item in _momentFeedItems)
             if (!_offReleaseChart(item)) item,
         ]);
+    // Stage 2: a story already published keeps its first words.
+    final kept = _keptWordings;
+    final stories = kept.isEmpty
+        ? composed
+        : List<MomentStory>.unmodifiable([
+            for (final story in composed)
+              MomentStoryWordings.told(
+                story,
+                kept[MomentStoryWording.keyFor(story.id)],
+              ),
+          ]);
     _newestMomentStory = _newestOf(stories);
     final pager = _momentPager;
     final contextDay = pager != null && pager.hasMore ? pager.oldestDay : null;
@@ -430,7 +501,72 @@ class ChartsController extends ChangeNotifier {
                 story,
           ]);
     _publishNewReleases(shown);
+    _keepWordings(shown);
     return shown;
+  }
+
+  /// Keeps the words of each story shown for the first time (Stage 2).
+  void _keepWordings(List<MomentStory> shown) {
+    final store = _momentWordings;
+    final generation = _keptWordingsGeneration;
+    if (store == null || generation == null) return;
+    final capturedAt = _now().toUtc();
+    final kept = _keptWordings;
+    final pending = <String, MomentStoryWording>{};
+    for (final story in shown) {
+      if (!MomentStoryWordings.keepable(story)) continue;
+      final key = MomentStoryWording.keyFor(story.id);
+      if (kept.containsKey(key) || !_wordingsAttempted.add(key)) continue;
+      pending[key] = MomentStoryWordings.of(story, capturedAt);
+    }
+    if (pending.isEmpty) return;
+    final writing = () async {
+      try {
+        await store.keep(pending.values, restoreGeneration: generation);
+        if (_isDisposed || generation != _keptWordingsGeneration) return;
+        _keptWordings = {..._keptWordings, ...pending};
+      } catch (error, stackTrace) {
+        for (final key in pending.keys) {
+          _wordingsAttempted.remove(key);
+        }
+        developer.log(
+          'Published Moments words could not be kept '
+          '(${error.runtimeType}); they are kept when next shown',
+          name: 'sonus.charts',
+          level: 900,
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }();
+    _wordingWrites = Future.wait([_wordingWrites, writing]);
+    unawaited(writing);
+  }
+
+  Future<void> _wordingWrites = Future<void>.value();
+
+  /// Completes once every kept wording sent so far is stored (or failed,
+  /// logged). Tests only.
+  @visibleForTesting
+  Future<void> get wordingWritesSettled => _wordingWrites;
+
+  /// Every kept wording, or none (logged): stories are then told from
+  /// their facts this load, and kept again when next shown.
+  Future<Map<String, MomentStoryWording>?> _readKeptWordings() async {
+    final store = _momentWordings;
+    if (store == null) return null;
+    try {
+      return await store.readAll();
+    } catch (error, stackTrace) {
+      developer.log(
+        'Published Moments words could not be read (${error.runtimeType})',
+        name: 'sonus.charts',
+        level: 900,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
   }
 
   /// Stores the publication of each new-release story shown for the first
@@ -710,12 +846,13 @@ class ChartsController extends ChangeNotifier {
   /// highlight NEW / RE-ENTRY for 24 hours; finalized weeks show facts.
   ChartEntryMovement movementFor(ChartEntry entry) {
     final week = isViewingHistory ? selectedHistoricalSnapshot : null;
+    final lifetime = _lifetimeWeek;
     return ChartEntryMovement.of(
       entry,
       live: !isViewingHistory,
       now: _now(),
-      weekStartUtc: week?.weekStartUtc,
-      weekEndUtc: week?.weekEndUtc,
+      weekStartUtc: week?.weekStartUtc ?? lifetime?.weekStartUtc,
+      weekEndUtc: week?.weekEndUtc ?? lifetime?.weekEndUtc,
       previousExtendedRank: previousExtendedRankFor(entry),
     );
   }
@@ -764,14 +901,18 @@ class ChartsController extends ChangeNotifier {
   }
 
   /// Whether there is a chart to show: career, This Week or historical.
-  bool get hasChart => isViewingAllTime
+  bool get hasChart => isViewingLifetimeWeek
+      ? _lifetimeWeek != null
+      : isViewingAllTime
       ? _allTimeChart != null
       : _isViewingThisWeek
       ? _thisWeek != null
       : snapshot != null;
 
   /// The entries of the chart on screen.
-  List<ChartEntry> get entries => isViewingAllTime
+  List<ChartEntry> get entries => isViewingLifetimeWeek
+      ? _lifetimeEntries.take(_effectiveSize.limit).toList(growable: false)
+      : isViewingAllTime
       ? _allTimeChart?.entries ?? const []
       : _isViewingThisWeek
       ? thisWeekSnapshot?.entries ?? const []
@@ -785,6 +926,14 @@ class ChartsController extends ChangeNotifier {
   bool get isEmpty => !_isLoading && _error == null && entries.isEmpty;
 
   bool get canGoToOlderWeek {
+    if (_lifetimeHistory != null) {
+      final weeks = _lifetimeCalendar.weeks;
+      final start = _lifetimeWeekStart;
+      if (start == null) return weeks.isNotEmpty;
+      final index = weeks.indexWhere((w) => w.weekStartUtc == start);
+      return index >= 0 && index + 1 < weeks.length;
+    }
+
     if (isViewingAllTime && _offersThisWeek) {
       return true;
     }
@@ -1523,6 +1672,7 @@ class ChartsController extends ChangeNotifier {
     _chartType = value;
     _historyIndex = null;
     _isViewingThisWeek = false;
+    _clearLifetimeWeek();
 
     await _load(finalizeCompletedWeeks: false);
   }
@@ -1547,12 +1697,29 @@ class ChartsController extends ChangeNotifier {
       return;
     }
 
+    if (_clearLifetimeWeek()) {
+      _notify();
+      return;
+    }
+
     _historyIndex = null;
     _isViewingThisWeek = false;
     _notify();
   }
 
   void showOlderWeek() {
+    if (_lifetimeHistory != null) {
+      final weeks = _lifetimeCalendar.weeks;
+      final start = _lifetimeWeekStart;
+      final index = start == null
+          ? -1
+          : weeks.indexWhere((w) => w.weekStartUtc == start);
+      if (index + 1 < weeks.length) {
+        unawaited(_showLifetimeWeek(weeks[index + 1].weekStartUtc));
+      }
+      return;
+    }
+
     if (isViewingAllTime && _offersThisWeek) {
       _isViewingThisWeek = true;
       _notify();
@@ -1581,6 +1748,20 @@ class ChartsController extends ChangeNotifier {
   }
 
   void showNewerWeek() {
+    if (_lifetimeHistory != null) {
+      final weeks = _lifetimeCalendar.weeks;
+      final start = _lifetimeWeekStart;
+      if (start == null) return;
+      final index = weeks.indexWhere((w) => w.weekStartUtc == start);
+      if (index <= 0) {
+        _clearLifetimeWeek();
+        _notify();
+      } else {
+        unawaited(_showLifetimeWeek(weeks[index - 1].weekStartUtc));
+      }
+      return;
+    }
+
     final index = _historyIndex;
 
     if (index == null) {
@@ -1605,6 +1786,12 @@ class ChartsController extends ChangeNotifier {
   bool selectHistoricalWeek(DateTime weekStartUtc) {
     final target = weekStartUtc.toUtc();
 
+    if (_lifetimeHistory != null) {
+      if (_lifetimeCalendar.weekStarting(target) == null) return false;
+      unawaited(_showLifetimeWeek(target));
+      return true;
+    }
+
     final index = _history.indexWhere(
       (snapshot) => snapshot.weekStartUtc.toUtc() == target,
     );
@@ -1618,6 +1805,100 @@ class ChartsController extends ChangeNotifier {
     _notify();
 
     return true;
+  }
+
+  /// Shows the lifetime Sonus 100 at [weekStartUtc]'s close (B7).
+  Future<void> _showLifetimeWeek(
+    DateTime weekStartUtc, {
+    bool? corrected,
+  }) async {
+    final history = _lifetimeHistory;
+    if (history == null || _isDisposed) return;
+    final generation = ++_lifetimeWeekGeneration;
+    final sameWeek = _lifetimeWeekStart == weekStartUtc.toUtc();
+    _lifetimeWeekStart = weekStartUtc.toUtc();
+    _lifetimeCorrectedView = corrected ?? (sameWeek && _lifetimeCorrectedView);
+    _lifetimeWeek = null;
+    _lifetimeEntries = const [];
+    _historyIndex = null;
+    _isViewingThisWeek = false;
+    _notify();
+    try {
+      final week = await history.week(
+        _chartType,
+        weekStartUtc,
+        corrected: _lifetimeCorrectedView,
+      );
+      if (_isDisposed || generation != _lifetimeWeekGeneration) return;
+      if (week == null) {
+        _clearLifetimeWeek();
+      } else {
+        _lifetimeWeek = week;
+        _lifetimeEntries = List.unmodifiable([
+          for (final entry in week.entries) _lifetimeEntryOf(entry, week),
+        ]);
+      }
+    } catch (error, stackTrace) {
+      developer.log(
+        'A Sonus 100 week could not be read (${error.runtimeType})',
+        name: 'sonus.charts',
+        level: 900,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (_isDisposed || generation != _lifetimeWeekGeneration) return;
+      // Back to the current standings: the chart itself is still fine.
+      _clearLifetimeWeek();
+    }
+    _notify();
+  }
+
+  /// Shows the corrected (reconstructed) standings of the recorded week on
+  /// screen, or the record again.
+  Future<void> showCorrectedView(bool corrected) async {
+    final start = _lifetimeWeekStart;
+    if (start == null || corrected == _lifetimeCorrectedView) return;
+    if (corrected) {
+      final week = _lifetimeWeek;
+      _lifetimeViewIsRevision =
+          week != null &&
+          week.revisedSinceRecorded &&
+          !week.correctedSinceRecorded;
+    }
+    await _showLifetimeWeek(start, corrected: corrected);
+  }
+
+  bool _clearLifetimeWeek() {
+    if (_lifetimeWeekStart == null) return false;
+    _lifetimeWeekGeneration++;
+    _lifetimeWeekStart = null;
+    _lifetimeWeek = null;
+    _lifetimeEntries = const [];
+    _lifetimeCorrectedView = false;
+    _lifetimeViewIsRevision = false;
+    return true;
+  }
+
+  static ChartEntry _lifetimeEntryOf(
+    Sonus100WeekEntry entry,
+    Sonus100Week week,
+  ) {
+    // A week close is all that is known: the peak was reached at a close.
+    final close = week.weekEndUtc;
+    return ChartEntry(
+      entity: entry.entity,
+      rank: entry.rank,
+      qualifiedStreamCount: entry.lifetimeStreams,
+      lastQualifiedAt: close,
+      peakRank: entry.peakRank,
+      peakAchievedAt: entry.peakRank == entry.rank
+          ? close.subtract(const Duration(microseconds: 1))
+          : week.weekStartUtc.subtract(const Duration(days: 1)),
+      weeksOnChart: entry.weeksOnChart,
+      movement: entry.movement,
+      previousFinalRank: entry.previousRank,
+      previousExtendedRank: entry.previousRank,
+    );
   }
 
   Future<void> _startFinalizingLoad() {
@@ -1650,6 +1931,7 @@ class ChartsController extends ChangeNotifier {
     // Before anything is read: a restore after it stores no new-release
     // publication composed from what this load read.
     final publicationGeneration = _newReleasePublications?.restoreGeneration;
+    final wordingGeneration = _momentWordings?.restoreGeneration;
 
     _isLoading = true;
     _error = null;
@@ -1706,6 +1988,16 @@ class ChartsController extends ChangeNotifier {
         return;
       }
 
+      final lifetimeHistory = _lifetimeHistory;
+      Sonus100Calendar? calendar;
+      if (lifetimeHistory != null) {
+        if (finalizeCompletedWeeks) await lifetimeHistory.recordDueWeeks();
+        calendar = await lifetimeHistory.calendar(_chartType);
+        if (isStale()) {
+          return;
+        }
+      }
+
       final history = await _charts.getHistory(_chartType);
       // Read only when there is a finalized week to label.
       final loadRecalculated = _loadRecalculatedWeeks;
@@ -1738,6 +2030,8 @@ class ChartsController extends ChangeNotifier {
         restoreGeneration: publicationGeneration,
       );
 
+      final keptWordings = await _readKeptWordings();
+
       var momentFeedItems = _momentFeedItems;
       var momentPager = _momentPager;
       Object? momentFeedError = allTimeMomentsError;
@@ -1767,6 +2061,7 @@ class ChartsController extends ChangeNotifier {
       }
 
       _allTimeChart = allTime;
+      if (calendar != null) _lifetimeCalendar = calendar;
       _history = List<ChartSnapshot>.unmodifiable(history);
       _recalculatedWeeks = recalculatedWeeks;
       _thisWeek = thisWeek;
@@ -1790,6 +2085,9 @@ class ChartsController extends ChangeNotifier {
 
       _momentRules = momentRules;
       _newReleaseInputs = newReleaseInputs;
+      _keptWordings = keptWordings ?? const {};
+      _keptWordingsGeneration = keptWordings == null ? null : wordingGeneration;
+      _wordingsAttempted.clear();
       _momentFeedItems = List<ChartMomentFeedItem>.unmodifiable(
         momentFeedItems,
       );

@@ -61,16 +61,87 @@ void main() {
         find.byKey(const ValueKey<String>('import-folder-card')),
         findsOneWidget,
       );
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey<String>('import-folder-structure-card')),
-        300,
+      // EXPR-1.5-ACCEPTANCE items 14 and 39: the folder structure moved
+      // from a card on the page into the folder card's information sheet.
+      expect(find.textContaining('Music Folder'), findsNothing);
+      expect(
+        find.text('Only MP3 files are supported right now.'),
+        findsNothing,
       );
 
+      await tester.tap(
+        find.byKey(const ValueKey<String>('imports-info-folder-structure')),
+      );
+      await tester.pumpAndSettle();
+
+      final sheet = find.byKey(const ValueKey<String>('imports-info-sheet'));
+      expect(sheet, findsOneWidget);
       expect(
-        find.byKey(const ValueKey<String>('import-folder-structure-card')),
+        find.descendant(of: sheet, matching: find.text('Folder structure')),
         findsOneWidget,
       );
-      expect(find.textContaining('Music Folder'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.byKey(
+            const ValueKey<String>('import-folder-structure-diagram'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('Music Folder')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.text(
+            'Artist folders may contain only album folders, and album '
+            'folders may contain only MP3 files.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Only MP3 files are supported right now.'),
+        100,
+        scrollable: find.descendant(
+          of: sheet,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.text('Only MP3 files are supported right now.'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the workflow and saved folders explanations open from '
+        'information buttons', (tester) async {
+      await tester.pumpWidget(_buildApp());
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('imports-info-workflow')),
+      );
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const ValueKey<String>('imports-info-sheet'));
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.text('About importing music'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('Import Review')),
+        findsOneWidget,
+      );
+      // The card keeps a one-line description.
+      expect(find.text('Choose a single MP3 file.'), findsOneWidget);
     });
 
     testWidgets('shows busy state while choosing a source', (tester) async {

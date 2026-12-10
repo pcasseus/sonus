@@ -10,6 +10,7 @@ import '../../../../core/design/sonus_text_scale.dart';
 import '../../../../core/design/widgets/sonus_artwork_frame.dart';
 import '../../../../core/design/widgets/sonus_decorations.dart';
 import '../../../../core/design/widgets/sonus_metric_tile.dart';
+import '../../../../core/design/widgets/sonus_display_text.dart';
 import '../../application/models/year_in_sonus/year_in_sonus_album_row.dart';
 import '../../application/models/year_in_sonus/year_in_sonus_artist_row.dart';
 import '../../application/models/year_in_sonus/year_in_sonus_month_row.dart';
@@ -169,7 +170,7 @@ class _YearCover extends StatelessWidget {
                   const SizedBox(height: 8),
                   Semantics(
                     header: true,
-                    child: Text(
+                    child: SonusDisplayText(
                       'Your $year in Sonus',
                       key: const ValueKey<String>('year-in-sonus-title'),
                       style: tokens.text.pageTitle.copyWith(

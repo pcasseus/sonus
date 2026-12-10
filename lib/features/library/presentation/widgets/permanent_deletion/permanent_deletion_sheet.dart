@@ -420,6 +420,20 @@ class _ImpactDetails extends StatelessWidget {
                   ' removed${weeks == 0 ? '' : ' · ${_plural(weeks, 'week')} '
                             'recalculated from ${_weekDate(i.earliestAffectedWeekStartUtc!)}'}',
       ),
+      // B7 release hardening: the Sonus 100 history that goes with it.
+      if (i.recordedSonus100Weeks.isNotEmpty)
+        (
+          'Sonus 100 history',
+          '${_plural(i.recordedSonus100Weeks.length, 'recorded week')} '
+              'removed. Those weeks are shown reconstructed from the '
+              'listening that remains.',
+        ),
+      if (i.chartCorrectionIds.isNotEmpty)
+        (
+          'Chart corrections',
+          '${_plural(i.chartCorrectionIds.length, 'correction')} to '
+              '${i.target.kind == PermanentDeletionTargetKind.song ? 'this song' : 'its songs'}',
+        ),
       ('Moments', stories == 0 ? 'None' : _plural(stories, 'story', 'stories')),
       (
         'Playlists',
@@ -446,6 +460,9 @@ class _ImpactDetails extends StatelessWidget {
             'grouped under this release will show on their own.',
       'Other music\'s listening and stories stay. Charts are recalculated '
           'from what remains; nothing new is invented.',
+      if (i.recordedSonus100Weeks.isNotEmpty || i.chartCorrectionIds.isNotEmpty)
+        'Other recorded Sonus 100 weeks, and corrections to other songs, '
+            'stay as they are.',
     ];
 
     return Column(

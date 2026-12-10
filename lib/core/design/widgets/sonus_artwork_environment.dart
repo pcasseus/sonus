@@ -55,10 +55,27 @@ class SonusArtworkEnvironment extends StatelessWidget {
   /// Maps each channel to `keepChroma * c + (slope - keepChroma) * L + lift`
   /// (L the pixel's luma): lightness is compressed to [lift, lift + slope]
   /// while the colour's own difference from grey is kept at [keepChroma].
-  static ColorFilter toneMap({bool restrained = false}) {
-    final a = restrained ? restrainedChroma : keepChroma;
-    final b = (restrained ? restrainedSlope : lightnessSlope) - a;
-    final c = (restrained ? restrainedLift : lift) * 255;
+  static ColorFilter toneMap({bool restrained = false}) => toneMapWith(
+    chroma: restrained ? restrainedChroma : keepChroma,
+    slope: restrained ? restrainedSlope : lightnessSlope,
+    lift: restrained ? restrainedLift : SonusArtworkEnvironment.lift,
+  );
+
+  /// The tone map for Now Playing's artwork extension (App Update 1.5
+  /// Expression, B6): more of the cover's colour and light, since only the
+  /// status bar and toolbar controls (on their own scrims) sit over it.
+  static ColorFilter vividToneMap() =>
+      toneMapWith(chroma: 0.9, slope: 0.5, lift: 0.04);
+
+  /// [toneMap] with explicit [chroma], lightness [slope] and [lift].
+  static ColorFilter toneMapWith({
+    required double chroma,
+    required double slope,
+    required double lift,
+  }) {
+    final a = chroma;
+    final b = slope - a;
+    final c = lift * 255;
     final r = 0.2126 * b, g = 0.7152 * b, bl = 0.0722 * b;
     return ColorFilter.matrix(<double>[
       a + r, g, bl, 0, c, //

@@ -1,3 +1,4 @@
+import '../models/chart_journey_facts.dart';
 import '../models/chart_entity_snapshot.dart';
 import '../models/chart_movement.dart';
 
@@ -16,6 +17,7 @@ class ChartEntry {
     this.priorPeakRank,
     this.firstChartedAt,
     this.firstHot100At,
+    this.journey,
   });
 
   final ChartEntitySnapshot entity;
@@ -41,6 +43,10 @@ class ChartEntry {
   /// period's replay (null: unknown or never).
   final DateTime? firstChartedAt;
   final DateTime? firstHot100At;
+
+  /// The lifetime chart journey (EXPR-1.5-ACCEPTANCE), on live lifetime
+  /// standings only; null on stored weekly charts.
+  final ChartJourneyFacts? journey;
 
   final int peakRank;
   final DateTime peakAchievedAt;

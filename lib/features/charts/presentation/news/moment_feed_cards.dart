@@ -21,6 +21,7 @@ class MomentFeedCard extends StatelessWidget {
     required this.now,
     this.onOpen,
     this.credit,
+    this.lead = false,
   });
 
   final MomentStory story;
@@ -30,8 +31,39 @@ class MomentFeedCard extends StatelessWidget {
   /// The song's role-aware performer line, as text (SN-50 F-Q19/F-Q20).
   final String? credit;
 
+  /// The feed's top story (App Update 1.5 Expression, B7): always told as
+  /// a feature, under a TOP STORY label.
+  final bool lead;
+
   @override
   Widget build(BuildContext context) {
+    if (lead) {
+      final colors = SonusTheme.of(context).colors;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'TOP STORY',
+              key: ValueKey<String>('moment-top-story-${story.id}'),
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.8,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          MomentFeatureStoryCard(
+            story: story,
+            now: now,
+            onOpen: onOpen,
+            credit: credit,
+          ),
+        ],
+      );
+    }
     return switch (MomentStoryFormat.of(story)) {
       MomentStoryFormat.feature => MomentFeatureStoryCard(
         story: story,

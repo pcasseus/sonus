@@ -48,6 +48,24 @@ abstract final class BackupCompatibility {
     48,
     // App Update 1.4: adds the Sonus Cover Archive (an optional table).
     49,
+    // App Update 1.5 (B7): adds the Sonus 100's recorded weeks and the
+    // chart correction ledger (optional tables).
+    50,
+    // Profile Title Typography: adds the hero title styles and the imported
+    // fonts and wordmarks (optional tables, and the optional typography/
+    // folder). A build of version 50 refuses a version 51 backup cleanly.
+    51,
+    // Stage 2 (Moments compatibility migration; 51 on its own branch, 52
+    // here): adds the Moments starts and published wording (optional
+    // tables). A build of version 51 or earlier refuses a version 52 backup
+    // (not in its set), cleanly.
+    52,
+    // Chart Administration (Phase 2 design, Phase 3): adds the correction
+    // effects, their marks and the audit standings (optional tables) and
+    // the nullable arrival column of the ledger (older rows restore as
+    // null). A build of version 52 or earlier refuses a version 53 backup
+    // cleanly.
+    53,
   };
 
   static bool canRestore(BackupManifest manifest) =>

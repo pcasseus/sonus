@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
+import '../../../../core/events/library_change_signal.dart';
+import '../../../../core/design/widgets/sonus_info_sheet.dart';
 import '../../../../core/design/widgets/sonus_notice_card.dart';
 import '../../../../core/design/widgets/sonus_surface_card.dart';
 import '../../../account/application/controllers/account_controller.dart';
@@ -20,7 +22,7 @@ import '../../application/services/import_workflow_service.dart';
 import '../../domain/entities/import_source.dart';
 import '../controllers/imports_controller.dart';
 import '../widgets/import_error_card.dart';
-import '../widgets/import_folder_structure_card.dart';
+import '../widgets/import_help.dart';
 import '../widgets/import_progress_card.dart';
 import '../widgets/import_result_card.dart';
 import '../widgets/import_source_card.dart';
@@ -28,7 +30,11 @@ import 'device_music_folder_page.dart';
 import 'import_review_page.dart';
 
 class ImportsPage extends StatefulWidget {
-  const ImportsPage({super.key});
+  const ImportsPage({super.key, this.changes});
+
+  /// Library edits (a Track Studio or Release Studio save) refresh the
+  /// review count; [LibraryChangeSignal.shared] if null.
+  final LibraryChangeSignal? changes;
 
   @override
   State<ImportsPage> createState() => _ImportsPageState();
@@ -42,6 +48,23 @@ class _ImportsPageState extends State<ImportsPage> {
   String? _userId;
   int _reviewCount = 0;
   int _reviewLoadVersion = 0;
+  LibraryChangeRefresher? _libraryChanges;
+
+  @override
+  void initState() {
+    super.initState();
+    // Reading the count reconciles the queue first, so a correction made
+    // while this page is open is reflected (EXPR-1.5-ACCEPTANCE item 13).
+    _libraryChanges = LibraryChangeRefresher(
+      signal: widget.changes ?? LibraryChangeSignal.shared,
+      kinds: const {LibraryChangeKind.libraryEdited},
+      onChange: () {
+        if (mounted) {
+          unawaited(_loadReviewCount());
+        }
+      },
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -133,16 +156,28 @@ class _ImportsPageState extends State<ImportsPage> {
                     32 + MediaQuery.paddingOf(context).bottom,
                   ),
                   children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        'Add music to Sonus',
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(
-                              color: colors.textPrimary,
-                              fontWeight: FontWeight.w900,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              'Add music to Sonus',
+                              style: Theme.of(context).textTheme.headlineSmall
+                                  ?.copyWith(
+                                    color: colors.textPrimary,
+                                    fontWeight: FontWeight.w900,
+                                  ),
                             ),
-                      ),
+                          ),
+                        ),
+                        const SonusInfoButton(
+                          key: ValueKey<String>('imports-info-workflow'),
+                          topic: 'importing music',
+                          sections: ImportHelp.workflow,
+                          sheetKey: ValueKey<String>('imports-info-sheet'),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -166,9 +201,7 @@ class _ImportsPageState extends State<ImportsPage> {
                         key: const ValueKey<String>('import-single-song-card'),
                         icon: Icons.audio_file_rounded,
                         title: 'Import one song',
-                        description:
-                            'Choose a single MP3 file. Sonus will read its '
-                            'embedded metadata when available.',
+                        description: 'Choose a single MP3 file.',
                         buttonLabel: 'Choose MP3',
                         enabled: !controller.isBusy,
                         onPressed: () {
@@ -188,6 +221,15 @@ class _ImportsPageState extends State<ImportsPage> {
                             'Import multiple artists and albums using the '
                             'Sonus folder structure.',
                         buttonLabel: 'Choose folder',
+                        info: const SonusInfoButton(
+                          key: ValueKey<String>(
+                            'imports-info-folder-structure',
+                          ),
+                          topic: 'folder structure',
+                          sheetTitle: 'Folder structure',
+                          sections: ImportHelp.folderStructure,
+                          sheetKey: ValueKey<String>('imports-info-sheet'),
+                        ),
                         enabled: !controller.isBusy,
                         onPressed: () {
                           unawaited(
@@ -207,25 +249,32 @@ class _ImportsPageState extends State<ImportsPage> {
                       ],
                       if (controller.hasSources) ...[
                         const SizedBox(height: 24),
-                        Semantics(
-                          header: true,
-                          child: Text(
-                            'Saved music folders',
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(
-                                  color: colors.textPrimary,
-                                  fontWeight: FontWeight.w800,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Semantics(
+                                header: true,
+                                child: Text(
+                                  'Saved music folders',
+                                  style: Theme.of(context).textTheme.titleLarge
+                                      ?.copyWith(
+                                        color: colors.textPrimary,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                 ),
-                          ),
+                              ),
+                            ),
+                            const SonusInfoButton(
+                              key: ValueKey<String>(
+                                'imports-info-saved-folders',
+                              ),
+                              topic: 'saved music folders',
+                              sections: ImportHelp.savedFolders,
+                              sheetKey: ValueKey<String>('imports-info-sheet'),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Scan these folders again to add new music and '
-                          'detect files that are no longer available.',
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: colors.textSecondary),
-                        ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 4),
                         ...controller.sources.map(
                           (source) => Padding(
                             padding: const EdgeInsets.only(bottom: 10),
@@ -242,8 +291,6 @@ class _ImportsPageState extends State<ImportsPage> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 20),
-                      const ImportFolderStructureCard(),
                     ],
                     if (controller.isBusy)
                       ImportProgressCard(controller: controller),
@@ -352,6 +399,7 @@ class _ImportsPageState extends State<ImportsPage> {
 
   @override
   void dispose() {
+    _libraryChanges?.dispose();
     _controller?.dispose();
     super.dispose();
   }

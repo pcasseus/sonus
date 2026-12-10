@@ -1,6 +1,7 @@
 // SN-45 Artist Profile: identity, release sections and the compact toolbar
 // title. Uses the profile page's own fakes plus a real
 // LibraryOrganizationService over in-memory organization data.
+import 'package:sonus_next/core/design/widgets/profile/sonus_immersive_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -17,6 +18,7 @@ import 'package:sonus_next/features/library/application/services/library_organiz
 import 'package:sonus_next/features/library/domain/entities/library_organization.dart';
 import 'package:sonus_next/features/library/domain/entities/song_artist_credit.dart';
 import 'package:sonus_next/features/library/domain/repositories/library_organization_repository.dart';
+import 'package:sonus_next/features/library/presentation/pages/album_profile_page.dart';
 import 'package:sonus_next/features/library/presentation/pages/artist_profile_page.dart';
 import 'package:sonus_next/features/player/application/controllers/playback_coordinator.dart';
 import 'package:sonus_next/features/song_stats/presentation/song_stats_page.dart';
@@ -466,18 +468,72 @@ void main() {
       ]);
     });
 
-    testWidgets("tapping the card opens the song's Song Stats", (tester) async {
+    // Owner direction 2026-12-10: a Single of an album track opens as its
+    // own Single release, not straight to Song Stats.
+    testWidgets('tapping the card opens its Single release: the one song, '
+        "the Single's cover and date, a link to its album, Song Stats in "
+        'the menu', (tester) async {
       await pumpRail(tester);
       await tester.ensureVisible(key('artist-single-song-hit'));
       await tester.tap(key('artist-single-song-hit'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
 
-      expect(find.byType(SongStatsPage), findsOneWidget);
+      expect(find.byType(SongStatsPage), findsNothing);
+      final page = tester.widget<AlbumProfilePage>(
+        find.byType(AlbumProfilePage),
+      );
+      expect(page.singleSongId, 'hit');
+      expect(page.albumId, 'album', reason: 'its real album placement');
+      expect(
+        find.byKey(const ValueKey<String>('album-profile-title-album')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('album-profile-hero')),
+          matching: find.text('bittersweet'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Single'), findsWidgets);
+      expect(find.textContaining('1 track'), findsOneWidget);
+      expect(find.textContaining('April 2024'), findsOneWidget);
+      // Only the Single's song is listed; the album keeps its other songs.
+      expect(find.text('Deep Cut'), findsNothing);
+      expect(find.text('From the album Long Player'), findsOneWidget);
+      // Its own release actions: no deleting the album from here.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('album-profile-artwork-menu')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Single'), findsOneWidget);
+      expect(find.text('Go to Album'), findsOneWidget);
+      expect(find.text('Delete release permanently…'), findsNothing);
+      await tester.tap(find.text('Song Stats'));
+      await tester.pumpAndSettle();
       expect(
         tester.widget<SongStatsPage>(find.byType(SongStatsPage)).songId,
         'hit',
       );
+    });
+
+    testWidgets('"From the album" opens the album with all its songs', (
+      tester,
+    ) async {
+      await pumpRail(tester);
+      await tester.ensureVisible(key('artist-single-song-hit'));
+      await tester.tap(key('artist-single-song-hit'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('album-profile-single-from-album')),
+      );
+      await tester.pumpAndSettle();
+      final album = tester.widget<AlbumProfilePage>(
+        find.byType(AlbumProfilePage).last,
+      );
+      expect(album.singleSongId, isNull);
+      expect(album.albumId, 'album');
+      expect(find.text('Deep Cut'), findsOneWidget);
     });
 
     testWidgets('Single switched off: the card leaves the rail; switched '
@@ -658,7 +714,9 @@ void main() {
     );
   });
 
-  testWidgets('the toolbar names the artist only after the hero scrolls away', (
+  // B5 (spec 11.5): no pinned title. The toolbar keeps only its controls,
+  // and its scrim deepens once the name has scrolled under it.
+  testWidgets('the toolbar never pins a title; its scrim deepens on scroll', (
     tester,
   ) async {
     final releases = [
@@ -682,11 +740,13 @@ void main() {
       size: const Size(411, 400),
     );
 
-    double titleOpacity() => tester
-        .widget<AnimatedOpacity>(key('artist-profile-toolbar-title'))
-        .opacity;
+    bool scrolledUnder() => tester
+        .widget<SonusProfileTopScrim>(find.byType(SonusProfileTopScrim))
+        .scrolledUnder;
 
-    expect(titleOpacity(), 0, reason: 'the hero names the artist');
+    expect(key('artist-profile-toolbar-title'), findsNothing);
+    expect(tester.widget<AppBar>(find.byType(AppBar)).title, isNull);
+    expect(scrolledUnder(), isFalse, reason: 'the hero names the artist');
     final position = tester
         .state<ScrollableState>(
           find
@@ -710,10 +770,11 @@ void main() {
       reason: 'max ${position.maxScrollExtent}',
     );
     expect(
-      titleOpacity(),
-      1,
+      scrolledUnder(),
+      isTrue,
       reason: "pixels ${position.pixels} max ${position.maxScrollExtent}",
     );
+    expect(tester.widget<AppBar>(find.byType(AppBar)).title, isNull);
   });
 
   testWidgets('a contributor sees where it appears, never a catalog', (
@@ -943,7 +1004,7 @@ void main() {
     expect(
       find.text(
         'Your most streamed songs. Streams of songs by Dove Cameron '
-        "count toward Dove Cameron's own artist total, not the one above.",
+        "count toward Dove Cameron's own artist total.",
       ),
       findsOneWidget,
     );

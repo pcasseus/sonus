@@ -1,7 +1,11 @@
 // ignore_for_file: prefer_initializing_formals
 
+import '../../../analytics/domain/repositories/playback_session_repository.dart';
+import '../../../analytics/domain/repositories/qualified_play_repository.dart';
+import '../../../library/application/repositories/library_query_repository.dart';
 import '../../domain/entities/chart_snapshot.dart';
 import '../../domain/models/chart_type.dart';
+import '../../domain/repositories/chart_repository.dart';
 import '../../domain/services/chart_week_resolver.dart';
 import '../../domain/services/release_chart_eligibility.dart';
 import 'chart_snapshot_builder_service.dart';
@@ -34,6 +38,26 @@ class ThisWeekChartService {
   }) : _builder = builder,
        _weekResolver = weekResolver,
        _releaseEligibility = releaseEligibility;
+
+  /// The provisional week read straight from the stores, for read-only
+  /// callers outside Charts (Home's This Week's Top 10, EXPR-1.5-ACCEPTANCE
+  /// item 8), so they never hold a snapshot builder of their own. Building
+  /// the week in progress reads only; it is never stored.
+  factory ThisWeekChartService.fromStores({
+    required QualifiedPlayRepository qualifiedPlays,
+    required LibraryQueryRepository library,
+    required ChartRepository charts,
+    PlaybackSessionRepository? playbackSessions,
+    ReleaseChartEligibility? releaseEligibility,
+  }) => ThisWeekChartService(
+    builder: ChartSnapshotBuilderService(
+      qualifiedPlays: qualifiedPlays,
+      library: library,
+      charts: charts,
+      playbackSessions: playbackSessions,
+    ),
+    releaseEligibility: releaseEligibility,
+  );
 
   final ChartSnapshotBuilderService _builder;
   final ChartWeekResolver _weekResolver;

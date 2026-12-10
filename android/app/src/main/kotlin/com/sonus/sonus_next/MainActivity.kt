@@ -56,6 +56,12 @@ class MainActivity : AudioServiceActivity() {
 
         AppInfoChannel(this, flutterEngine.dartExecutor.binaryMessenger)
 
+        // App Update 1.5: the theme's launcher icon. Uses the application
+        // context only, so, like the media session channel, it stays
+        // registered when the activity goes: the icon is switched as Sonus
+        // goes to the background.
+        LauncherIconChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+
         audioLibrary = AudioLibraryChannel(
             this,
             flutterEngine.dartExecutor.binaryMessenger

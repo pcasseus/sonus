@@ -528,7 +528,7 @@ void main() {
         const ValueKey<String>('album-studio-sort-disc-track'),
       );
       expect(sort, findsOneWidget);
-      expect(tester.widget<OutlinedButton>(sort).onPressed, isNotNull);
+      expect(tester.widget<ButtonStyleButton>(sort).onPressed, isNotNull);
     });
   });
 

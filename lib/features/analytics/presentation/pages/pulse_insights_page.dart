@@ -7,6 +7,8 @@ import '../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_segmented_selector.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
+import '../../../../core/design/widgets/sonus_word_fit_text.dart';
+import '../../../../core/design/widgets/sonus_display_text.dart';
 import '../../../library/presentation/pages/album_profile_page.dart';
 import '../../../library/presentation/pages/artist_profile_page.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
@@ -26,6 +28,11 @@ import '../pulse/pulse_year_cards.dart';
 /// The Insights destination: Sonus Pulse 2.0. Read-only over listening
 /// history; Play and the profile links use the existing playback
 /// coordinator and profile pages.
+///
+/// Editorial presentation (EXPR-1.5-REFINEMENT, 2026-12-09): no section
+/// containers; headings, spacing and hairline dividers organise the page,
+/// and the ranking rails run to the screen's edges with their first tile on
+/// the gutter.
 class PulseInsightsPage extends StatefulWidget {
   const PulseInsightsPage({super.key, this.nowLocal});
 
@@ -265,14 +272,16 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
             }
 
             final wide = constraints.maxWidth >= 720;
-            final hero = _heroSection(context, controller, data, palette);
-            final rest = _restSections(
-              context,
-              controller,
-              data,
-              basePalette,
-              palette,
+            // The lists run full width so the rails can reach the screen's
+            // edges; everything else keeps the gutter.
+            Widget pad(Widget child, {double? end}) => Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: gutter,
+                end: end ?? gutter,
+              ),
+              child: child,
             );
+            final rest = _sections(context, controller, data, basePalette);
             if (wide) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -280,14 +289,20 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
                   SizedBox(
                     width: constraints.maxWidth * 0.4,
                     child: ListView(
-                      padding: EdgeInsets.fromLTRB(gutter, 12, gutter / 2, 40),
-                      children: [header, hero],
+                      padding: const EdgeInsets.fromLTRB(0, 12, 0, 40),
+                      children: [
+                        pad(header, end: 0),
+                        pad(
+                          _heroSection(context, controller, data, palette),
+                          end: 0,
+                        ),
+                      ],
                     ),
                   ),
                   Expanded(
                     child: ListView(
                       key: const ValueKey('pulse-page'),
-                      padding: EdgeInsets.fromLTRB(gutter / 2, 12, gutter, 40),
+                      padding: const EdgeInsets.fromLTRB(0, 12, 0, 40),
                       children: rest,
                     ),
                   ),
@@ -296,8 +311,12 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
             }
             return ListView(
               key: const ValueKey('pulse-page'),
-              padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 40),
-              children: [header, hero, ...rest],
+              padding: const EdgeInsets.fromLTRB(0, 12, 0, 40),
+              children: [
+                pad(header),
+                pad(_heroSection(context, controller, data, palette)),
+                ...rest,
+              ],
             );
           },
         );
@@ -348,82 +367,97 @@ class _PulseInsightsPageState extends State<PulseInsightsPage> {
     );
   }
 
-  List<Widget> _restSections(
+  /// Everything under the hero, without containers: each section opens with
+  /// a hairline and its heading; the ranking rails run to the screen's edges
+  /// with their first tile on the gutter.
+  List<Widget> _sections(
     BuildContext context,
     PulseInsightsController controller,
     PulsePeriodData data,
     PulsePalette palette,
-    PulsePalette accentPalette,
   ) {
-    const gap = SizedBox(height: 16);
+    final gutter = SonusTheme.of(context).metrics.pageGutter;
     final empty = controller.status == PulseViewStatus.empty;
     final comparison = controller.comparison;
     final isYear = data.period.kind == PulsePeriodKind.year;
-    final cards = empty
-        ? const <Widget>[]
-        : [
-            for (final kind in const [
-              PulseEntityKind.artist,
-              PulseEntityKind.track,
-              PulseEntityKind.release,
-            ]) ...[
-              gap,
-              PulseRankingCard(
-                key: ValueKey('pulse-card-${kind.name}'),
-                kind: kind,
-                data: data,
-                directory: controller.directory,
-                palette: palette,
-                accent: _accent,
-                comparisonData: controller.comparisonData,
-                comparisonTitle: comparison == null
-                    ? null
-                    : PulseFormat.periodTitle(comparison.period),
-                focus: _focus,
-                onFocusChanged: _setFocus,
-                lifetimeStreams: controller.lifetimeStreams,
-                actions: _actions(context),
-                artworkPalette: SonusArtworkPalette.shared,
-              ),
-            ],
-          ];
+    Widget pad(Widget child) => Padding(
+      padding: EdgeInsets.symmetric(horizontal: gutter),
+      child: child,
+    );
+    Widget rule({double after = 20}) => Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 28, gutter, after),
+      child: PulseHairline(palette: palette),
+    );
     return [
-      gap,
-      PulseComparisonChips(
-        period: data.period,
-        choice: controller.comparisonChoice,
-        previous: data.previous,
-        samePeriodLastYear: data.samePeriodLastYear,
-        firstHistoryAt: data.firstHistoryAt,
-        palette: palette,
-        onChanged: controller.setComparison,
+      const SizedBox(height: 16),
+      pad(
+        PulseComparisonChips(
+          period: data.period,
+          choice: controller.comparisonChoice,
+          previous: data.previous,
+          samePeriodLastYear: data.samePeriodLastYear,
+          firstHistoryAt: data.firstHistoryAt,
+          palette: palette,
+          onChanged: controller.setComparison,
+        ),
       ),
-      gap,
-      PulseOverviewGrid(
-        overview: data.overview,
-        deltas: PulseOverviewDeltas.of(data.overview, comparison),
-        palette: palette,
-        onInfo: _showInfo,
+      rule(after: 12),
+      pad(
+        PulseOverviewGrid(
+          overview: data.overview,
+          deltas: PulseOverviewDeltas.of(data.overview, comparison),
+          palette: palette,
+          onInfo: _showInfo,
+        ),
       ),
-      gap,
-      PulseMoreStats(
-        key: ValueKey('pulse-more-${data.period}'),
-        data: data,
-        palette: palette,
+      rule(after: 8),
+      pad(
+        PulseMoreStats(
+          key: ValueKey('pulse-more-${data.period}'),
+          data: data,
+          palette: palette,
+        ),
       ),
       if (isYear) ...[
-        gap,
-        PulseMonthsCard(
-          data: data,
-          measure: controller.measure,
-          palette: palette,
-          nowLocal: (widget.nowLocal ?? DateTime.now)(),
-          onOpenMonth: (m) => unawaited(_openMonth(controller, m)),
+        rule(after: 16),
+        pad(
+          PulseMonthsCard(
+            data: data,
+            measure: controller.measure,
+            palette: palette,
+            nowLocal: (widget.nowLocal ?? DateTime.now)(),
+            onOpenMonth: (m) => unawaited(_openMonth(controller, m)),
+          ),
         ),
-        gap,
-        PulseMilestonesCard(data: data, palette: palette, recap: _recap),
+        rule(after: 16),
+        pad(PulseMilestonesCard(data: data, palette: palette, recap: _recap)),
       ],
-      ...cards,
+      if (!empty)
+        for (final kind in const [
+          PulseEntityKind.artist,
+          PulseEntityKind.track,
+          PulseEntityKind.release,
+        ]) ...[
+          rule(after: 8),
+          PulseRankingCard(
+            key: ValueKey('pulse-card-${kind.name}'),
+            kind: kind,
+            data: data,
+            directory: controller.directory,
+            palette: palette,
+            accent: _accent,
+            comparisonData: controller.comparisonData,
+            comparisonTitle: comparison == null
+                ? null
+                : PulseFormat.periodTitle(comparison.period),
+            focus: _focus,
+            onFocusChanged: _setFocus,
+            lifetimeStreams: controller.lifetimeStreams,
+            actions: _actions(context),
+            artworkPalette: SonusArtworkPalette.shared,
+            edgeInset: gutter,
+          ),
+        ],
     ];
   }
 }
@@ -456,7 +490,7 @@ class _Header extends StatelessWidget {
       children: [
         Semantics(
           header: true,
-          child: Text('Sonus Pulse', style: theme.text.pageTitle),
+          child: SonusDisplayText('Sonus Pulse', style: theme.text.pageTitle),
         ),
         const SizedBox(height: 10),
         SonusSegmentedSelector<PulsePeriodKind>(
@@ -495,9 +529,9 @@ class _Header extends StatelessWidget {
                   header: true,
                   child: Column(
                     children: [
-                      Text(
+                      SonusWordFitText(
                         PulseFormat.periodTitle(period),
-                        key: const ValueKey('pulse-period-title'),
+                        textKey: const ValueKey('pulse-period-title'),
                         textAlign: TextAlign.center,
                         style: theme.text.sectionHeading,
                       ),

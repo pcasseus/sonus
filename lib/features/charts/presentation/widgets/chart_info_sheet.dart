@@ -105,7 +105,7 @@ class ChartInfoSheet extends StatelessWidget {
     switch (chartType) {
       ChartType.songs => (
         'Positions',
-        'Songs at #1–100 are the ${ChartZoneNames.hot100}. Choose Top 200 '
+        'Songs at #1–100 are the ${ChartZoneNames.sonus100}. Choose Top 200 '
             'to see #101–200 as well: those songs are '
             '${ChartZoneNames.bubblingUnder}, shown at their real positions.',
       ),
@@ -126,12 +126,14 @@ class ChartInfoSheet extends StatelessWidget {
           'seconds). Skips and short previews never move a chart.',
     ),
     (
-      'Career standings and weekly charts',
-      'The career standings are the default view: every qualified stream '
-          'since you started counts, and they change as you listen. A chart '
-          'week runs from Sunday to Saturday; when it ends, its chart is '
-          'kept as a final weekly chart you can open with the week controls. '
-          'A final weekly chart never changes afterwards.',
+      'A lifetime chart, week by week',
+      'The Sonus 100 counts every qualified stream since you started and '
+          'never resets. A chart week runs from Sunday to Saturday; when it '
+          'closes (Sunday at midnight, local time) the standings are recorded '
+          'as they stood, and you can open any earlier week with the week '
+          'controls. A recorded week never changes. Weeks before recording '
+          'began are reconstructed from your listening record and labelled '
+          'so.',
     ),
     if (isThisWeek)
       (

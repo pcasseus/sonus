@@ -1,3 +1,4 @@
+import '../../../core/database/schema/sonus100_schema.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/database/database_tables.dart';
@@ -49,7 +50,7 @@ class SqliteSongListeningRecords implements SongListeningRecords {
       '''
       SELECT qualified_at AS at, song_id, artist_id, album_id
       FROM ${DatabaseTables.qualifiedPlays}
-      WHERE song_id = ?
+      WHERE song_id = ? AND ${Sonus100Schema.countedPlay('id')}
       ''',
       [songId],
     );

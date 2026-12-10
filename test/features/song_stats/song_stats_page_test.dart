@@ -252,14 +252,14 @@ void main() {
     );
     expect(find.text('Re-entry after 1 week off'), findsOneWidget);
     expect(
-      find.text('Into the Hot 100 from Bubbling Under (#150)'),
+      find.text('Into the weekly Top 100 from Bubbling Under (#150)'),
       findsOneWidget,
     );
     expect(find.text('Down 9'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('song-stats-week-log')),
-        matching: find.text('HOT 100 DEBUT'),
+        matching: find.text('TOP 100 DEBUT'),
       ),
       findsOneWidget,
     );
@@ -378,7 +378,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('song-stats-career')),
-        matching: find.text('Career Bubbling Under'),
+        matching: find.text('Sonus 100 · Bubbling Under'),
       ),
       findsOneWidget,
     );
@@ -386,7 +386,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('song-stats-live')),
-        matching: find.text('Weekly Hot 100'),
+        matching: find.text('Weekly Top 100'),
       ),
       findsOneWidget,
     );

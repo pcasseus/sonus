@@ -13,6 +13,7 @@ import 'package:sonus_next/features/homecoming/application/services/cover_archiv
 import 'package:sonus_next/features/homecoming/data/sqlite_cover_archive_repository.dart';
 import 'package:sonus_next/features/homecoming/presentation/archive/cover_archive_page.dart';
 import 'package:sonus_next/features/homecoming/presentation/pages/home_settings_page.dart';
+import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_view.dart';
 
 import '../../support/homecoming_fakes.dart';
 
@@ -114,6 +115,21 @@ Future<void> _pump(
 }
 
 void main() {
+  // B3 S7: finalized issues keep their look. They are drawn in the theme's
+  // colours, never the live covers' category inks, so changing the inks
+  // never recolours an archived issue.
+  testWidgets('an archived issue never uses the cover inks', (tester) async {
+    await _pump(tester, CoverArchiveIssuePage(issue: _issue()));
+    final inks = {
+      MagazineCoverColors.artist,
+      MagazineCoverColors.song,
+      MagazineCoverColors.album,
+    };
+    for (final text in tester.widgetList<Text>(find.byType(Text))) {
+      expect(inks.contains(text.style?.color), isFalse, reason: text.data);
+    }
+  });
+
   test('wording: week ranges, counts and dates', () {
     expect(CoverArchiveCopy.weekRange(_week), 'Nov 30 – Dec 6, 2026');
     expect(

@@ -212,13 +212,11 @@ void main() {
     }
 
     return '${one('art', MagazineCoverView.artworkKey)}'
-        '${one('backdrop', MagazineCoverView.backdropKey)}'
         '${one('halo', const ValueKey<String>('magazine-cover-album-halo'))}';
   }
 
   bool allPixels(int index) => [
     MagazineCoverView.artworkKey,
-    MagazineCoverView.backdropKey,
     const ValueKey<String>('magazine-cover-album-halo'),
   ].every((k) => hasPixels(index, k) ?? true);
 

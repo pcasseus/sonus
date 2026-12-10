@@ -29,10 +29,10 @@ void main() {
     await appDatabase.close();
   });
 
-  test('exports all 24 portable tables from an empty database', () async {
+  test('exports all 35 portable tables from an empty database', () async {
     final result = await exporter.export();
 
-    expect(result.payload.tables.length, 24);
+    expect(result.payload.tables.length, 35);
     expect(result.payload.totalRows, 0);
     expect(result.manifest.totalRows, 0);
     expect(result.manifest.backupId, 'backup-test');

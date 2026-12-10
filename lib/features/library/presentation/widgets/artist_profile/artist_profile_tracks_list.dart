@@ -36,6 +36,7 @@ class ArtistProfileTracksList extends StatelessWidget {
     this.tileColor,
     this.profileArtistId,
     this.groupByAlbum = false,
+    this.dividerColor,
   });
 
   final List<LibraryTrack> tracks;
@@ -84,6 +85,29 @@ class ArtistProfileTracksList extends StatelessWidget {
   /// queues are unchanged.
   final bool groupByAlbum;
 
+  /// When given, a hairline in this colour separates the rows, for lists
+  /// drawn directly on the page (App Update 1.5 Expression, B5).
+  final Color? dividerColor;
+
+  /// [rows] with hairlines between them when [dividerColor] is set.
+  List<Widget> _divided(List<Widget> rows) {
+    final color = dividerColor;
+    if (color == null || rows.length < 2) return rows;
+    return [
+      for (final (index, row) in rows.indexed) ...[
+        if (index > 0)
+          Divider(
+            height: 1,
+            thickness: 0.5,
+            indent: 12,
+            endIndent: 4,
+            color: color,
+          ),
+        row,
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     if (tracks.isEmpty) {
@@ -96,10 +120,10 @@ class ArtistProfileTracksList extends StatelessWidget {
     if (!groupByAlbum) {
       return Column(
         key: ValueKey<String>('$keyPrefix-list'),
-        children: [
+        children: _divided([
           for (final (index, track) in tracks.indexed)
             _tile(track, index, largeText: largeText),
-        ],
+        ]),
       );
     }
 
@@ -109,7 +133,7 @@ class ArtistProfileTracksList extends StatelessWidget {
 
     return Column(
       key: ValueKey<String>('$keyPrefix-list'),
-      children: [
+      children: _divided([
         for (final group in albumGroups(tracks))
           if (group.length == 1)
             _tile(
@@ -132,7 +156,7 @@ class ArtistProfileTracksList extends StatelessWidget {
                 showAlbum: false,
               ),
             ),
-      ],
+      ]),
     );
   }
 

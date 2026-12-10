@@ -84,7 +84,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('offers all nine themes with the active one selected', (
+  /// Opens [themeKey]'s preview from the gallery and applies it (B3 S5:
+  /// a tile opens the preview; Apply commits).
+  Future<void> chooseTheme(WidgetTester tester, String themeKey) async {
+    await tapVisible(tester, find.byKey(_key('appearance-theme-$themeKey')));
+    expect(find.byKey(_key('appearance-theme-preview-page')), findsOneWidget);
+    await tapVisible(tester, find.byKey(_key('appearance-preview-apply')));
+  }
+
+  testWidgets('offers every theme with the active one selected', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -97,7 +105,8 @@ void main() {
       expect(
         tester.getSemantics(tile),
         matchesSemantics(
-          label: '${id.label} theme',
+          // B3 S5: name and family; "favourite" joins when it is one.
+          label: '${id.label} theme, ${SonusThemeCatalog.of(id).family!.label}',
           hint: SonusThemeCatalog.of(id).identity,
           isButton: true,
           hasTapAction: true,
@@ -130,12 +139,15 @@ void main() {
     );
   });
 
-  testWidgets('choosing a theme restyles Sonus immediately and saves it', (
-    tester,
-  ) async {
+  testWidgets('a theme is previewed first; Apply restyles Sonus and saves '
+      'it', (tester) async {
     final controller = await pumpPage(tester);
 
     await tapVisible(tester, find.byKey(_key('appearance-theme-daylight')));
+    // Previewing changes nothing yet.
+    expect(controller.spec.themeId, SonusThemeId.concreteSpray);
+    expect(storage[AppearancePreferencesStore.preferencesKey], isNull);
+    await tapVisible(tester, find.byKey(_key('appearance-preview-apply')));
 
     final page = tester.element(find.byKey(_key('appearance-settings-page')));
     expect(
@@ -147,6 +159,9 @@ void main() {
       stored(AppearancePreferencesStore.preferencesKey)['theme'],
       'daylight',
     );
+    expect(stored(AppearancePreferencesStore.preferencesKey)['recentThemes'], [
+      'daylight',
+    ]);
   });
 
   testWidgets('typography and decoration choices apply and persist', (
@@ -199,7 +214,17 @@ void main() {
     await tapVisible(tester, find.byKey(_key('appearance-schedule-enabled')));
 
     expect(controller.preferences.schedule.enabled, isTrue);
-    expect(controller.spec.themeId, SonusThemeId.daylight);
+    // App Update 1.5: turned on for the first time, both day and night
+    // start from the active theme, so nothing changes until the user picks.
+    expect(
+      controller.preferences.schedule.dayTheme,
+      SonusThemeId.concreteSpray,
+    );
+    expect(
+      controller.preferences.schedule.nightTheme,
+      SonusThemeId.concreteSpray,
+    );
+    expect(controller.spec.themeId, SonusThemeId.concreteSpray);
     expect(
       tester.widget<Text>(find.byKey(_key('appearance-schedule-status'))).data,
       'Day theme active. Concrete & Spray starts at 7:00 PM.',
@@ -223,11 +248,19 @@ void main() {
   testWidgets('a theme chosen while scheduling overrides until the next '
       'transition and can be undone', (tester) async {
     final controller = await pumpPage(tester);
-    await controller.updateSchedule(const AppearanceSchedule(enabled: true));
+    // A schedule the user defined (a first-time switch-on with untouched
+    // defaults would start both themes from the active theme instead).
+    await controller.updateSchedule(
+      const AppearanceSchedule(
+        enabled: true,
+        dayTheme: SonusThemeId.daylight,
+        nightTheme: SonusThemeId.afterHours,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(_key('appearance-schedule-hint')), findsOneWidget);
 
-    await tapVisible(tester, find.byKey(_key('appearance-theme-monochrome')));
+    await chooseTheme(tester, 'monochrome');
 
     expect(controller.overrideActive, isTrue);
     expect(find.byKey(_key('appearance-override-notice')), findsOneWidget);
@@ -269,9 +302,14 @@ void main() {
     final controller = await pumpPage(tester);
     failWrites = true;
 
-    await tapVisible(tester, find.byKey(_key('appearance-theme-kickflip')));
+    await chooseTheme(tester, 'kickflip');
 
     expect(controller.spec.themeId, SonusThemeId.kickflip);
+    // Reported where the user is, back from the preview...
+    expect(find.byKey(_key('appearance-save-error-snackbar')), findsOneWidget);
+    // ...and in the banner that leads the page.
+    await tester.drag(find.byType(ListView).first, const Offset(0, 4000));
+    await tester.pumpAndSettle();
     expect(find.byKey(_key('appearance-save-error')), findsOneWidget);
   });
 
@@ -341,6 +379,29 @@ void main() {
 
     expect(focused, isTrue);
 
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_key('appearance-theme-preview-page')), findsOneWidget);
+
+    // Then on to Apply, by keyboard too.
+    final apply = find.byKey(_key('appearance-preview-apply'));
+    var onApply = false;
+    for (var i = 0; i < 60 && !onApply; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final focusedContext = FocusManager.instance.primaryFocus?.context;
+      onApply =
+          focusedContext != null &&
+          find
+              .descendant(
+                of: apply,
+                matching: find.byElementPredicate((e) => e == focusedContext),
+                matchRoot: true,
+              )
+              .evaluate()
+              .isNotEmpty;
+    }
+    expect(onApply, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
 

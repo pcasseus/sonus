@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/design/sonus_theme_factory.dart';
 import '../../../../core/design/sonus_theme_id.dart';
 import '../../../../core/design/sonus_tokens.dart';
+import '../../../../core/design/sonus_type_roles.dart';
 import '../../../../core/design/sonus_typography.dart';
 import '../../data/appearance_preferences_store.dart';
 import '../../domain/models/appearance_preferences.dart';
@@ -72,6 +73,9 @@ class AppearanceController extends ChangeNotifier {
   /// The most recent save failure, until a later save succeeds.
   Object? get saveError => _saveError;
 
+  /// Completes when every save started so far has finished (or failed).
+  Future<void> get pendingSave => _pendingSave;
+
   bool get overrideActive => _resolved.phase == AppearancePhase.override;
 
   SonusAppearanceSpec get spec => SonusAppearanceSpec(
@@ -83,9 +87,25 @@ class AppearanceController extends ChangeNotifier {
     lowEffects: _device.lowEffects,
     reactivity: _preferences.reactivity,
     boldText: _preferences.boldText || _systemBoldText,
+    decorativeMotion: _preferences.decorativeMotion,
+    roleFonts: _preferences.roleFonts,
   );
 
   ThemeData get theme => SonusThemeFactory.build(spec);
+
+  /// A controller whose preferences are already loaded, for startup: the
+  /// first themed frame is then the user's theme (or a new installation's)
+  /// instead of the default for a frame or two. Waits at most [timeout];
+  /// on a slow device it returns unloaded and finishes loading in the
+  /// background, switching theme when it does, as before.
+  static Future<AppearanceController> preload({
+    required AppearancePreferencesStore store,
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final controller = AppearanceController(store: store);
+    await controller.load().timeout(timeout, onTimeout: () {});
+    return controller;
+  }
 
   /// The wall-clock time of [instant] in the zone the schedule uses, so
   /// displayed transition times always match the schedule.
@@ -182,6 +202,40 @@ class AppearanceController extends ChangeNotifier {
     return _apply(preferences: true);
   }
 
+  /// Applies a theme chosen in the gallery's preview together with its
+  /// customisation, as one change and one save (B3 S5): Apply commits
+  /// once; Cancel calls nothing, so nothing changes. The theme joins the
+  /// recently used themes. With scheduling on, the theme overrides the
+  /// schedule until the next transition, as [selectTheme] does.
+  Future<void> applyThemeChoice({
+    required SonusThemeId theme,
+    required SonusTypeRoles roleFonts,
+    required SonusDecorationIntensity decoration,
+    required bool decorativeMotion,
+  }) {
+    _preferences = _preferences
+        .copyWith(
+          roleFonts: roleFonts,
+          decoration: decoration,
+          decorativeMotion: decorativeMotion,
+        )
+        .withRecent(theme);
+    if (_preferences.schedule.enabled) {
+      _device = _device.copyWith(
+        scheduleOverride: () => AppearanceOverride(theme: theme, setAt: _now()),
+      );
+      return _apply(preferences: true, device: true);
+    }
+    _preferences = _preferences.copyWith(theme: theme);
+    return _apply(preferences: true);
+  }
+
+  /// Adds [theme] to the favourites, or removes it.
+  Future<void> toggleFavourite(SonusThemeId theme) {
+    _preferences = _preferences.toggledFavourite(theme);
+    return _apply(preferences: true);
+  }
+
   /// Returns to the scheduled theme before the next transition.
   Future<void> clearOverride() {
     if (_device.scheduleOverride == null) {
@@ -223,6 +277,22 @@ class AppearanceController extends ChangeNotifier {
     return _apply(preferences: true);
   }
 
+  /// Opt-in decorative motion (TH-08). The theme factory still keeps it
+  /// off under Reduce motion (in-app or device) and low effects.
+  Future<void> setDecorativeMotion(bool value) {
+    _preferences = _preferences.copyWith(decorativeMotion: value);
+    return _apply(preferences: true);
+  }
+
+  /// The global font for [role] (TY-02); null returns the role to the
+  /// theme's default.
+  Future<void> setRoleFont(SonusTypeRole role, String? family) {
+    _preferences = _preferences.copyWith(
+      roleFonts: _preferences.roleFonts.withRole(role, family),
+    );
+    return _apply(preferences: true);
+  }
+
   Future<void> setReduceMotion(bool value) {
     _preferences = _preferences.copyWith(reduceMotion: value);
     return _apply(preferences: true);
@@ -234,6 +304,11 @@ class AppearanceController extends ChangeNotifier {
   }
 
   /// Any schedule change ends a running override.
+  ///
+  /// The first time scheduling is turned on, while the themes and times are
+  /// still the untouched defaults, both day and night start from the
+  /// active theme, so turning it on changes nothing until the user picks.
+  /// A schedule the user has set up is never rewritten.
   Future<void> updateSchedule(AppearanceSchedule schedule) {
     if (schedule.dayStartsAt == schedule.nightStartsAt) {
       throw ArgumentError.value(
@@ -243,7 +318,23 @@ class AppearanceController extends ChangeNotifier {
       );
     }
 
-    _preferences = _preferences.copyWith(schedule: schedule);
+    final previous = _preferences.schedule;
+    var next = schedule;
+    final firstEnable =
+        !previous.configured &&
+        !previous.enabled &&
+        previous.hasDefaultValues &&
+        next.enabled &&
+        next.copyWith(enabled: false) == previous;
+    if (firstEnable) {
+      next = next.copyWith(
+        dayTheme: _resolved.theme,
+        nightTheme: _resolved.theme,
+      );
+    }
+    next = next.copyWith(configured: true);
+
+    _preferences = _preferences.copyWith(schedule: next);
     _device = _device.copyWith(scheduleOverride: () => null);
     return _apply(preferences: true, device: true);
   }

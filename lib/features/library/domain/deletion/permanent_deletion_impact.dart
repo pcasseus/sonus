@@ -109,6 +109,8 @@ class PermanentDeletionImpact {
     required this.pendingCloudWriteCount,
     this.artworkAssetIds = const {},
     this.targetArtworkId,
+    this.chartCorrectionIds = const {},
+    this.recordedSonus100Weeks = const {},
   });
 
   final PermanentDeletionTarget target;
@@ -155,6 +157,17 @@ class PermanentDeletionImpact {
   /// whose ranks change. Every later week of the same chart type also
   /// changes (previous rank, peak, weeks on chart).
   final Set<String> affectedChartWeeks;
+
+  /// App Update 1.5 (B7 release hardening): Chart Administration ledger
+  /// entries of a deleted song (along its merge chain), Undo entries
+  /// included. They are removed with it, here and (emptied) in the cloud.
+  final Set<String> chartCorrectionIds;
+
+  /// Recorded Sonus 100 weeks (`songs:` or `albums:` + week start, UTC)
+  /// that list a deleted song or release. Each is removed whole; the
+  /// Sonus 100 then shows that week reconstructed from the listening that
+  /// remains, saying the record went with deleted music.
+  final Set<String> recordedSonus100Weeks;
 
   /// Moments whose subject is a deleted song, release or artist.
   final Set<String> momentIdsAboutTarget;
@@ -219,6 +232,8 @@ class PermanentDeletionImpact {
         pendingCloudWriteCount: pendingCloudWriteCount,
         artworkAssetIds: artworkAssetIds,
         targetArtworkId: targetArtworkId,
+        chartCorrectionIds: chartCorrectionIds,
+        recordedSonus100Weeks: recordedSonus100Weeks,
       );
 
   int get qualifiedStreamCount => qualifiedPlayIds.length;

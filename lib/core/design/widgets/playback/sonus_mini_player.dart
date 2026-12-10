@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
@@ -7,6 +5,7 @@ import '../../sonus_atmosphere_colors.dart';
 import '../../sonus_theme.dart';
 import '../sonus_artwork_atmosphere_builder.dart';
 import '../sonus_artwork_image.dart';
+import 'sonus_mini_player_colors.dart';
 
 /// The universal mini-player surface (SN-48E, refined in SN-45): a light,
 /// softly rounded bar tinted by the artwork's atmosphere, with artwork,
@@ -51,6 +50,7 @@ class SonusMiniPlayer extends StatelessWidget {
     this.onDismiss,
     this.accentColor,
     this.keyPrefix = 'sonus-mini-player',
+    this.embedded = false,
   });
 
   final String title;
@@ -98,6 +98,11 @@ class SonusMiniPlayer extends StatelessWidget {
   /// `-progress` and `-swipe`.
   final String keyPrefix;
 
+  /// Drawn as the top row of the floating dock (App Update 1.5 Expression,
+  /// B4): no margins, border, corner radius or shadow of its own, since the
+  /// dock's surface provides them. The bar is [barHeight] tall either way.
+  final bool embedded;
+
   /// Bar height at normal text sizes.
   static const double height = 64;
   static const double _margin = 8;
@@ -110,28 +115,18 @@ class SonusMiniPlayer extends StatelessWidget {
   /// Playing.
   static const double swipeUpVelocity = 300;
 
+  /// How far (dp) a slower upward pull must go to open Now Playing.
+  static const double swipeUpDistance = 40;
+
   /// The bar's height at the current text size: two lines of text plus
-  /// padding, never less than [height].
+  /// padding, never less than [height]. In the floating dock (B4) this is
+  /// exactly how much taller the dock is while something is queued, which
+  /// pages that size themselves from the height left (the Artist Roster)
+  /// use to keep one layout whether or not something is loaded.
   static double barHeight(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
     final text = scaler.scale(14) * 1.45 + scaler.scale(12) * 1.45 + 16;
     return text > height ? text : height;
-  }
-
-  /// How much taller the bottom of the screen is while the bar shows than
-  /// without it: its top margin and its own height, plus any part of its
-  /// bottom margin the system's bottom inset does not already cover. Pages
-  /// that size themselves from the height left (the Artist Roster) use it
-  /// to keep one layout whether or not something is loaded.
-  static double addedHeight(BuildContext context) {
-    // The window's own bottom inset: pages below the playback host see it
-    // removed from their MediaQuery, so it is read from the view itself.
-    final view = View.of(context);
-    final systemBottom =
-        math.max(view.padding.bottom, view.viewPadding.bottom) /
-        view.devicePixelRatio;
-    final bottomMargin = _margin > systemBottom ? _margin - systemBottom : 0.0;
-    return _topMargin + barHeight(context) + bottomMargin;
   }
 
   /// Space a page should leave at its bottom so the bar never covers it.
@@ -145,41 +140,62 @@ class SonusMiniPlayer extends StatelessWidget {
     final onDismiss = this.onDismiss;
     final onOpen = this.onOpen;
 
+    final Widget bar = Semantics(
+      container: true,
+      label: 'Now playing',
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'Open Now Playing'): ?onOpen,
+        const CustomSemanticsAction(label: 'Close player'): ?onDismiss,
+      },
+      child: _SwipeSurface(
+        key: _key('swipe'),
+        onSwipeUp: onSwipeUp,
+        onDismiss: onDismiss,
+        // In the dock, the mini-player's own per-song colours (owner
+        // decision, EXPR-1.5-ACCEPTANCE-CLOSURE); on its own, the artwork
+        // atmosphere as before.
+        child: embedded
+            ? SonusMiniPlayerColorsBuilder(
+                artworkPath: artworkPath,
+                builder: (context, colors) =>
+                    _bar(context, null, dockColors: colors),
+              )
+            : SonusArtworkAtmosphereBuilder(
+                artworkPath: artworkPath,
+                builder: (context, atmosphere) => _bar(context, atmosphere),
+              ),
+      ),
+    );
+    if (embedded) return bar;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(_margin, _topMargin, _margin, _margin),
-      child: Semantics(
-        container: true,
-        label: 'Now playing',
-        customSemanticsActions: {
-          const CustomSemanticsAction(label: 'Open Now Playing'): ?onOpen,
-          const CustomSemanticsAction(label: 'Close player'): ?onDismiss,
-        },
-        child: _SwipeSurface(
-          key: _key('swipe'),
-          onSwipeUp: onSwipeUp,
-          onDismiss: onDismiss,
-          child: SonusArtworkAtmosphereBuilder(
-            artworkPath: artworkPath,
-            builder: (context, atmosphere) => _bar(context, atmosphere),
-          ),
-        ),
-      ),
+      child: bar,
     );
   }
 
-  Widget _bar(BuildContext context, SonusAtmosphereColors atmosphere) {
+  /// The bar, coloured by [atmosphere] on its own, or by [dockColors] in
+  /// the dock.
+  Widget _bar(
+    BuildContext context,
+    SonusAtmosphereColors? atmosphere, {
+    SonusMiniPlayerColors? dockColors,
+  }) {
     final tokens = SonusTheme.of(context);
     final colors = tokens.colors;
     final theme = Theme.of(context);
     // The artwork's accent once its colours are known; until then (and
-    // without artwork) the theme's own playback tokens.
+    // without artwork) the theme's own playback tokens. In the dock the
+    // accent is contrast-checked against the tinted dock
+    // ([SonusMiniPlayerColors]).
     final accent =
         accentColor ??
-        (atmosphere.isTinted ? atmosphere.accent : colors.playbackControl);
+        dockColors?.playAccent ??
+        (atmosphere!.isTinted ? atmosphere.accent : colors.playbackControl);
     final progressColor =
         accentColor ??
-        (atmosphere.isTinted ? atmosphere.accent : colors.progressActive);
+        dockColors?.progress ??
+        (atmosphere!.isTinted ? atmosphere.accent : colors.progressActive);
     final progress = this.progress;
     final radius = BorderRadius.circular(tokens.metrics.cardRadius);
     final status = this.status;
@@ -189,7 +205,11 @@ class SonusMiniPlayer extends StatelessWidget {
     // A light surface tinted by the artwork, instead of a heavy opaque
     // slab. The atmosphere already falls back to the theme's own colours
     // for Decoration Off, High contrast and Low effects.
-    final surface = atmosphere.isTinted
+    // In the dock it is the dock: no surface of its own (High contrast and
+    // Low effects make the dock opaque).
+    final surface = embedded
+        ? Colors.transparent
+        : atmosphere!.isTinted
         ? Color.alphaBlend(
             atmosphere.surface.withValues(alpha: 0.9),
             colors.background,
@@ -201,17 +221,23 @@ class SonusMiniPlayer extends StatelessWidget {
     return Material(
       key: ValueKey<String>(keyPrefix),
       color: surface,
-      elevation: lowEffects ? 0 : 2,
+      elevation: lowEffects || embedded ? 0 : 2,
       shadowColor: Colors.black.withValues(alpha: 0.25),
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: BorderSide(color: colors.divider),
-      ),
-      clipBehavior: Clip.antiAlias,
+      shape: embedded
+          ? const RoundedRectangleBorder()
+          : RoundedRectangleBorder(
+              borderRadius: radius,
+              side: BorderSide(color: colors.divider),
+            ),
+      clipBehavior: embedded ? Clip.none : Clip.antiAlias,
       child: SizedBox(
         height: barHeight(context),
         child: Stack(
           children: [
+            if (dockColors case final dock? when dock.isTinted)
+              Positioned.fill(
+                child: IgnorePointer(child: _DockTint(dock, key: _key('tint'))),
+              ),
             LayoutBuilder(
               builder: (context, constraints) {
                 final full = constraints.maxWidth >= fullControlsWidth;
@@ -342,6 +368,33 @@ class SonusMiniPlayer extends StatelessWidget {
   }
 }
 
+/// The mini-player's part of the dock, tinted toward the artwork: the
+/// full tint over the top of the bar, fading to the dock's own colour at
+/// its bottom edge, where the navigation row begins (flat under Low
+/// effects). Painted over the dock's fill, which shows through as the
+/// tint fades.
+class _DockTint extends StatelessWidget {
+  const _DockTint(this.colors, {super.key});
+
+  final SonusMiniPlayerColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = colors.tint;
+    if (colors.flat) return ColoredBox(color: tint);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [tint, tint, tint.withValues(alpha: 0)],
+          stops: const [0, 0.55, 1],
+        ),
+      ),
+    );
+  }
+}
+
 /// Upward swipes open; deliberate sideways swipes dismiss, but only when
 /// [onDismiss] is set. Otherwise a sideways drag springs back.
 class _SwipeSurface extends StatefulWidget {
@@ -372,6 +425,9 @@ class _SwipeSurfaceState extends State<_SwipeSurface>
   );
   double _width = 1;
   bool _dismissed = false;
+
+  /// How far the current vertical drag has gone (negative is up).
+  double _rise = 0;
 
   @override
   void dispose() {
@@ -441,13 +497,21 @@ class _SwipeSurfaceState extends State<_SwipeSurface>
           behavior: HitTestBehavior.deferToChild,
           onHorizontalDragUpdate: _dragUpdate,
           onHorizontalDragEnd: _dragEnd,
+          onVerticalDragStart: onSwipeUp == null ? null : (_) => _rise = 0,
+          onVerticalDragUpdate: onSwipeUp == null
+              ? null
+              : (details) => _rise += details.delta.dy,
           onVerticalDragEnd: onSwipeUp == null
               ? null
               : (details) {
+                  // A quick fling, or a deliberate upward pull (App Update
+                  // 1.5 Expression, B6).
                   if ((details.primaryVelocity ?? 0) <
-                      -SonusMiniPlayer.swipeUpVelocity) {
+                          -SonusMiniPlayer.swipeUpVelocity ||
+                      _rise <= -SonusMiniPlayer.swipeUpDistance) {
                     onSwipeUp();
                   }
+                  _rise = 0;
                 },
           child: AnimatedBuilder(
             animation: _offset,

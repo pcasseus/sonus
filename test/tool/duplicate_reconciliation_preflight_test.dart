@@ -18,7 +18,12 @@ import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/database/database_tables.dart';
 import 'package:sonus_next/features/library/application/services/duplicate_album_reconciliation_service.dart';
 
+import 'support/preview_input_guard.dart';
+
 const String _copy = String.fromEnvironment('SONUS_PREFLIGHT_DB');
+const String _permittedBackupDb = String.fromEnvironment(
+  'SONUS_PERMITTED_BACKUP_DB',
+);
 
 void main() {
   sqfliteFfiInit();
@@ -27,6 +32,13 @@ void main() {
     'duplicate reconciliation preflight (read-only)',
     skip: _copy.isEmpty ? 'Set SONUS_PREFLIGHT_DB to a database copy.' : null,
     () async {
+      // CHART-ADMIN PHASE 2: refuse archives, preferences, auth or session
+      // records, and phone_backups but an explicitly permitted DB copy.
+      PreviewInputGuard.check(
+        _copy,
+        kind: PreviewInputKind.database,
+        permittedBackupCopies: [_permittedBackupDb],
+      );
       final file = File(_copy);
       final before = sha256.convert(await file.readAsBytes()).toString();
       final db = await databaseFactoryFfi.openDatabase(

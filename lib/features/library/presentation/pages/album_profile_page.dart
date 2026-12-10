@@ -1,5 +1,6 @@
-import 'dart:ui' show ImageFilter;
 import '../../domain/services/genre_catalog.dart';
+import '../../domain/profile_title/profile_title_style.dart';
+import '../widgets/profile_title/sonus_styled_profile_title.dart';
 import '../../domain/entities/album_edition_disc_label.dart';
 import '../../domain/repositories/album_edition_disc_label_repository.dart';
 import '../../../../core/design/context/sonus_context_theme.dart';
@@ -9,8 +10,8 @@ import '../../../artwork/presentation/pages/artwork_crop_editor_page.dart';
 import '../../../artwork/domain/entities/artwork_crop.dart';
 import '../../../artwork/application/services/artwork_crop_service.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:developer' as developer;
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -18,17 +19,13 @@ import 'package:provider/provider.dart';
 import '../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../core/design/sonus_contrast.dart';
 import '../../../../core/design/sonus_profile_colors.dart';
-import '../../../../core/design/widgets/sonus_profile_surfaces.dart';
-import '../../../../core/design/widgets/sonus_artwork_environment.dart';
-import '../../../../core/design/widgets/sonus_frosted_glass.dart';
+import '../../../../core/design/widgets/profile/sonus_immersive_profile.dart';
 import '../../../../core/design/widgets/sonus_secondary_text_scope.dart';
 import '../../../../core/design/widgets/sonus_profile_atmosphere_builder.dart';
 import '../../../../core/design/sonus_atmosphere_colors.dart';
-import '../../../../core/design/sonus_profile_effects.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/sonus_text_scale.dart';
 import '../../../../core/design/sonus_tokens.dart';
-import '../../../../core/design/widgets/sonus_artwork_frame.dart';
 import '../../../../core/design/widgets/sonus_segmented_selector.dart';
 import '../../../../core/events/library_change_signal.dart';
 import '../../domain/repositories/song_artist_credit_repository.dart';
@@ -61,8 +58,18 @@ import '../widgets/permanent_deletion/permanent_deletion_sheet.dart';
 import '../../domain/deletion/permanent_deletion_impact.dart';
 import '../widgets/track_selection_bar.dart';
 import '../widgets/track_studio_launcher.dart';
+import '../widgets/album_profile/album_artwork_stage.dart';
+import '../widgets/album_profile/album_page_tone.dart';
+import '../widgets/album_profile/album_profile_chrome.dart';
+import '../../../shell/presentation/widgets/sonus_system_bars.dart';
+import '../../domain/entities/library_organization.dart';
 import 'artist_profile_page.dart';
 import 'release_studio_page.dart';
+import 'single_presentation_editor_page.dart';
+import '../../application/models/single_cover_policy.dart';
+import '../../application/services/song_single_presentation_service.dart';
+import '../../domain/entities/song_single_presentation.dart';
+import '../../domain/entities/release_date.dart';
 import 'track_studio_page.dart';
 import '../../../song_stats/presentation/song_stats_navigation.dart';
 
@@ -74,9 +81,31 @@ class AlbumProfilePage extends StatefulWidget {
     this.initialEditionId,
     this.artworkPalette,
     this.changes,
+    this.singleSongId,
   });
 
+  /// A Single release of an album track (owner direction 2026-12-10): the
+  /// song [songId] on [albumId]'s edition [editionId], presented as its
+  /// own release: the Single's cover and date, the one song, and a link
+  /// to the album it is on. The song, its album placement and its streams
+  /// stay as they are; no release record is created.
+  const AlbumProfilePage.single({
+    super.key,
+    required String songId,
+    required this.albumId,
+    String? editionId,
+    String? initialTitle,
+    this.artworkPalette,
+    this.changes,
+  }) : singleSongId = songId,
+       initialEditionId = editionId,
+       initialAlbumTitle = initialTitle;
+
   final String albumId;
+
+  /// Set for a Single release of an album track; see
+  /// [AlbumProfilePage.single].
+  final String? singleSongId;
   final String? initialAlbumTitle;
 
   /// Opens on this edition when it belongs to the album, for example the
@@ -105,13 +134,53 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
   bool _compactCredits = false;
   int _releaseKindRequest = 0;
 
-  /// Whether the collapsing artwork has gone under the toolbar, so the
-  /// toolbar names the release instead (UI redesign P2).
-  final ValueNotifier<bool> _titleShown = ValueNotifier<bool>(false);
+  /// The release's stated format ("Album", "EP", "Single"); null while
+  /// none is stated or it could not be read.
+  ReleaseFormat? _releaseFormat;
 
-  /// How far the toolbar has filled in: 0 over the hero, 1 once the hero
-  /// has scrolled away (phones).
-  final ValueNotifier<double> _barProgress = ValueNotifier<double>(0);
+  /// Whether the hero's title has scrolled under the toolbar (Album
+  /// Profile V2): the toolbar then fills in behind its controls and shows
+  /// a compact title.
+  final ValueNotifier<bool> _collapsed = ValueNotifier<bool>(false);
+
+  /// The hero's title, measured to know when it has gone under the
+  /// toolbar.
+  final GlobalKey _heroTitleKey = GlobalKey();
+
+  /// The hero, the start of the scrolled content.
+  final GlobalKey _heroKey = GlobalKey();
+
+  /// The cover's light as measured by the artwork stage: the toolbar's
+  /// shade and control grounds adapt to it.
+  final ValueNotifier<AlbumArtworkLight?> _artworkLight =
+      ValueNotifier<AlbumArtworkLight?>(null);
+
+  /// The page's colours from the cover's lower edge (Album Profile V2
+  /// closure), kept for the sample and text they were toned for.
+  AlbumPageTone? _tone;
+  AlbumArtworkSample? _toneSample;
+  Color? _toneText;
+
+  /// The page tone for the measured cover, where the artwork environment
+  /// is drawn: the page continues the cover's lower edge. Without effects,
+  /// without artwork, or before the cover is measured, none.
+  AlbumPageTone? _pageTone(BuildContext context, SonusProfileColors profile) {
+    final sample = _artworkLight.value?.sample;
+    if (sample == null ||
+        _atmosphereArtwork.value == null ||
+        !SonusTheme.of(context).decoration.allowGradients) {
+      return null;
+    }
+    if (sample != _toneSample || profile.textPrimary != _toneText) {
+      _toneSample = sample;
+      _toneText = profile.textPrimary;
+      _tone = AlbumPageTone.resolve(
+        sample: sample,
+        textPrimary: profile.textPrimary,
+      );
+    }
+    return _tone;
+  }
 
   /// The artwork the page's atmosphere comes from. Updated as soon as the
   /// controller changes (it notifies without rebuilding this State), so
@@ -123,7 +192,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
   void _onControllerChanged() {
     final controller = _controller;
     if (controller == null || !mounted) return;
-    _atmosphereArtwork.value = _presentationArtworkPath(controller);
+    _atmosphereArtwork.value = _artworkOf(controller);
   }
 
   @override
@@ -156,6 +225,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       artworkFilePicker: context.read<ArtworkFilePicker?>(),
       artworkCropService: context.read<ArtworkCropService?>(),
       discLabelRepository: _optionalDiscLabels(context),
+      singleSongId: widget.singleSongId,
     );
 
     // The artwork can change without this State rebuilding: when the album
@@ -168,10 +238,97 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       onChange: () {
         unawaited(controller.refresh());
         unawaited(_loadReleaseKind());
+        unawaited(_loadSingle());
       },
     );
     unawaited(controller.load());
     unawaited(_loadReleaseKind());
+    unawaited(_loadSingle());
+  }
+
+  /// The Single's own presentation (its cover and date), for a Single
+  /// release; read only. Without it the song's usual artwork shows and no
+  /// date is given (the album's date is not the Single's).
+  SongSinglePresentation? _single;
+
+  Future<void> _loadSingle() async {
+    final songId = widget.singleSongId;
+    final service = context.read<SongSinglePresentationService?>();
+    if (songId == null || service == null) return;
+    SongSinglePresentation? single;
+    try {
+      single = await service.load(songId);
+    } catch (error) {
+      developer.log(
+        'The Single presentation could not be read (${error.runtimeType})',
+        name: 'sonus.library.album_profile',
+        level: 900,
+      );
+    }
+    if (!mounted) return;
+    setState(() => _single = single);
+    final controller = _controller;
+    if (controller != null) _atmosphereArtwork.value = _artworkOf(controller);
+  }
+
+  /// The single song, once loaded; null on an album page.
+  LibraryTrack? _singleTrack(AlbumProfileController controller) =>
+      widget.singleSongId == null || controller.tracks.isEmpty
+      ? null
+      : controller.tracks.first;
+
+  /// The cover shown: a Single's own cover, otherwise the song's usual
+  /// artwork (as its card on the Artist Profile shows); an album's edition
+  /// or album cover.
+  String? _artworkOf(AlbumProfileController controller) {
+    if (widget.singleSongId == null) {
+      return _presentationArtworkPath(controller);
+    }
+    final track = _singleTrack(controller);
+    return SingleCoverPolicy.profileCover(
+          single: _single,
+          existing: track?.artworkPath,
+        ) ??
+        _presentationArtworkPath(controller);
+  }
+
+  /// What the hero and toolbar name: the song for a Single release.
+  String _titleOf(AlbumProfileController controller, LibraryAlbum album) {
+    if (widget.singleSongId == null) {
+      return _presentationAlbumTitle(album, controller.selectedEdition);
+    }
+    return _singleTrack(controller)?.displayTitle ??
+        widget.initialAlbumTitle ??
+        album.displayTitle;
+  }
+
+  /// The Single view of the hero, for a Single release.
+  _SingleView? _singleView(
+    AlbumProfileController controller,
+    LibraryAlbum album,
+  ) {
+    final songId = widget.singleSongId;
+    if (songId == null) return null;
+    final track = _singleTrack(controller);
+    final edition = controller.selectedEdition;
+    return _SingleView(
+      songId: songId,
+      title: _titleOf(controller, album),
+      artistName: track?.artistName ?? album.artistName,
+      releaseDate: _single?.releaseDate,
+      albumTitle: _presentationAlbumTitle(album, edition),
+      onOpenAlbum: () => unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AlbumProfilePage(
+              albumId: album.albumId,
+              initialEditionId: edition?.editionId,
+              initialAlbumTitle: album.displayTitle,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// Reads the release's stated kind. Read only; a failure, or no
@@ -200,9 +357,32 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       );
     }
 
+    // Album Profile V2: the stated format leads the metadata. Only a
+    // stated format is named; nothing is inferred here.
+    ReleaseFormat? format;
+    try {
+      for (final stated in await service.organization.getFormats()) {
+        if (stated.albumId == widget.albumId) {
+          format = stated.format;
+          break;
+        }
+      }
+    } catch (error, stackTrace) {
+      developer.log(
+        'Release format could not be read (${error.runtimeType})',
+        name: 'sonus.library.album_profile',
+        level: 900,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+
     if (!mounted || request != _releaseKindRequest) return;
-    if (compact != _compactCredits) {
-      setState(() => _compactCredits = compact);
+    if (compact != _compactCredits || format != _releaseFormat) {
+      setState(() {
+        _compactCredits = compact;
+        _releaseFormat = format;
+      });
     }
   }
 
@@ -217,27 +397,45 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       palette: widget.artworkPalette,
       // Theme architecture: the page's menus, dialogs, sheets, buttons and
       // rows take the artwork's colours, not the theme's blue and charcoal.
-      builder: (context, resolved) {
-        // Profile Lab: lighter secondary text over the lit page.
-        final profile = resolved.forEnvironment(
-          effects: SonusTheme.of(context).decoration.allowGradients,
-        );
-        return SonusContextTheme(
-          colors: SonusContextColors.profile(
-            profile,
-            theme: SonusTheme.of(context).colors,
+      builder: (context, resolved) =>
+          ValueListenableBuilder<AlbumArtworkLight?>(
+            valueListenable: _artworkLight,
+            builder: (context, light, child) {
+              // Profile Lab: lighter secondary text over the lit page.
+              final environment = resolved.forEnvironment(
+                effects: SonusTheme.of(context).decoration.allowGradients,
+              );
+              // Album Profile V2 closure: once the cover is measured, the page
+              // is the colour of its lower edge, toned for the text.
+              final tone = _pageTone(context, environment);
+              final profile = tone?.applyTo(environment) ?? environment;
+              return SonusContextTheme(
+                colors: SonusContextColors.profile(
+                  profile,
+                  theme: SonusTheme.of(context).colors,
+                ),
+                child: Builder(
+                  builder: (context) => _InkedPage(
+                    ink: tone != null && tone.lightPage
+                        ? profile.textPrimary
+                        : null,
+                    child: SonusSecondaryTextScope(
+                      secondary: profile.textSecondary,
+                      child: Builder(
+                        builder: (context) => _buildPage(
+                          context,
+                          controller,
+                          userId,
+                          profile,
+                          tone,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
-          child: Builder(
-            builder: (context) => SonusSecondaryTextScope(
-              secondary: profile.textSecondary,
-              child: Builder(
-                builder: (context) =>
-                    _buildPage(context, controller, userId, profile),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -246,39 +444,26 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     AlbumProfileController? controller,
     String? userId,
     SonusProfileColors profile,
+    AlbumPageTone? tone,
   ) {
     final atmosphere = profile.atmosphere;
     return Scaffold(
       key: const ValueKey<String>('album-profile-page'),
       backgroundColor: atmosphere.background,
-      // V2: the selected edition's colour and light behind the whole page,
-      // still while the content scrolls over it.
-      body: SonusProfileBackdrop(
+      // B5: the cover's atmosphere runs to the top of the screen, under a
+      // clear toolbar.
+      extendBodyBehindAppBar: true,
+      appBar: _toolbar(context, controller, userId, profile),
+      // Album Profile V2: the page's own ground is the cover's colour,
+      // still behind the content; the artwork itself is the stage's
+      // derived layer, which scrolls with the hero and the tracks
+      // (AlbumArtworkStage). No light pools: the artwork carries the page.
+      body: AlbumProfileBackdrop(
         profile: profile,
-        baseKey: const ValueKey<String>('album-profile-background'),
-        // Profile Lab: the selected edition's cover itself behind the page,
-        // blurred and tone-mapped (also for neutral covers).
-        environment: ValueListenableBuilder<String?>(
-          valueListenable: _atmosphereArtwork,
-          builder: (context, path, _) => SonusArtworkEnvironment(
-            artworkPath: path,
-            light: profile.light,
-            deep: profile.backgroundDeep,
-            // High contrast keeps a restrained backdrop behind its solid
-            // panels; Low effects and Decoration Off draw none.
-            enabled:
-                sonusProfileBackdropMode(SonusTheme.of(context).decoration) !=
-                SonusProfileBackdropMode.none,
-            restrained:
-                sonusProfileBackdropMode(SonusTheme.of(context).decoration) ==
-                SonusProfileBackdropMode.restrained,
-          ),
-        ),
         child: controller == null
-            ? CustomScrollView(
+            ? const CustomScrollView(
                 slivers: [
-                  _appBar(context, null, userId, atmosphere),
-                  const SliverFillRemaining(
+                  SliverFillRemaining(
                     hasScrollBody: false,
                     child: Center(child: Text('Loading album...')),
                   ),
@@ -287,7 +472,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
             : AnimatedBuilder(
                 animation: Listenable.merge([controller, _selection]),
                 builder: (context, _) =>
-                    _content(context, controller, userId, profile),
+                    _content(context, controller, userId, profile, tone),
               ),
       ),
     );
@@ -298,13 +483,10 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     AlbumProfileController controller,
     String? userId,
     SonusProfileColors profile,
+    AlbumPageTone? tone,
   ) {
-    final atmosphere = profile.atmosphere;
     Widget message(Widget child) => CustomScrollView(
-      slivers: [
-        _appBar(context, controller, userId, atmosphere),
-        SliverFillRemaining(hasScrollBody: false, child: child),
-      ],
+      slivers: [SliverFillRemaining(hasScrollBody: false, child: child)],
     );
 
     if (controller.isLoading && controller.album == null) {
@@ -321,8 +503,15 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
 
     // The page's own size, not the screen's: the same in split screen.
     return LayoutBuilder(
-      builder: (context, constraints) =>
-          _loaded(context, controller, userId, profile, album, constraints),
+      builder: (context, constraints) => _loaded(
+        context,
+        controller,
+        userId,
+        profile,
+        tone,
+        album,
+        constraints,
+      ),
     );
   }
 
@@ -331,271 +520,303 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     AlbumProfileController controller,
     String? userId,
     SonusProfileColors profile,
+    AlbumPageTone? tone,
     LibraryAlbum album,
     BoxConstraints constraints,
   ) {
-    final atmosphere = profile.atmosphere;
     final tokens = SonusTheme.of(context);
-    final gutter = tokens.metrics.pageGutter;
     final wide = constraints.maxWidth >= _AlbumHero.wideLayoutWidth;
-    final artworkPath = _presentationArtworkPath(controller);
-    // On phones the full cover leads the hero, and the whole hero scrolls
-    // away naturally (no shrinking cover pinned under the toolbar); wide
-    // screens keep it beside the details.
-    final heroArt = wide
-        ? null
-        : _AlbumHero.phoneArtSize(
-            context,
-            width: constraints.maxWidth,
-            height: constraints.maxHeight,
-          );
+    final artworkPath = _artworkOf(controller);
+    final padding = MediaQuery.paddingOf(context);
+    // The body extends behind the toolbar, so its top inset already runs
+    // to the toolbar's lower edge (the status bar plus the toolbar).
+    final toolbarBottom = padding.top;
+    final bottomInset = 32 + padding.bottom;
+    // The artwork environment where the appearance allows gradients; High
+    // contrast, Low effects and Decoration Off keep a flat page and a
+    // framed cover, with nothing blurred.
+    final immersive = tokens.decoration.allowGradients;
+    final toneMap = profile.textPrimary.computeLuminance() > 0.5
+        ? AlbumToneMap.dark
+        : AlbumToneMap.light;
+
+    final tracks = _TracksSection(
+      unavailableCount: controller.tracks
+          .where((track) => !_hasAvailableMedia(track))
+          .length,
+      onReviewUnavailable: controller.canEditAlbumStudio(userId)
+          ? () => _openAlbumStudio(controller, userId)
+          : null,
+      child: _TracksList(
+        controller: controller,
+        selection: _selection,
+        profile: profile,
+        compactCredits: _compactCredits,
+        onGoToArtist: _openArtist,
+        canEditTrack: controller.canEditTrack(userId),
+        canSetBlocked: controller.canSetTrackBlocked(userId),
+        onEditTrack: (track) => _editTrack(controller, track, userId),
+        onChangeArtwork: (track) => _changeTrackArtwork(controller, track),
+        onClearArtwork: (track) => _clearTrackArtwork(controller, track),
+        onSetBlocked: (track, isBlocked) =>
+            _setTrackBlocked(controller, track, userId, isBlocked),
+        onDeletePermanently: (track) => _deletePermanently(
+          PermanentDeletionTarget.song(track.songId),
+          track.displayTitle,
+          artworkPath: track.artworkPath,
+          leaveProfile: false,
+        ),
+      ),
+    );
 
     return TrackSelectionScope(
       controller: _selection,
       visibleTracks: controller.tracks
           .where(_hasAvailableMedia)
           .toList(growable: false),
-      child: RefreshIndicator(
-        onRefresh: controller.refresh,
-        // Below the collapsed toolbar, not under the status bar.
-        edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
-        child: NotificationListener<ScrollUpdateNotification>(
-          onNotification: (notification) {
-            if (notification.depth == 0 &&
-                notification.metrics.axis == Axis.vertical) {
-              final pixels = notification.metrics.pixels;
-              _titleShown.value = wide || pixels > (heroArt ?? 0) * 0.75 + 12;
-              _barProgress.value = heroArt == null
-                  ? 1
-                  : ((pixels - heroArt * 0.55) / (heroArt * 0.3)).clamp(
-                      0.0,
-                      1.0,
-                    );
-            }
-            return false;
-          },
-          child: CustomScrollView(
-            key: const PageStorageKey<String>('album-profile-scroll'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              _appBar(
-                context,
-                controller,
-                userId,
-                atmosphere,
-                scrollAway: !wide,
-                alwaysShowTitle: wide,
-              ),
-              SliverToBoxAdapter(
-                child: _AlbumHero(
-                  album: album,
-                  controller: controller,
-                  artworkPath: artworkPath,
-                  atmosphere: atmosphere,
-                  profile: profile,
-                  artSize: heroArt,
-                ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: gutter),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (controller.editions.length > 1) ...[
-                        _EditionSelector(
-                          controller: controller,
-                          atmosphere: atmosphere,
-                        ),
-                        const SizedBox(height: 8),
-                        _EditionSummary(controller: controller),
-                        const SizedBox(height: 14),
-                      ],
-                      _PlaybackControls(
-                        controller: controller,
-                        atmosphere: atmosphere,
-                      ),
-                      const SizedBox(height: 24),
-                    ],
-                  ),
-                ),
-              ),
-              SliverPadding(
-                // The bottom inset keeps the last track clear of anything
-                // anchored at the bottom of the app, such as a persistent
-                // mini-player that reserves its space.
-                // Close to the edges, so titles keep their width on small
-                // screens and with large text.
-                padding: EdgeInsets.fromLTRB(
-                  8,
-                  0,
-                  8,
-                  32 + MediaQuery.paddingOf(context).bottom,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: _TracksSection(
+      // Album Profile V2: the artwork stage lays the cover out and draws
+      // its derived layer behind the scrolling hero and tracks.
+      child: AlbumArtworkStage(
+        path: artworkPath,
+        viewport: Size(constraints.maxWidth, constraints.maxHeight),
+        toolbarBottom: toolbarBottom,
+        immersive: immersive,
+        wide: wide,
+        gutter: tokens.metrics.pageGutter,
+        ground: profile.background,
+        tone: toneMap,
+        texts: [profile.textPrimary, profile.textSecondary],
+        onLight: (light) => _artworkLight.value = light,
+        builder: (context, layout, image, fade) => RefreshIndicator(
+          onRefresh: controller.refresh,
+          // Below the toolbar, not under the status bar.
+          edgeOffset: toolbarBottom,
+          child: NotificationListener<ScrollUpdateNotification>(
+            onNotification: (notification) {
+              if (notification.depth == 0 &&
+                  notification.metrics.axis == Axis.vertical) {
+                _updateCollapsed(toolbarBottom, notification.metrics.pixels);
+              }
+              return false;
+            },
+            child: CustomScrollView(
+              key: const PageStorageKey<String>('album-profile-scroll'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: _AlbumHero(
+                    key: _heroKey,
+                    album: album,
+                    controller: controller,
                     profile: profile,
-                    count: controller.tracks.where(_hasAvailableMedia).length,
-                    unavailableCount: controller.tracks
-                        .where((track) => !_hasAvailableMedia(track))
-                        .length,
-                    onReviewUnavailable: controller.canEditAlbumStudio(userId)
-                        ? () => _openAlbumStudio(controller, userId)
-                        : null,
-                    child: _TracksList(
-                      controller: controller,
-                      selection: _selection,
-                      profile: profile,
-                      compactCredits: _compactCredits,
-                      onGoToArtist: _openArtist,
-                      canEditTrack: controller.canEditTrack(userId),
-                      canSetBlocked: controller.canSetTrackBlocked(userId),
-                      onEditTrack: (track) =>
-                          _editTrack(controller, track, userId),
-                      onChangeArtwork: (track) =>
-                          _changeTrackArtwork(controller, track),
-                      onClearArtwork: (track) =>
-                          _clearTrackArtwork(controller, track),
-                      onSetBlocked: (track, isBlocked) => _setTrackBlocked(
-                        controller,
-                        track,
-                        userId,
-                        isBlocked,
-                      ),
-                      onDeletePermanently: (track) => _deletePermanently(
-                        PermanentDeletionTarget.song(track.songId),
-                        track.displayTitle,
-                        artworkPath: track.artworkPath,
-                        leaveProfile: false,
-                      ),
-                    ),
+                    layout: layout,
+                    image: image,
+                    fade: fade,
+                    tone: tone,
+                    immersive: immersive,
+                    wide: wide,
+                    releaseFormat: widget.singleSongId == null
+                        ? _releaseFormat
+                        : ReleaseFormat.single,
+                    titleKey: _heroTitleKey,
+                    single: _singleView(controller, album),
                   ),
                 ),
-              ),
-            ],
+                SliverPadding(
+                  // The bottom inset keeps the last track clear of anything
+                  // anchored at the bottom of the app, such as a persistent
+                  // mini-player that reserves its space.
+                  // Close to the edges, so titles keep their width on small
+                  // screens and with large text.
+                  padding: EdgeInsets.fromLTRB(8, 0, 8, bottomInset),
+                  sliver: SliverToBoxAdapter(child: tracks),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  /// The pinned, compact toolbar. With [scrollAway] (phones) it is clear
-  /// over the hero and fills in once the hero has scrolled away: glass over
-  /// a blur of the list with effects on, solid otherwise. The release's
-  /// title then fades in (at once with reduced motion). The cover is never
-  /// pinned or shrunk under it.
-  Widget _appBar(
+  /// Whether the hero's title has gone under the toolbar at scroll offset
+  /// [pixels]: the middle of the title within the scrolled content
+  /// (measured against the hero, which starts the content, so it does not
+  /// depend on a layout that has not caught up with the scroll yet) less
+  /// the offset, above the toolbar's lower edge.
+  void _updateCollapsed(double toolbarBottom, double pixels) {
+    final title = _heroTitleKey.currentContext?.findRenderObject();
+    final hero = _heroKey.currentContext?.findRenderObject();
+    if (title is! RenderBox || hero is! RenderBox) return;
+    if (!title.attached || !title.hasSize || !hero.attached) return;
+    // Once most of the title is under the toolbar (its middle has passed
+    // the toolbar's lower edge), also where a short release can only
+    // scroll that far.
+    final middle = title
+        .localToGlobal(Offset(0, title.size.height / 2), ancestor: hero)
+        .dy;
+    _collapsed.value = middle - pixels < toolbarBottom;
+  }
+
+  /// The toolbar (Album Profile V2): clear over the artwork at first, its
+  /// back and release actions on small round grounds and a soft scrim for
+  /// the status bar. Once the hero's title has scrolled under it, it fills
+  /// in behind the controls (frosted where effects are allowed, solid and
+  /// bordered under High contrast, solid under Low effects) and shows the
+  /// release's title, compact, so the page stays named and the controls
+  /// stay readable over the tracks.
+  PreferredSizeWidget _toolbar(
     BuildContext context,
     AlbumProfileController? controller,
     String? userId,
-    SonusAtmosphereColors atmosphere, {
-    bool scrollAway = false,
-    bool alwaysShowTitle = true,
-  }) {
-    final reduced = SonusTheme.of(context).motion.reduced;
-    final title = controller == null
-        ? Text(widget.initialAlbumTitle ?? 'Album')
-        : Text(
-            controller.album == null
-                ? widget.initialAlbumTitle ?? 'Album'
-                : _presentationAlbumTitle(
-                    controller.album!,
-                    controller.selectedEdition,
-                  ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          );
-
-    return SliverAppBar(
+    SonusProfileColors profile,
+  ) {
+    final atmosphere = profile.atmosphere;
+    final route = ModalRoute.of(context);
+    return AppBar(
       key: const ValueKey<String>('album-profile-app-bar'),
-      pinned: true,
-      backgroundColor: scrollAway ? Colors.transparent : atmosphere.background,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
-      title: !scrollAway || alwaysShowTitle
-          ? title
-          : ValueListenableBuilder<bool>(
-              valueListenable: _titleShown,
-              builder: (context, shown, _) => ExcludeSemantics(
-                excluding: !shown,
-                child: AnimatedOpacity(
-                  key: const ValueKey<String>('album-profile-toolbar-title'),
-                  opacity: shown ? 1 : 0,
-                  duration: reduced
-                      ? Duration.zero
-                      : const Duration(milliseconds: 160),
-                  child: title,
-                ),
-              ),
-            ),
-      flexibleSpace: !scrollAway
+      // Back and the release actions in the page's text tone: dark ink on
+      // a bright cover's light page, also in a dark theme.
+      foregroundColor: SonusTheme.of(context).colors.textPrimary,
+      automaticallyImplyLeading: false,
+      centerTitle: true,
+      titleSpacing: 0,
+      // System icons in the page's text tone (light over a dark page),
+      // whatever is under the clear toolbar.
+      systemOverlayStyle: SonusSystemBars.styleFor(
+        // Icons in the page's text tone: light on a dark page, dark on a
+        // light one (a bright cover's light page, also in a dark theme).
+        profile.textPrimary.computeLuminance() > 0.5
+            ? Brightness.dark
+            : Brightness.light,
+      ),
+      leading: route == null || !route.impliesAppBarDismissal
           ? null
-          : ValueListenableBuilder<double>(
-              valueListenable: _barProgress,
-              builder: (context, t, _) {
-                final effects = SonusTheme.of(
-                  context,
-                ).decoration.allowGradients;
-                final fill = ColoredBox(
-                  key: const ValueKey<String>('album-profile-toolbar-fill'),
-                  color: atmosphere.background.withValues(
-                    alpha: (effects ? 0.72 : 1.0) * Curves.easeIn.transform(t),
-                  ),
-                  child: const SizedBox.expand(),
-                );
-                if (!effects || t == 0) return fill;
-                return ClipRect(
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 18 * t, sigmaY: 18 * t),
-                    child: fill,
-                  ),
+          : AlbumToolbarDisc(
+              key: const ValueKey<String>('album-profile-back'),
+              background: atmosphere.background,
+              collapsed: _collapsed,
+              light: _artworkLight,
+              child: const BackButton(),
+            ),
+      title: controller == null
+          ? null
+          : AnimatedBuilder(
+              animation: controller,
+              builder: (context, _) {
+                final album = controller.album;
+                if (album == null) return const SizedBox.shrink();
+                return AlbumToolbarTitle(
+                  title: _titleOf(controller, album),
+                  collapsed: _collapsed,
                 );
               },
             ),
+      flexibleSpace: ListenableBuilder(
+        listenable: Listenable.merge([_collapsed, _artworkLight]),
+        builder: (context, _) => Stack(
+          fit: StackFit.expand,
+          children: [
+            if (!_collapsed.value)
+              AlbumStatusProtection(
+                ground: atmosphere.background,
+                icon: profile.textPrimary,
+                statusBar: MediaQuery.paddingOf(context).top,
+                light: _artworkLight.value,
+              ),
+            AlbumToolbarFill(profile: profile, visible: _collapsed.value),
+          ],
+        ),
+      ),
       actions: [
         if (controller != null)
-          PopupMenuButton<_AlbumMenuAction>(
-            key: const ValueKey<String>('album-profile-artwork-menu'),
-            enabled:
-                controller.canEditArtwork ||
-                controller.canEditAlbumProfile(userId) ||
-                controller.canEditAlbumStudio(userId) ||
-                controller.album != null,
-            tooltip: 'Release actions',
-            onSelected: (action) {
-              unawaited(_handleAlbumAction(controller, action, userId));
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: _AlbumMenuAction.studio,
+          AnimatedBuilder(
+            animation: controller,
+            builder: (context, _) => AlbumToolbarDisc(
+              background: atmosphere.background,
+              collapsed: _collapsed,
+              light: _artworkLight,
+              child: PopupMenuButton<_AlbumMenuAction>(
+                key: const ValueKey<String>('album-profile-artwork-menu'),
                 enabled:
-                    controller.canEditAlbumStudio(userId) ||
+                    controller.canEditArtwork ||
                     controller.canEditAlbumProfile(userId) ||
-                    controller.canEditArtwork,
-                child: const ListTile(
-                  leading: Icon(Icons.tune_rounded),
-                  title: Text('Edit Release'),
-                  contentPadding: EdgeInsets.zero,
-                ),
+                    controller.canEditAlbumStudio(userId) ||
+                    controller.album != null,
+                tooltip: 'Release actions',
+                onSelected: (action) {
+                  unawaited(_handleAlbumAction(controller, action, userId));
+                },
+                // A Single release edits the Single, never the album, and
+                // offers no release deletion (that would be the album's).
+                itemBuilder: (context) => widget.singleSongId != null
+                    ? const [
+                        PopupMenuItem(
+                          key: ValueKey<String>('album-profile-edit-single'),
+                          value: _AlbumMenuAction.editSingle,
+                          child: ListTile(
+                            leading: Icon(Icons.tune_rounded),
+                            title: Text('Edit Single'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          key: ValueKey<String>('album-profile-song-stats'),
+                          value: _AlbumMenuAction.songStats,
+                          child: ListTile(
+                            leading: Icon(Icons.insights_rounded),
+                            title: Text('Song Stats'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          key: ValueKey<String>('album-profile-open-album'),
+                          value: _AlbumMenuAction.openAlbum,
+                          child: ListTile(
+                            leading: Icon(Icons.album_outlined),
+                            title: Text('Go to Album'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ]
+                    : [
+                        PopupMenuItem(
+                          value: _AlbumMenuAction.studio,
+                          enabled:
+                              controller.canEditAlbumStudio(userId) ||
+                              controller.canEditAlbumProfile(userId) ||
+                              controller.canEditArtwork,
+                          child: const ListTile(
+                            leading: Icon(Icons.tune_rounded),
+                            title: Text('Edit Release'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        // App Update 1.2: deletes the release and its history.
+                        const PopupMenuDivider(),
+                        PopupMenuItem(
+                          key: const ValueKey<String>(
+                            'album-profile-delete-permanently-menu-item',
+                          ),
+                          value: _AlbumMenuAction.deletePermanently,
+                          enabled: controller.album != null,
+                          child: ListTile(
+                            leading: Icon(
+                              Icons.delete_forever_outlined,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                            title: const Text('Delete release permanently…'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ],
               ),
-              // App Update 1.2: deletes the release and its history.
-              const PopupMenuDivider(),
-              PopupMenuItem(
-                key: const ValueKey<String>(
-                  'album-profile-delete-permanently-menu-item',
-                ),
-                value: _AlbumMenuAction.deletePermanently,
-                enabled: controller.album != null,
-                child: ListTile(
-                  leading: Icon(
-                    Icons.delete_forever_outlined,
-                    color: Theme.of(context).colorScheme.error,
-                  ),
-                  title: const Text('Delete release permanently…'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ],
+            ),
           ),
+        const SizedBox(width: 8),
       ],
     );
   }
@@ -619,6 +840,30 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     if (action == _AlbumMenuAction.studio) {
       await _openAlbumStudio(controller, userId);
       return;
+    }
+
+    final songId = widget.singleSongId;
+    final album = controller.album;
+    if (songId != null && album != null) {
+      final title = _titleOf(controller, album);
+      switch (action) {
+        case _AlbumMenuAction.editSingle:
+          await SinglePresentationEditorPage.open(
+            context,
+            songId: songId,
+            songTitle: title,
+          );
+          if (mounted) await _loadSingle();
+          return;
+        case _AlbumMenuAction.songStats:
+          await openSongStats(context, songId: songId, initialTitle: title);
+          return;
+        case _AlbumMenuAction.openAlbum:
+          _singleView(controller, album)?.onOpenAlbum();
+          return;
+        default:
+          break;
+      }
     }
 
     if (action == _AlbumMenuAction.deletePermanently) {
@@ -718,7 +963,11 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
   ) async {
     try {
       final changed = switch (action) {
-        _AlbumMenuAction.studio || _AlbumMenuAction.deletePermanently => false,
+        _AlbumMenuAction.studio ||
+        _AlbumMenuAction.deletePermanently ||
+        _AlbumMenuAction.editSingle ||
+        _AlbumMenuAction.songStats ||
+        _AlbumMenuAction.openAlbum => false,
         _AlbumMenuAction.changeArtwork =>
           controller.canCropArtwork
               ? await _pickAndCropArtwork(controller)
@@ -735,7 +984,11 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
           ? controller.selectedEdition?.title
           : null;
       final message = switch (action) {
-        _AlbumMenuAction.studio || _AlbumMenuAction.deletePermanently => '',
+        _AlbumMenuAction.studio ||
+        _AlbumMenuAction.deletePermanently ||
+        _AlbumMenuAction.editSingle ||
+        _AlbumMenuAction.songStats ||
+        _AlbumMenuAction.openAlbum => '',
         _AlbumMenuAction.changeArtwork =>
           edition == null
               ? 'Album artwork updated.'
@@ -1044,183 +1297,320 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     _refresher?.dispose();
     _controller?.dispose();
     _atmosphereArtwork.dispose();
-    _titleShown.dispose();
-    _barProgress.dispose();
+    _collapsed.dispose();
+    _artworkLight.dispose();
     super.dispose();
   }
 }
 
 bool _hasAvailableMedia(LibraryTrack track) => track.hasAvailableFile;
 
-/// Artwork, title, artist, edition and release details, on a background
-/// that flows from the artwork's tint into the page.
+/// A light page under dark ink (closure 2: a very bright cover keeps a
+/// light page, also in a dark theme): the Material text and icon themes
+/// take the page's [ink], so text without its own colour (menus, sheets,
+/// messages) stays readable on it, and list icons (menus, sheets) take
+/// the ink too: the theme's quieter icon colour is light, made for a dark
+/// page. Nothing changes where [ink] is null.
+class _InkedPage extends StatelessWidget {
+  const _InkedPage({required this.ink, required this.child});
+
+  final Color? ink;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = this.ink;
+    if (ink == null) return child;
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        textTheme: theme.textTheme.apply(bodyColor: ink, displayColor: ink),
+        primaryTextTheme: theme.primaryTextTheme.apply(
+          bodyColor: ink,
+          displayColor: ink,
+        ),
+        iconTheme: theme.iconTheme.copyWith(color: ink),
+        listTileTheme: theme.listTileTheme.copyWith(iconColor: ink),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// The release's hero (Album Profile V2, after B5 spec 11.1 to 11.3,
+/// 11.6): the cover as laid out by its own shape ([AlbumCoverLayout]),
+/// part of the page's artwork stage rather than a picture on it, and one
+/// info area under it (beside it on wide screens): title, artist, two
+/// interpunct metadata lines, the edition selector when there are editions
+/// to choose from, and compact playback. Nothing is repeated.
 class _AlbumHero extends StatelessWidget {
   const _AlbumHero({
+    super.key,
     required this.album,
     required this.controller,
-    required this.artworkPath,
-    required this.atmosphere,
-    this.profile,
-    this.artSize,
+    required this.profile,
+    required this.layout,
+    required this.image,
+    required this.immersive,
+    required this.wide,
+    required this.titleKey,
+    this.releaseFormat,
+    this.fade,
+    this.tone,
+    this.single,
   });
+
+  /// Set for a Single release of an album track.
+  final _SingleView? single;
+
+  /// Where an immersive cover dissolves into the page and the text starts
+  /// (null for framed and wide layouts).
+  final AlbumHeroFade? fade;
+
+  /// The page's colours from the cover (null before it is measured and
+  /// without effects): the metadata takes its accent, Play its fill.
+  final AlbumPageTone? tone;
 
   final LibraryAlbum album;
   final AlbumProfileController controller;
-  final String? artworkPath;
-  final SonusAtmosphereColors atmosphere;
+  final SonusProfileColors profile;
+  final AlbumCoverLayout layout;
 
-  /// The page's colours, for the cover's rim, glow and depth.
-  final SonusProfileColors? profile;
+  /// The decoded cover; null without artwork.
+  final ImageProvider? image;
 
-  /// The phone cover's size ([phoneArtSize]); null on wide screens.
-  final double? artSize;
+  /// Whether the artwork environment is drawn (see [AlbumArtworkStage]).
+  final bool immersive;
+  final bool wide;
+
+  /// On the title, so the page knows when it has scrolled away.
+  final GlobalKey titleKey;
+
+  /// The release's stated format, named first in the metadata.
+  final ReleaseFormat? releaseFormat;
 
   /// Page width from which the artwork sits beside the details
   /// (landscape and tablets), keeping the track list in view.
   static const double wideLayoutWidth = 560;
 
-  /// The phone hero's cover: large, about four fifths of the width, but
-  /// never more than about 40% of the screen's height, so the title and
-  /// controls still start on the first screen.
-  static double phoneArtSize(
-    BuildContext context, {
-    required double width,
-    required double height,
-  }) {
-    final byHeight = !height.isFinite || height <= 0 ? 320.0 : height * 0.40;
-    final available = width - 2 * SonusTheme.of(context).metrics.pageGutter;
-    final byWidth = available * 0.82;
-    return [
-      byWidth,
-      byHeight,
-      320.0,
-    ].reduce((a, b) => a < b ? a : b).clamp(140.0, 320.0);
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = SonusTheme.of(context);
-
-    // The page behind it carries the artwork's colours (P2).
-    return Padding(
-      key: const ValueKey<String>('album-profile-hero'),
-      padding: EdgeInsets.fromLTRB(
-        tokens.metrics.pageGutter,
-        12,
-        tokens.metrics.pageGutter,
-        20,
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // Profile Lab: a luminous rim and glow in the page's light and a
-          // soft depth, wherever glow is allowed (also neutral covers).
-          final profile = this.profile;
-          final glow = !tokens.decoration.allowGlow
-              ? null
-              : profile == null
-              ? (atmosphere.isTinted ? atmosphere.accent : null)
-              : (profile.isTinted ? profile.light : profile.accent);
-          final depth = tokens.decoration.allowGlow
-              ? profile?.backgroundDeep
-              : null;
-
-          if (constraints.maxWidth >= wideLayoutWidth) {
-            final size = (constraints.maxWidth * 0.3).clamp(140.0, 220.0);
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                _AlbumArtwork(
-                  album: album,
-                  artworkPath: artworkPath,
-                  size: size,
-                  glow: glow,
-                ),
-                const SizedBox(width: 24),
-                Expanded(child: _details(context, centered: false)),
-              ],
-            );
-          }
-
-          final size =
-              artSize ?? (constraints.maxWidth * 0.66).clamp(140.0, 264.0);
-          return Column(
-            children: [
-              _AlbumArtwork(
-                album: album,
-                artworkPath: artworkPath,
-                size: size,
-                glow: glow,
-                depth: depth,
+    final gutter = tokens.metrics.pageGutter;
+    final art = AlbumCoverArt(
+      key: ValueKey<String>('album-profile-artwork-${album.albumId}'),
+      imageKey: const ValueKey<String>('album-profile-artwork-image'),
+      layout: layout,
+      image: image,
+      feather: immersive,
+      borderRadius: tokens.metrics.artworkRadius,
+      fallback: const _ArtworkFallback(),
+      // A framed cover keeps a soft depth in the page's deep tone, where
+      // glow is allowed, and a solid border under High contrast.
+      shadows: tokens.decoration.allowGlow
+          ? [
+              BoxShadow(
+                color: profile.backgroundDeep.withValues(alpha: 0.42),
+                blurRadius: 40,
+                offset: const Offset(0, 18),
               ),
-              const SizedBox(height: 20),
-              _details(context, centered: true),
-            ],
-          );
-        },
-      ),
+            ]
+          : null,
+      border: tokens.decoration.highContrast
+          ? Border.all(color: tokens.colors.border, width: 1.5)
+          : null,
+    );
+
+    if (wide) {
+      return Padding(
+        key: const ValueKey<String>('album-profile-hero'),
+        padding: EdgeInsets.fromLTRB(
+          layout.rect.left,
+          layout.rect.top,
+          gutter,
+          28,
+        ),
+        child: Row(
+          children: [
+            art,
+            const SizedBox(width: 28),
+            Expanded(child: _info(context, centered: false)),
+          ],
+        ),
+      );
+    }
+
+    final fade = this.fade;
+    if (fade != null) {
+      // Album Profile V2 closure: the cover from the top of the screen (or
+      // just under the toolbar for wide art), dissolving into the page
+      // colour; the title starts in the dissolve, as far down as this
+      // cover's lower edge needs for the text to read.
+      final reduced = tokens.motion.reduced;
+      return Column(
+        key: const ValueKey<String>('album-profile-hero'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: fade.textTop),
+            duration: reduced
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            builder: (context, textTop, child) =>
+                SizedBox(height: math.max(0, textTop), child: child),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fromRect(rect: layout.rect, child: art),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: fade.dissolveTop,
+                  height:
+                      fade.fadeEnd -
+                      fade.dissolveTop +
+                      AlbumCoverDissolve.overrun,
+                  child: AlbumCoverDissolve(
+                    fade: fade,
+                    ground: profile.background,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 20),
+            child: _info(context, centered: true),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      key: const ValueKey<String>('album-profile-hero'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // The cover at its place on the page: from the very top for a
+        // poster, just under the toolbar's controls otherwise.
+        SizedBox(
+          height: layout.rect.bottom,
+          child: Stack(
+            children: [Positioned.fromRect(rect: layout.rect, child: art)],
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            layout.composition == AlbumCoverComposition.framed
+                ? 22
+                : AlbumCoverArt.titleGap,
+            gutter,
+            24,
+          ),
+          child: _info(context, centered: true),
+        ),
+      ],
     );
   }
 
-  Widget _details(BuildContext context, {required bool centered}) {
+  Widget _info(BuildContext context, {required bool centered}) {
     final colors = SonusTheme.of(context).colors;
     final theme = Theme.of(context);
-    final metadata = _metadata(album);
-    final edition = controller.selectedEdition;
-    const tabular = [FontFeature.tabularFigures()];
     final align = centered ? TextAlign.center : TextAlign.start;
+    final wrap = centered ? WrapAlignment.center : WrapAlignment.start;
+    // Album Profile V2 closure: larger, letter-spaced metadata, the first
+    // line in the cover's accent (toned to 4.5:1 on the page).
+    final meta = (theme.textTheme.titleSmall ?? const TextStyle()).copyWith(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.6,
+      height: 1.3,
+    );
 
     return Column(
       crossAxisAlignment: centered
           ? CrossAxisAlignment.center
           : CrossAxisAlignment.start,
       children: [
-        Text(
-          _presentationAlbumTitle(album, edition),
-          key: ValueKey<String>('album-profile-title-${album.albumId}'),
-          textAlign: align,
-          style: theme.textTheme.headlineMedium?.copyWith(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w900,
-            fontStyle: FontStyle.italic,
-            letterSpacing: -0.6,
-            height: 1.05,
+        KeyedSubtree(
+          key: titleKey,
+          child: SonusStyledProfileTitle(
+            single?.title ??
+                _presentationAlbumTitle(album, controller.selectedEdition),
+            // Edition first, then the release: switching edition redraws.
+            // A Single takes its song's title style.
+            target: single != null
+                ? ProfileTitleTarget.song(single!.songId)
+                : ProfileTitleTarget.release(
+                    album.albumId,
+                    editionId: controller.selectedEdition?.editionId,
+                  ),
+            surface: ProfileTitleSurface.releaseHero,
+            textKey: ValueKey<String>('album-profile-title-${album.albumId}'),
+            textAlign: align,
+            maxLines: 4,
+            style: ProfileTitleSurface.releaseHero.baseStyle(context),
+            grounds: [profile.background, profile.backgroundDeep],
           ),
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 6),
         Text(
-          album.artistName,
+          single?.artistName ?? album.artistName,
           key: ValueKey<String>('album-profile-artist-${album.artistId}'),
           textAlign: align,
           style: theme.textTheme.titleMedium?.copyWith(
             color: colors.textSecondary,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.1,
           ),
         ),
-        if (edition != null) ...[
-          const SizedBox(height: 8),
-          _EditionBadge(
-            label: _editionDisplayLabel(edition, album.title),
-            atmosphere: atmosphere,
+        if (_hasSelector && single == null) ...[
+          const SizedBox(height: 16),
+          _EditionSelector(
+            controller: controller,
+            atmosphere: profile.atmosphere,
           ),
         ],
-        const SizedBox(height: 8),
-        Text(
-          _summary(),
+        const SizedBox(height: 18),
+        _PlaybackControls(
+          controller: controller,
+          atmosphere: profile.atmosphere,
+          tone: tone,
+        ),
+        const SizedBox(height: 16),
+        SonusProfileMetaLine(
           key: const ValueKey<String>('album-profile-summary'),
-          textAlign: align,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.textPrimary,
-            fontFeatures: tabular,
+          _summaryItems(),
+          alignment: wrap,
+          // Neutral (closure 2): the accent is kept for Play, the playing
+          // song and selected states.
+          style: meta.copyWith(color: colors.textPrimary),
+        ),
+        const SizedBox(height: 2),
+        SonusProfileMetaLine(
+          key: const ValueKey<String>('album-profile-metadata'),
+          _detailItems(),
+          alignment: wrap,
+          style: meta.copyWith(
+            color: colors.textSecondary,
+            fontWeight: FontWeight.w500,
           ),
         ),
-        if (metadata.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(
-            metadata,
-            key: const ValueKey<String>('album-profile-metadata'),
-            textAlign: align,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.textSecondary,
-              fontFeatures: tabular,
+        if (single != null) ...[
+          const SizedBox(height: 10),
+          // Its album placement, one tap away.
+          TextButton.icon(
+            key: const ValueKey<String>('album-profile-single-from-album'),
+            onPressed: single!.onOpenAlbum,
+            style: TextButton.styleFrom(
+              foregroundColor: colors.textPrimary,
+              minimumSize: const Size(48, 48),
+            ),
+            icon: const Icon(Icons.album_outlined, size: 20),
+            label: Text(
+              'From the album ${single!.albumTitle}',
+              textAlign: align,
             ),
           ),
         ],
@@ -1228,68 +1618,68 @@ class _AlbumHero extends StatelessWidget {
     );
   }
 
-  String _summary() {
-    final visibleTracks = controller.tracks
+  /// Whether the edition selector shows (two or more editions).
+  bool get _hasSelector =>
+      controller.editions.length > 1 && controller.chosenEditionId != null;
+
+  /// "[format] · [edition] · 11 tracks · 33 min": the songs this edition
+  /// shows, after the release's stated format ("EP · 6 tracks · 20 min").
+  List<String?> _summaryItems() {
+    final single = this.single;
+    final visible = controller.tracks
         .where(_hasAvailableMedia)
         .toList(growable: false);
-
-    final trackCount = visibleTracks.length;
-    final trackLabel = trackCount == 1 ? 'track' : 'tracks';
-
-    final totalDuration = Duration(
-      seconds: visibleTracks.fold<int>(
-        0,
-        (total, track) => total + track.durationSeconds,
+    final count = visible.length;
+    final runtime = _formatRuntime(
+      Duration(
+        seconds: visible.fold<int>(
+          0,
+          (total, track) => total + track.durationSeconds,
+        ),
       ),
     );
-
-    final runtime = _formatRuntime(totalDuration);
-
-    if (runtime.isEmpty) {
-      return '$trackCount $trackLabel';
-    }
-
-    return '$trackCount $trackLabel • $runtime';
+    return [
+      releaseFormat?.label,
+      if (single == null) _editionItem(),
+      count == 1 ? '1 track' : '$count tracks',
+      runtime,
+    ];
   }
 
-  String _metadata(LibraryAlbum album) {
-    final parts = <String>[];
-    final selectedEdition = controller.selectedEdition;
+  /// The edition, only where nothing else names it: the selector names the
+  /// chosen edition, and a plain Standard edition needs no label.
+  String? _editionItem() {
+    if (_hasSelector) return null;
+    final edition = controller.selectedEdition;
+    if (edition != null) {
+      final label = _editionDisplayLabel(edition, album.title).trim();
+      return label.toLowerCase() == 'standard' ? null : label;
+    }
+    if (controller.hasMultipleEditions) {
+      return '${controller.editionCount} editions';
+    }
+    final title = album.primaryEditionTitle?.trim();
+    if (title == null || title.isEmpty || title.toLowerCase() == 'standard') {
+      return null;
+    }
+    return title;
+  }
 
-    // An edition shows its own date only (REF-12a): one without a date
-    // never borrows another edition's, so Deluxe never shows Standard's.
-    final releaseDate = selectedEdition != null
-        ? selectedEdition.releaseDateValue
+  /// "Pop · January 16, 2026". An edition shows its own date only
+  /// (REF-12a): one without a date never borrows another edition's. Genre
+  /// is shared by the release (SN-50 A1), under its canonical name when it
+  /// is an exact alias (REF-14); the stored genre is not changed.
+  List<String?> _detailItems() {
+    final single = this.single;
+    if (single != null) {
+      // Only the Single's own date: the album's date is not the Single's.
+      return [GenreCatalog.display(album.genre), single.releaseDate?.label];
+    }
+    final selected = controller.selectedEdition;
+    final releaseDate = selected != null
+        ? selected.releaseDateValue
         : album.releaseDateValue;
-
-    if (releaseDate != null) {
-      parts.add(releaseDate.label);
-    }
-
-    // Genre is shared by the release: the primary edition's (SN-50 A1).
-    // Shown under its canonical name when it is an exact alias (REF-14);
-    // the stored genre is not changed.
-    final genre = GenreCatalog.display(album.genre);
-
-    if (genre != null) {
-      parts.add(genre);
-    }
-
-    if (selectedEdition == null) {
-      if (controller.hasMultipleEditions) {
-        parts.add('${controller.editionCount} editions');
-      } else {
-        final editionTitle = album.primaryEditionTitle?.trim();
-
-        if (editionTitle != null &&
-            editionTitle.isNotEmpty &&
-            editionTitle.toLowerCase() != 'standard') {
-          parts.add(editionTitle);
-        }
-      }
-    }
-
-    return parts.join(' • ');
+    return [GenreCatalog.display(album.genre), releaseDate?.label];
   }
 
   String _formatRuntime(Duration duration) {
@@ -1314,107 +1704,28 @@ class _AlbumHero extends StatelessWidget {
   }
 }
 
-/// The selected edition's name, outlined in the album's accent.
-class _EditionBadge extends StatelessWidget {
-  const _EditionBadge({required this.label, required this.atmosphere});
-
-  final String label;
-  final SonusAtmosphereColors atmosphere;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border.all(color: atmosphere.accent),
-        borderRadius: BorderRadius.circular(tokens.metrics.controlRadius),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-        child: Text(
-          label,
-          key: const ValueKey<String>('album-profile-selected-edition-label'),
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: tokens.colors.textPrimary,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AlbumArtwork extends StatelessWidget {
-  const _AlbumArtwork({
-    required this.album,
-    required this.artworkPath,
-    required this.size,
-    this.glow,
-    this.depth,
+/// How the hero presents a Single release of an album track.
+@immutable
+class _SingleView {
+  const _SingleView({
+    required this.songId,
+    required this.title,
+    required this.artistName,
+    required this.albumTitle,
+    required this.onOpenAlbum,
+    this.releaseDate,
   });
 
-  final LibraryAlbum album;
-  final String? artworkPath;
-  final double size;
+  final String songId;
+  final String title;
+  final String artistName;
 
-  /// A soft glow in the artwork's accent, only with decoration effects on.
-  final Color? glow;
+  /// The album (and edition) the song is on.
+  final String albumTitle;
+  final VoidCallback onOpenAlbum;
 
-  /// A soft drop shadow under the cover (the page's deep tone), with glow.
-  final Color? depth;
-
-  @override
-  Widget build(BuildContext context) {
-    final path = artworkPath;
-    final glow = this.glow;
-    // Decoded at its display size, never at the cover's full resolution.
-    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context)).round();
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(
-          SonusTheme.of(context).metrics.artworkRadius,
-        ),
-        border: glow == null
-            ? null
-            : Border.all(color: glow.withValues(alpha: 0.55), width: 1.5),
-        boxShadow: glow == null
-            ? null
-            : [
-                BoxShadow(
-                  color: glow.withValues(alpha: 0.36),
-                  blurRadius: 34,
-                  spreadRadius: 2,
-                ),
-                if (depth case final depth?)
-                  BoxShadow(
-                    color: depth.withValues(alpha: 0.5),
-                    blurRadius: 24,
-                    offset: const Offset(0, 12),
-                  ),
-              ],
-      ),
-      child: SonusArtworkFrame(
-        key: ValueKey<String>('album-profile-artwork-${album.albumId}'),
-        size: size,
-        child: path == null
-            ? const _ArtworkFallback()
-            : Image.file(
-                File(path),
-                fit: BoxFit.cover,
-                cacheWidth: cacheSize,
-                // Keeps the previous edition's cover until the next one is
-                // ready, so switching editions never flashes empty.
-                gaplessPlayback: true,
-                errorBuilder: (context, error, stackTrace) {
-                  return const _ArtworkFallback();
-                },
-              ),
-      ),
-    );
-  }
+  /// The Single's own date; null when none is set.
+  final ReleaseDate? releaseDate;
 }
 
 class _ArtworkFallback extends StatelessWidget {
@@ -1448,37 +1759,8 @@ class _ArtworkFallback extends StatelessWidget {
 ///
 /// A segmented control when every edition fits on one line, otherwise
 /// wrapping choices, so long edition titles are never clipped or hidden off
-/// screen.
-/// The selected edition at a glance under the selector (REF-15): its name,
-/// its own date (or that it has none) and its own track count.
-class _EditionSummary extends StatelessWidget {
-  const _EditionSummary({required this.controller});
-
-  final AlbumProfileController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final edition = controller.selectedEdition;
-    if (edition == null) return const SizedBox.shrink();
-
-    final count = controller.tracks.where(_hasAvailableMedia).length;
-    final parts = [
-      _editionDisplayLabel(edition, controller.album?.title ?? ''),
-      edition.releaseDateValue?.label ?? 'Date not set',
-      count == 1 ? '1 track' : '$count tracks',
-    ];
-
-    return Text(
-      parts.join(' · '),
-      key: const ValueKey<String>('album-profile-edition-summary'),
-      textAlign: TextAlign.center,
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        color: SonusTheme.of(context).colors.textSecondary,
-      ),
-    );
-  }
-}
-
+/// screen. It names the chosen edition, so the metadata does not repeat it
+/// (B5, spec 11.3).
 class _EditionSelector extends StatelessWidget {
   const _EditionSelector({required this.controller, required this.atmosphere});
 
@@ -1533,9 +1815,10 @@ class _EditionSelector extends StatelessWidget {
                     // (faint accent over the surface, primary text, check)
                     // so it stays subordinate to Play.
                     selectedBackgroundColor: quiet
-                        ? Color.alphaBlend(
-                            atmosphere.accent.withValues(alpha: 0.22),
-                            atmosphere.surface,
+                        ? _quietSelected(
+                            atmosphere,
+                            SonusTheme.of(context).colors.textPrimary,
+                            0.22,
                           )
                         : atmosphere.accent,
                     selectedForegroundColor: quiet
@@ -1657,10 +1940,7 @@ class _EditionChoices extends StatelessWidget {
                   ? atmosphere.onAccent
                   : colors.textPrimary,
               selectedColor: quiet
-                  ? Color.alphaBlend(
-                      atmosphere.accent.withValues(alpha: 0.18),
-                      atmosphere.surface,
-                    )
+                  ? _quietSelected(atmosphere, colors.textPrimary, 0.18)
                   : atmosphere.accent,
               backgroundColor: Colors.transparent,
               labelStyle: TextStyle(
@@ -1689,6 +1969,45 @@ class _EditionChoices extends StatelessWidget {
       ],
     );
   }
+}
+
+/// [accent], its lightness moved away from [ground] until it keeps 4.5:1
+/// on it; [fallback] if it never does.
+Color _readableAccent(Color accent, Color ground, Color fallback) {
+  if (SonusContrast.ratio(accent, ground) >= 4.5) return accent;
+  final lighten = ground.computeLuminance() < 0.18;
+  var hsl = HSLColor.fromColor(accent);
+  for (var step = 0; step < 50; step++) {
+    hsl = hsl.withLightness(
+      (hsl.lightness + (lighten ? 0.02 : -0.02)).clamp(0.0, 1.0),
+    );
+    final colour = hsl.toColor();
+    if (SonusContrast.ratio(colour, ground) >= 4.5) return colour;
+  }
+  return fallback;
+}
+
+/// A quiet selected edition: a faint [alpha] of the accent over the
+/// surface, fainter where needed so [text] keeps 4.5:1 on it (a light
+/// accent from the cover would otherwise wash the label out).
+Color _quietSelected(
+  SonusAtmosphereColors atmosphere,
+  Color text,
+  double alpha,
+) {
+  var a = alpha;
+  var ground = Color.alphaBlend(
+    atmosphere.accent.withValues(alpha: a),
+    atmosphere.surface,
+  );
+  while (a > 0 && SonusContrast.ratio(text, ground) < 4.6) {
+    a = math.max(0, a - 0.02);
+    ground = Color.alphaBlend(
+      atmosphere.accent.withValues(alpha: a),
+      atmosphere.surface,
+    );
+  }
+  return ground;
 }
 
 String? _presentationArtworkPath(AlbumProfileController controller) {
@@ -1723,72 +2042,107 @@ String _editionDisplayLabel(LibraryAlbumEdition edition, String baseTitle) {
   );
 }
 
+/// The release's playback entry points (B5, spec 11.6): a round Play and
+/// a Shuffle toggle, compact rather than a control bar. Same actions and
+/// keys as before; 48 dp or larger targets, named for screen readers.
 class _PlaybackControls extends StatelessWidget {
-  const _PlaybackControls({required this.controller, required this.atmosphere});
+  const _PlaybackControls({
+    required this.controller,
+    required this.atmosphere,
+    this.tone,
+  });
 
   final AlbumProfileController controller;
   final SonusAtmosphereColors atmosphere;
 
+  /// The page's colours from the cover: Play fills with its accent where
+  /// the cover has colour near the text, and is glass like Shuffle where
+  /// it has none.
+  final AlbumPageTone? tone;
+
   @override
   Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-    final colors = tokens.colors;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(tokens.metrics.controlRadius),
+    final colors = SonusTheme.of(context).colors;
+    final playable = controller.hasPlayableTracks;
+    final shuffle = controller.isShuffleEnabled;
+    final tone = this.tone;
+    final glassPlay = tone != null && !tone.accentFill;
+    final playBackground = glassPlay ? tone.glass : atmosphere.accent;
+    final playForeground = glassPlay ? tone.textPrimary : atmosphere.onAccent;
+    final label = Theme.of(context).textTheme.labelLarge?.copyWith(
+      fontSize: 16,
+      fontWeight: FontWeight.w700,
+      color: playable ? playForeground : colors.textSecondary,
     );
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton.outlined(
-          key: const ValueKey<String>('album-profile-shuffle-button'),
-          tooltip: controller.isShuffleEnabled ? 'Shuffle on' : 'Shuffle off',
-          isSelected: controller.isShuffleEnabled,
+        // A pill, named on screen (Album Profile V2 closure); the same
+        // button, key, tooltip and action as before.
+        IconButton.filled(
+          key: const ValueKey<String>('album-profile-play-all-button'),
+          tooltip: 'Play',
+          constraints: const BoxConstraints(minWidth: 136, minHeight: 52),
           style: IconButton.styleFrom(
-            minimumSize: const Size.square(48),
-            foregroundColor: colors.textPrimary,
-            // V2: artwork-tinted glass with an accent rim when tinted.
-            backgroundColor:
-                atmosphere.isTinted && tokens.decoration.allowGradients
-                ? atmosphere.surface.withValues(alpha: 0.55)
-                : null,
-            side: BorderSide(
-              color: controller.isShuffleEnabled
-                  ? atmosphere.accent
-                  : atmosphere.isTinted && tokens.decoration.allowGradients
-                  ? atmosphere.accent.withValues(alpha: 0.45)
-                  : colors.border,
-            ),
-            shape: shape,
+            backgroundColor: playBackground,
+            foregroundColor: playForeground,
+            disabledBackgroundColor: colors.border,
+            shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(horizontal: 22),
           ),
-          onPressed: controller.hasPlayableTracks
+          onPressed: playable
+              ? () {
+                  unawaited(controller.playAll());
+                }
+              : null,
+          icon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.play_arrow_rounded, size: 28),
+              const SizedBox(width: 6),
+              Flexible(
+                child: ExcludeSemantics(
+                  child: Text(
+                    'Play',
+                    maxLines: 1,
+                    overflow: TextOverflow.fade,
+                    softWrap: false,
+                    style: label,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        IconButton(
+          key: const ValueKey<String>('album-profile-shuffle-button'),
+          tooltip: shuffle ? 'Shuffle on' : 'Shuffle off',
+          isSelected: shuffle,
+          constraints: BoxConstraints(
+            minWidth: tone == null ? 48 : 52,
+            minHeight: tone == null ? 48 : 52,
+          ),
+          style: ButtonStyle(
+            backgroundColor: tone == null
+                ? null
+                : WidgetStatePropertyAll<Color>(tone.glass),
+            foregroundColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.disabled)
+                  ? colors.textSecondary
+                  : states.contains(WidgetState.selected)
+                  ? atmosphere.accent
+                  : colors.textPrimary,
+            ),
+          ),
+          onPressed: playable
               ? () {
                   unawaited(controller.toggleShuffle());
                 }
               : null,
           icon: Icon(
-            controller.isShuffleEnabled
-                ? Icons.shuffle_on_rounded
-                : Icons.shuffle_rounded,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Flexible(
-          child: FilledButton.icon(
-            key: const ValueKey<String>('album-profile-play-all-button'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(132, 48),
-              backgroundColor: atmosphere.accent,
-              foregroundColor: atmosphere.onAccent,
-              shape: shape,
-            ),
-            onPressed: controller.hasPlayableTracks
-                ? () {
-                    unawaited(controller.playAll());
-                  }
-                : null,
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Play'),
+            shuffle ? Icons.shuffle_on_rounded : Icons.shuffle_rounded,
           ),
         ),
       ],
@@ -1796,19 +2150,15 @@ class _PlaybackControls extends StatelessWidget {
   }
 }
 
-/// The track list on glass (P2): a translucent, artwork-tinted panel with
-/// a rim, opaque where effects are off.
+/// The track list directly on the page (B5, spec 11.4): no panel and no
+/// heading of its own (the count is in the metadata), with the notice for
+/// songs whose files are unavailable.
 class _TracksSection extends StatelessWidget {
   const _TracksSection({
-    required this.profile,
-    required this.count,
     this.unavailableCount = 0,
     this.onReviewUnavailable,
     required this.child,
   });
-
-  final SonusProfileColors profile;
-  final int count;
 
   /// Songs on this edition whose file is unavailable, which the list does
   /// not show (BUG-09): said in words so the gap is never silent.
@@ -1822,74 +2172,22 @@ class _TracksSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-    final colors = tokens.colors;
-    final theme = Theme.of(context);
-
-    // Profile Lab: frosted glass over the artwork environment; solid where
-    // effects are off.
-    return SonusFrostedGlass(
+    // A transparent Material, so row ripples show on the page.
+    return Material(
       key: const ValueKey<String>('album-profile-tracks-section'),
-      frosted: tokens.decoration.allowGradients,
-      tint: profile.surface,
-      light: profile.light,
-      shadow: profile.backgroundDeep,
-      solid: profile.surface,
-      edge: profile.edge,
-      borderRadius: tokens.metrics.cardRadius + 8,
-      padding: const EdgeInsets.fromLTRB(4, 16, 0, 8),
-      // A transparent Material, so row ripples show on the glass.
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 16, 0),
-              child: Row(
-                children: [
-                  ExcludeSemantics(
-                    child: Container(
-                      width: 4,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: profile.accent,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        'Tracks',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '$count',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.textSecondary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
+      type: MaterialType.transparency,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (unavailableCount > 0) ...[
+            _UnavailableTracksNotice(
+              count: unavailableCount,
+              onReview: onReviewUnavailable,
             ),
-            if (unavailableCount > 0)
-              _UnavailableTracksNotice(
-                count: unavailableCount,
-                onReview: onReviewUnavailable,
-              ),
-            const SizedBox(height: 6),
-            child,
+            const SizedBox(height: 8),
           ],
-        ),
+          child,
+        ],
       ),
     );
   }
@@ -1963,6 +2261,7 @@ class _TracksList extends StatelessWidget {
 
   /// See [_TrackTile.compactCredits].
   final bool compactCredits;
+
   final void Function(LibraryTrack track) onGoToArtist;
   final bool canEditTrack;
   final bool canSetBlocked;
@@ -2037,6 +2336,7 @@ class _TracksList extends StatelessWidget {
               color: profile.edge.withValues(alpha: 0.28),
             ),
           _TrackTile(
+            numberOverride: controller.singleSongId != null ? 1 : null,
             track: track,
             profile: profile,
             compactCredits: compactCredits,
@@ -2113,6 +2413,7 @@ class _TrackTile extends StatelessWidget {
     this.isCurrent = false,
     this.isNowPlaying = false,
     this.selectedEditionTitle,
+    this.numberOverride,
     required this.isPlayable,
     required this.canEditArtwork,
     required this.canEditTrack,
@@ -2138,11 +2439,16 @@ class _TrackTile extends StatelessWidget {
   /// On soundtracks and cast recordings, a credit line naming many
   /// performers collapses to a summary the listener can expand.
   final bool compactCredits;
+
   final bool isCurrent;
   final bool isNowPlaying;
 
   /// The edition on screen; a row names its edition only when it differs.
   final String? selectedEditionTitle;
+
+  /// The number shown in place of the track number: 1 on a Single
+  /// release, whatever the song's place on the album.
+  final int? numberOverride;
   final bool isPlayable;
   final bool canEditArtwork;
   final bool canEditTrack;
@@ -2187,12 +2493,17 @@ class _TrackTile extends StatelessWidget {
     final largeText =
         MediaQuery.textScalerOf(context).scale(1) > sonusLargeTextScale;
     final duration = _formatDuration(track.durationSeconds);
-    // The playing song in the artwork's accent, where it reads as text on
-    // the glass; otherwise in the text colour, marked by its highlight.
-    final currentColour =
-        SonusContrast.ratio(profile.accent, profile.surface) >= 4.5
-        ? profile.accent
-        : colors.textPrimary;
+    // The playing song in the artwork's accent, toned until it reads (4.5:1)
+    // on its own highlighted row; otherwise in the text colour, marked by
+    // its highlight.
+    final currentColour = _readableAccent(
+      profile.accent,
+      Color.alphaBlend(
+        profile.accent.withValues(alpha: 0.22),
+        profile.background,
+      ),
+      colors.textPrimary,
+    );
 
     return ListTile(
       key: ValueKey<String>('album-track-${track.songId}'),
@@ -2236,7 +2547,9 @@ class _TrackTile extends StatelessWidget {
                 ),
               )
             : Text(
-                '${track.trackNumber}',
+                // A Single release has the one song: track 1 of the
+                // Single, whatever its place on the album.
+                '${numberOverride ?? track.trackNumber}',
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 softWrap: false,
@@ -2253,6 +2566,8 @@ class _TrackTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodyLarge?.copyWith(
           fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
+          // Neutral by default (closure 2): only the playing song takes the
+          // accent.
           color: isCurrent ? currentColour : null,
         ),
       ),
@@ -2569,7 +2884,21 @@ class _CollapsibleCreditsState extends State<_CollapsibleCredits> {
   }
 }
 
-enum _AlbumMenuAction { studio, changeArtwork, clearArtwork, deletePermanently }
+enum _AlbumMenuAction {
+  studio,
+  changeArtwork,
+  clearArtwork,
+  deletePermanently,
+
+  /// A Single release: its presentation (cover and date).
+  editSingle,
+
+  /// A Single release: the song's Song Stats.
+  songStats,
+
+  /// A Single release: the album it is on.
+  openAlbum,
+}
 
 enum _TrackMenuAction {
   playNext,

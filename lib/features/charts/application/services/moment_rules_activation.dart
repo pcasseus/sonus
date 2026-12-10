@@ -3,6 +3,7 @@
 import 'dart:developer' as developer;
 
 import '../../domain/moments/chart_moment_rules.dart';
+import 'moment_rule_starts.dart';
 
 typedef MomentRulesActivationNow = DateTime Function();
 
@@ -64,6 +65,28 @@ abstract interface class MomentNewReleaseDebutStore {
   Future<void> writeNewReleaseDebutsStart(String fromUtc);
 }
 
+/// Where App Update 1.5 song stream milestones (25, 50, then every 50)
+/// start: their own start, recorded on the first run of a build carrying
+/// them, so a total reached before it keeps the earlier cadence.
+abstract interface class MomentMilestoneCadenceStore {
+  /// Null until a build carrying them has recorded one.
+  Future<String?> readMilestoneCadenceStart();
+
+  Future<void> writeMilestoneCadenceStart(String fromUtc);
+}
+
+/// Where App Update 1.5 milestone records (album-edition track milestones
+/// and completions, Deluxe-exclusive tracks, artist speed records) start:
+/// their own start, recorded on the first run of a build whose lines are
+/// approved (owner approval 2026-12-09), so nothing that happened before
+/// that build is told late.
+abstract interface class MomentMilestoneRecordsStore {
+  /// Null until a build carrying them has recorded one.
+  Future<String?> readMilestoneRecordsStart();
+
+  Future<void> writeMilestoneRecordsStart(String fromUtc);
+}
+
 /// Decides which Moments rules this run uses (SN-50 R2).
 ///
 /// Only a build compiled with
@@ -88,9 +111,17 @@ class MomentRulesActivation {
     MomentDominanceStore? dominance,
     MomentJointControlStore? jointControl,
     MomentNewReleaseDebutStore? newReleaseDebuts,
+    MomentMilestoneCadenceStore? milestoneCadence,
+    MomentMilestoneRecordsStore? milestoneRecords,
+    MomentWordingStartStore? wordingSnapshots,
+    MomentRuleStartMirror? startMirror,
     MomentRulesActivationNow? now,
   }) : _store = store,
+       _wordingSnapshots = wordingSnapshots,
+       _startMirror = startMirror,
+       _milestoneRecords = milestoneRecords,
        _newReleaseDebuts = newReleaseDebuts,
+       _milestoneCadence = milestoneCadence,
        _chronicle = chronicle,
        _dominance = dominance,
        _jointControl = jointControl,
@@ -133,7 +164,35 @@ class MomentRulesActivation {
   /// approved), none are told and nothing is recorded.
   final MomentNewReleaseDebutStore? _newReleaseDebuts;
   Future<DateTime?>? _newReleaseDebutsStart;
+
+  /// Where the open-ended song milestone cadence starts; without it, the
+  /// earlier milestones everywhere.
+  final MomentMilestoneCadenceStore? _milestoneCadence;
+  Future<DateTime?>? _milestoneCadenceStart;
+
+  /// Where milestone records start; without it (their lines not
+  /// approved), none are recorded.
+  final MomentMilestoneRecordsStore? _milestoneRecords;
+  Future<DateTime?>? _milestoneRecordsStart;
   final MomentRulesActivationNow _now;
+
+  /// Stage 2: where this install began keeping every story's words.
+  final MomentWordingStartStore? _wordingSnapshots;
+  Future<DateTime?>? _wordingSnapshotsStart;
+  bool _wordingSnapshotsResolved = false;
+
+  /// Stage 2: the backed-up, synced copy of the starts; without it, the
+  /// starts are device-local as before.
+  MomentRuleStartMirror? _startMirror;
+
+  /// Attaches the database copy of the starts (the app's one activation is
+  /// created before the database is known).
+  void attachStartMirror(MomentRuleStartMirror mirror) {
+    _startMirror = mirror;
+    // A pending first-run check of another database never holds this one
+    // up.
+    if (!_wordingSnapshotsResolved) _wordingSnapshotsStart = null;
+  }
 
   Future<ChartMomentRules>? _resolved;
 
@@ -144,6 +203,17 @@ class MomentRulesActivation {
   /// The rules for this run. Shared by every caller; retried after a
   /// storage failure, which falls back to the earlier rules meanwhile.
   Future<ChartMomentRules> rules() async {
+    // Stage 2: the words-kept start is recorded before any rule's start,
+    // so a fresh install's starts are never earlier than it; then a start
+    // restored from a backup or another device is considered.
+    await wordingSnapshotsFrom();
+    await reconcileStarts();
+    final rules = await _rulesNow();
+    await reconcileStarts(adopt: false);
+    return rules;
+  }
+
+  Future<ChartMomentRules> _rulesNow() async {
     // REF-19: the dominance and joint control starts are recorded when the
     // rules first load on a run, not when a week is next finalized: that
     // could be days later, after the week running at installation ended,
@@ -151,9 +221,49 @@ class MomentRulesActivation {
     await Future.wait([dominanceFrom(), jointControlFrom()]);
     final chronicleFrom = await _chronicleFrom();
     final newReleaseFrom = await newReleaseDebutsFrom();
+    final cadenceFrom = await milestoneCadenceFrom();
+    final recordsFrom = await milestoneRecordsFrom();
     return (await _rulesWithoutChronicle())
         .withChronicle(chronicleFrom)
-        .withNewReleaseDebuts(newReleaseFrom);
+        .withNewReleaseDebuts(newReleaseFrom)
+        .withMilestoneCadence(cadenceFrom)
+        .withMilestoneRecords(recordsFrom);
+  }
+
+  /// Where milestone records start on this install (App Update 1.5),
+  /// recorded once like [dominanceFrom] on the first run of a build whose
+  /// lines are approved, and never moved. Unreadable or unsaved: none are
+  /// recorded this run, and a later run tries again.
+  Future<DateTime?> milestoneRecordsFrom() {
+    final store = _milestoneRecords;
+    if (store == null) return Future.value();
+    return _milestoneRecordsStart ??=
+        _startOnce(
+          read: store.readMilestoneRecordsStart,
+          write: store.writeMilestoneRecordsStart,
+          what: 'milestone records',
+        ).then((start) {
+          if (start == null) _milestoneRecordsStart = null;
+          return start;
+        });
+  }
+
+  /// Where the open-ended song milestone cadence starts on this install
+  /// (App Update 1.5), recorded once like [newReleaseDebutsFrom] and never
+  /// moved. Unreadable or unsaved: the earlier milestones this run, and a
+  /// later run tries again.
+  Future<DateTime?> milestoneCadenceFrom() {
+    final store = _milestoneCadence;
+    if (store == null) return Future.value();
+    return _milestoneCadenceStart ??=
+        _startOnce(
+          read: store.readMilestoneCadenceStart,
+          write: store.writeMilestoneCadenceStart,
+          what: 'song milestone cadence',
+        ).then((start) {
+          if (start == null) _milestoneCadenceStart = null;
+          return start;
+        });
   }
 
   /// Where new-release debut stories start on this install (App Update
@@ -242,6 +352,204 @@ class MomentRulesActivation {
           if (start == null) _jointControlStart = null;
           return start;
         });
+  }
+
+  /// Where this install began keeping the words of every story it shows
+  /// (Stage 2), when nothing could have been shown here before: recorded
+  /// once, at the first run of a Stage 2 build, and never moved.
+  ///
+  /// Null when there is no such instant: the install already held Moments
+  /// then (an update: they may have been shown, in words never kept;
+  /// recorded as [MomentWordingStartStore.notFresh]); or it cannot be
+  /// known yet (no store, no database copy of the starts, or storage
+  /// failed; asked again next time).
+  Future<DateTime?> wordingSnapshotsFrom() {
+    final store = _wordingSnapshots;
+    if (store == null) return Future.value();
+    return _wordingSnapshotsStart ??= _keptWordsFrom(store);
+  }
+
+  Future<DateTime?> _keptWordsFrom(MomentWordingStartStore store) async {
+    try {
+      var stored = await store.readWordingSnapshotsStart();
+      if (stored == null) {
+        final mirror = _startMirror;
+        if (mirror == null) {
+          _wordingSnapshotsStart = null;
+          return null;
+        }
+        final heldMoments = await mirror.momentsBetween(
+          DateTime.utc(1970),
+          DateTime.utc(3000),
+        );
+        await store.writeWordingSnapshotsStart(
+          heldMoments
+              ? MomentWordingStartStore.notFresh
+              : _now().toUtc().toIso8601String(),
+        );
+        stored = await store.readWordingSnapshotsStart();
+      }
+      if (stored == null) {
+        _wordingSnapshotsStart = null;
+        return null;
+      }
+      _wordingSnapshotsResolved = true;
+      final at = DateTime.tryParse(stored);
+      return at != null && at.isUtc ? at : null;
+    } catch (error, stackTrace) {
+      _wordingSnapshotsStart = null;
+      developer.log(
+        "Where this install began keeping every story's words could not "
+        'be read or saved (${error.runtimeType}); no start moves earlier '
+        'by it this run',
+        name: 'sonus.charts',
+        level: 900,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  /// The starts this build carries: name, read and write.
+  List<(String, Future<String?> Function(), Future<void> Function(String))>
+  _carriedStarts() => [
+    if (_approved) ...[
+      (MomentRuleStartNames.rulesActivated, _store.read, _store.write),
+      for (var version = 2; version <= _catalogVersion; version++)
+        (
+          MomentRuleStartNames.refinedCatalog(version),
+          () => _store.readCatalogStart(version),
+          (String at) => _store.writeCatalogStart(version, at),
+        ),
+    ],
+    if (_devicePolish case final store?)
+      (
+        MomentRuleStartNames.devicePolish,
+        store.readDevicePolishStart,
+        store.writeDevicePolishStart,
+      ),
+    if (_chronicle case final store?)
+      (
+        MomentRuleStartNames.chronicle,
+        store.readChronicleStart,
+        store.writeChronicleStart,
+      ),
+    if (_dominance case final store?)
+      (
+        MomentRuleStartNames.dominance,
+        store.readDominanceStart,
+        store.writeDominanceStart,
+      ),
+    if (_jointControl case final store?)
+      (
+        MomentRuleStartNames.jointControl,
+        store.readJointControlStart,
+        store.writeJointControlStart,
+      ),
+    if (_newReleaseDebuts case final store?)
+      (
+        MomentRuleStartNames.newReleaseDebuts,
+        store.readNewReleaseDebutsStart,
+        store.writeNewReleaseDebutsStart,
+      ),
+    if (_milestoneCadence case final store?)
+      (
+        MomentRuleStartNames.milestoneCadence,
+        store.readMilestoneCadenceStart,
+        store.writeMilestoneCadenceStart,
+      ),
+    if (_milestoneRecords case final store?)
+      (
+        MomentRuleStartNames.milestoneRecords,
+        store.readMilestoneRecordsStart,
+        store.writeMilestoneRecordsStart,
+      ),
+  ];
+
+  /// Stage 2: brings this install's starts and their backed-up, synced
+  /// copy ([MomentRuleStartMirror]) together. Returns how many starts were
+  /// adopted.
+  ///
+  /// A start S found in the copy (from a restored backup or another
+  /// device; the cloud's first copy) for a rule this build carries, where
+  /// this install's own start is L:
+  /// - no L: S is adopted (nothing was told here under the rule yet);
+  /// - S at or after L: L stays (a start never moves later);
+  /// - S before L: adopted only if that cannot re-word a story already
+  ///   told here: this install held no Moment when it began keeping every
+  ///   story's words, and L was recorded at or after that
+  ///   ([wordingSnapshotsFrom]), so every story shown here keeps its words
+  ///   whatever the rules say; or no Moment here occurred at or after S
+  ///   and before L (none could read differently).
+  /// - Starts that only decide what is recorded
+  ///   ([MomentRuleStartNames.recordingOnly]) are never adopted: their
+  ///   stories come back as stored rows, and an earlier start would only
+  ///   record late what this install never told.
+  /// Afterwards the copy holds this install's start for every rule it
+  /// carries, so a backup or the next upload has it. With [adopt] false,
+  /// only the copy is brought up to date.
+  ///
+  /// Never throws: a failure is logged, and the starts stay as they are.
+  Future<int> reconcileStarts({bool adopt = true}) async {
+    final mirror = _startMirror;
+    if (mirror == null) return 0;
+    try {
+      final copy = await mirror.readAll();
+      final kept = adopt ? await wordingSnapshotsFrom() : null;
+      var adopted = 0;
+      for (final (name, read, write) in _carriedStarts()) {
+        final local = await read();
+        final candidate = copy[name];
+        var effective = local;
+        final earlier = candidate == null ? null : DateTime.tryParse(candidate);
+        if (adopt &&
+            earlier != null &&
+            earlier.isUtc &&
+            !MomentRuleStartNames.recordingOnly.contains(name)) {
+          final own = local == null ? null : DateTime.tryParse(local);
+          final mayAdopt =
+              local == null ||
+              (own != null &&
+                  own.isUtc &&
+                  earlier.isBefore(own) &&
+                  ((kept != null && !own.isBefore(kept)) ||
+                      !await mirror.momentsBetween(earlier, own)));
+          if (mayAdopt) {
+            await write(candidate!);
+            effective = candidate;
+            adopted++;
+          }
+        }
+        if (effective != null && effective != candidate) {
+          await mirror.replace(name, effective, expected: candidate);
+        }
+      }
+      if (adopted > 0) _forget();
+      return adopted;
+    } catch (error, stackTrace) {
+      developer.log(
+        'The Moments starts could not be compared with their backed-up '
+        'copy (${error.runtimeType}); they stay as they are',
+        name: 'sonus.charts',
+        level: 900,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return 0;
+    }
+  }
+
+  /// Forgets every start read so far, so the next call reads them again.
+  void _forget() {
+    _resolved = null;
+    _devicePolishStart = null;
+    _chronicleStart = null;
+    _dominanceStart = null;
+    _jointControlStart = null;
+    _newReleaseDebutsStart = null;
+    _milestoneCadenceStart = null;
+    _milestoneRecordsStart = null;
   }
 
   /// A start read back, or written now and read back; null (logged) when

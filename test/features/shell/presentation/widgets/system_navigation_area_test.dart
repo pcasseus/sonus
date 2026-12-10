@@ -138,15 +138,12 @@ void main() {
     );
     expect(progress.bottom, lessThanOrEqualTo(_height - navigationDp + 0.5));
 
-    // The bar's surface reaches the bottom of the screen and is opaque, so
-    // nothing shows behind Android's buttons.
-    final barRect = tester.getRect(bar);
-    expect(barRect.bottom, closeTo(_height, 0.5));
-    final surface = tester.widget<Material>(
-      find.descendant(of: bar, matching: find.byType(Material)).first,
-    );
-    expect(surface.color, isNotNull);
-    expect(surface.color!.a, 1.0);
+    // B4: the floating dock's background reaches the bottom of the screen
+    // and is opaque, so nothing shows behind Android's buttons.
+    final dock = find.byKey(const ValueKey<String>('playback-host-dock'));
+    expect(tester.getRect(dock).bottom, closeTo(_height, 0.5));
+    final background = tester.widget<ColoredBox>(dock);
+    expect(background.color.a, 1.0);
   }
 
   testWidgets('a stale keyboard inset with no field open: the mini-player '

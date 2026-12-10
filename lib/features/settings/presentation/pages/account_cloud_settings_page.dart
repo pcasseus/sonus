@@ -67,6 +67,12 @@ class _SyncCoverageSection extends StatelessWidget {
           body: SettingsDataCoverage.syncKeepsOnDevice.join(', '),
         ),
         SettingsInfoTile(
+          key: const ValueKey<String>('settings-sync-coverage-when-supported'),
+          icon: Icons.cloud_sync_outlined,
+          title: 'Once your cloud supports them',
+          body: SettingsDataCoverage.syncedWhenCloudSupports.join(', '),
+        ),
+        SettingsInfoTile(
           key: const ValueKey<String>('settings-sync-coverage-not-synced'),
           icon: Icons.cloud_off_outlined,
           title: 'Not synced',

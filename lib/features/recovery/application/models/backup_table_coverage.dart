@@ -201,6 +201,82 @@ abstract final class BackupCoverageContract {
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
     ),
+    // The Sonus 100's recorded weeks and the chart correction ledger
+    // (database version 50). Backups made before restore without them; a
+    // restore without the ledger clears it (the restored plays predate
+    // every correction).
+    BackupTableCoverage(
+      table: DatabaseTables.sonus100WeekSnapshots,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.sonus100WeekEntries,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartCorrections,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+      // CHART-ADMIN PHASE 2 (database version 53): when an entry
+      // reached this device. Older backups restore it as null (arrived
+      // when made).
+      columnsAddedLater: {'received_at_utc'},
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartCorrectionPlays,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    // CHART-ADMIN PHASE 2 (database version 53): the correction
+    // effects, their marks and the audit standings. Backups made before
+    // restore without them: the effects are worked out again from the
+    // restored ledger; a standing not in the backup is not recorded.
+    BackupTableCoverage(
+      table: DatabaseTables.chartCorrectionEffects,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartCorrectionEffectMarks,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartAuditStandings,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    // Profile Title Typography (database version 51): hero title styles and
+    // the fonts and wordmarks the listener imported (their files travel in
+    // the backup's typography/ folder). Local only, never synced. Backups
+    // made before restore without them (this device keeps its own).
+    BackupTableCoverage(
+      table: DatabaseTables.typographyAssets,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.entityTitleStyles,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    // Stage 2 (database version 52; 51 on its own branch): where each
+    // Moments rule started and the words each published story was first
+    // told with, so a restore onto a new install tells every story as it
+    // was. Backups made before restore without them (the install keeps its
+    // own starts).
+    BackupTableCoverage(
+      table: DatabaseTables.momentRuleStarts,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.momentStoryWordings,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
 
     // Never restore as another device's active sync/ownership state.
     BackupTableCoverage(
@@ -270,6 +346,13 @@ abstract final class BackupCoverageContract {
     // a week again from different data.
     BackupTableCoverage(
       table: DatabaseTables.magazineCoverArchiveState,
+      policy: BackupTablePolicy.internalState,
+    ),
+    // When the Sonus 100's history began and the latest week it recorded
+    // (version 50): kept through a restore, so a restore never makes a
+    // week be recorded again from different data.
+    BackupTableCoverage(
+      table: DatabaseTables.sonus100HistoryState,
       policy: BackupTablePolicy.internalState,
     ),
   ];

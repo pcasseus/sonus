@@ -330,7 +330,7 @@ class _Overview extends StatelessWidget {
           ),
           if (summary.chartWeeks > 0)
             _Card(
-              title: 'Sonus Hot 100',
+              title: 'Weekly charts',
               keyName: 'wrapped-charts',
               children: [
                 Text(

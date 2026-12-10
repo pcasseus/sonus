@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 
 import 'sonus_contrast.dart';
+import 'sonus_font_catalog.dart';
 import 'sonus_reactivity.dart';
 import 'sonus_theme_catalog.dart';
 import 'sonus_theme_definition.dart';
 import 'sonus_theme_id.dart';
+import 'sonus_theme_treatment.dart';
 import 'sonus_tokens.dart';
+import 'sonus_type_roles.dart';
 import 'sonus_typography.dart';
+import 'widgets/sonus_theme_backdrop.dart';
 
 /// The fully resolved inputs of one rendered theme.
 ///
@@ -23,6 +27,8 @@ class SonusAppearanceSpec {
     this.lowEffects = false,
     this.reactivity,
     this.boldText = false,
+    this.decorativeMotion = false,
+    this.roleFonts = SonusTypeRoles.none,
   });
 
   final SonusThemeId themeId;
@@ -40,16 +46,31 @@ class SonusAppearanceSpec {
   /// text). Typography only: never changes colours or decoration.
   final bool boldText;
 
-  SonusAppearanceSpec copyWith({SonusThemeId? themeId}) {
+  /// The user opted in to the theme's decorative motion (App Update 1.5,
+  /// TH-08). Still off under Reduce motion and low effects.
+  final bool decorativeMotion;
+
+  /// The user's global font per role (TY-02); empty keeps theme defaults.
+  final SonusTypeRoles roleFonts;
+
+  /// The gallery's preview stages a theme with its customisation (B3 S5).
+  SonusAppearanceSpec copyWith({
+    SonusThemeId? themeId,
+    SonusDecorationIntensity? decoration,
+    bool? decorativeMotion,
+    SonusTypeRoles? roleFonts,
+  }) {
     return SonusAppearanceSpec(
       themeId: themeId ?? this.themeId,
       typography: typography,
-      decoration: decoration,
+      decoration: decoration ?? this.decoration,
       highContrast: highContrast,
       reduceMotion: reduceMotion,
       lowEffects: lowEffects,
       reactivity: reactivity,
       boldText: boldText,
+      decorativeMotion: decorativeMotion ?? this.decorativeMotion,
+      roleFonts: roleFonts ?? this.roleFonts,
     );
   }
 
@@ -63,7 +84,9 @@ class SonusAppearanceSpec {
         other.reduceMotion == reduceMotion &&
         other.lowEffects == lowEffects &&
         other.reactivity == reactivity &&
-        other.boldText == boldText;
+        other.boldText == boldText &&
+        other.decorativeMotion == decorativeMotion &&
+        other.roleFonts == roleFonts;
   }
 
   @override
@@ -76,6 +99,8 @@ class SonusAppearanceSpec {
     lowEffects,
     reactivity,
     boldText,
+    decorativeMotion,
+    roleFonts,
   );
 }
 
@@ -92,8 +117,17 @@ abstract final class SonusThemeFactory {
     return _cache.putIfAbsent(spec, () => _build(spec));
   }
 
-  static ThemeData _build(SonusAppearanceSpec spec) {
-    final definition = SonusThemeCatalog.of(spec.themeId);
+  static ThemeData _build(SonusAppearanceSpec spec) =>
+      buildDefinition(SonusThemeCatalog.of(spec.themeId), spec);
+
+  /// The theme for [definition] under [spec] (uncached). Tests use it to
+  /// keep checking engine behaviour for definitions the catalog no longer
+  /// holds, such as a theme without type roles or expressive treatment.
+  @visibleForTesting
+  static ThemeData buildDefinition(
+    SonusThemeDefinition definition,
+    SonusAppearanceSpec spec,
+  ) {
     final colors = colorsFor(definition, highContrast: spec.highContrast);
     final scheme = _colorScheme(definition.palette, colors);
 
@@ -108,16 +142,25 @@ abstract final class SonusThemeFactory {
       spec.typography,
       colors.textPrimary,
     );
-    final textTheme = spec.boldText
+    final emboldened = spec.boldText
         ? SonusTypography.embolden(presetTextTheme)
         : presetTextTheme;
+    final typeRoles = SonusTypeRoleResolver.resolve(
+      theme: definition.typeRoles,
+      user: spec.roleFonts,
+      boldText: spec.boldText,
+      highContrast: spec.highContrast,
+    );
+    final textTheme = _applyTypeRoles(emboldened, typeRoles);
 
     // Tab labels and two Sonus styles set their own weights; Bold text
     // raises them by the same step so the hierarchy holds.
     FontWeight weight(FontWeight value) =>
         spec.boldText ? SonusTypography.bolder(value) : value;
 
-    var sonusText = SonusTextStyles.fromTextTheme(textTheme);
+    var sonusText = SonusTextStyles.fromTextTheme(
+      _applyTypeRoles(emboldened, typeRoles, materialWeights: false),
+    );
     if (spec.boldText) {
       sonusText = sonusText.copyWith(
         sectionHeading: sonusText.sectionHeading.copyWith(
@@ -126,6 +169,28 @@ abstract final class SonusThemeFactory {
         chartRank: sonusText.chartRank.copyWith(
           fontWeight: weight(FontWeight.w800),
         ),
+      );
+    }
+    if (!typeRoles.isEmpty) {
+      // Catalog families never fake a weight they do not have.
+      TextStyle clamp(TextStyle style) {
+        final family = style.fontFamily;
+        final weights = family == null
+            ? null
+            : SonusFontCatalog.of(family)?.weights;
+        return weights == null
+            ? style
+            : style.copyWith(
+                fontWeight: weights.clamp(style.fontWeight ?? FontWeight.w400),
+              );
+      }
+
+      sonusText = sonusText.copyWith(
+        pageTitle: clamp(sonusText.pageTitle),
+        sectionHeading: clamp(sonusText.sectionHeading),
+        featuredStat: clamp(sonusText.featuredStat),
+        chartRank: clamp(sonusText.chartRank),
+        numeric: clamp(sonusText.numeric),
       );
     }
 
@@ -141,27 +206,26 @@ abstract final class SonusThemeFactory {
 
     return base.copyWith(
       textTheme: textTheme,
-      scaffoldBackgroundColor: colors.background,
+      // Expression themes draw their backdrop behind transparent pages,
+      // one per route (SonusBackdropPageTransitionsBuilder).
+      scaffoldBackgroundColor: definition.isExpressive
+          ? Colors.transparent
+          : colors.background,
       canvasColor: colors.background,
       dividerColor: colors.divider,
       focusColor: colors.focus.withValues(alpha: 0.24),
       splashFactory: spec.reduceMotion || spec.lowEffects
           ? InkRipple.splashFactory
           : base.splashFactory,
-      pageTransitionsTheme: spec.reduceMotion
-          ? const PageTransitionsTheme(
-              builders: {
-                TargetPlatform.android: _InstantPageTransitionsBuilder(),
-                TargetPlatform.iOS: _InstantPageTransitionsBuilder(),
-                TargetPlatform.windows: _InstantPageTransitionsBuilder(),
-                TargetPlatform.macOS: _InstantPageTransitionsBuilder(),
-                TargetPlatform.linux: _InstantPageTransitionsBuilder(),
-                TargetPlatform.fuchsia: _InstantPageTransitionsBuilder(),
-              },
-            )
-          : base.pageTransitionsTheme,
+      pageTransitionsTheme: _pageTransitions(
+        base.pageTransitionsTheme,
+        reduceMotion: spec.reduceMotion,
+        backdrop: definition.isExpressive,
+      ),
       appBarTheme: AppBarTheme(
-        backgroundColor: colors.background,
+        backgroundColor: definition.isExpressive
+            ? Colors.transparent
+            : colors.background,
         foregroundColor: colors.textPrimary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -225,7 +289,147 @@ abstract final class SonusThemeFactory {
         metrics,
         decorationFor(definition, spec),
         SonusMotion(reduced: spec.reduceMotion, curve: definition.motionCurve),
+        treatmentFor(definition, spec, typeRoles, textTheme: textTheme),
       ],
+    );
+  }
+
+  /// The font family of each role applied over the preset's text theme:
+  /// Display to display and large headline styles, Editorial to the small
+  /// headline and large title, Interface to every other text style. Roles
+  /// without a family leave their styles exactly as the preset made them,
+  /// so the historical themes (no roles) are unchanged.
+  ///
+  /// A style that leaves its weight unset takes Material's default weight
+  /// for that style (medium for titles and labels) before it is clamped:
+  /// the clamped weight is written into the style, and an explicit regular
+  /// would otherwise override Material's medium when the theme merges its
+  /// type geometry, so buttons, tabs and labels would lose a step of
+  /// weight. With [materialWeights] false an unset weight counts as
+  /// regular, for styles used without that geometry.
+  static TextTheme _applyTypeRoles(
+    TextTheme theme,
+    SonusTypeRoles roles, {
+    bool materialWeights = true,
+  }) {
+    if (roles.isEmpty) return theme;
+    final geometry = materialWeights
+        ? Typography.material2021().englishLike
+        : null;
+    // The family, with the style's weight moved to one the family really
+    // has, so no weight is synthesized (a single-weight display face stays
+    // at its own weight).
+    TextStyle? family(TextStyle? style, String? name, TextStyle? material) {
+      if (name == null || style == null) return style;
+      final weights = SonusFontCatalog.of(name)?.weights;
+      final weight =
+          style.fontWeight ?? material?.fontWeight ?? FontWeight.w400;
+      return style.copyWith(
+        fontFamily: name,
+        fontWeight: weights?.clamp(weight),
+      );
+    }
+
+    final display = roles.display;
+    final editorial = roles.editorial;
+    final interface = roles.interface;
+    return theme.copyWith(
+      displayLarge: family(theme.displayLarge, display, geometry?.displayLarge),
+      displayMedium: family(
+        theme.displayMedium,
+        display,
+        geometry?.displayMedium,
+      ),
+      displaySmall: family(theme.displaySmall, display, geometry?.displaySmall),
+      headlineLarge: family(
+        theme.headlineLarge,
+        display,
+        geometry?.headlineLarge,
+      ),
+      headlineMedium: family(
+        theme.headlineMedium,
+        display,
+        geometry?.headlineMedium,
+      ),
+      headlineSmall: family(
+        theme.headlineSmall,
+        editorial,
+        geometry?.headlineSmall,
+      ),
+      titleLarge: family(theme.titleLarge, editorial, geometry?.titleLarge),
+      titleMedium: family(theme.titleMedium, interface, geometry?.titleMedium),
+      titleSmall: family(theme.titleSmall, interface, geometry?.titleSmall),
+      bodyLarge: family(theme.bodyLarge, interface, geometry?.bodyLarge),
+      bodyMedium: family(theme.bodyMedium, interface, geometry?.bodyMedium),
+      bodySmall: family(theme.bodySmall, interface, geometry?.bodySmall),
+      labelLarge: family(theme.labelLarge, interface, geometry?.labelLarge),
+      labelMedium: family(theme.labelMedium, interface, geometry?.labelMedium),
+      labelSmall: family(theme.labelSmall, interface, geometry?.labelSmall),
+    );
+  }
+
+  /// The Expression token groups of [definition] under [spec].
+  static SonusThemeTreatment treatmentFor(
+    SonusThemeDefinition definition,
+    SonusAppearanceSpec spec,
+    SonusTypeRoles typeRoles, {
+    TextTheme? textTheme,
+  }) {
+    final decoration = decorationFor(definition, spec);
+    final texture = definition.effectiveTexture;
+    final limited = spec.lowEffects;
+    final expressive = definition.isExpressive;
+    // No atmosphere under High contrast, low effects or Decoration off;
+    // High contrast also makes surfaces solid.
+    final calm =
+        spec.highContrast ||
+        limited ||
+        decoration.intensity == SonusDecorationIntensity.off;
+    return SonusThemeTreatment(
+      family: definition.family,
+      surface: expressive && spec.highContrast
+          ? SonusSurfaceTreatment.flat
+          : definition.effectiveSurface,
+      texture: texture,
+      textureStrength:
+          texture == SonusTextureKind.none || !decoration.showTexture
+          ? 0
+          : decoration.textureOpacity,
+      lighting: limited || !decoration.allowGlow
+          ? SonusLighting.none
+          : definition.lighting,
+      atmosphere: calm ? null : definition.atmosphere,
+      typeRoles: typeRoles,
+      decorativeMotion: spec.decorativeMotion && !spec.reduceMotion && !limited
+          ? definition.decorativeMotion
+          : SonusDecorativeMotion.none,
+      accentStyle: accentStyleFor(
+        textTheme,
+        typeRoles,
+        boldText: spec.boldText,
+      ),
+      displayUppercase: definition.displayUppercase,
+      expressive: expressive,
+    );
+  }
+
+  /// The Accent style: label-sized, Accent's family (Interface's when it
+  /// has none), its weight clamped to what the family has, condensed faces
+  /// scaled up to read at the same size (B3 S1 finding).
+  static TextStyle accentStyleFor(
+    TextTheme? textTheme,
+    SonusTypeRoles roles, {
+    bool boldText = false,
+  }) {
+    final base = textTheme?.labelMedium ?? const TextStyle(fontSize: 12);
+    final family = roles.accent ?? roles.interface;
+    final entry = family == null ? null : SonusFontCatalog.of(family);
+    final weight = boldText ? FontWeight.w800 : FontWeight.w700;
+    return base.copyWith(
+      fontFamily: family ?? base.fontFamily,
+      fontWeight: entry?.weights.clamp(weight) ?? weight,
+      fontSize: (base.fontSize ?? 12) * (entry?.labelSizeAdjust ?? 1),
+      letterSpacing: entry != null && entry.labelSizeAdjust > 1 ? 0.8 : 1.0,
     );
   }
 
@@ -419,6 +623,41 @@ abstract final class SonusThemeFactory {
 }
 
 /// Shows the next route immediately, for reduced motion.
+/// Page transitions: instant under Reduce motion, and for Expression themes
+/// each page wrapped in its backdrop. The historical themes keep exactly
+/// the transitions they had.
+PageTransitionsTheme _pageTransitions(
+  PageTransitionsTheme base, {
+  required bool reduceMotion,
+  required bool backdrop,
+}) {
+  const platforms = TargetPlatform.values;
+  if (!backdrop) {
+    return reduceMotion
+        ? const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.android: _InstantPageTransitionsBuilder(),
+              TargetPlatform.iOS: _InstantPageTransitionsBuilder(),
+              TargetPlatform.windows: _InstantPageTransitionsBuilder(),
+              TargetPlatform.macOS: _InstantPageTransitionsBuilder(),
+              TargetPlatform.linux: _InstantPageTransitionsBuilder(),
+              TargetPlatform.fuchsia: _InstantPageTransitionsBuilder(),
+            },
+          )
+        : base;
+  }
+  return PageTransitionsTheme(
+    builders: {
+      for (final platform in platforms)
+        platform: SonusBackdropPageTransitionsBuilder(
+          reduceMotion
+              ? const _InstantPageTransitionsBuilder()
+              : base.builders[platform] ?? const ZoomPageTransitionsBuilder(),
+        ),
+    },
+  );
+}
+
 class _InstantPageTransitionsBuilder extends PageTransitionsBuilder {
   const _InstantPageTransitionsBuilder();
 

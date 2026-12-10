@@ -1,25 +1,24 @@
 // Phase 4 (NAV-HOMECOMING-1): the Living Magazine inside the real app
 // shell. Only the title-and-actions row collapses, only on Home, following
-// the page's scroll; the tab bar stays pinned; other tabs keep the full
-// header; the cover keeps its height and the content follows the finger;
+// the page's scroll; the navigation stays (the floating dock since App
+// Update 1.5 Expression, B4); other destinations keep the full header; the cover keeps its height and the content follows the finger;
 // the cover pauses mid-swipe and off Home; a screen reader keeps the row.
 // The original Home (any page that does not report) never collapses it.
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
 import 'package:sonus_next/features/charts/presentation/controllers/charts_controller.dart';
-import 'package:sonus_next/features/charts/presentation/models/charts_presentation_mode.dart';
 import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
 import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_pager.dart';
 import 'package:sonus_next/features/homecoming/presentation/home_experience/home_experience.dart';
 import 'package:sonus_next/features/homecoming/presentation/pages/homecoming_page.dart';
-import 'package:sonus_next/features/homecoming/presentation/sections/homecoming_section_copy.dart';
 import 'package:sonus_next/features/shell/application/controllers/app_shell_controller.dart';
 import 'package:sonus_next/features/shell/application/controllers/shell_home_coordination.dart';
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
 import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/sonus_dock.dart';
 
 import '../../support/homecoming_page_fixtures.dart';
 import '../../support/homecoming_page_harness.dart';
@@ -56,7 +55,17 @@ AppShellController _shell(WidgetTester tester) =>
 
 Rect _appBar(WidgetTester tester) => tester.getRect(find.byType(AppBar));
 
-Rect _tabBar(WidgetTester tester) => tester.getRect(find.byType(TabBar));
+/// The navigation row (B4: the floating dock; here, without a playback
+/// host, the shell's own).
+Rect _dockRow(WidgetTester tester) =>
+    tester.getRect(_key('shell-dock-navigation'));
+
+/// The destination the dock shows as selected.
+String _dockSelection(WidgetTester tester) => tester
+    .widget<SonusDockNavigationRow>(find.byType(SonusDockNavigationRow))
+    .entries
+    .singleWhere((entry) => entry.selected)
+    .key;
 
 bool _hasSemanticsTooltip(WidgetTester tester, String tooltip) {
   var found = false;
@@ -80,6 +89,18 @@ bool _searchIgnoresPointer(WidgetTester tester) {
       )
       .any((widget) => widget.ignoring);
   return ignoring;
+}
+
+/// The page-colour protection at the top of [destination]'s page, or null
+/// while nothing is drawn (EXPR-1.5-ACCEPTANCE-CLOSURE).
+LinearGradient? _topEdge(WidgetTester tester, String destination) {
+  final box = find.descendant(
+    of: _key('shell-top-edge-$destination'),
+    matching: find.byType(DecoratedBox),
+  );
+  if (box.evaluate().isEmpty) return null;
+  final decoration = tester.widget<DecoratedBox>(box).decoration;
+  return (decoration as BoxDecoration).gradient! as LinearGradient;
 }
 
 Future<void> _scrollTo(WidgetTester tester, double offset) async {
@@ -226,10 +247,14 @@ void main() {
     bool magazine = true,
     bool accessibleNavigation = false,
     bool disableAnimations = false,
+    ShellChrome chrome = ShellChrome.overlay,
+    bool? homeFullBleed,
     ChartsController? charts,
     HomeExperienceController? experiences,
+    Size size = const Size(393, 852),
+    double textScale = 1,
   }) async {
-    setPhone(tester);
+    setPhone(tester, size: size);
     controller = HomePageSources().controller();
     addTearDown(controller.dispose);
     await controller.load();
@@ -240,12 +265,15 @@ void main() {
           data: MediaQuery.of(context).copyWith(
             accessibleNavigation: accessibleNavigation,
             disableAnimations: disableAnimations,
+            textScaler: TextScaler.linear(textScale),
           ),
           child: child!,
         ),
         home: ChangeNotifierProvider<ChartsController?>.value(
           value: charts,
           child: AppShellPage(
+            chrome: chrome,
+            homeFullBleed: homeFullBleed,
             pageBuilder: (destination) {
               if (destination != AppDestination.home) {
                 return Center(child: Text(destination.name));
@@ -280,13 +308,154 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  group('the header (D-3)', () {
-    testWidgets('scrolling collapses only the title-and-actions row; the tab '
-        'bar stays pinned at full height', (tester) async {
+  // EXPR-1.5-REFINEMENT: at large text sizes the cover scrolls its own
+  // text (the masthead with it) while Home's list stays put, so Home never
+  // asked the controls to collapse and the masthead slid under them (360 dp
+  // at 2x text). The shell now collapses them for that scroll as it does
+  // for Home's own.
+  group("the cover's own text scroll (overlay)", () {
+    /// The vertical scroll views inside the covers.
+    List<ScrollableState> coverScrolls(WidgetTester tester) => tester
+        .stateList<ScrollableState>(
+          find.descendant(
+            of: find.byType(MagazineCoverPager),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Scrollable &&
+                  axisDirectionToAxis(w.axisDirection) == Axis.vertical,
+            ),
+          ),
+        )
+        .toList();
+
+    /// The scroll view of the cover on screen.
+    ScrollPosition shownCoverText(WidgetTester tester) {
+      final pager = tester.getRect(_coverPageView);
+      final shown = [
+        for (final state in coverScrolls(tester))
+          if ((tester.getRect(find.byWidget(state.widget)).left - pager.left)
+                  .abs() <
+              0.5)
+            state.position,
+      ];
+      expect(shown, hasLength(1));
+      return shown.single;
+    }
+
+    /// The top controls' opacity (1 when nothing is collapsed).
+    double controls(WidgetTester tester) {
+      final fade = find.ancestor(
+        of: _key('shell-search-button'),
+        matching: find.byType(Opacity),
+      );
+      return fade.evaluate().isEmpty
+          ? 1
+          : tester.widget<Opacity>(fade.first).opacity;
+    }
+
+    Future<void> scrollCoverText(
+      WidgetTester tester,
+      ScrollPosition position,
+      double offset,
+    ) async {
+      position.jumpTo(offset);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('360 dp with large text: the masthead scrolling inside the '
+        'cover '
+        'collapses the controls as Home\'s own scroll does, and the '
+        'status-bar band appears', (tester) async {
+      await pumpShell(
+        tester,
+        chrome: ShellChrome.sevenCompactLabels,
+        homeFullBleed: true,
+        size: const Size(360, 780),
+        // Large enough for the cover's text to scroll with the test fonts
+        // (on the phone's fonts it scrolls from 2x).
+        textScale: 3,
+      );
+      final text = shownCoverText(tester);
+      expect(text.maxScrollExtent, greaterThan(56), reason: 'precondition');
+      expect(controls(tester), 1);
+      expect(_topEdge(tester, 'home'), isNull);
+
+      await scrollCoverText(tester, text, 28);
+      // Home's own list has not moved and Home asked for nothing.
+      expect(_pagePosition(tester).pixels, 0);
+      expect(_collapse(tester).requested, 0);
+      expect(controls(tester), closeTo(1 - 28 / kToolbarHeight, 0.01));
+      expect(_topEdge(tester, 'home'), isNotNull);
+
+      await scrollCoverText(tester, text, text.maxScrollExtent);
+      expect(controls(tester), 0);
+      expect(_searchIgnoresPointer(tester), isTrue);
+
+      await scrollCoverText(tester, text, 0);
+      expect(controls(tester), 1);
+      expect(_searchIgnoresPointer(tester), isFalse);
+      expect(_topEdge(tester, 'home'), isNull);
+    });
+
+    testWidgets('a cover turned away with its text scrolled leaves the '
+        'controls to the cover on screen', (tester) async {
+      await pumpShell(
+        tester,
+        chrome: ShellChrome.sevenCompactLabels,
+        homeFullBleed: true,
+        size: const Size(360, 780),
+        // Large enough for the cover's text to scroll with the test fonts
+        // (on the phone's fonts it scrolls from 2x).
+        textScale: 3,
+      );
+      final first = shownCoverText(tester);
+      await scrollCoverText(tester, first, first.maxScrollExtent);
+      expect(controls(tester), 0);
+
+      _pager(tester).showCover(1);
+      await tester.pumpAndSettle();
+      final second = shownCoverText(tester);
+      expect(
+        controls(tester),
+        closeTo(1 - (second.pixels / kToolbarHeight).clamp(0, 1), 0.01),
+      );
+
+      _pager(tester).showCover(0);
+      await tester.pumpAndSettle();
+      final back = shownCoverText(tester);
+      expect(
+        controls(tester),
+        closeTo(1 - (back.pixels / kToolbarHeight).clamp(0, 1), 0.01),
+      );
+    });
+
+    testWidgets('with a screen reader the controls stay', (tester) async {
+      await pumpShell(
+        tester,
+        chrome: ShellChrome.sevenCompactLabels,
+        homeFullBleed: true,
+        accessibleNavigation: true,
+        size: const Size(360, 780),
+        // Large enough for the cover's text to scroll with the test fonts
+        // (on the phone's fonts it scrolls from 2x).
+        textScale: 3,
+      );
+      final text = shownCoverText(tester);
+      await scrollCoverText(tester, text, text.maxScrollExtent);
+      expect(controls(tester), 1);
+      expect(_searchIgnoresPointer(tester), isFalse);
+    });
+  });
+
+  group('the header (D-3; ShellChrome.header)', () {
+    testWidgets('scrolling collapses only the title-and-actions row; the '
+        'navigation stays at full height (B4: the dock)', (tester) async {
       final semantics = tester.ensureSemantics();
-      await pumpShell(tester);
+      await pumpShell(tester, chrome: ShellChrome.header);
       final appBar = _appBar(tester);
-      final tabs = _tabBar(tester);
+      final dock = _dockRow(tester);
+      expect(find.byType(TabBar), findsNothing);
       final extent = _collapse(tester).extent;
       expect(extent, greaterThan(40));
       expect(_collapse(tester).applied, 0);
@@ -295,15 +464,13 @@ void main() {
       await _scrollTo(tester, extent / 2);
       expect(_collapse(tester).applied, closeTo(0.5, 0.001));
       expect(_appBar(tester).height, closeTo(appBar.height - extent / 2, 0.01));
-      expect(_tabBar(tester).height, tabs.height);
+      expect(_dockRow(tester), dock);
       expect(_searchIgnoresPointer(tester), isFalse);
 
       await _scrollTo(tester, 600);
       expect(_collapse(tester).applied, 1);
       expect(_appBar(tester).height, closeTo(appBar.height - extent, 0.01));
-      expect(_tabBar(tester).height, tabs.height);
-      expect(_tabBar(tester).top, closeTo(tabs.top - extent, 0.01));
-      expect(_tabBar(tester).top, greaterThanOrEqualTo(0));
+      expect(_dockRow(tester), dock);
       // Collapsed: out of reach and out of the semantics tree.
       expect(_searchIgnoresPointer(tester), isTrue);
       expect(_hasSemanticsTooltip(tester, 'Search'), isFalse);
@@ -314,7 +481,7 @@ void main() {
     testWidgets('scrolling back toward the top restores the title row', (
       tester,
     ) async {
-      await pumpShell(tester);
+      await pumpShell(tester, chrome: ShellChrome.header);
       final appBar = _appBar(tester);
       final extent = _collapse(tester).extent;
       await _scrollTo(tester, 900);
@@ -328,7 +495,7 @@ void main() {
 
     testWidgets('the cover keeps its height and the content moves with the '
         'finger while the row collapses', (tester) async {
-      await pumpShell(tester);
+      await pumpShell(tester, chrome: ShellChrome.header);
       final cover = tester.getRect(_key('homecoming-cover'));
       final extent = _collapse(tester).extent;
       for (final offset in [10.0, extent / 2, extent, extent + 40]) {
@@ -355,17 +522,19 @@ void main() {
       expect(moved, closeTo(_pagePosition(tester).pixels, 0.01));
     });
 
-    testWidgets('other tabs keep the full header; returning to Home restores '
-        'the header for its scroll position', (tester) async {
-      await pumpShell(tester);
+    testWidgets('other destinations keep the full header; returning to Home '
+        'restores the header for its scroll position', (tester) async {
+      await pumpShell(tester, chrome: ShellChrome.header);
       final appBar = _appBar(tester);
       await _scrollTo(tester, 700);
       expect(_collapse(tester).applied, 1);
 
+      // B4: the primary destinations; Playlists and Settings open as
+      // pages of their own, with their own header.
       for (final destination in [
         AppDestination.hot100,
-        AppDestination.playlists,
-        AppDestination.settings,
+        AppDestination.library,
+        AppDestination.insights,
       ]) {
         _shell(tester).requestDestination(destination);
         await tester.pumpAndSettle();
@@ -384,7 +553,7 @@ void main() {
 
     testWidgets('a swipe from a collapsed Home blends the header toward the '
         'neighbour\'s full header', (tester) async {
-      await pumpShell(tester);
+      await pumpShell(tester, chrome: ShellChrome.header);
       await _scrollTo(tester, 700);
       expect(_collapse(tester).applied, 1);
       final width = tester.getSize(find.byType(AppShellPage)).width;
@@ -406,7 +575,7 @@ void main() {
 
     testWidgets('opening and closing Now Playing keeps the header and the '
         'scroll position', (tester) async {
-      await pumpShell(tester);
+      await pumpShell(tester, chrome: ShellChrome.header);
       await _scrollTo(tester, 420);
       final appBar = _appBar(tester);
       final applied = _collapse(tester).applied;
@@ -427,7 +596,11 @@ void main() {
     });
 
     testWidgets('with a screen reader the row never collapses', (tester) async {
-      await pumpShell(tester, accessibleNavigation: true);
+      await pumpShell(
+        tester,
+        chrome: ShellChrome.header,
+        accessibleNavigation: true,
+      );
       final appBar = _appBar(tester);
       await _scrollTo(tester, 800);
       expect(_collapse(tester).applied, 0);
@@ -437,7 +610,11 @@ void main() {
 
     testWidgets('with reduced motion the row follows the scroll directly (no '
         'animation)', (tester) async {
-      await pumpShell(tester, disableAnimations: true);
+      await pumpShell(
+        tester,
+        chrome: ShellChrome.header,
+        disableAnimations: true,
+      );
       final extent = _collapse(tester).extent;
       _pagePosition(tester).jumpTo(extent / 4);
       await tester.pump();
@@ -447,7 +624,7 @@ void main() {
     });
 
     testWidgets('the original Home never collapses the row', (tester) async {
-      await pumpShell(tester, magazine: false);
+      await pumpShell(tester, chrome: ShellChrome.header, magazine: false);
       final appBar = _appBar(tester);
       await tester.drag(_key('original-home-list'), const Offset(0, -900));
       await tester.pumpAndSettle();
@@ -466,6 +643,91 @@ void main() {
       expect(_collapse(tester).requested, 0);
       expect(_collapse(tester).applied, 0);
       expect(_appBar(tester), appBar);
+    });
+  });
+
+  group('the top overlay (FP-10, the default)', () {
+    testWidgets('no header: the waveform S, Search and Imports float over a '
+        'full-bleed Home, one tap away', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpShell(tester, homeFullBleed: true);
+      expect(find.byType(AppBar), findsNothing);
+      expect(_key('shell-search-button'), findsOneWidget);
+      expect(_key('shell-import-button'), findsOneWidget);
+      expect(_hasSemanticsTooltip(tester, 'Search'), isTrue);
+      // The cover reaches the top edge; the controls sit on it.
+      expect(tester.getTopLeft(_key('homecoming-cover')).dy, 0);
+      expect(tester.getSize(_key('shell-search-button')).height, 48);
+      expect(_collapse(tester).extent, 0);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+
+    testWidgets('scrolling fades the overlay out of reach and out of the '
+        'semantics tree; the dock never moves', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpShell(tester, homeFullBleed: true);
+      final dock = _dockRow(tester);
+      await _scrollTo(tester, 600);
+      expect(_collapse(tester).applied, 1);
+      expect(_searchIgnoresPointer(tester), isTrue);
+      expect(_hasSemanticsTooltip(tester, 'Search'), isFalse);
+      expect(_dockRow(tester), dock);
+      await _scrollTo(tester, 0);
+      expect(_collapse(tester).applied, 0);
+      expect(_searchIgnoresPointer(tester), isFalse);
+      semantics.dispose();
+    });
+
+    testWidgets('with a screen reader the overlay never fades', (tester) async {
+      await pumpShell(tester, homeFullBleed: true, accessibleNavigation: true);
+      await _scrollTo(tester, 600);
+      expect(_collapse(tester).applied, 0);
+      expect(_searchIgnoresPointer(tester), isFalse);
+    });
+
+    // EXPR-1.5-ACCEPTANCE-CLOSURE: once Home's content scrolls, the
+    // status-bar band takes the page colour, solid, and fades below it; at
+    // rest the cover's artwork stays behind the status bar.
+    for (final reader in [false, true]) {
+      testWidgets(
+        'scrolled, the status-bar band is the solid page colour, '
+        'fading below it; nothing at rest${reader ? ' (screen reader)' : ''}',
+        (tester) async {
+          tester.view.padding = const FakeViewPadding(top: 80);
+          await pumpShell(
+            tester,
+            homeFullBleed: true,
+            accessibleNavigation: reader,
+          );
+          expect(_topEdge(tester, 'home'), isNull);
+          expect(tester.getTopLeft(_key('homecoming-cover')).dy, 0);
+
+          await _scrollTo(tester, 600);
+          final edge = _topEdge(tester, 'home')!;
+          final rect = tester.getRect(_key('shell-top-edge-home'));
+          expect(rect.top, 0);
+          expect(rect.height, 40 + 24);
+          expect(edge.colors.first.a, 1);
+          expect(edge.colors[1].a, 1);
+          expect(edge.stops![1], closeTo(40 / 64, 1e-9));
+          expect(edge.colors.last.a, 0);
+
+          await _scrollTo(tester, 0);
+          expect(_topEdge(tester, 'home'), isNull);
+        },
+      );
+    }
+
+    testWidgets('other destinations sit below the status bar and overlay; '
+        'Home without full bleed is placed the same way', (tester) async {
+      await pumpShell(tester);
+      final home = tester.getRect(find.byType(HomecomingPage));
+      expect(home.top, greaterThanOrEqualTo(52));
+      _shell(tester).requestDestination(AppDestination.library);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('library')).dy, greaterThan(52));
+      expect(_key('shell-search-button'), findsOneWidget);
     });
   });
 
@@ -503,10 +765,10 @@ void main() {
       expect(_pager(tester).isRotating, isTrue);
     });
 
-    testWidgets('a tab tap pauses the cover from the first frame of the '
+    testWidgets('a dock tap pauses the cover from the first frame of the '
         'slide', (tester) async {
       await pumpShell(tester);
-      await tester.tap(_key('app-tab-${AppDestination.hot100.name}'));
+      await tester.tap(_key('dock-destination-${AppDestination.hot100.name}'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
       if (find.byType(MagazineCoverPager).evaluate().isNotEmpty) {
@@ -518,46 +780,25 @@ void main() {
     });
   });
 
-  group('View Full Hot 100 (D-4)', () {
-    testWidgets('opens the existing Hot 100 tab on its default Songs chart '
-        "through the shell's tab navigation", (tester) async {
+  // EXPR-1.5-ACCEPTANCE item 8: This Week's Top 10 is a magazine feature
+  // only. Its "View Full Sonus 100" link (D-4) is gone: the Sonus 100 page
+  // is the lifetime chart, not this weekly ranking, and there is no weekly
+  // chart page to send it to. (It opened the Hot 100 tab on the Bulletin's
+  // week until then.)
+  group("This Week's Top 10 links to no chart page (item 8)", () {
+    testWidgets('inside the app shell no full-chart link is offered and '
+        'expanding changes no destination or chart view', (tester) async {
       final charts = _RecordingCharts();
       await pumpShell(tester, charts: charts);
-      await _jumpTo(tester, 'homecoming-bulletin-full-chart');
-      expect(find.text(HomecomingSectionCopy.viewFullHot100), findsOneWidget);
-      await tester.tap(_key('homecoming-bulletin-full-chart'));
+      await _jumpTo(tester, 'homecoming-bulletin-expand');
+      expect(_key('homecoming-bulletin-full-chart'), findsNothing);
+      expect(find.text('View Full Sonus 100'), findsNothing);
+      await tester.tap(_key('homecoming-bulletin-expand'));
       await tester.pumpAndSettle();
-      expect(_shell(tester).currentDestination, AppDestination.hot100);
-      expect(find.text('hot100'), findsOneWidget);
-      final tabBar = tester.widget<TabBar>(find.byType(TabBar));
-      expect(tabBar.controller!.index, AppDestination.hot100.index);
-      // App Update 1.4 final release: the Bulletin's own finalized week,
-      // not Career standings.
-      final week = controller.bulletin.value!.weekStartUtc;
-      expect(charts.calls, [
-        'selectPresentationMode ${ChartsPresentationMode.charts}',
-        'selectChartType ${ChartType.songs}',
-        'selectHistoricalWeek $week',
-        'selectBoard ${ChartBoard.top100}',
-      ]);
-      // Home's header is released on the way out.
-      expect(_collapse(tester).applied, 0);
-    });
-
-    testWidgets('is an accessible button with the approved words', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      await pumpShell(tester);
-      await _jumpTo(tester, 'homecoming-bulletin-full-chart');
-      final node = tester.getSemantics(_key('homecoming-bulletin-full-chart'));
-      expect(node.label, 'View Full Hot 100');
-      expect(node.flagsCollection.isButton, isTrue);
-      expect(
-        tester.getSize(_key('homecoming-bulletin-full-chart')).height,
-        greaterThanOrEqualTo(48),
-      );
-      semantics.dispose();
+      expect(_key('homecoming-bulletin-10'), findsOneWidget);
+      expect(_key('homecoming-bulletin-full-chart'), findsNothing);
+      expect(_shell(tester).currentDestination, AppDestination.home);
+      expect(charts.calls.where((call) => call.startsWith('select')), isEmpty);
     });
 
     testWidgets('outside the app shell it is not offered', (tester) async {
@@ -749,16 +990,37 @@ void main() {
   });
 
   group('shell navigation (D-4)', () {
-    testWidgets('requestDestination moves the tab bar, the pages and the '
-        'destination together, as a tab tap does', (tester) async {
+    testWidgets('requestDestination moves the dock, the pages and the '
+        'destination together, as a dock tap does', (tester) async {
       await pumpShell(tester);
       expect(_shell(tester).canNavigate, isTrue);
       _shell(tester).requestDestination(AppDestination.hot100);
       await tester.pumpAndSettle();
       expect(_shell(tester).currentDestination, AppDestination.hot100);
       expect(find.text('hot100'), findsOneWidget);
-      final tabBar = tester.widget<TabBar>(find.byType(TabBar));
-      expect(tabBar.controller!.index, AppDestination.hot100.index);
+      expect(_dockSelection(tester), 'dock-destination-hot100');
+    });
+
+    testWidgets('requestDestination opens a destination More holds as a '
+        'page, leaving the current destination (B4)', (tester) async {
+      await pumpShell(tester);
+      final shell = _shell(tester);
+      shell.requestDestination(AppDestination.settings);
+      await tester.pumpAndSettle();
+      expect(_key('shell-secondary-settings'), findsOneWidget);
+      expect(find.text('settings'), findsOneWidget);
+      expect(shell.currentDestination, AppDestination.home);
+      expect(
+        tester
+            .element(_key('shell-secondary-settings'))
+            .read<AppShellController>(),
+        same(shell),
+        reason: 'the page can still ask for another destination',
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(_key('shell-secondary-settings'), findsNothing);
+      expect(find.byType(HomecomingPage), findsOneWidget);
     });
   });
 }

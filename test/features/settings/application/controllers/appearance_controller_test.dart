@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_reactivity.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
+import 'package:sonus_next/core/design/sonus_type_roles.dart';
 import 'package:sonus_next/features/settings/application/controllers/appearance_controller.dart';
 import 'package:sonus_next/features/settings/application/services/appearance_schedule_resolver.dart';
 import 'package:sonus_next/features/settings/data/appearance_preferences_store.dart';
@@ -283,6 +284,40 @@ void main() {
       );
     });
 
+    test('decorative motion is opt-in and saved', () async {
+      final controller = buildController();
+      await controller.load();
+      expect(controller.spec.decorativeMotion, isFalse);
+
+      await controller.setDecorativeMotion(true);
+
+      expect(controller.preferences.decorativeMotion, isTrue);
+      expect(controller.spec.decorativeMotion, isTrue);
+      expect(
+        stored(AppearancePreferencesStore.preferencesKey)['decorativeMotion'],
+        isTrue,
+      );
+    });
+
+    test('a global role font is saved and can be cleared', () async {
+      final controller = buildController();
+      await controller.load();
+
+      await controller.setRoleFont(SonusTypeRole.display, 'Fraunces');
+      expect(controller.spec.roleFonts,
+          const SonusTypeRoles(display: 'Fraunces'));
+      expect(stored(AppearancePreferencesStore.preferencesKey)['roleFonts'],
+          {'display': 'Fraunces'});
+
+      await controller.setRoleFont(SonusTypeRole.display, null);
+      expect(controller.spec.roleFonts.isEmpty, isTrue);
+      expect(
+        stored(AppearancePreferencesStore.preferencesKey)
+            .containsKey('roleFonts'),
+        isFalse,
+      );
+    });
+
     test(
       "the device's bold text turns bold text on without storing it",
       () async {
@@ -305,6 +340,123 @@ void main() {
   });
 
   group('schedule', () {
+    test('turning scheduling on for the first time starts both themes from '
+        'the active theme', () async {
+      for (final active in [
+        SonusThemeId.sonusSignal,
+        SonusThemeId.haze2017,
+        SonusThemeId.concreteSpray,
+      ]) {
+        storage.clear();
+        final controller = buildController();
+        await controller.load();
+        await controller.selectTheme(active);
+
+        await controller.updateSchedule(
+          controller.preferences.schedule.copyWith(enabled: true),
+        );
+
+        final schedule = controller.preferences.schedule;
+        expect(schedule.enabled, isTrue, reason: active.storageKey);
+        expect(schedule.dayTheme, active, reason: active.storageKey);
+        expect(schedule.nightTheme, active, reason: active.storageKey);
+        expect(schedule.configured, isTrue);
+        // Turning it on changes nothing on screen until the user picks.
+        expect(controller.spec.themeId, active);
+        final json =
+            stored(AppearancePreferencesStore.preferencesKey)['schedule']!
+                as Map<String, Object?>;
+        expect(json['dayTheme'], active.storageKey);
+        expect(json['nightTheme'], active.storageKey);
+        expect(json['configured'], isTrue);
+      }
+    });
+
+    test('a schedule the user set up is kept when turned off and on again',
+        () async {
+      final controller = buildController();
+      await controller.load();
+      await controller.selectTheme(SonusThemeId.haze2017);
+      await controller.updateSchedule(
+        controller.preferences.schedule.copyWith(enabled: true),
+      );
+      await controller.updateSchedule(
+        controller.preferences.schedule.copyWith(
+          nightTheme: SonusThemeId.monochrome,
+        ),
+      );
+      await controller.updateSchedule(
+        controller.preferences.schedule.copyWith(enabled: false),
+      );
+      await controller.selectTheme(SonusThemeId.kickflip);
+
+      await controller.updateSchedule(
+        controller.preferences.schedule.copyWith(enabled: true),
+      );
+
+      expect(controller.preferences.schedule.dayTheme, SonusThemeId.haze2017);
+      expect(
+        controller.preferences.schedule.nightTheme,
+        SonusThemeId.monochrome,
+      );
+    });
+
+    test('a schedule saved by 1.4 is never rewritten', () async {
+      // Written before the configured flag existed, with the user's own
+      // themes, currently off.
+      store(AppearancePreferencesStore.preferencesKey, {
+        ...const AppearancePreferences(theme: SonusThemeId.kickflip).toJson(),
+        'schedule': {
+          'enabled': false,
+          'dayTheme': 'daylight',
+          'nightTheme': 'after_hours',
+          'dayStartsAt': 420,
+          'nightStartsAt': 1140,
+        },
+      });
+      final controller = buildController();
+      await controller.load();
+      expect(controller.preferences.schedule.configured, isFalse);
+
+      await controller.updateSchedule(
+        controller.preferences.schedule.copyWith(enabled: true),
+      );
+
+      expect(controller.preferences.schedule.dayTheme, SonusThemeId.daylight);
+      expect(
+        controller.preferences.schedule.nightTheme,
+        SonusThemeId.afterHours,
+      );
+    });
+
+    test('a schedule turned on with other changes keeps those choices',
+        () async {
+      final controller = buildController();
+      await controller.load();
+      await controller.selectTheme(SonusThemeId.haze2017);
+
+      await controller.updateSchedule(_schedule);
+
+      expect(controller.preferences.schedule.dayTheme, SonusThemeId.daylight);
+      expect(
+        controller.preferences.schedule.nightTheme,
+        SonusThemeId.afterHours,
+      );
+    });
+
+    test('the configured flag survives a restart', () async {
+      final controller = buildController();
+      await controller.load();
+      await controller.updateSchedule(
+        controller.preferences.schedule.copyWith(enabled: true),
+      );
+
+      final restarted = buildController();
+      await restarted.load();
+      expect(restarted.preferences.schedule.configured, isTrue);
+      expect(restarted.preferences.schedule.enabled, isTrue);
+    });
+
     test('identical day and night times are rejected', () async {
       final controller = buildController();
       await controller.load();

@@ -302,7 +302,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       final (_, controller) = await pumpEditor(tester);
       final up = tester.getSemantics(_key('edit-home-up-${_id(_bulletin)}'));
-      expect(up.label, 'Move Hot 100 Bulletin up');
+      expect(up.label, "Move This Week's Top 10 up");
       expect(up.flagsCollection.isButton, isTrue);
       final first = tester.getSemantics(_key('edit-home-up-${_id(_continue)}'));
       expect(first.flagsCollection.isEnabled.toString(), contains('isFalse'));
@@ -321,7 +321,9 @@ void main() {
       );
 
       // Activating the move button through semantics moves the section.
-      tester.semantics.tap(find.semantics.byLabel('Move Hot 100 Bulletin up'));
+      tester.semantics.tap(
+        find.semantics.byLabel("Move This Week's Top 10 up"),
+      );
       await tester.pumpAndSettle();
       expect(controller.layout.order.first, _bulletin);
       semantics.dispose();
@@ -503,9 +505,9 @@ void main() {
       expect(find.byType(EditHomePage), findsOneWidget);
     });
 
-    testWidgets('with Legacy Home, Edit Home is shown disabled and says it '
-        'applies to the Living Magazine; choosing the Living Magazine '
-        'enables it', (tester) async {
+    testWidgets('Edit Home is always available, even with a stored Legacy '
+        'Home, and there is no Home Experience choice (EXPR-1.5-ACCEPTANCE '
+        'item 18)', (tester) async {
       final controller = HomePageSources().controller();
       addTearDown(controller.dispose);
       final store = await pumpSettings(
@@ -513,18 +515,13 @@ void main() {
         experience: HomeExperience.legacy,
         controller: controller,
       );
-      expect(find.text(HomeExperienceCopy.editHomeLegacyNote), findsOneWidget);
-      await tester.tap(_key('home-settings-edit-home'));
-      await tester.pumpAndSettle();
-      expect(find.byType(EditHomePage), findsNothing);
-
-      await tester.tap(_key('home-experience-living_magazine'));
-      await tester.pumpAndSettle();
-      expect(store.value, HomeExperience.livingMagazine.storageId);
       expect(find.text(HomeExperienceCopy.editHomeLegacyNote), findsNothing);
+      expect(_key('home-experience-living_magazine'), findsNothing);
+      expect(_key('home-experience-legacy'), findsNothing);
       await tester.tap(_key('home-settings-edit-home'));
       await tester.pumpAndSettle();
       expect(find.byType(EditHomePage), findsOneWidget);
+      expect(store.value, HomeExperience.legacy.storageId, reason: 'untouched');
     });
   });
 }

@@ -456,8 +456,11 @@ class HomecomingController extends ChangeNotifier {
   static HomeSectionState<Hot100Bulletin> _bulletinOf(
     FinalizedChartWeeks weeks,
   ) {
-    final bulletin = Hot100BulletinAdapter.latest(
+    // EXPR-1.5-ACCEPTANCE item 8: This Week's Top 10, from the weekly
+    // Songs charts (the week in progress, or last week's final chart).
+    final bulletin = Hot100BulletinAdapter.weeklyTopTen(
       weeks.hot100,
+      current: weeks.currentWeek,
       artwork: weeks.bulletinArtwork,
     );
     if (bulletin == null || bulletin.rows.isEmpty) {

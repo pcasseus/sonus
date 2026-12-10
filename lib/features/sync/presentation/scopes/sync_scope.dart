@@ -1,3 +1,4 @@
+import '../../application/services/cloud_correction_readiness.dart';
 import '../../application/services/cloud_deletion_readiness.dart';
 import 'dart:async';
 
@@ -29,6 +30,7 @@ class _SyncScopeState extends State<SyncScope> {
   AppDatabase? _database;
   SyncController? _syncController;
   CloudDeletionReadiness? _deletionReadiness;
+  CloudCorrectionReadiness? _correctionReadiness;
   AutomaticSyncCoordinator? _automaticSyncCoordinator;
 
   bool _initializationStarted = false;
@@ -58,6 +60,7 @@ class _SyncScopeState extends State<SyncScope> {
       runGuard: runGuard,
     );
     _deletionReadiness = composition.deletionReadiness;
+    _correctionReadiness = composition.correctionReadiness;
     final consent = composition.consent;
     final statusStore = composition.statusStore;
     final service = composition.service;
@@ -124,6 +127,7 @@ class _SyncScopeState extends State<SyncScope> {
           value: automaticSyncCoordinator,
         ),
         Provider<CloudDeletionReadiness?>.value(value: _deletionReadiness),
+        Provider<CloudCorrectionReadiness?>.value(value: _correctionReadiness),
       ],
       child: AutomaticSyncLifecycleBridge(child: widget.child),
     );

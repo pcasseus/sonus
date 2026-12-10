@@ -21,7 +21,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sonus_next/core/database/app_database.dart';
 
+import 'support/preview_input_guard.dart';
+
 const String _source = String.fromEnvironment('SONUS_REHEARSAL_DB');
+const String _permittedBackupDb = String.fromEnvironment(
+  'SONUS_PERMITTED_BACKUP_DB',
+);
 const String _out = String.fromEnvironment('SONUS_REHEARSAL_OUT');
 
 String _fileHash(File file) =>
@@ -98,6 +103,20 @@ void main() {
     skip: _source.isEmpty ? 'set --dart-define=SONUS_REHEARSAL_DB' : null,
     () async {
       sqfliteFfiInit();
+      // CHART-ADMIN PHASE 2: refuse archives, preferences, auth or session
+      // records, and phone_backups but an explicitly permitted DB copy.
+      PreviewInputGuard.check(
+        _source,
+        kind: PreviewInputKind.database,
+        permittedBackupCopies: [_permittedBackupDb],
+      );
+      if (_out.isNotEmpty) {
+        PreviewInputGuard.check(
+          _out,
+          kind: PreviewInputKind.outputFolder,
+          permittedBackupCopies: [_permittedBackupDb],
+        );
+      }
       final source = File(_source);
       expect(source.existsSync(), isTrue, reason: _source);
       final sourceHashBefore = _fileHash(source);

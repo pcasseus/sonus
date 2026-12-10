@@ -479,7 +479,9 @@ void main() {
     test('side lines and inside teasers', () {
       expect(MagazineInsideSection.values.map((s) => s.teaser), [
         'Inside: Continue Listening',
-        'Inside: Hot 100 Bulletin',
+        // EXPR-1.5-ACCEPTANCE item 8: the section's new name (composed when
+        // a cover is shown; never stored with an archived cover).
+        "Inside: This Week's Top 10",
         'Inside: Heavy Rotation',
         'Inside: Music Headlines',
       ]);

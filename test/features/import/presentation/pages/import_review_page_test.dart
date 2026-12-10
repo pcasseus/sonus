@@ -200,6 +200,35 @@ void main() {
     expect(find.text('Unknown artist'), findsOneWidget);
   });
 
+  testWidgets('how to review opens from the information button '
+      '(EXPR-1.5-ACCEPTANCE items 14 and 39)', (tester) async {
+    await pumpReviewPage(
+      tester,
+      reviews: [review('song-1')],
+      tracks: {'song-1': track('song-1', 'Imported Song')},
+    );
+    const instructions =
+        'Browse unresolved songs with Previous and Next. Correct anything '
+        'that needs attention, then save when this song has been reviewed.';
+    expect(find.text(instructions), findsNothing);
+    expect(find.text('1 song need review'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('import-review-info')));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byKey(
+      const ValueKey<String>('import-review-info-sheet'),
+    );
+    expect(
+      find.descendant(of: sheet, matching: find.text('About metadata review')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet, matching: find.text(instructions)),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('shows loose folder review reason label', (tester) async {
     await pumpReviewPage(
       tester,

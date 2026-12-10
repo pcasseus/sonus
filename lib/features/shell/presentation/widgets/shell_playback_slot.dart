@@ -20,9 +20,13 @@ import 'playback_host.dart';
 /// The playback host's bar: the Sonus mini-player, fed by the playback
 /// state and driving the coordinator.
 class ShellPlaybackSlot extends StatelessWidget {
-  const ShellPlaybackSlot({super.key, this.child});
+  const ShellPlaybackSlot({super.key, this.child, this.embedded = false});
 
   final Widget? child;
+
+  /// Drawn as the top row of the floating dock (B4), whose surface gives
+  /// it its margins, corners and depth.
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +46,9 @@ class ShellPlaybackSlot extends StatelessWidget {
     // page background rather than the bare window.
     return Material(
       key: const ValueKey<String>('shell-playback-slot'),
-      color: Theme.of(context).scaffoldBackgroundColor,
+      color: embedded
+          ? Colors.transparent
+          : SonusTheme.pageBackgroundOf(context),
       child: track == null
           ? const SafeArea(
               top: false,
@@ -54,6 +60,7 @@ class ShellPlaybackSlot extends StatelessWidget {
               state: state,
               track: track,
               coordinator: context.read<PlaybackCoordinator>(),
+              embedded: embedded,
             ),
     );
   }
@@ -69,11 +76,13 @@ class _MiniPlayer extends StatelessWidget {
     required this.state,
     required this.track,
     required this.coordinator,
+    required this.embedded,
   });
 
   final PlaybackState state;
   final PlaybackTrack track;
   final PlaybackCoordinator coordinator;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +99,7 @@ class _MiniPlayer extends StatelessWidget {
       },
       child: SonusMiniPlayer(
         keyPrefix: 'mini-player',
+        embedded: embedded,
         title: track.displayTitle,
         artist: track.displayArtist,
         artworkPath: hasArtwork ? path : null,

@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../application/services/moment_rule_starts.dart';
 import '../../application/services/moment_rules_activation.dart';
 
 /// Device preferences, beside the Moments last-seen time: no database
@@ -16,7 +17,10 @@ class SharedPreferencesMomentRulesActivationStore
         MomentChronicleStore,
         MomentDominanceStore,
         MomentJointControlStore,
-        MomentNewReleaseDebutStore {
+        MomentNewReleaseDebutStore,
+        MomentMilestoneCadenceStore,
+        MomentMilestoneRecordsStore,
+        MomentWordingStartStore {
   SharedPreferencesMomentRulesActivationStore([
     SharedPreferencesAsync? preferences,
   ]) : _preferences = preferences;
@@ -43,6 +47,21 @@ class SharedPreferencesMomentRulesActivationStore
   /// Where App Update 1.3 new-release debut stories started.
   static const String newReleaseDebutsKey =
       'charts.moments.new_release_debuts_1_3_from_utc';
+
+  /// Where App Update 1.5 song stream milestones (25, 50, then every 50)
+  /// started.
+  static const String milestoneCadenceKey =
+      'charts.moments.milestone_cadence_1_5_from_utc';
+
+  /// Where App Update 1.5 milestone records (album editions, Deluxe
+  /// extras, artist speed records) started.
+  static const String milestoneRecordsKey =
+      'charts.moments.milestone_records_1_5_from_utc';
+
+  /// Where this install began keeping the words of every story it shows
+  /// (Stage 2). Device-local: never backed up or synced.
+  static const String wordingSnapshotsKey =
+      'charts.moments.wording_snapshots_from_utc';
 
   SharedPreferencesAsync? _preferences;
 
@@ -101,4 +120,28 @@ class SharedPreferencesMomentRulesActivationStore
   @override
   Future<void> writeNewReleaseDebutsStart(String fromUtc) =>
       _platform.setString(newReleaseDebutsKey, fromUtc);
+
+  @override
+  Future<String?> readMilestoneCadenceStart() =>
+      _platform.getString(milestoneCadenceKey);
+
+  @override
+  Future<void> writeMilestoneCadenceStart(String fromUtc) =>
+      _platform.setString(milestoneCadenceKey, fromUtc);
+
+  @override
+  Future<String?> readMilestoneRecordsStart() =>
+      _platform.getString(milestoneRecordsKey);
+
+  @override
+  Future<void> writeMilestoneRecordsStart(String fromUtc) =>
+      _platform.setString(milestoneRecordsKey, fromUtc);
+
+  @override
+  Future<String?> readWordingSnapshotsStart() =>
+      _platform.getString(wordingSnapshotsKey);
+
+  @override
+  Future<void> writeWordingSnapshotsStart(String fromUtc) =>
+      _platform.setString(wordingSnapshotsKey, fromUtc);
 }

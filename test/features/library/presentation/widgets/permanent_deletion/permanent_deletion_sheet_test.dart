@@ -16,7 +16,11 @@ PermanentDeletionImpact impact({
   PermanentDeletionTarget target = const PermanentDeletionTarget.album('a1'),
   Set<PermanentDeletionBlocker> blockers = const {},
   Set<String> shared = const {},
+  Set<String> corrections = const {},
+  Set<String> recordedWeeks = const {},
 }) => PermanentDeletionImpact(
+  chartCorrectionIds: corrections,
+  recordedSonus100Weeks: recordedWeeks,
   target: target,
   targetName: 'Nova',
   blockers: blockers,
@@ -152,6 +156,39 @@ void main() {
     expect(find.textContaining('Your audio files stay'), findsOneWidget);
     expect(find.textContaining('can\'t be undone'), findsOneWidget);
     expect(find.textContaining('Undo'), findsNothing);
+  });
+
+  testWidgets('B7 hardening: names the chart corrections and recorded '
+      'Sonus 100 weeks that go, and what stays', (tester) async {
+    await pumpSheet(
+      tester,
+      load: (_) => impact(
+        corrections: const {'c1', 'u1'},
+        recordedWeeks: const {'songs:2026-11-08T05:00:00.000Z'},
+      ),
+    );
+    expect(find.text('Sonus 100 history'), findsOneWidget);
+    expect(
+      find.textContaining(
+        '1 recorded week removed. Those weeks are shown '
+        'reconstructed',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Chart corrections'), findsOneWidget);
+    expect(find.text('2 corrections to its songs'), findsOneWidget);
+    expect(
+      find.textContaining('corrections to other songs, stay as they are'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('without corrections or recorded weeks, neither is mentioned', (
+    tester,
+  ) async {
+    await pumpSheet(tester);
+    expect(find.text('Sonus 100 history'), findsNothing);
+    expect(find.text('Chart corrections'), findsNothing);
   });
 
   testWidgets('nothing is deleted without typing the exact name', (

@@ -1,14 +1,44 @@
 import '../../../../core/database/database_tables.dart';
 import '../../../recovery/application/models/backup_table_coverage.dart';
+import '../../../sync/domain/models/cloud_archive_record.dart';
 import '../../../sync/domain/models/sync_data_contract.dart';
 
 /// Plain-language descriptions of where each kind of Sonus data lives,
 /// derived from the real sync and backup contracts so Settings never claims
 /// more (or less) than the app actually does.
 abstract final class SettingsDataCoverage {
-  /// What cloud sync uploads to the signed-in account.
-  static List<String> get cloudSynced => [
-    for (final entity in SyncDataContract.cloudEntities) _cloudLabel(entity),
+  /// What cloud sync uploads to the signed-in account: the library tables
+  /// and the cloud archive's kinds (App Update 1.1 onwards; corrected in
+  /// EXPR-1.5-FINAL-POLISH, when Settings still said history, playlists
+  /// and lyrics were never synced).
+  static List<String> get cloudSynced {
+    final labels = <String>[
+      for (final entity in SyncDataContract.cloudEntities) _cloudLabel(entity),
+    ];
+    for (final kind in CloudArchiveKind.values) {
+      if (needsCloudSupport.contains(kind)) continue;
+      final label = _archiveLabel(kind);
+      if (!labels.contains(label)) labels.add(label);
+    }
+    return labels;
+  }
+
+  /// Archive kinds the server must announce before Sonus sends them.
+  static const Set<CloudArchiveKind> needsCloudSupport = {
+    // CHART-ADMIN PHASE 3: a correction travels with its effects and
+    // standing, all three only with chart_corrections_v2.
+    CloudArchiveKind.chartCorrection,
+    CloudArchiveKind.chartCorrectionEffect,
+    CloudArchiveKind.chartAuditStanding,
+  };
+
+  /// What syncs only once the account's cloud supports it; until then it
+  /// stays on this device and in its backups.
+  static List<String> get syncedWhenCloudSupports => [
+    ...{
+      for (final kind in CloudArchiveKind.values)
+        if (needsCloudSupport.contains(kind)) _archiveLabel(kind),
+    },
   ];
 
   /// Data cloud sync deliberately keeps on this device.
@@ -17,15 +47,16 @@ abstract final class SettingsDataCoverage {
       _deviceLocalLabel(entity),
   ];
 
-  /// Library data that exists in Sonus but is not part of the sync
-  /// contract. Backups still include everything here except preferences.
-  /// Metadata authority is not listed: it travels inside each synced
-  /// artist, album, edition and song.
+  /// Data cloud sync never sends. Backups still include everything here
+  /// except preferences. Metadata authority is not listed: it travels inside
+  /// each synced artist, album, edition and song. Lifetime standings are
+  /// worked out on each device from the synced listening history.
   static const List<String> neverSynced = [
-    'Playlists',
-    'Listening history and qualified streams',
-    'Personal charts and chart moments',
-    'Lyrics',
+    'Weekly charts and their stories',
+    "The Sonus 100's recorded weeks",
+    'Sonus Cover Archive',
+    // Profile Title Typography: kept on this device and in local backups.
+    'Title styles, fonts and wordmarks',
     'Appearance and playback preferences',
   ];
 
@@ -65,6 +96,21 @@ abstract final class SettingsDataCoverage {
         'Personal charts and chart moments',
     // App Update 1.4: the weekly Artist covers (awaiting wording review).
     DatabaseTables.magazineCoverIssues: 'Sonus Cover Archive',
+    // App Update 1.5 (B7): the Sonus 100's weeks and chart corrections.
+    DatabaseTables.sonus100WeekSnapshots: 'Personal charts and chart moments',
+    DatabaseTables.sonus100WeekEntries: 'Personal charts and chart moments',
+    DatabaseTables.chartCorrections: 'Chart corrections',
+    DatabaseTables.chartCorrectionPlays: 'Chart corrections',
+    DatabaseTables.chartCorrectionEffects: 'Chart corrections',
+    DatabaseTables.chartCorrectionEffectMarks: 'Chart corrections',
+    DatabaseTables.chartAuditStandings: 'Chart corrections',
+    // Profile Title Typography (database version 51; wording for review).
+    DatabaseTables.entityTitleStyles: 'Title styles, fonts and wordmarks',
+    DatabaseTables.typographyAssets: 'Title styles, fonts and wordmarks',
+    // Stage 2 (database version 52): Moments starting points and published
+    // wording.
+    DatabaseTables.momentRuleStarts: 'Personal charts and chart moments',
+    DatabaseTables.momentStoryWordings: 'Personal charts and chart moments',
     DatabaseTables.playlists: 'Playlists',
     DatabaseTables.playlistItems: 'Playlists',
     DatabaseTables.mediaFileBindings:
@@ -112,6 +158,30 @@ abstract final class SettingsDataCoverage {
     CloudDataEntity.albumEdition => 'Album editions',
     CloudDataEntity.song => 'Songs',
     CloudDataEntity.artworkAsset => 'Artwork',
+  };
+
+  static String _archiveLabel(CloudArchiveKind kind) => switch (kind) {
+    CloudArchiveKind.playlist => 'Playlists',
+    CloudArchiveKind.listeningSession =>
+      'Listening history and qualified streams',
+    CloudArchiveKind.lyrics => 'Lyrics',
+    CloudArchiveKind.artworkCrop => 'How covers and artist photos are cropped',
+    CloudArchiveKind.releaseClassification ||
+    CloudArchiveKind.projectAssignment =>
+      'Soundtrack and collaborator organization',
+    // Stage 2: stored Moments, their starts and their words are the same
+    // Moments to the listener (no new wording).
+    CloudArchiveKind.allTimeMoment ||
+    CloudArchiveKind.momentEvent ||
+    CloudArchiveKind.momentRuleStart ||
+    CloudArchiveKind.momentWording => 'Sonus 100 Moments',
+    CloudArchiveKind.libraryDeletion =>
+      'What you permanently deleted, so it never comes back',
+    // CHART-ADMIN PHASE 3: what each correction did, kept with it (no new
+    // wording).
+    CloudArchiveKind.chartCorrection ||
+    CloudArchiveKind.chartCorrectionEffect ||
+    CloudArchiveKind.chartAuditStanding => 'Chart corrections',
   };
 
   static String _deviceLocalLabel(DeviceLocalDataEntity entity) =>

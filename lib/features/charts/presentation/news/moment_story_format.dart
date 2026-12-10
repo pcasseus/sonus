@@ -41,7 +41,12 @@ enum MomentStoryFormat {
     MomentFamily.songWeeksMilestone ||
     MomentFamily.releaseWeeksMilestone ||
     MomentFamily.songNumberOneHold ||
-    MomentFamily.releaseNumberOneHold => spotlight,
+    MomentFamily.releaseNumberOneHold ||
+    // App Update 1.5: milestone records lead with their stream milestone.
+    MomentFamily.editionMilestone ||
+    MomentFamily.editionComplete ||
+    MomentFamily.deluxeExtras ||
+    MomentFamily.artistSpeedRecord => spotlight,
     _ => bulletin,
   };
 }
@@ -126,6 +131,21 @@ class MomentBadge {
         family == MomentFamily.releaseStreamMilestone ||
         family == MomentFamily.artistStreamMilestone;
 
+    if (family.isMilestoneRecord) {
+      // App Update 1.5: the milestone, then the approved badge.
+      final value = first.milestoneValue;
+      if (value != null) {
+        badges.add(
+          MomentBadge(
+            '${_grouped(value)} ${value == 1 ? 'STREAM' : 'STREAMS'}',
+            MomentBadgeTone.neutral,
+          ),
+        );
+      }
+      badges.add(MomentBadge(story.status, MomentBadgeTone.accent));
+      return badges;
+    }
+
     if (milestone) {
       final value = first.milestoneValue ?? facts.milestone;
       if (value != null) {
@@ -160,7 +180,7 @@ class MomentBadge {
           '$climb',
           MomentBadgeTone.up,
           icon: Icons.arrow_upward_rounded,
-          semantics: 'Up $climb ${climb == 1 ? 'place' : 'places'}',
+          semantics: 'Up $climb ${climb == 1 ? 'position' : 'positions'}',
         ),
       );
     }
@@ -334,9 +354,9 @@ class MomentEditorialPalette {
         4.5,
         colors.textPrimary,
       ),
-      live: _readable(_liveCyan, surface, 3, colors.textPrimary),
+      live: _readable(_liveBlue, surface, 3, colors.textPrimary),
       liveText: _readable(
-        Color.lerp(_liveCyan, Colors.white, 0.2)!,
+        Color.lerp(_liveBlue, Colors.white, 0.2)!,
         surface,
         4.5,
         colors.textPrimary,
@@ -363,12 +383,12 @@ class MomentEditorialPalette {
   final Color purpleText;
 
   /// App Update 1.3 (REF-1.3-02): the Chart Journey's provisional live
-  /// position, a cyan that contrasts with the finalized pink history (3:1
+  /// position, a blue that contrasts with the finalized pink history (3:1
   /// for the line and marker, 4.5:1 for [liveText]). High contrast uses
   /// the text colour; the dashed line and LIVE label still set it apart.
   final Color live;
   final Color liveText;
-  static const Color _liveCyan = Color(0xFF2FD9EE);
+  static const Color _liveBlue = Color(0xFF4D9CFF);
   final Color up;
   final Color down;
   final Color gold;
@@ -504,6 +524,81 @@ class MomentEditorialPalette {
     }
     return fallback;
   }
+}
+
+/// The Chart Journey's three series colours (EXPR-1.5-ACCEPTANCE-CLOSURE
+/// item 10): pink for finalized history, cyan for LIVE and intraday
+/// positions, gold for the climb rings. They are the editorial palette's
+/// own colours, except in High Contrast, where the palette uses the text
+/// colour throughout: there the journey keeps the three hues, each at
+/// least 7:1 against the card surface, so finalized, live and climb stay
+/// apart by colour as well as by shape (solid, dashed, ring). Only the
+/// journey uses these; every other Moments surface is unchanged.
+@immutable
+class MomentJourneyColors {
+  const MomentJourneyColors({
+    required this.history,
+    required this.historyPoint,
+    required this.live,
+    required this.liveText,
+    required this.climb,
+  });
+
+  factory MomentJourneyColors.of(MomentEditorialPalette palette) {
+    if (!palette.highContrast) {
+      return MomentJourneyColors(
+        history: palette.pink,
+        historyPoint: palette.pinkText,
+        live: palette.live,
+        liveText: palette.liveText,
+        // A clear yellow, apart from the editorial gold.
+        climb: MomentEditorialPalette._readable(
+          climbYellow,
+          palette.surface,
+          3,
+          palette.outline,
+        ),
+      );
+    }
+    Color strong(Color color) => MomentEditorialPalette._readable(
+      color,
+      palette.surface,
+      highContrastRatio,
+      palette.outline,
+    );
+    final pink = strong(highContrastPink);
+    final blue = strong(highContrastBlue);
+    return MomentJourneyColors(
+      history: pink,
+      historyPoint: pink,
+      live: blue,
+      liveText: blue,
+      climb: strong(highContrastGold),
+    );
+  }
+
+  /// The least contrast of each series colour against the surface in High
+  /// Contrast.
+  static const double highContrastRatio = 7;
+  static const Color highContrastPink = Color(0xFFFF7AC6);
+  static const Color highContrastBlue = Color(0xFF8CC2FF);
+  static const Color highContrastGold = Color(0xFFFFE066);
+
+  /// Today's observed climbs on the Chart Journey.
+  static const Color climbYellow = Color(0xFFFFD83D);
+
+  /// Finalized history: the line, and its points.
+  final Color history;
+  final Color historyPoint;
+
+  /// LIVE, the live end of the unified Chart Journey (blue): its dashed
+  /// line and ringed marker, and its rank and LIVE labels.
+  final Color live;
+  final Color liveText;
+
+  /// Today's observed climbs (yellow): their triangles and lines, and the
+  /// climb filter's ring.
+  final Color climb;
 }
 
 /// "now", "5m", "2h", "3d", or the date for older stories.

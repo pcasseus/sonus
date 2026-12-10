@@ -35,6 +35,32 @@ abstract final class DatabaseTables {
   static const String magazineCoverArchiveState =
       'magazine_cover_archive_state';
 
+  // The lifetime Sonus 100's recorded weeks and the chart correction
+  // ledger (App Update 1.5 Expression B7, database version 50).
+  static const String sonus100WeekSnapshots = 'sonus100_week_snapshots';
+  static const String sonus100WeekEntries = 'sonus100_week_entries';
+  static const String sonus100HistoryState = 'sonus100_history_state';
+  static const String chartCorrections = 'chart_corrections';
+  static const String chartCorrectionPlays = 'chart_correction_plays';
+
+  // CHART-ADMIN PHASE 2 (local schema v53): what each correction
+  // did to the published Moments, which entries have been worked out, and
+  // the standing the review showed.
+  static const String chartCorrectionEffects = 'chart_correction_effects';
+  static const String chartCorrectionEffectMarks =
+      'chart_correction_effect_marks';
+  static const String chartAuditStandings = 'chart_audit_standings';
+
+  // Profile Title Typography (App Update 1.5 refinement, database version
+  // 51): per-entity hero title styles and the fonts and PNG wordmarks the
+  // listener imported. Local only: never synced.
+  static const String entityTitleStyles = 'entity_title_styles';
+  static const String typographyAssets = 'typography_assets';
+  // Moments starting points and published wording (Stage 2, database
+  // version 52; version 51 on its own branch).
+  static const String momentRuleStarts = 'moment_rule_starts';
+  static const String momentStoryWordings = 'moment_story_wordings';
+
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';
 

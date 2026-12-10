@@ -1,6 +1,7 @@
 import '../models/chart_week.dart';
 import 'chart_ranking_engine.dart';
 import 'chart_week_resolver.dart';
+import 'stream_milestone_cadence.dart';
 
 /// Something a qualified play achieved on the all-time chart.
 enum AllTimeAchievementType {
@@ -334,7 +335,9 @@ class AllTimeHistoryReplay {
 
   /// Replays [events] and returns the standings' history.
   ///
-  /// With [streamMilestones], reaching each of them is an achievement. With
+  /// With [streamMilestones], reaching each of them is an achievement; with
+  /// a [streamMilestoneCadence] instead, each total it names at the
+  /// instant of the play that reached it (App Update 1.5). With
   /// [groupOf] (an entity's artist), an entity's first #1, first Top 10 and
   /// first Top 100 also count for its group, with the group's ordinal: its
   /// first, second, … #1. Groups are counted over the whole history, also
@@ -353,6 +356,7 @@ class AllTimeHistoryReplay {
     DateTime? everyClimbFromUtc,
     bool collectAchievements = true,
     List<int> streamMilestones = const [],
+    StreamMilestoneCadence? streamMilestoneCadence,
     String? Function(String entityId)? groupOf,
     DateTime? chronicleFromUtc,
     Set<String> collectDayStandings = const {},
@@ -367,10 +371,7 @@ class AllTimeHistoryReplay {
     var observedDays = 0;
     String? leaderYesterday;
     final ordered = events.toList(growable: false)
-      ..sort((a, b) {
-        final byTime = a.qualifiedAt.toUtc().compareTo(b.qualifiedAt.toUtc());
-        return byTime != 0 ? byTime : a.entityId.compareTo(b.entityId);
-      });
+      ..sort(ChartRankingEvent.chronological);
 
     final states = <String, _State>{};
     final top = <_State>[];
@@ -379,6 +380,9 @@ class AllTimeHistoryReplay {
     final from = achievementsFromUtc?.toUtc();
     final currentWeekStart = _weeks.resolve(referenceLocal).startUtc;
     final milestones = streamMilestones.toSet();
+    bool isMilestone(int total, DateTime at) =>
+        streamMilestoneCadence?.reaches(total, at) ??
+        milestones.contains(total);
     final groupNumberOnes = <String, int>{};
     final groupTop10 = <String, int>{};
     final groupTop100 = <String, int>{};
@@ -487,6 +491,14 @@ class AllTimeHistoryReplay {
       closeWeeksBefore(at);
       day ??= dayStartOf(at.toLocal());
       closeDaysBefore(at);
+
+      // App Update 1.5 Expression (B7): a chart correction changes the
+      // total at the instant it was made. It moves the standings but is
+      // never a play: no story, peak or milestone comes from it.
+      if (event.isCorrection) {
+        _applyCorrection(states, top, event, at);
+        continue;
+      }
 
       final state = states.putIfAbsent(
         event.entityId,
@@ -737,7 +749,11 @@ class AllTimeHistoryReplay {
               : state.bestRank;
       }
 
-      if (collecting && milestones.contains(state.count)) {
+      // B7: a total brought back up after a correction reaches a milestone
+      // only when it passes its highest total yet: never a milestone twice.
+      final newHighest = state.count > state.highestCount;
+      if (newHighest) state.highestCount = state.count;
+      if (collecting && newHighest && isMilestone(state.count, at)) {
         achievements.add(
           extra(AllTimeAchievementType.streamMilestone, state.count),
         );
@@ -903,6 +919,45 @@ class AllTimeHistoryReplay {
     return zone;
   }
 
+  /// Applies a correction to [states] and the standings [top]: the entity
+  /// reaches its new total at [at]; a total never goes below zero; a
+  /// place that opens goes to the best entity outside the standings.
+  static void _applyCorrection(
+    Map<String, _State> states,
+    List<_State> top,
+    ChartRankingEvent event,
+    DateTime at,
+  ) {
+    final state = states.putIfAbsent(
+      event.entityId,
+      () => _State(event.entityId),
+    );
+    if (state.inTop) top.remove(state);
+    state.inTop = false;
+    final next = state.count + event.countDelta;
+    state
+      ..count = next < 0 ? 0 : next
+      ..reachedAt = at;
+    if (event.countDelta > 0 && state.count > 0) {
+      final position = _insertionPoint(top, state);
+      if (position < standingsLimit) {
+        top.insert(position, state..inTop = true);
+      }
+      while (top.length > standingsLimit) {
+        top.removeLast().inTop = false;
+      }
+    }
+    while (top.length < standingsLimit) {
+      _State? best;
+      for (final candidate in states.values) {
+        if (candidate.inTop || candidate.count == 0) continue;
+        if (best == null || _ahead(candidate, best)) best = candidate;
+      }
+      if (best == null) break;
+      top.insert(_insertionPoint(top, best), best..inTop = true);
+    }
+  }
+
   /// Where [state] goes in [top]: after every entity with more plays, or
   /// as many that reached the total earlier.
   static int _insertionPoint(List<_State> top, _State state) {
@@ -932,6 +987,9 @@ class _State {
 
   final String entityId;
   int count = 0;
+
+  /// The highest [count] yet (B7: a correction can lower a count).
+  int highestCount = 0;
   DateTime? reachedAt;
   bool inTop = false;
   bool everInTop = false;

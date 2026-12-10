@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/design/sonus_greyscale_theme.dart';
 import '../../../../core/design/sonus_theme.dart';
+import '../../domain/models/chart_movement.dart';
 import '../../domain/entities/chart_entry.dart';
 import '../../domain/models/all_time_entry_stats.dart';
 import '../../domain/models/chart_type.dart';
@@ -244,6 +245,44 @@ class ChartDetailsData {
     );
   }
 
+  /// The lifetime Sonus 100 at an earlier week's close (App Update 1.5
+  /// Expression, B7): the lifetime total then, the best position at a week
+  /// close, and the week closes inside the Top 100, to date.
+  factory ChartDetailsData.lifetimeWeek({
+    required ChartEntry entry,
+    required ChartType chartType,
+    required bool isSingle,
+    required ChartEntryStatus? status,
+    required String? movementNote,
+  }) {
+    return ChartDetailsData(
+      chips: _chips(entry, chartType, isSingle: isSingle, status: status),
+      stats: [
+        ChartDetailStat(
+          id: 'streams',
+          label: 'Lifetime streams',
+          value: chartGroupedCount(entry.qualifiedStreamCount),
+          detail: "At the week's close",
+        ),
+        ChartDetailStat(id: 'peak', label: 'Peak', value: '#${entry.peakRank}'),
+        ChartDetailStat(
+          id: 'weeks',
+          label: 'Weeks on chart',
+          value: '${entry.weeksOnChart}',
+        ),
+      ],
+      facts: [
+        entry.previousFinalRank == null
+            ? (entry.movement == ChartMovement.reentry
+                  ? 'Back on the Sonus 100 this week'
+                  : 'New on the Sonus 100 this week')
+            : 'Previous week #${entry.previousFinalRank}',
+        ?_capitalised(movementNote),
+      ],
+      trend: null,
+    );
+  }
+
   final List<ChartDetailStat> stats;
   final List<String> chips;
   final List<String> facts;
@@ -328,6 +367,13 @@ class ChartEntryDetails extends StatelessWidget {
             Text(
               data.facts.join(' · '),
               key: ValueKey<String>('charts-details-facts-$entityId'),
+              // Rank movement is never spoken as a percentage (EXPR-1.5):
+              // the "+4% position" note is shown, not read; the movement
+              // itself is spoken by the row and by "Last week".
+              semanticsLabel: [
+                for (final fact in data.facts)
+                  if (!_percentNote.hasMatch(fact)) fact,
+              ].join('. '),
               style: factStyle,
             ),
           ],
@@ -542,6 +588,9 @@ class _StatCell extends StatelessWidget {
     );
   }
 }
+
+/// ChartEntryMovement.percentLabel: "+4% position", "−<1% position".
+final RegExp _percentNote = RegExp(r'^[+−](<1|\d+)% position$');
 
 /// A small line of finalized weekly positions, #1 at the top. Weeks off the
 /// chart are gaps: no line is drawn across them.

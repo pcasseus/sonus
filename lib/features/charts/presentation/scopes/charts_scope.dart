@@ -1,3 +1,9 @@
+import '../../application/services/chart_correction_service.dart';
+import '../../application/services/correction_impact/chart_correction_impact_previewer.dart';
+import '../../data/services/sqlite_correction_preview_copies.dart';
+import '../../data/services/chart_journey_jump_threshold.dart';
+import '../../data/repositories/sqlite_correction_effect_store.dart';
+import '../../data/repositories/sqlite_chart_correction_store.dart';
 import '../../../library/data/repositories/sqlite_deletion_journal_reader.dart';
 import 'dart:async';
 
@@ -10,6 +16,8 @@ import '../../../../core/events/library_change_signal.dart';
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
+import '../../application/services/sonus100_history_service.dart';
+import '../../data/repositories/sqlite_sonus100_history_store.dart';
 import '../../application/services/all_time_chart_service.dart';
 import '../../application/services/all_time_moment_service.dart';
 import '../../application/services/chart_finalization_service.dart';
@@ -19,8 +27,15 @@ import '../../application/services/moment_rules_activation.dart';
 import '../../application/services/this_week_chart_service.dart';
 import '../../application/services/moments_last_seen_store.dart';
 import '../../data/repositories/sqlite_chart_moment_repository.dart';
+import '../../data/repositories/official_chart_moment_repository.dart';
+import '../../domain/corrections/correction_effect_store.dart';
+import '../../domain/corrections/chart_audit.dart';
+import '../../application/services/chart_audit_service.dart';
 import '../../data/repositories/sqlite_chart_repository.dart';
 import '../../data/repositories/sqlite_new_release_publication_repository.dart';
+import '../../data/repositories/sqlite_moment_rule_start_mirror.dart';
+import '../../data/repositories/sqlite_moment_wording_repository.dart';
+import '../../application/services/moment_records_hold.dart';
 import '../../data/services/shared_preferences_moment_rules_activation_store.dart';
 import '../../data/services/sqlite_chart_song_credit_reader.dart';
 import '../../data/services/sqlite_new_release_evidence_reader.dart';
@@ -42,6 +57,11 @@ import '../../domain/moments/new_release_eligibility.dart';
 import '../editorial/new_release_debut_headlines.dart';
 
 class ChartsScope extends StatefulWidget {
+  /// The first chart week with no weekly-chart Moments
+  /// (EXPR-1.5-FINAL-POLISH): Expression's release week, by this device's
+  /// calendar.
+  static final DateTime weeklyMomentsRetiredFromLocal = DateTime(2026, 12, 6);
+
   const ChartsScope({
     super.key,
     required this.child,
@@ -90,11 +110,27 @@ MomentRulesActivation deviceMomentRulesActivation(
         ? store
         : null,
     newReleaseDebuts: newReleaseDebutsApproved ? store : null,
+    // App Update 1.5: song milestones 25, 50, then every 50, told with the
+    // approved song milestone lines; their own start, so no earlier total
+    // is told late.
+    milestoneCadence: store,
+    // App Update 1.5 (owner approval 2026-12-09): album-edition milestones,
+    // Deluxe extras and artist speed records, from their own start,
+    // recorded on the first run of a build whose lines are approved.
+    milestoneRecords: MomentHeadlines.milestoneRecordsApproved(approved)
+        ? store
+        : null,
+    // Stage 2: every story shown from this start keeps its first words.
+    wordingSnapshots: store,
   );
 }
 
 class _ChartsScopeState extends State<ChartsScope> {
   AppDatabase? _database;
+  AppDatabase? _correctionEffectsDatabase;
+  CorrectionEffectStore? _correctionEffects;
+  ChartAuditStandingStore? _auditStandings;
+  ChartAuditService? _audit;
   LibraryQueryRepository? _library;
   QualifiedPlayRepository? _qualifiedPlays;
   PlaybackSessionRepository? _playbackSessions;
@@ -102,6 +138,7 @@ class _ChartsScopeState extends State<ChartsScope> {
   ChartsController? _controller;
   SongStatsLoader? _songStats;
   MomentJourneyLoader? _journeys;
+  ChartCorrectionService? _corrections;
   LibraryChangeRefresher? _refresher;
 
   /// One per process, so its instant is recorded once however often
@@ -207,7 +244,27 @@ class _ChartsScopeState extends State<ChartsScope> {
 
     final charts = SqliteChartRepository(database);
 
-    final moments = SqliteChartMomentRepository(database);
+    final storedMoments = SqliteChartMomentRepository(database);
+    // CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): corrected history
+    // is authoritative. Effects are held for the app session until local
+    // schema v53 (pending approval) makes them durable; they are derived
+    // again, the same, from the ledger and the published Moments.
+    if (!identical(_correctionEffectsDatabase, database)) {
+      _correctionEffectsDatabase = database;
+      // Local schema v53: durable effects and standings.
+      _correctionEffects = SqliteCorrectionEffectStore(database);
+      _auditStandings = SqliteChartAuditStandingStore(database);
+    }
+    final correctionEffects = _correctionEffects!;
+    final officialState = OfficialMomentStateCache(correctionEffects);
+    final moments = OfficialChartMomentRepository(
+      storedMoments,
+      state: officialState.read,
+    );
+    // Stage 2: the starts' backed-up, synced copy (a restored backup or
+    // another device's start is considered on the next load).
+    final activation = widget.momentRulesActivation ?? _deviceRulesActivation;
+    activation.attachStartMirror(SqliteMomentRuleStartMirror(database));
     final organization = _organizationOf(context);
     final attribution = listeningArtistAttributionOf(context);
     final releaseEligibility = organization == null
@@ -220,11 +277,41 @@ class _ChartsScopeState extends State<ChartsScope> {
       playbackSessions: playbackSessions,
     );
 
+    // App Update 1.5 Expression (B7): Chart Administration's ledger,
+    // applied wherever lifetime totals are read.
+    final corrections = SqliteChartCorrectionStore(database);
     final allTimeCharts = AllTimeChartService(
       qualifiedPlays: qualifiedPlays,
       library: library,
       playbackSessions: playbackSessions,
       releaseEligibility: releaseEligibility,
+      corrections: corrections,
+    );
+    _corrections = ChartCorrectionService(
+      store: corrections,
+      changes: widget.changes,
+      // CHART-ADMIN PHASE 2: the review's standing before and after, kept
+      // for Chart Audit when a correction is confirmed.
+      standings: _auditStandings,
+      positions: () async => {
+        for (final entry in (await allTimeCharts.load(
+          chartType: ChartType.songs,
+          referenceLocal: (widget.now ?? DateTime.now)(),
+          viewSize: ChartViewSize.top200,
+        )).entries)
+          entry.entity.entityId: entry.rank,
+      },
+      artwork: () async => {
+        for (final track in await library.getTracks())
+          track.songId: track.artworkPath,
+      },
+      // CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): the review's full
+      // impact, on a disposable copy (VACUUM INTO); never this database.
+      impact: ChartCorrectionImpactPreviewer(
+        copies: SqliteCorrectionPreviewCopies(database),
+        rules: (widget.momentRulesActivation ?? _deviceRulesActivation).rules,
+        nowLocal: widget.now,
+      ),
     );
     final deletionJournal = SqliteDeletionJournalReader(
       () async => database.database,
@@ -235,6 +322,11 @@ class _ChartsScopeState extends State<ChartsScope> {
       qualifiedPlays: qualifiedPlays,
       moments: moments,
       momentsActivationWeekStartUtc: DateTime(2026, 9, 27).toUtc(),
+      // EXPR-1.5-FINAL-POLISH: no weekly-chart Moments from the week of
+      // Expression's release (Sunday 6 Dec 2026, local) onwards.
+      weeklyMomentsRetiredFromWeekStartUtc: ChartsScope
+          .weeklyMomentsRetiredFromLocal
+          .toUtc(),
       // A pass that spans a restore must not write what it read before it.
       restoreGeneration: () => database.mutationCoordinator.restoreGeneration,
       releaseEligibility: releaseEligibility,
@@ -255,7 +347,7 @@ class _ChartsScopeState extends State<ChartsScope> {
     final allTimeMoments = AllTimeMomentService(
       qualifiedPlays: qualifiedPlays,
       library: library,
-      moments: moments,
+      moments: storedMoments,
       playbackSessions: playbackSessions,
       // SN-45 release week: earlier achievements are never told as news.
       activationUtc: DateTime(2026, 10, 25).toUtc(),
@@ -263,9 +355,47 @@ class _ChartsScopeState extends State<ChartsScope> {
       releaseEligibility: releaseEligibility,
       artistAttribution: attribution,
       momentsCutoff: deletionJournal.momentsCutoff,
+      corrections: corrections,
+      // CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): a story is told
+      // only if this device could have observed it live, on the ledger it
+      // had received by then; what a correction newly implies about the
+      // past is recognised in corrected history, never a back-dated story
+      // or cloud Moment. Replaces Phase 1's global cutoff.
+      correctionLedger: corrections,
+      correctionEffects: correctionEffects,
+      publishedMoments: SqlitePublishedAllTimeMoments(database),
+      // Stage 2: none recorded during the first sync with stored Moments.
+      milestoneRecordsHeld: () => MomentRecordsHold.shared.held,
+    );
+    _audit = ChartAuditService(
+      history: corrections.history,
+      ledger: corrections.ledger,
+      effects: correctionEffects,
+      standings: _auditStandings,
+      storedMoment: storedMoments.getById,
+      entityTitle: (id) async {
+        for (final track in await library.getTracks()) {
+          if (track.songId == id) return track.title;
+          if (track.albumId == id) return track.albumTitle;
+          if (track.artistId == id) return track.artistName;
+        }
+        return null;
+      },
+    );
+
+    // App Update 1.5 Expression (B7): each closed week's lifetime Sonus 100
+    // is recorded once, from the week the history began on this device;
+    // earlier weeks are the lifetime chart at their close. The weekly-reset
+    // views are no longer navigated to (no This Week service here).
+    final history = Sonus100HistoryService(
+      inputs: allTimeCharts.inputs,
+      store: SqliteSonus100HistoryStore(database),
+      nowLocal: widget.now,
+      correctedSince: corrections.correctedSince,
     );
 
     final controller = ChartsController(
+      lifetimeHistory: history,
       recalculatedWeeks: deletionJournal.recalculatedWeeks,
       allTimeCharts: allTimeCharts,
       finalization: finalization,
@@ -280,10 +410,6 @@ class _ChartsScopeState extends State<ChartsScope> {
           editions.getReleaseEditions,
         _ => null,
       },
-      thisWeekCharts: ThisWeekChartService(
-        builder: builder,
-        releaseEligibility: releaseEligibility,
-      ),
       momentsLastSeen:
           widget.momentsLastSeen ?? SharedPreferencesMomentsLastSeenStore(),
       playEdition: (playId) async =>
@@ -299,10 +425,12 @@ class _ChartsScopeState extends State<ChartsScope> {
       newReleaseClassifications: organization == null
           ? null
           : () => _newReleaseClassifications(organization),
-      newReleaseDebutHistory: moments.getSongDebutHistorySince,
+      newReleaseDebutHistory: storedMoments.getSongDebutHistorySince,
       // Published once, then told from the record (user decision
       // 2026-11-16).
       newReleasePublications: SqliteNewReleasePublicationRepository(database),
+      // Stage 2: each published story keeps its first words.
+      momentWordings: SqliteMomentWordingRepository(database),
       // Proof for a new one (user rules 2026-11-16): read-only.
       newReleaseEvidence: SqliteNewReleaseEvidenceReader(
         database,
@@ -317,6 +445,8 @@ class _ChartsScopeState extends State<ChartsScope> {
     // same qualified plays as the all-time chart.
     final journeys = MomentChartJourneyService(
       qualifiedPlays: qualifiedPlays,
+      // CHART-ADMIN PHASE 2: count corrections apply to the journey too.
+      corrections: corrections,
       releaseEligibility: releaseEligibility,
       // App Update 1.3 (REF-1.3-02): the live rank follows the all-time
       // chart's eligibility (blocked songs take no place).
@@ -359,6 +489,7 @@ class _ChartsScopeState extends State<ChartsScope> {
         viewSize: ChartViewSize.top200,
       ),
       nowLocal: now,
+      corrections: corrections,
     );
 
     // New qualified plays move the all-time chart; imports and edits change
@@ -374,6 +505,26 @@ class _ChartsScopeState extends State<ChartsScope> {
 
   @override
   Widget build(BuildContext context) {
+    // App Update 1.5 Expression (B7): Settings → Advanced → Chart
+    // Administration reads it.
+    return Provider<ChartCorrectionService?>.value(
+      value: _corrections,
+      // CHART-ADMIN PHASE 2: Chart Audit, reached from Chart Administration.
+      child: Provider<ChartAuditService?>.value(
+        value: _audit,
+        child: _providers(),
+      ),
+    );
+  }
+
+  Widget _providers() {
+    return ChangeNotifierProvider<ChartJourneyJumpThreshold?>.value(
+      value: _jumpThreshold,
+      child: _journeyProviders(),
+    );
+  }
+
+  Widget _journeyProviders() {
     return Provider<MomentJourneyLoader?>.value(
       value: _journeys,
       child: Provider<SongStatsLoader?>.value(
@@ -386,8 +537,13 @@ class _ChartsScopeState extends State<ChartsScope> {
     );
   }
 
+  /// Gold climb marks on Chart Journeys (EXPR-1.5-ACCEPTANCE item 24).
+  late final ChartJourneyJumpThreshold _jumpThreshold =
+      ChartJourneyJumpThreshold()..load();
+
   @override
   void dispose() {
+    _jumpThreshold.dispose();
     _refresher?.dispose();
     _controller?.dispose();
     super.dispose();

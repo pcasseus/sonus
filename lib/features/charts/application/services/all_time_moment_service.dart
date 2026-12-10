@@ -1,5 +1,7 @@
 // ignore_for_file: prefer_initializing_formals
 
+import '../../domain/corrections/release_count_corrections.dart';
+import '../../domain/models/chart_correction.dart';
 import 'dart:developer' as developer;
 
 import '../../../../core/database/library_mutation_coordinator.dart';
@@ -7,19 +9,29 @@ import '../../../analytics/application/services/listening_artist_attribution.dar
 import '../../../analytics/domain/entities/qualified_play.dart';
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
+import '../../../library/application/models/library_album_edition.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
 import '../../domain/models/chart_entity_snapshot.dart';
 import '../../domain/models/chart_type.dart';
 import '../../domain/moments/chart_moment_event.dart';
 import '../../domain/moments/chart_moment_event_type.dart';
 import '../../domain/moments/chart_moment_rules.dart';
+import '../../domain/moments/artist_fastest_record_detector.dart';
 import '../../domain/moments/chart_moment_scope.dart';
+import '../../domain/corrections/correction_effect_store.dart';
+import '../../domain/corrections/correction_ledger.dart';
+import '../../domain/moments/correction_effects.dart';
+import '../../domain/moments/correction_moment_guard.dart';
+import '../../domain/moments/edition_milestone_detector.dart';
+import '../../domain/moments/stream_threshold_reaches.dart';
 import '../../domain/repositories/chart_moment_repository.dart';
 import '../../domain/services/all_time_history_replay.dart';
 import '../../domain/services/chart_ranking_engine.dart';
 import '../../domain/services/chart_week_resolver.dart';
 import '../../domain/services/release_chart_eligibility.dart';
+import '../../domain/services/stream_milestone_cadence.dart';
 import 'chart_finalization_service.dart' show ChartRestoreGeneration;
+import 'edition_milestone_names.dart';
 import 'play_time_identity.dart';
 
 typedef AllTimeMomentNow = DateTime Function();
@@ -41,7 +53,11 @@ typedef AllTimeMomentNow = DateTime Function();
 /// - an artist's first and later #1s, Top 10 and Top 100 entries, counted
 ///   for the artist each song belongs to (a soundtrack contributor's songs
 ///   count for the soundtrack's owner);
-/// - an artist passing the previous most-streamed artist.
+/// - an artist passing the previous most-streamed artist;
+/// - from their own recorded start (App Update 1.5, owner approval
+///   2026-12-09): album-edition track milestones and completions,
+///   Deluxe-exclusive tracks, and artist speed records
+///   ([_MilestoneRecords]).
 ///
 /// Under the SN-50 rules a song or release no longer in the library still
 /// gets its stories, as it was heard (R1); blocked songs never do.
@@ -59,7 +75,23 @@ class AllTimeMomentService {
     ReleaseChartEligibility? releaseEligibility,
     ListeningArtistAttribution? artistAttribution,
     Future<DateTime?> Function()? momentsCutoff,
-  }) : _qualifiedPlays = qualifiedPlays,
+    ChartCorrectionReader? corrections,
+    Future<List<ChartCorrectionStamp>> Function()? correctionStamps,
+    void Function(CorrectionGuardReport report)? onCorrectionGuard,
+    CorrectionLedgerSource? correctionLedger,
+    CorrectionEffectStore? correctionEffects,
+    PublishedAllTimeMoments? publishedMoments,
+    void Function(ProvenanceReport report)? onProvenance,
+    bool Function()? milestoneRecordsHeld,
+  }) : _corrections = corrections,
+       _milestoneRecordsHeld = milestoneRecordsHeld,
+       _correctionLedger = correctionLedger,
+       _correctionEffects = correctionEffects,
+       _publishedMoments = publishedMoments,
+       _onProvenance = onProvenance,
+       _correctionStamps = correctionStamps,
+       _onCorrectionGuard = onCorrectionGuard,
+       _qualifiedPlays = qualifiedPlays,
        _library = library,
        _moments = moments,
        _playbackSessions = playbackSessions,
@@ -75,6 +107,41 @@ class AllTimeMomentService {
   /// App Update 1.2 (D5): no play before the latest permanent deletion (or
   /// a merge that moved plays) may create a story.
   final Future<DateTime?> Function()? _momentsCutoff;
+
+  /// Chart Administration's adjustments and resets (B7): the song
+  /// standings stories are told from are the Sonus 100's. A correction
+  /// itself tells no story.
+  final ChartCorrectionReader? _corrections;
+
+  /// CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): every correction
+  /// ledger entry, undos included. No story is told from before the latest
+  /// ([CorrectionMomentGuard]): what a correction newly implies about the
+  /// past is corrected history (class 3), never a back-dated story, and so
+  /// never saved here or uploaded as an all-time Moment.
+  final Future<List<ChartCorrectionStamp>> Function()? _correctionStamps;
+
+  /// Told what the guard held back on a pass (classified, class 1 or 3, or
+  /// a revised class 2). Phase 2 records class 3 with its provenance.
+  final void Function(CorrectionGuardReport report)? _onCorrectionGuard;
+
+  /// CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): the ledger with
+  /// arrival instants. When set it replaces Phase 1's global cutoff with
+  /// the provenance guard ([ProvenanceMomentGuard]): a story is told only
+  /// if this device could have observed it live, on the ledger it had
+  /// received by then.
+  final CorrectionLedgerSource? _correctionLedger;
+
+  /// Where each correction's effects on Moments are recorded, once.
+  final CorrectionEffectStore? _correctionEffects;
+
+  /// The all-time Moments already published.
+  final PublishedAllTimeMoments? _publishedMoments;
+
+  final void Function(ProvenanceReport report)? _onProvenance;
+
+  /// Stage 2: true while the first sync with stored Moments in the cloud
+  /// has not finished (MomentRecordsHold); milestone records then wait.
+  final bool Function()? _milestoneRecordsHeld;
 
   final QualifiedPlayRepository _qualifiedPlays;
   final LibraryQueryRepository _library;
@@ -94,7 +161,10 @@ class AllTimeMomentService {
   /// Which artist each play counts for; its stored artist without one.
   final ListeningArtistAttribution? _artistAttribution;
 
-  /// Stream totals worth a story, sized for a personal library.
+  /// Song stream totals worth a story before the App Update 1.5 cadence
+  /// starts on this install (and for every play before its start): sized
+  /// for a personal library. From the start, [songStreamMilestoneCadence]
+  /// adds 150, 200 and every 50 after, without end.
   static const List<int> songStreamMilestones = [
     25,
     50,
@@ -106,6 +176,18 @@ class AllTimeMomentService {
     5000,
     10000,
   ];
+
+  /// Song milestones by the instant of the play that reached them: the
+  /// earlier [songStreamMilestones] before [fromUtc] (or with no start),
+  /// 25, 50 and then every 50 from it (App Update 1.5).
+  static StreamMilestoneCadence songStreamMilestoneCadence(DateTime? fromUtc) =>
+      StreamMilestoneCadence.songs(
+        earlier: songStreamMilestones,
+        openEndedFromUtc: fromUtc,
+      );
+
+  /// Release and artist milestones keep their published lists (App Update
+  /// 1.5 changes song milestones only).
   static const List<int> releaseStreamMilestones = [
     50,
     100,
@@ -136,17 +218,342 @@ class AllTimeMomentService {
     ChartMomentRules rules = ChartMomentRules.legacy,
   }) async {
     final generation = _restoreGeneration?.call();
-    final plays = await _qualifiedPlays.getAll();
+    final ledger = await _correctionLedger?.ledger();
+    if (ledger != null && !ledger.isEmpty) {
+      await _deriveEffects(
+        ledger,
+        referenceLocal: referenceLocal,
+        rules: rules,
+      );
+    }
+    final eventsFrom = await _replayer(
+      referenceLocal: referenceLocal,
+      rules: rules,
+    );
+
+    final storiesFrom = _storiesFrom(referenceLocal);
+    var events = await eventsFrom(storiesFrom);
+    // App Update 1.2 (D5): no play before the latest permanent deletion may
+    // create a story. The journal is read only when there is something to
+    // tell, and the stories are recomputed only just after a deletion.
+    if (events.isNotEmpty && ledger != null) {
+      // CHART-ADMIN PHASE 2: the deletion cutoff stays; corrections are
+      // judged by provenance, not by a global cutoff.
+      var from = storiesFrom;
+      final deletionCutoff = await _momentsCutoff?.call();
+      if (deletionCutoff != null && deletionCutoff.isAfter(storiesFrom)) {
+        from = deletionCutoff;
+        events = await eventsFrom(from);
+      }
+      if (!ledger.isEmpty && events.isNotEmpty) {
+        events = await _provenance(
+          events,
+          ledger: ledger,
+          from: from,
+          referenceLocal: referenceLocal,
+          rules: rules,
+        );
+      }
+    } else if (events.isNotEmpty) {
+      // CHART-ADMIN PHASE 1: the same for the latest correction.
+      final deletionCutoff = await _momentsCutoff?.call();
+      final guard = await _guard();
+      final cutoff = _latestOf(deletionCutoff, guard.cutoffUtc);
+      if (cutoff != null && cutoff.isAfter(storiesFrom)) {
+        final kept = await eventsFrom(cutoff);
+        if (guard.isRecalculatedHistory(storiesFrom)) {
+          await _reportWithheld(guard, candidates: events, kept: kept);
+        }
+        events = kept;
+      }
+      // Never a story from recalculated history, whatever produced it.
+      events = guard.publishable(
+        events,
+        occurredAtUtc: (event) => event.occurredAt.toUtc(),
+      );
+    }
+
+    if (events.isEmpty) return const [];
+
+    if (_restoreGeneration?.call() != generation) {
+      throw const LibraryMutationUnavailable(
+        'The library was restored while chart Moments were being recorded.',
+      );
+    }
+    await _moments.saveAll(events);
+    return List.unmodifiable(events);
+  }
+
+  /// CHART-ADMIN PHASE 1: what the history implies, from [fromUtc] on, as
+  /// [record] would tell it, without the deletion and correction cutoffs
+  /// and without saving anything. The correction impact preview compares
+  /// it before and after a correction.
+  Future<List<ChartMomentEvent>> recalculate({
+    required DateTime referenceLocal,
+    required DateTime fromUtc,
+    ChartMomentRules rules = ChartMomentRules.legacy,
+  }) async {
+    final eventsFrom = await _replayer(
+      referenceLocal: referenceLocal,
+      rules: rules,
+    );
+    return eventsFrom(fromUtc.toUtc());
+  }
+
+  /// CHART-ADMIN PHASE 2: the achievements (by key, at their first
+  /// occurrence from [fromUtc]) of the history under [prefix] of the
+  /// device's [ledger]: which plays it removes and which count corrections
+  /// are in force. Saves nothing.
+  Future<Map<String, MomentFact>> achievementsUnder({
+    required CorrectionLedger prefix,
+    required CorrectionLedger ledger,
+    required DateTime referenceLocal,
+    required DateTime fromUtc,
+    ChartMomentRules rules = ChartMomentRules.legacy,
+  }) async {
+    final eventsFrom = await _replayer(
+      referenceLocal: referenceLocal,
+      rules: rules,
+      under: prefix,
+      ledger: ledger,
+    );
+    final out = <String, MomentFact>{};
+    for (final event in await eventsFrom(fromUtc.toUtc())) {
+      final fact = _factOf(event);
+      final had = out[fact.key];
+      if (had == null || fact.occurredAtUtc.isBefore(had.occurredAtUtc)) {
+        out[fact.key] = fact;
+      }
+    }
+    return out;
+  }
+
+  /// Records the effects of every ledger entry not yet worked out, in the
+  /// order they arrived: each against the history just before it.
+  Future<void> _deriveEffects(
+    CorrectionLedger ledger, {
+    required DateTime referenceLocal,
+    required ChartMomentRules rules,
+  }) async {
+    final store = _correctionEffects;
+    final publishedReader = _publishedMoments;
+    if (store == null || publishedReader == null) return;
+    final processed = await store.processedEntryIds();
+    final pending = [
+      for (final (index, entry) in ledger.entries.indexed)
+        if (!processed.contains(entry.id)) index,
+    ];
+    if (pending.isEmpty) return;
+    final histories = <int, Map<String, MomentFact>>{};
+    Future<Map<String, MomentFact>> historyUnder(int count) async =>
+        histories[count] ??= await achievementsUnder(
+          prefix: ledger.prefix(count),
+          ledger: ledger,
+          referenceLocal: referenceLocal,
+          fromUtc: _activationUtc,
+          rules: rules,
+        );
+    final published = await publishedReader.published();
+    for (final index in pending) {
+      final entry = ledger.entries[index];
+      // CHART-ADMIN PHASE 3: the state before the entry is the effects of
+      // the corrections before it in ledger order, as every device folds
+      // them, never of later ones this device happened to receive first.
+      final earlier = [
+        for (final e in await store.effects())
+          if (e.causedBefore(entry.id, entry.createdAtUtc)) e,
+      ];
+      final effects = CorrectionEffectEvaluator.evaluate(
+        entry: entry,
+        published: published,
+        state: OfficialMomentState.of(earlier),
+        before: await historyUnder(index),
+        after: await historyUnder(index + 1),
+        recordedAtUtc: _now().toUtc(),
+      );
+      await store.record(entry.id, effects);
+    }
+  }
+
+  /// [events] that may be told now, by provenance; re-earned ones under
+  /// their own identity.
+  Future<List<ChartMomentEvent>> _provenance(
+    List<ChartMomentEvent> events, {
+    required CorrectionLedger ledger,
+    required DateTime from,
+    required DateTime referenceLocal,
+    required ChartMomentRules rules,
+  }) async {
+    final effects = await _correctionEffects?.effects() ?? const [];
+    final guard = ProvenanceMomentGuard(
+      ledger: ledger,
+      state: OfficialMomentState.of(effects),
+      published: await _publishedMoments?.published() ?? const [],
+    );
+    final verdicts = await guard.decide(
+      [for (final event in events) _factOf(event)],
+      asKnown: (prefix) => achievementsUnder(
+        prefix: prefix,
+        ledger: ledger,
+        referenceLocal: referenceLocal,
+        fromUtc: from,
+        rules: rules,
+      ),
+    );
+    final told = <ChartMomentEvent>[];
+    final withheld = <ChartMomentEvent>[];
+    for (final event in events) {
+      final verdict = verdicts[event.deduplicationKey];
+      switch (verdict?.decision) {
+        case ProvenanceDecision.tell:
+          told.add(event);
+        case ProvenanceDecision.tellReearned:
+          told.add(event.withIdentity(verdict!.momentId!));
+        case ProvenanceDecision.correctedHistory:
+          withheld.add(event);
+        case ProvenanceDecision.alreadyTold || null:
+          break;
+      }
+    }
+    _onProvenance?.call(
+      ProvenanceReport(told: told, withheld: withheld, verdicts: verdicts),
+    );
+    if (withheld.isNotEmpty && _onProvenance == null) {
+      developer.log(
+        'Corrected history: ${withheld.length} achievement(s) implied before '
+        'a correction arrived were recognised, not told as stories',
+        name: 'sonus.charts',
+      );
+    }
+    return told;
+  }
+
+  Future<CorrectionMomentGuard> _guard() async {
+    final read = _correctionStamps;
+    if (read == null) return CorrectionMomentGuard.none;
+    return CorrectionMomentGuard(await read());
+  }
+
+  Future<void> _reportWithheld(
+    CorrectionMomentGuard guard, {
+    required List<ChartMomentEvent> candidates,
+    required List<ChartMomentEvent> kept,
+  }) async {
+    final keptKeys = {for (final event in kept) event.deduplicationKey};
+    final withheld = [
+      for (final event in candidates)
+        if (!keptKeys.contains(event.deduplicationKey)) event,
+    ];
+    if (withheld.isEmpty) return;
+    final report = _onCorrectionGuard;
+    if (report == null) {
+      developer.log(
+        'Corrected history: ${withheld.length} achievement(s) before the '
+        'latest correction were not told as stories',
+        name: 'sonus.charts',
+      );
+      return;
+    }
+    final published = <MomentFact>[];
+    for (final event in withheld) {
+      final told = await _moments.getById(event.id);
+      if (told != null) published.add(_factOf(told));
+    }
+    report(
+      CorrectionGuardReport(
+        cutoffUtc: guard.cutoffUtc!,
+        latestCorrectionId: guard.latest!.id,
+        withheld: guard.classify(
+          published: published,
+          recalculated: [for (final event in withheld) _factOf(event)],
+        ),
+      ),
+    );
+  }
+
+  static MomentFact _factOf(ChartMomentEvent event) =>
+      MomentFact.ofEvent(event);
+
+  /// The counted plays had only [under] of the device's [ledger] applied:
+  /// plays [ledger] removes that [under] does not are read back, and
+  /// plays [under] removes that [ledger] no longer does are left out.
+  Future<List<QualifiedPlay>> _playsUnder(
+    CorrectionLedger under,
+    CorrectionLedger ledger,
+  ) async {
+    final current = await _qualifiedPlays.getAll();
+    final removedNow = ledger.removedPlayIds;
+    final removedThen = under.removedPlayIds;
+    final readBack = removedNow.difference(removedThen);
+    final leaveOut = removedThen.difference(removedNow);
+    if (readBack.isEmpty && leaveOut.isEmpty) return current;
+    final plays = [
+      for (final play in current)
+        if (!leaveOut.contains(play.id)) play,
+    ];
+    for (final id in readBack) {
+      final play = await _qualifiedPlays.getById(id);
+      if (play != null) plays.add(play);
+    }
+    plays.sort((a, b) {
+      final at = a.qualifiedAt.compareTo(b.qualifiedAt);
+      return at != 0 ? at : a.id.compareTo(b.id);
+    });
+    return plays;
+  }
+
+  Future<List<ChartCountCorrection>> _countCorrectionsUnder(
+    CorrectionLedger under,
+  ) async {
+    final every = await _correctionLedger?.everyCountCorrection() ?? const [];
+    final inForce = under.inForceIds;
+    return [
+      for (final correction in every)
+        if (inForce.contains(correction.id)) correction,
+    ];
+  }
+
+  static DateTime? _latestOf(DateTime? a, DateTime? b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    return a.isAfter(b) ? a : b;
+  }
+
+  /// Everything [record] replays, read once; the returned function tells
+  /// the achievements from an instant on.
+  Future<Future<List<ChartMomentEvent>> Function(DateTime from)> _replayer({
+    required DateTime referenceLocal,
+    required ChartMomentRules rules,
+    CorrectionLedger? under,
+    CorrectionLedger? ledger,
+  }) async {
+    final plays = under == null
+        ? await _qualifiedPlays.getAll()
+        : await _playsUnder(under, ledger!);
+    final corrections = under == null
+        ? await _corrections?.countCorrections() ?? const []
+        : await _countCorrectionsUnder(under);
     final attributor = await ArtistAttributor.of(_artistAttribution);
     final (:entities, :blockedSongIds) = await _entities(attributor);
     final singles = await excludedReleaseIds(_releaseEligibility);
     entities[ChartType.albums]!.removeWhere((id, _) => singles.contains(id));
     final createdAt = _now().toUtc();
+    final records =
+        rules.milestoneRecordsFromUtc == null ||
+            (_milestoneRecordsHeld?.call() ?? false)
+        ? null
+        : await _milestoneRecords(
+            plays: plays,
+            corrections: corrections,
+            songs: entities[ChartType.songs]!,
+            releases: entities[ChartType.albums]!,
+          );
 
     Future<List<ChartMomentEvent>> eventsFrom(DateTime from) async => [
       ...await _eventsFor(
         ChartType.songs,
         plays: plays,
+        corrections: corrections,
         entities: entities[ChartType.songs]!,
         blockedIds: blockedSongIds,
         rules: rules,
@@ -160,6 +567,12 @@ class AllTimeMomentService {
           for (final play in plays)
             if (!singles.contains(play.albumId)) play,
         ],
+        // CHART-ADMIN PHASE 3: release Moments use the corrected totals.
+        corrections: releaseCountCorrections(
+          corrections,
+          plays,
+          excluded: singles,
+        ),
         entities: entities[ChartType.albums]!,
         blockedIds: const {},
         rules: rules,
@@ -169,35 +582,29 @@ class AllTimeMomentService {
       ),
       ..._artistEvents(
         plays: plays,
+        // Artist Moments use the corrected totals too.
+        corrections: entityCountCorrections(
+          corrections,
+          plays,
+          (play) => attributor.artistFor(
+            artistId: play.artistId,
+            albumId: play.albumId,
+          ),
+        ),
         attributor: attributor,
         names: await _artistNames(),
         referenceLocal: referenceLocal,
         from: from,
         createdAt: createdAt,
       ),
+      ...?records?.events(
+        from: _latest(from, rules.milestoneRecordsFromUtc!),
+        createdAt: createdAt,
+        event: _recordEvent,
+      ),
     ];
 
-    final storiesFrom = _storiesFrom(referenceLocal);
-    var events = await eventsFrom(storiesFrom);
-    // App Update 1.2 (D5): no play before the latest permanent deletion may
-    // create a story. The journal is read only when there is something to
-    // tell, and the stories are recomputed only just after a deletion.
-    if (events.isNotEmpty) {
-      final cutoff = await _momentsCutoff?.call();
-      if (cutoff != null && cutoff.isAfter(storiesFrom)) {
-        events = await eventsFrom(cutoff);
-      }
-    }
-
-    if (events.isEmpty) return const [];
-
-    if (_restoreGeneration?.call() != generation) {
-      throw const LibraryMutationUnavailable(
-        'The library was restored while chart Moments were being recorded.',
-      );
-    }
-    await _moments.saveAll(events);
-    return List.unmodifiable(events);
+    return eventsFrom;
   }
 
   DateTime _storiesFrom(DateTime referenceLocal) {
@@ -212,6 +619,7 @@ class AllTimeMomentService {
   Future<List<ChartMomentEvent>> _eventsFor(
     ChartType chartType, {
     required List<QualifiedPlay> plays,
+    List<ChartCountCorrection> corrections = const [],
     required Map<String, ChartEntitySnapshot> entities,
     required Set<String> blockedIds,
     required ChartMomentRules rules,
@@ -226,6 +634,13 @@ class AllTimeMomentService {
             entityId: _entityIdOf(play, chartType),
             qualifiedAt: play.qualifiedAt,
             sourceEventId: play.id,
+          ),
+        for (final correction in corrections)
+          ChartRankingEvent.correction(
+            entityId: correction.songId,
+            at: correction.atUtc,
+            countDelta: correction.countDelta,
+            correctionId: correction.id,
           ),
       ],
       referenceLocal: referenceLocal,
@@ -244,6 +659,11 @@ class AllTimeMomentService {
         ChartType.songs => songStreamMilestones,
         ChartType.albums => releaseStreamMilestones,
       },
+      // App Update 1.5: song milestones follow the open-ended cadence from
+      // its recorded start, by the instant of the play that reached them.
+      streamMilestoneCadence: chartType == ChartType.songs
+          ? songStreamMilestoneCadence(rules.milestoneCadenceFromUtc)
+          : null,
       groupOf: (entityId) => entities[entityId]?.artistId,
     );
 
@@ -422,6 +842,134 @@ class AllTimeMomentService {
     );
   }
 
+  static DateTime _latest(DateTime a, DateTime b) => a.isAfter(b) ? a : b;
+
+  /// What the App Update 1.5 milestone records are counted from: every
+  /// song's reaches of the open-ended cadence (corrections at their own
+  /// instant, as the Sonus 100 counts them), the track sets of every album
+  /// edition, and their names. Singles (left out of [releases]) and
+  /// blocked songs (left out of [songs]) take no part.
+  Future<_MilestoneRecords> _milestoneRecords({
+    required List<QualifiedPlay> plays,
+    required List<ChartCountCorrection> corrections,
+    required Map<String, ChartEntitySnapshot> songs,
+    required Map<String, ChartEntitySnapshot> releases,
+  }) async {
+    final reaches = StreamThresholdReaches.atMilestones([
+      for (final play in plays)
+        ChartRankingEvent(
+          entityId: play.songId,
+          qualifiedAt: play.qualifiedAt,
+          sourceEventId: play.id,
+        ),
+      for (final correction in corrections)
+        ChartRankingEvent.correction(
+          entityId: correction.songId,
+          at: correction.atUtc,
+          countDelta: correction.countDelta,
+          correctionId: correction.id,
+        ),
+    ]);
+    final library = _library;
+    final editions =
+        library is ReleaseEditionQueryRepository &&
+            library is SongEditionMembershipQueryRepository
+        ? [
+            for (final release
+                in await (library as ReleaseEditionQueryRepository)
+                    .getReleaseEditions())
+              if (releases.containsKey(release.edition.albumId))
+                release.edition,
+          ]
+        : const <LibraryAlbumEdition>[];
+    final members = <String, Set<String>>{};
+    if (editions.isNotEmpty) {
+      for (final membership
+          in await (library as SongEditionMembershipQueryRepository)
+              .getSongEditionMemberships()) {
+        if (!songs.containsKey(membership.songId)) continue;
+        members
+            .putIfAbsent(membership.editionId, () => {})
+            .add(membership.songId);
+      }
+    }
+    final byRelease = <String, List<LibraryAlbumEdition>>{};
+    for (final edition in editions) {
+      byRelease.putIfAbsent(edition.albumId, () => []).add(edition);
+    }
+    final sets = <String, ChartEntitySnapshot>{};
+    final exclusiveSets = <String, ChartEntitySnapshot>{};
+    for (final MapEntry(key: releaseId, value: own) in byRelease.entries) {
+      final release = releases[releaseId]!;
+      final names = EditionMilestoneNames.of(
+        baseTitle: release.title,
+        editions: own,
+      );
+      for (final edition in own) {
+        ChartEntitySnapshot named(String name) => ChartEntitySnapshot(
+          entityId: edition.editionId,
+          title: name,
+          artistId: release.artistId,
+          artistName: release.artistName,
+          albumTitle: release.title,
+        );
+        sets[edition.editionId] = named(names[edition.editionId]!);
+        exclusiveSets[edition.editionId] = named(
+          EditionMilestoneNames.label(edition, baseTitle: release.title),
+        );
+      }
+    }
+    return _MilestoneRecords(
+      reaches: reaches,
+      songs: songs,
+      editions: [
+        for (final edition in editions)
+          if (members[edition.editionId] case final songIds?)
+            EditionTrackList(
+              editionId: edition.editionId,
+              songIds: songIds,
+              releaseId: edition.albumId,
+              type: edition.type,
+            ),
+      ],
+      editionNames: sets,
+      exclusiveNames: exclusiveSets,
+    );
+  }
+
+  /// A milestone record as a stored Moment (see MilestoneRecordFact for
+  /// which column holds what): told at the real play, in that play's
+  /// chart week.
+  ChartMomentEvent _recordEvent({
+    required String key,
+    required ChartMomentEventType type,
+    required ChartEntitySnapshot song,
+    required ChartEntitySnapshot? related,
+    required String playId,
+    required DateTime occurredAt,
+    required DateTime createdAt,
+    required int threshold,
+    required int count,
+  }) {
+    final week = _weeks.resolve(occurredAt.toLocal());
+    return ChartMomentEvent(
+      id: key,
+      deduplicationKey: key,
+      sourceId: playId,
+      chartType: ChartType.songs,
+      scope: ChartMomentScope.allTime,
+      eventType: type,
+      entity: song,
+      relatedEntity: related,
+      weekStartUtc: week.startUtc,
+      weekEndUtc: week.endUtc,
+      occurredAt: occurredAt.toUtc(),
+      createdAt: createdAt,
+      qualifiedStreamCount: count,
+      milestoneValue: threshold,
+    );
+  }
+
   static DateTime? _earliest(DateTime? a, DateTime? b) {
     if (a == null) return b;
     if (b == null) return a;
@@ -433,6 +981,7 @@ class AllTimeMomentService {
   /// milestones, are told; leading with no one to pass is not.
   Iterable<ChartMomentEvent> _artistEvents({
     required List<QualifiedPlay> plays,
+    List<ChartCountCorrection> corrections = const [],
     required ArtistAttributor attributor,
     required Map<String, String> names,
     required DateTime referenceLocal,
@@ -449,6 +998,13 @@ class AllTimeMomentService {
             ),
             qualifiedAt: play.qualifiedAt,
             sourceEventId: play.id,
+          ),
+        for (final correction in corrections)
+          ChartRankingEvent.correction(
+            entityId: correction.songId,
+            at: correction.atUtc,
+            countDelta: correction.countDelta,
+            correctionId: correction.id,
           ),
       ],
       referenceLocal: referenceLocal,
@@ -599,4 +1155,122 @@ class AllTimeMomentService {
     for (final artist in await _library.getArtists())
       artist.artistId: artist.name,
   };
+}
+
+typedef _RecordEvent =
+    ChartMomentEvent Function({
+      required String key,
+      required ChartMomentEventType type,
+      required ChartEntitySnapshot song,
+      required ChartEntitySnapshot? related,
+      required String playId,
+      required DateTime occurredAt,
+      required DateTime createdAt,
+      required int threshold,
+      required int count,
+    });
+
+/// App Update 1.5 milestone records (owner approval 2026-12-09), counted
+/// over the whole history and recorded from their own start:
+///
+/// - each album edition's 1st, 2nd, … track to reach a stream milestone,
+///   and for a non-Standard edition its exclusive tracks' too, each set on
+///   its own ([EditionMilestoneDetector]); the final track's milestone is
+///   recorded once, as the set's completion (`editionComplete`), never also
+///   as an ordinal;
+/// - every artist's fastest song to each milestone: the first song sets
+///   the benchmark and is recorded too, and every strictly faster later
+///   song ([ArtistFastestRecordDetector]).
+///
+/// Every key is the detectors' own, so recording the same history again
+/// writes nothing new; every time is the real play that reached the
+/// milestone.
+class _MilestoneRecords {
+  const _MilestoneRecords({
+    required this.reaches,
+    required this.songs,
+    required this.editions,
+    required this.editionNames,
+    required this.exclusiveNames,
+  });
+
+  final Map<String, Map<int, StreamThresholdReach>> reaches;
+
+  /// Songs in the library that are not blocked, by id.
+  final Map<String, ChartEntitySnapshot> songs;
+  final List<EditionTrackList> editions;
+
+  /// Each edition as its stories name it, and its exclusive tracks.
+  final Map<String, ChartEntitySnapshot> editionNames;
+  final Map<String, ChartEntitySnapshot> exclusiveNames;
+
+  Iterable<ChartMomentEvent> events({
+    required DateTime from,
+    required DateTime createdAt,
+    required _RecordEvent event,
+  }) sync* {
+    for (final milestone in EditionMilestoneDetector.detect(
+      editions: editions,
+      reaches: reaches,
+      fromUtc: from,
+    )) {
+      final song = songs[milestone.songId];
+      final set = milestone.isExclusive
+          ? exclusiveNames[milestone.editionId]
+          : editionNames[milestone.editionId];
+      if (song == null || set == null) continue;
+      yield event(
+        key: milestone.completionKey ?? milestone.deduplicationKey,
+        type: milestone.completes
+            ? ChartMomentEventType.editionComplete
+            : ChartMomentEventType.editionTrackMilestone,
+        song: song,
+        related: set,
+        playId: milestone.playId,
+        occurredAt: milestone.occurredAt,
+        createdAt: createdAt,
+        threshold: milestone.threshold,
+        count: milestone.trackCount,
+      );
+    }
+    for (final record in ArtistFastestRecordDetector.detect(
+      reaches: reaches,
+      artistOf: (songId) => songs[songId]?.artistId,
+      fromUtc: from,
+    )) {
+      final song = songs[record.songId];
+      if (song == null) continue;
+      final previous = record.previousSongId;
+      yield event(
+        key: record.deduplicationKey,
+        type: ChartMomentEventType.artistFastestToStreams,
+        song: song,
+        related: previous == null ? null : songs[previous],
+        playId: record.playId,
+        occurredAt: record.occurredAt,
+        createdAt: createdAt,
+        threshold: record.threshold,
+        count: record.elapsed.inSeconds,
+      );
+    }
+  }
+}
+
+/// CHART-ADMIN PHASE 2: what one all-time Moments pass told and held back.
+class ProvenanceReport {
+  const ProvenanceReport({
+    required this.told,
+    required this.withheld,
+    required this.verdicts,
+  });
+
+  /// Told now (re-earned ones under their own identity).
+  final List<ChartMomentEvent> told;
+
+  /// Implied only by corrected history before a correction arrived:
+  /// recognised, never told.
+  final List<ChartMomentEvent> withheld;
+
+  /// By achievement key.
+  final Map<String, ProvenanceVerdict> verdicts;
 }

@@ -2,9 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../sonus_brand.dart';
 import '../sonus_theme.dart';
-import '../sonus_theme_catalog.dart';
-import '../sonus_theme_id.dart';
 
 /// The Sonus logo concepts explored in SN-48.
 ///
@@ -30,7 +29,8 @@ enum SonusBrandConcept {
 }
 
 enum SonusBrandMarkStyle {
-  /// Concrete & Spray's electric blue and spray pink.
+  /// The logo's own electric blue and pink ([SonusBrand]), the same in
+  /// every theme.
   accent,
 
   /// A single colour, for themed launchers, notifications and print.
@@ -81,10 +81,8 @@ class SonusBrandMark extends StatelessWidget {
   (Color, Color) _colors(BuildContext context) {
     switch (style) {
       case SonusBrandMarkStyle.accent:
-        final palette = SonusThemeCatalog.of(
-          SonusThemeId.concreteSpray,
-        ).palette;
-        return (palette.primary, palette.secondary);
+        // The logo's own colours, independent of every theme (BR-03).
+        return (SonusBrand.markPrimary, SonusBrand.markSecondary);
       case SonusBrandMarkStyle.monochrome:
         final mono = color ?? IconTheme.of(context).color ?? Colors.white;
         return (mono, mono);

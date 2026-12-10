@@ -4,6 +4,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:sonus_next/core/database/schema/sonus100_schema.dart';
 import 'package:sonus_next/core/database/database_tables.dart';
 import 'package:sonus_next/core/database/schema/analytics_schema.dart';
 import 'package:sonus_next/core/database/schema/chart_schema.dart';
@@ -60,6 +61,7 @@ void main() {
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await AnalyticsSchema.create(db);
+          await Sonus100Schema.create(db);
           await ChartSchema.create(db);
           // Only what Wrapped reads of editions: the genre.
           await db.execute('''

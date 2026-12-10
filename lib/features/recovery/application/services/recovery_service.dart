@@ -125,11 +125,17 @@ class DefaultRecoveryService implements RecoveryService {
   RecoveryStatusStore get statusStore =>
       RecoveryStatusStore(directory: recoveryDirectory);
 
+  /// Profile Title Typography files, beside the artwork folder.
+  Future<Directory> _typographyDirectory() async => Directory(
+    path.join((await supportDirectory()).path, 'sonus', 'typography'),
+  );
+
   SonusRestoreOrchestrator get _restorer => SonusRestoreOrchestrator(
     appDatabase: appDatabase,
     gate: gate,
     recoveryDirectory: recoveryDirectory,
     artworkDirectory: artworkDirectory,
+    typographyDirectory: _typographyDirectory,
     storageProbe: storageProbe,
     statusStore: statusStore,
     installer: RestoredArtworkInstaller(
@@ -141,6 +147,7 @@ class DefaultRecoveryService implements RecoveryService {
     safetyBackupWriter: (destination) => SonusBackupOrchestrator(
       exporter: SqliteBackupExporter(appDatabase: appDatabase),
       publisher: publisher,
+      typographyDirectory: _typographyDirectory,
     ).createBackup(destination: destination),
     now: _now,
   );
@@ -263,6 +270,7 @@ class DefaultRecoveryService implements RecoveryService {
             now: () => createdAt,
           ),
           publisher: publisher,
+          typographyDirectory: _typographyDirectory,
         ).createBackup(
           destination: File(path.join(directory.path, name)),
           onProgress: onStage,

@@ -47,7 +47,8 @@ class HomeLayout {
 
   const HomeLayout._(this.order, this.hidden);
 
-  /// Approved default order: Continue Listening, Hot 100 Bulletin, Heavy
+  /// Approved default order: Continue Listening, This Week's Top 10 (the
+  /// Hot 100 Bulletin's key, EXPR-1.5-ACCEPTANCE item 8), Heavy
   /// Rotation, Music Headlines (all shown).
   static const List<HomeSectionId> defaultOrder = [
     HomeSectionId.continueListening,

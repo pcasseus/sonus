@@ -5,13 +5,16 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_week.dart';
 import 'package:sonus_next/features/homecoming/application/models/continue_listening.dart';
 import 'package:sonus_next/features/homecoming/application/models/heavy_rotation.dart';
 import 'package:sonus_next/features/homecoming/application/models/home_layout.dart';
 import 'package:sonus_next/features/homecoming/application/models/home_section_state.dart';
+import 'package:sonus_next/features/homecoming/application/models/hot100_bulletin.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_cover.dart';
 import 'package:sonus_next/features/homecoming/application/services/home_layout_preferences_store.dart';
 import 'package:sonus_next/features/homecoming/application/services/magazine_cover_service.dart';
+import 'package:sonus_next/features/homecoming/application/sources/current_chart_week.dart';
 import 'package:sonus_next/features/homecoming/application/sources/finalized_chart_weeks.dart';
 import 'package:sonus_next/features/homecoming/application/sources/published_moments.dart';
 import 'package:sonus_next/features/homecoming/presentation/controllers/homecoming_controller.dart';
@@ -47,6 +50,9 @@ class _Sources {
   String? currentSong;
   String? storedLayout;
 
+  /// EXPR-1.5-ACCEPTANCE item 8: the week in progress, when set.
+  CurrentChartWeek? Function()? currentWeek;
+
   HomecomingController controller({bool withMoments = true}) =>
       HomecomingController(
         covers: ({required referenceLocal, required charts}) async {
@@ -68,7 +74,13 @@ class _Sources {
           if (heavyError case final error?) throw error;
           return heavy;
         },
-        chartWeeks: RepositoryFinalizedChartWeeksReader(store),
+        chartWeeks: RepositoryFinalizedChartWeeksReader(
+          store,
+          currentWeek: switch (currentWeek) {
+            final read? => () async => read()!,
+            null => null,
+          },
+        ),
         moments: withMoments ? moments : null,
         layoutStore: HomeLayoutPreferencesStore.forTesting(
           getString: (_) async => storedLayout,
@@ -321,6 +333,70 @@ void main() {
       expect(
         controller.bulletin.value!.weekStartUtc,
         DateTime.utc(2026, 11, 29),
+      );
+    });
+  });
+
+  group("This Week's Top 10 (item 8)", () {
+    CurrentChartWeek week(int songs, {int offset = 20}) => CurrentChartWeek(
+      week: ChartWeek(
+        startUtc: DateTime.utc(2026, 11, 29),
+        endUtc: DateTime.utc(2026, 12, 6),
+      ),
+      snapshot: chartWeek(
+        DateTime.utc(2026, 11, 29),
+        ranks: songs,
+        live: true,
+        offset: offset,
+      ),
+    );
+
+    test('shows the week in progress, follows new listening on refresh, '
+        "and falls back to last week's final chart", () async {
+      var current = week(6);
+      final sources = _Sources()..currentWeek = () => current;
+      final controller = sources.controller();
+      addTearDown(controller.dispose);
+      await controller.load();
+      var bulletin = controller.bulletin.value!;
+      expect(bulletin.basis, WeeklyTopTenBasis.thisWeekSoFar);
+      expect(bulletin.rows.first.songId, 'song-21');
+      expect(bulletin.rows, hasLength(6));
+
+      // More listening: the week so far changes with it.
+      current = week(9, offset: 40);
+      await controller.refresh();
+      bulletin = controller.bulletin.value!;
+      expect(bulletin.rows.first.songId, 'song-41');
+      expect(bulletin.rows, hasLength(9));
+
+      // Two songs ranked: exactly those two, this week (no five-song
+      // minimum, EXPR-1.5-ACCEPTANCE-CLOSURE item 7).
+      current = week(2);
+      await controller.refresh();
+      bulletin = controller.bulletin.value!;
+      expect(bulletin.basis, WeeklyTopTenBasis.thisWeekSoFar);
+      expect(bulletin.rows, hasLength(2));
+
+      // A new week with no song ranked yet: last week's final Top 10.
+      current = week(0);
+      await controller.refresh();
+      bulletin = controller.bulletin.value!;
+      expect(bulletin.basis, WeeklyTopTenBasis.lastWeek);
+      expect(bulletin.weekStartUtc, DateTime.utc(2026, 11, 22));
+      expect(bulletin.rows, hasLength(10));
+    });
+
+    test('covers still cite only finalized weeks, never the week in '
+        'progress', () async {
+      final sources = _Sources()..currentWeek = () => week(8);
+      final controller = sources.controller();
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.bulletin.value!.basis, WeeklyTopTenBasis.thisWeekSoFar);
+      expect(
+        [for (final w in sources.coverCharts.single.hot100) w.weekStartUtc],
+        [DateTime.utc(2026, 11, 22), DateTime.utc(2026, 11, 15)],
       );
     });
   });

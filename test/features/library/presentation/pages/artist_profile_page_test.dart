@@ -37,6 +37,35 @@ import 'package:sonus_next/features/player/domain/models/playback_track.dart';
 import 'package:sonus_next/features/player/domain/services/playback_engine.dart';
 import 'package:sonus_next/features/song_stats/presentation/song_stats_page.dart';
 
+/// Opens Artist Studio from the profile (B6: its single entry for edits).
+Future<void> openStudio(WidgetTester tester) async {
+  await tester.tap(
+    find.byKey(const ValueKey<String>('artist-profile-open-studio')),
+  );
+  await tester.pumpAndSettle();
+  expect(
+    find.byKey(const ValueKey<String>('artist-studio-page')),
+    findsOneWidget,
+  );
+}
+
+/// Scrolls Artist Studio until the action titled [label] is on screen.
+Future<Finder> showStudioAction(WidgetTester tester, String label) async {
+  final action = find.text(label);
+  await tester.scrollUntilVisible(
+    action,
+    200,
+    scrollable: find
+        .descendant(
+          of: find.byKey(const ValueKey<String>('artist-studio-page')),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await tester.pumpAndSettle();
+  return action;
+}
+
 void main() {
   group('ArtistProfilePage', () {
     testWidgets('shows stable page while repository is unavailable', (
@@ -543,7 +572,7 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      final playButton = tester.widget<FilledButton>(
+      final playButton = tester.widget<IconButton>(
         find.byKey(const ValueKey<String>('artist-profile-play-all-button')),
       );
 
@@ -580,21 +609,21 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
-    );
-    await tester.pumpAndSettle();
+    // B6: artist edits live in Artist Studio.
+    await openStudio(tester);
 
-    expect(find.text('Edit artist name'), findsOneWidget);
+    expect(await showStudioAction(tester, 'Edit artist name'), findsOneWidget);
 
     await tester.tap(find.text('Edit artist name'));
     await tester.pumpAndSettle();
 
-    final nameField = find.byKey(const ValueKey<String>('artist-name-field'));
+    final nameField = find.byKey(
+      const ValueKey<String>('artist-studio-name-field'),
+    );
 
     expect(nameField, findsOneWidget);
 
-    final textField = tester.widget<TextFormField>(nameField);
+    final textField = tester.widget<TextField>(nameField);
     expect(textField.controller?.text, 'Test Artist');
 
     await tester.enterText(nameField, 'Renamed Artist');
@@ -606,8 +635,16 @@ void main() {
     expect(editingService.lastArtistId, 'artist-1');
     expect(editingService.lastName, 'Renamed Artist');
 
-    expect(find.text('Renamed Artist'), findsWidgets);
     expect(find.text('Artist name updated.'), findsOneWidget);
+
+    // Back on the profile, the new name shows.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('artist-profile-page')),
+      findsOneWidget,
+    );
+    expect(find.text('Renamed Artist'), findsWidgets);
   });
 
   testWidgets('artist rename rejects blank name', (tester) async {
@@ -627,15 +664,16 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
-    );
-    await tester.pumpAndSettle();
+    // B6: artist edits live in Artist Studio.
+    await openStudio(tester);
 
+    await showStudioAction(tester, 'Edit artist name');
     await tester.tap(find.text('Edit artist name'));
     await tester.pumpAndSettle();
 
-    final nameField = find.byKey(const ValueKey<String>('artist-name-field'));
+    final nameField = find.byKey(
+      const ValueKey<String>('artist-studio-name-field'),
+    );
 
     await tester.enterText(nameField, '   ');
     await tester.tap(find.text('Save'));
@@ -660,22 +698,21 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    final menu = tester.widget<PopupMenuButton>(
-      find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
+    final studio = tester.widget<IconButton>(
+      find.byKey(const ValueKey<String>('artist-profile-open-studio')),
     );
 
-    expect(menu.enabled, isTrue);
+    expect(studio.onPressed, isNotNull);
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
-    );
-    await tester.pumpAndSettle();
+    // B6: artist edits live in Artist Studio.
+    await openStudio(tester);
 
+    await showStudioAction(tester, 'Edit artist name');
     await tester.tap(find.text('Edit artist name'));
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.byKey(const ValueKey<String>('artist-name-field')),
+      find.byKey(const ValueKey<String>('artist-studio-name-field')),
       'Anonymous Rename',
     );
 
@@ -704,11 +741,13 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    final menu = tester.widget<PopupMenuButton>(
-      find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
+    await openStudio(tester);
+    await showStudioAction(tester, 'Edit artist name');
+    final edit = tester.widget<ListTile>(
+      find.byKey(const ValueKey<String>('artist-studio-edit-name')),
     );
 
-    expect(menu.enabled, isTrue);
+    expect(edit.enabled, isTrue);
     expect(editingService.renameCallCount, 0);
   });
 
@@ -730,12 +769,13 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
-      );
-      await tester.pumpAndSettle();
+      // B6: artist edits live in Artist Studio.
+      await openStudio(tester);
 
-      expect(find.text('Remove artist from library'), findsOneWidget);
+      expect(
+        await showStudioAction(tester, 'Remove artist from library'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Remove artist from library'));
       await tester.pumpAndSettle();
@@ -759,8 +799,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(editingService.removeCallCount, 0);
+      // Nothing was removed: the Studio stays open.
       expect(
-        find.byKey(const ValueKey<String>('artist-profile-page')),
+        find.byKey(const ValueKey<String>('artist-studio-page')),
         findsOneWidget,
       );
     },
@@ -798,11 +839,10 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
-    );
-    await tester.pumpAndSettle();
+    // B6: artist edits live in Artist Studio.
+    await openStudio(tester);
 
+    await showStudioAction(tester, 'Remove artist from library');
     await tester.tap(find.text('Remove artist from library'));
     await tester.pumpAndSettle();
 
@@ -851,14 +891,15 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
-      );
-      await tester.pumpAndSettle();
+      // B6: artist edits live in Artist Studio.
+      await openStudio(tester);
 
       // The read model reports 1 album and 1 song. Removal must still be
       // available; the mutation service owns the authoritative reference check.
-      expect(find.text('Remove artist from library'), findsOneWidget);
+      expect(
+        await showStudioAction(tester, 'Remove artist from library'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Remove artist from library'));
       await tester.pumpAndSettle();
@@ -872,8 +913,9 @@ void main() {
       expect(editingService.lastUserId, 'user-1');
       expect(editingService.lastArtistId, 'artist-1');
 
+      // Not removed: the Studio (over the profile) stays open.
       expect(
-        find.byKey(const ValueKey<String>('artist-profile-page')),
+        find.byKey(const ValueKey<String>('artist-studio-page')),
         findsOneWidget,
       );
       expect(
@@ -909,11 +951,10 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('artist-profile-artwork-menu')),
-    );
-    await tester.pumpAndSettle();
+    // B6: artist edits live in Artist Studio.
+    await openStudio(tester);
 
+    await showStudioAction(tester, 'Remove artist from library');
     await tester.tap(find.text('Remove artist from library'));
     await tester.pumpAndSettle();
 
@@ -924,7 +965,7 @@ void main() {
 
     expect(editingService.removeCallCount, 1);
     expect(
-      find.byKey(const ValueKey<String>('artist-profile-page')),
+      find.byKey(const ValueKey<String>('artist-studio-page')),
       findsOneWidget,
     );
     expect(find.text('Could not remove artist.'), findsOneWidget);

@@ -58,6 +58,7 @@ class ChartFinalizationService {
         const ChartMomentMilestoneDetector(),
     ChartMomentLifetimeStreamService? lifetimeStreamService,
     DateTime? momentsActivationWeekStartUtc,
+    DateTime? weeklyMomentsRetiredFromWeekStartUtc,
     ChartWeekResolver weekResolver = const ChartWeekResolver(),
     ChartFinalizationNow? now,
     ChartRestoreGeneration? restoreGeneration,
@@ -85,6 +86,8 @@ class ChartFinalizationService {
            lifetimeStreamService ??
            ChartMomentLifetimeStreamService(qualifiedPlays: qualifiedPlays),
        _momentsActivationWeekStartUtc = momentsActivationWeekStartUtc?.toUtc(),
+       _weeklyMomentsRetiredFromWeekStartUtc =
+           weeklyMomentsRetiredFromWeekStartUtc?.toUtc(),
        _weekResolver = weekResolver,
        _now = now ?? DateTime.now,
        _restoreGeneration = restoreGeneration,
@@ -157,6 +160,14 @@ class ChartFinalizationService {
   final ChartMomentMilestoneDetector _milestoneDetector;
   final ChartMomentLifetimeStreamService _lifetimeStreamService;
   final DateTime? _momentsActivationWeekStartUtc;
+
+  /// EXPR-1.5-FINAL-POLISH: weeks starting on or after this make no
+  /// weekly-chart Moments. The Sonus 100 no longer resets each week, so
+  /// stories about a weekly chart (debuts, climbs, falls, weeks at #1,
+  /// dominance) would describe a chart people no longer see. Earlier weeks,
+  /// including ones finalized late, keep their rules; stored Moments and
+  /// every snapshot stay; the lifetime Sonus 100 Moments are unaffected.
+  final DateTime? _weeklyMomentsRetiredFromWeekStartUtc;
 
   final ChartWeekResolver _weekResolver;
   final ChartFinalizationNow _now;
@@ -396,6 +407,11 @@ class ChartFinalizationService {
     }
 
     if (snapshot.weekStartUtc.toUtc().isBefore(activationWeekStartUtc)) {
+      return null;
+    }
+
+    final retired = _weeklyMomentsRetiredFromWeekStartUtc;
+    if (retired != null && !snapshot.weekStartUtc.toUtc().isBefore(retired)) {
       return null;
     }
 

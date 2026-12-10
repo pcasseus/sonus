@@ -90,6 +90,34 @@ void main() {
     expect(repository.reads, 1);
   });
 
+  test('observations: positions taken on its own plays, never a fall '
+      '(EXPR-1.5-ACCEPTANCE item 25)', () async {
+    final repository = _ReadOnlyPlays(plays);
+    final b = await service(
+      repository,
+    ).load(chartType: ChartType.songs, entityId: 'B');
+    expect(
+      [for (final o in b!.observations) (o.rank, o.at, o.previousRank)],
+      [
+        (2, DateTime(2026, 11, 3, 11).toUtc(), null),
+        (1, DateTime(2026, 11, 4, 9).toUtc(), 2),
+      ],
+      reason: 'b2 tied A without passing it: no new position, none drawn',
+    );
+    final today = b.intraday(DateTime(2026, 11, 4, 15));
+    expect([for (final o in today) (o.rank, o.gain)], [(1, 1)]);
+
+    final a = await service(
+      repository,
+    ).load(chartType: ChartType.songs, entityId: 'A');
+    expect(a!.currentRank, 2);
+    expect(
+      a.intraday(DateTime(2026, 11, 4, 15)),
+      isEmpty,
+      reason: 'A fell today because B passed it: not an observation',
+    );
+  });
+
   test('loading again reads again and changes nothing', () async {
     final repository = _ReadOnlyPlays(plays);
     final first = await service(

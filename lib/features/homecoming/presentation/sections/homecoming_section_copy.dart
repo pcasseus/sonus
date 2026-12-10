@@ -1,5 +1,6 @@
 import '../../../charts/domain/models/chart_movement.dart';
 import '../../application/models/heavy_rotation.dart';
+import '../../application/models/hot100_bulletin.dart';
 import '../../application/models/magazine_month.dart';
 
 /// Every word the four Home sections show (Phase 3 working copy). Plain,
@@ -51,21 +52,50 @@ abstract final class HomecomingSectionCopy {
   static String removedFromContinue(String title) =>
       '$title removed from Continue Listening';
 
-  // ---------------------------------------------------- Hot 100 Bulletin
-  static const String bulletinTitle = 'Hot 100 Bulletin';
+  // ------------------------------------------------- This Week's Top 10
+  // EXPR-1.5-ACCEPTANCE item 8: the Top 10 songs by qualified streams in
+  // one chart week (Sunday to Saturday, local), resetting each week. It
+  // replaced B7's lifetime "Sonus 100 Bulletin" here; the lifetime Sonus
+  // 100 stays on its own page.
+  static const String bulletinTitle = "This Week's Top 10";
   static const String bulletinFinal = 'Final';
+  static const String bulletinReconstructed = 'Reconstructed';
   static const String showTopTen = 'Show the Top 10';
   static const String showTopFive = 'Show the Top 5';
   static const String bulletinEmpty =
-      'The Sonus Hot 100 appears here once a chart week is final.';
-  static const String bulletinFailed = 'The Hot 100 Bulletin could not load.';
+      'Songs you stream this week appear here, ranked by their streams.';
+  static const String bulletinFailed = "This Week's Top 10 could not load.";
 
-  /// "Week of November 22–28, 2026 · Final".
-  /// Opens the Hot 100 tab on its default Songs chart (Phase 4, D-4).
-  static const String viewFullHot100 = 'View Full Hot 100';
+  /// The caption's period: the week in progress, last week's final chart,
+  /// or (with no week in progress known) a finalized week by its dates.
+  static const String bulletinThisWeekSoFar = 'This week so far';
+  static const String bulletinLastWeek = 'Last week';
 
-  static String bulletinCaption(String weekLabel) =>
-      'Week of $weekLabel · $bulletinFinal';
+  /// "This week so far · December 6–12, 2026", "Last week · November 29 –
+  /// December 5, 2026 · Final" or "Week of November 22–28, 2026 · Final".
+  static String bulletinCaption(
+    String weekLabel, {
+    WeeklyTopTenBasis basis = WeeklyTopTenBasis.finalWeek,
+    bool reconstructed = false,
+  }) => switch (basis) {
+    WeeklyTopTenBasis.thisWeekSoFar => '$bulletinThisWeekSoFar · $weekLabel',
+    WeeklyTopTenBasis.lastWeek =>
+      '$bulletinLastWeek · $weekLabel · '
+          '${reconstructed ? bulletinReconstructed : bulletinFinal}',
+    WeeklyTopTenBasis.finalWeek =>
+      'Week of $weekLabel · '
+          '${reconstructed ? bulletinReconstructed : bulletinFinal}',
+  };
+
+  /// What a screen reader hears for a row's figure: the week's streams,
+  /// naming the week ("12 streams this week so far", "12 streams last
+  /// week", "12 streams that week").
+  static String weekStreamsSpoken(int count, WeeklyTopTenBasis basis) =>
+      '${streams(count)} ${switch (basis) {
+        WeeklyTopTenBasis.thisWeekSoFar => 'this week so far',
+        WeeklyTopTenBasis.lastWeek => 'last week',
+        WeeklyTopTenBasis.finalWeek => 'that week',
+      }}';
 
   /// The row's movement, as the Hot 100 shows it.
   static String movement(ChartMovement movement, {int? previous, int? rank}) =>
@@ -81,12 +111,15 @@ abstract final class HomecomingSectionCopy {
         ChartMovement.up || ChartMovement.down => '',
       };
 
+  /// [current] is false for a finalized week, which a new entry joined
+  /// "that week" rather than "this week".
   static String movementSpoken(
     ChartMovement movement, {
     int? previous,
     int? rank,
+    bool current = true,
   }) => switch (movement) {
-    ChartMovement.newEntry => 'new this week',
+    ChartMovement.newEntry => current ? 'new this week' : 'new that week',
     ChartMovement.reentry => 'back on the chart',
     ChartMovement.same => 'no change',
     ChartMovement.up when previous != null && rank != null =>
@@ -172,7 +205,7 @@ abstract final class HomecomingSectionCopy {
   /// App Update 1.4 (approved): which chart a story's chart claim is on,
   /// beside its kicker. Career stories are about the career standings
   /// (lifetime streams, checked at each day's close); weekly ones name
-  /// their finalized week, in the Hot 100 Bulletin's local dates.
+  /// their finalized week, in the same local dates as This Week's Top 10.
   static const String headlineCareerStandings = 'Career standings';
 
   /// Shown compact, "Week of Nov 22–28" (the year only when needed); read

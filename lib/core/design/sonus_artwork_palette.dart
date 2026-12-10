@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:material_color_utilities/material_color_utilities.dart';
 
 import 'artwork/sonus_artwork_tint.dart';
 import 'sonus_tokens.dart';
@@ -132,11 +133,33 @@ class SonusArtworkPalette {
   /// Material's scoring ignores low-chroma colours and falls back to a
   /// stock blue for black, white or grey covers, which would tint a
   /// monochrome cover blue; such artwork is reported as having no colour.
+  ///
+  /// Material keeps one colour, weighted by how much of the cover it
+  /// covers. When that colour is near-neutral (a cream, grey, brown or
+  /// black cover) while the artwork also carries a distinctive colour of
+  /// real presence, the distinctive one is used instead
+  /// ([expressiveSeed], EXPR-1.5-ACCEPTANCE item 7). Otherwise the result is
+  /// exactly Material's.
   static Future<SonusArtworkColors?> extractFromImage(
     ImageProvider image,
     Brightness brightness,
   ) async {
-    if (await _isGreyscale(image)) return null;
+    final pixels = await _visiblePixels(image);
+    if (_isGreyscalePixels(pixels)) return null;
+
+    final quantized = await QuantizerCelebi().quantize(pixels, 128);
+    final seed = expressiveSeed(quantized.colorToCount);
+    if (seed != null) {
+      final scheme = ColorScheme.fromSeed(
+        seedColor: Color(seed),
+        brightness: brightness,
+        dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+      );
+      return SonusArtworkColors(
+        accent: scheme.primary,
+        container: scheme.primaryContainer,
+      );
+    }
 
     final scheme = await ColorScheme.fromImageProvider(
       provider: image,
@@ -154,24 +177,88 @@ class SonusArtworkPalette {
   /// coloured.
   static const double minimumColourfulShare = 0.05;
 
-  static Future<bool> _isGreyscale(ImageProvider provider) async {
+  /// The leading colour counts as near-neutral below this HCT chroma:
+  /// creams, greys, browns and blacks.
+  static const double neutralChroma = 24;
+
+  /// A candidate is distinctive from this HCT chroma.
+  static const double expressiveChroma = 36;
+
+  /// The least share of the artwork a distinctive candidate must cover, so
+  /// a speck never tints a page.
+  static const double minimumExpressiveShare = 0.03;
+
+  /// The distinctive colour to use instead of a near-neutral leading one,
+  /// or null to keep Material's choice. [colorToCount] is the quantized
+  /// artwork (colour to pixel count).
+  ///
+  /// Of the colours at least [expressiveChroma] and covering at least
+  /// [minimumExpressiveShare], the one with the most presence wins
+  /// (share times chroma), ties to the larger share, then the lower ARGB.
+  @visibleForTesting
+  static int? expressiveSeed(Map<int, int> colorToCount) {
+    if (colorToCount.isEmpty) return null;
+    final ranked = Score.score(colorToCount, desired: 1);
+    final leading = Hct.fromInt(ranked.first);
+    // Score falls back to a stock blue when nothing qualifies; that is not
+    // the artwork's colour, so it is never treated as leading.
+    final isFallback =
+        ranked.first == 0xff4285f4 && !colorToCount.containsKey(0xff4285f4);
+    if (!isFallback && leading.chroma >= neutralChroma) return null;
+
+    final total = colorToCount.values.fold<int>(0, (a, b) => a + b);
+    if (total == 0) return null;
+    int? best;
+    var bestPresence = 0.0;
+    var bestShare = 0.0;
+    for (final MapEntry(key: argb, value: count) in colorToCount.entries) {
+      final share = count / total;
+      if (share < minimumExpressiveShare) continue;
+      final chroma = Hct.fromInt(argb).chroma;
+      if (chroma < expressiveChroma) continue;
+      final presence = share * chroma;
+      if (best == null ||
+          presence > bestPresence ||
+          (presence == bestPresence &&
+              (share > bestShare || (share == bestShare && argb < best)))) {
+        best = argb;
+        bestPresence = presence;
+        bestShare = share;
+      }
+    }
+    return best;
+  }
+
+  /// The artwork's visible pixels as opaque ARGB.
+  static Future<List<int>> _visiblePixels(ImageProvider provider) async {
     final image = await _decode(provider);
     final bytes = await image.toByteData();
-    if (bytes == null) return true;
-
-    var visible = 0;
-    var colourful = 0;
+    if (bytes == null) return const [];
+    final pixels = <int>[];
     for (var offset = 0; offset + 3 < bytes.lengthInBytes; offset += 4) {
       if (bytes.getUint8(offset + 3) < 128) continue;
-      visible++;
-      final r = bytes.getUint8(offset);
-      final g = bytes.getUint8(offset + 1);
-      final b = bytes.getUint8(offset + 2);
+      pixels.add(
+        0xff000000 |
+            bytes.getUint8(offset) << 16 |
+            bytes.getUint8(offset + 1) << 8 |
+            bytes.getUint8(offset + 2),
+      );
+    }
+    return pixels;
+  }
+
+  static bool _isGreyscalePixels(List<int> pixels) {
+    if (pixels.isEmpty) return true;
+    var colourful = 0;
+    for (final argb in pixels) {
+      final r = argb >> 16 & 0xff;
+      final g = argb >> 8 & 0xff;
+      final b = argb & 0xff;
       final high = r > g ? (r > b ? r : b) : (g > b ? g : b);
       final low = r < g ? (r < b ? r : b) : (g < b ? g : b);
       if (high - low > 24) colourful++;
     }
-    return visible == 0 || colourful / visible < minimumColourfulShare;
+    return colourful / pixels.length < minimumColourfulShare;
   }
 
   static Future<ui.Image> _decode(ImageProvider provider) {

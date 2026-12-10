@@ -1,6 +1,7 @@
-// Protected baseline: navigation (the Sonus bar and tabs) and the
-// mini-player, shown over a plain placeholder page so nothing else is in
-// the picture. Owned files and shared dependencies: see
+// Protected baseline: navigation (the slim Sonus header and, since App
+// Update 1.5 Expression B4 / EXPR-B4-SHELL, the floating dock with its
+// navigation row) and the mini-player, shown over a plain placeholder page
+// (Insights) so nothing else is in the picture. Owned files and shared dependencies: see
 // protected_manifest.json ("navigation").
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/core/design/widgets/playback/sonus_mini_player.dart';
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/sonus_dock.dart';
 
 import 'support/baseline_app.dart';
 import 'support/geometry_baseline.dart';
@@ -17,10 +19,13 @@ Map<String, Finder> navigationParts() => {
   'appTitle': byKey('sonus-app-title'),
   'searchButton': byKey('shell-search-button'),
   'importButton': byKey('shell-import-button'),
-  'settingsButton': byKey('shell-settings-button'),
-  'homeTab': byKey('app-tab-home'),
-  'tracksTab': byKey('app-tab-tracks'),
   'pages': find.byType(PageView),
+  'dock': byKey('playback-host-dock'),
+  'dockSurface': byKey('shell-dock-surface'),
+  'navigationRow': byKey('shell-dock-navigation'),
+  'homeEntry': byKey('dock-destination-home'),
+  'insightsEntry': byKey('dock-destination-insights'),
+  'moreEntry': byKey('dock-more'),
   'miniPlayer': byKey('playback-host-bar'),
   'miniPlayerArtwork': byKey('mini-player-artwork'),
   'miniPlayerTitle': byKey('mini-player-title'),
@@ -52,7 +57,7 @@ void main() {
         await pumpBaselineApp(
           tester,
           scenario,
-          destination: AppDestination.tracks,
+          destination: AppDestination.insights,
         );
         expect(tester.takeException(), isNull);
         await expectLater(
@@ -76,7 +81,7 @@ void main() {
         await pumpBaselineApp(
           tester,
           scenario,
-          destination: AppDestination.tracks,
+          destination: AppDestination.insights,
         );
         expect(tester.takeException(), isNull);
         geometry.check(tester, scenario.name, navigationParts());
@@ -90,26 +95,48 @@ void main() {
         await pumpBaselineApp(
           tester,
           scenario,
-          destination: AppDestination.tracks,
+          destination: AppDestination.insights,
         );
         final bar = byKey('playback-host-bar');
+        final dock = tester.getRect(byKey('playback-host-dock'));
+        // The page ends where the dock begins: nothing is covered.
+        expect(
+          tester.getRect(find.byType(PageView)).bottom,
+          lessThanOrEqualTo(dock.top + 0.5),
+        );
+        // The dock sits on the bottom of the screen, above the system's
+        // three-button bar.
+        expect(dock.bottom, closeTo(scenario.size.height, 0.5));
+        const systemBottom = 48.0; // the S26 Ultra's three-button bar
+        final row = tester.getSize(byKey('shell-dock-navigation')).height;
+        expect(row, greaterThanOrEqualTo(SonusDockMetrics.rowHeight));
         if (!scenario.withTrack) {
           expect(bar, findsNothing, reason: 'no bar while nothing is queued');
+          expect(
+            dock.height,
+            closeTo(SonusDockMetrics.topMargin + row + systemBottom, 0.5),
+          );
           return;
         }
         expect(bar, findsOneWidget);
+        // B4: the mini-player is the dock's top row, above the navigation
+        // row, within the dock's margins; it is as tall as it says.
         final barRect = tester.getRect(bar);
-        // The page ends where the bar begins: nothing is covered.
         expect(
-          tester.getRect(find.byType(PageView)).bottom,
-          lessThanOrEqualTo(barRect.top + 0.5),
+          barRect.height,
+          closeTo(SonusMiniPlayer.barHeight(tester.element(bar)), 0.5),
         );
-        // The bar sits on the bottom of the screen and is as tall as the
-        // mini-player says it adds.
-        expect(barRect.bottom, closeTo(scenario.size.height, 0.5));
-        final added = SonusMiniPlayer.addedHeight(tester.element(bar));
-        final systemBottom = 48.0; // the S26 Ultra's three-button bar
-        expect(barRect.height, closeTo(added + systemBottom, 1.5));
+        expect(
+          barRect.top,
+          closeTo(dock.top + SonusDockMetrics.topMargin, 0.5),
+        );
+        expect(
+          dock.height,
+          closeTo(
+            SonusDockMetrics.topMargin + barRect.height + row + systemBottom,
+            0.5,
+          ),
+        );
       });
     }
   });

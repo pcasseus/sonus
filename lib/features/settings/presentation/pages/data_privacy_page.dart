@@ -75,6 +75,11 @@ class DataPrivacyPage extends StatelessWidget {
                 items: SettingsDataCoverage.cloudSynced,
               ),
               _ListTile(
+                icon: Icons.cloud_sync_outlined,
+                title: 'Synced once your cloud supports them',
+                items: SettingsDataCoverage.syncedWhenCloudSupports,
+              ),
+              _ListTile(
                 icon: Icons.cloud_off_outlined,
                 title: 'Never synced',
                 items: SettingsDataCoverage.neverSynced,

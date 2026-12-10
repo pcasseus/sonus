@@ -1,6 +1,8 @@
 // Layout and accessibility tests for one magazine cover: small screens,
 // text scaling, long names, the fallback font, side lines and semantics
 // (approved small-screen fixes L1-L6, user decisions 2026-12-04).
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,8 @@ import 'package:sonus_next/features/homecoming/presentation/covers/cover_artwork
 import 'package:sonus_next/features/homecoming/presentation/covers/magazine_cover_view.dart';
 import 'package:sonus_next/features/homecoming/presentation/editorial/magazine_cover_copy.dart';
 import 'package:sonus_next/features/homecoming/presentation/editorial/magazine_headline_catalog.dart';
+import 'package:sonus_next/core/design/sonus_brand.dart';
+import 'package:sonus_next/core/design/sonus_contrast.dart';
 
 import '../../support/homecoming_cover_fixtures.dart';
 import '../../../../support/device_layout.dart' show realRobotoFamily;
@@ -36,6 +40,7 @@ Future<MagazineCoverLayout> _pump(
   VoidCallback? onAction,
   String? artworkPath,
   double bottomReserve = 56,
+  double topReserve = 0,
   CoverArtworkInsights? insights,
 }) async {
   tester.view.physicalSize = size * 2;
@@ -55,6 +60,7 @@ Future<MagazineCoverLayout> _pump(
               copy: copy,
               artworkPath: artworkPath,
               bottomReserve: bottomReserve,
+              topReserve: topReserve,
               onAction: onAction,
               insights: insights,
               onLayout: (value) => layout = value,
@@ -70,6 +76,8 @@ Future<MagazineCoverLayout> _pump(
 /// Insights that report one fixed, already finished analysis (adaptive
 /// framing tests): the cover lays out with it from its first frame.
 class _FixedInsights extends CoverArtworkInsights {
+  _FixedInsights.of(this.analysis);
+
   _FixedInsights(ArtworkFraming framing)
     : analysis = CoverArtworkAnalysis(
         mastheadBand: const ArtworkRegion(
@@ -101,6 +109,31 @@ class _FixedInsights extends CoverArtworkInsights {
     String path, {
     double visibleWidth = 1,
   }) => Future.value(analysis);
+}
+
+/// A generated 48 px artwork's real analysis (the top-anchor rule's
+/// measurements included): a plain night sky over the top 60 %, a busy,
+/// colourful subject below it.
+CoverArtworkAnalysis _quietTopAnalysis() {
+  const n = 48;
+  final bytes = Uint8List(n * n * 4);
+  for (var y = 0; y < n; y++) {
+    for (var x = 0; x < n; x++) {
+      final i = (y * n + x) * 4;
+      final v = ((x * 7 + y * 13) * 2654435761) & 0xFF;
+      final subject = y >= 29 && y < 40 && x >= 12 && x < 36;
+      final c = !subject
+          ? const [14, 16, 22]
+          : (x + y).isEven
+          ? [v ~/ 3, 255 - v, 200]
+          : const [20, 30, 60];
+      bytes[i] = c[0];
+      bytes[i + 1] = c[1];
+      bytes[i + 2] = c[2];
+      bytes[i + 3] = 255;
+    }
+  }
+  return CoverArtworkAnalysis.fromRgba(bytes, n, n);
 }
 
 void main() {
@@ -294,6 +327,15 @@ void main() {
         'HOT 100',
         'BULLETIN',
       ]);
+      // EXPR-1.5-ACCEPTANCE item 8: the weekly Top 10's teaser, four short
+      // rows (within the side line's 110-unit room; narrower than
+      // BULLETIN).
+      expect(sideLineRows("Inside: This Week's Top 10"), [
+        'INSIDE:',
+        'THIS',
+        "WEEK'S",
+        'TOP 10',
+      ]);
     });
   });
 
@@ -315,17 +357,18 @@ void main() {
         _copy(songCover(artworkPath: 'Z:/a.png')),
         artworkPath: 'Z:/a.png',
       );
-      // The Song canvas (App Update 1.4): unmeasured, the whole artwork,
-      // uncropped, over the cover, its top edge dissolving into a blur of
-      // itself through a gradient mask - never blurred, tinted or
-      // filtered itself, and not announced.
+      // The Song's hero (EXPR-1.5-REFINEMENT, Option A): unmeasured, the
+      // whole square a little enlarged, over the cover's ink, its top edge
+      // dissolving through a gradient mask - never blurred, tinted or
+      // filtered itself, no copy of it anywhere, and not announced.
       expect(song.stacked, isFalse);
-      expect(artwork().fit, BoxFit.contain);
+      expect(song.hero, CoverHeroPlacement.enlargedFill);
+      expect(artwork().fit, anyOf(BoxFit.contain, BoxFit.cover));
       expect(artwork().color, isNull);
       expect(artwork().colorBlendMode, isNull);
       expect(artwork().opacity, isNull);
       expect(artwork().excludeFromSemantics, isTrue);
-      expect(find.byKey(MagazineCoverView.backdropKey), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget, reason: 'no blurred copy');
       final mask = find.ancestor(
         of: find.byKey(MagazineCoverView.artworkKey),
         matching: find.byType(ShaderMask),
@@ -352,10 +395,12 @@ void main() {
         _copy(albumCover(artworkPath: 'Z:/b.png')),
         artworkPath: 'Z:/b.png',
       );
-      // The Album (A7) shares the Song's canvas: full bleed, the same mask.
+      // The Album shares the Song's hero: full bleed, the same mask.
       expect(album.stacked, isFalse);
-      expect(artwork().fit, BoxFit.contain);
+      expect(album.hero, CoverHeroPlacement.enlargedFill);
+      expect(artwork().fit, anyOf(BoxFit.contain, BoxFit.cover));
       expect(mask, findsOneWidget);
+      expect(find.byType(Image), findsOneWidget, reason: 'no blurred copy');
       for (final type in [ImageFiltered, ColorFiltered, Opacity]) {
         expect(
           find.ancestor(
@@ -370,25 +415,34 @@ void main() {
       expect(artwork().colorBlendMode, isNull);
     });
 
-    testWidgets('Album: the whole cover over a blur of itself, not plain '
-        'panels (device review 2026-12-05)', (tester) async {
-      await _pump(
-        tester,
+    testWidgets('no blurred or mirrored copy of the artwork on any hero: '
+        'the picture alone over the ink (EXPR-1.5-REFINEMENT)', (tester) async {
+      for (final copy in [
+        _copy(artistCover(artworkPath: 'Z:/p.png')),
+        _copy(songCover(artworkPath: 'Z:/s.png')),
         _copy(albumCover(artworkPath: 'Z:/b.png')),
-        artworkPath: 'Z:/b.png',
-      );
-      final backdrop = find.byKey(MagazineCoverView.backdropKey);
-      expect(backdrop, findsOneWidget);
-      expect(
-        find.ancestor(of: backdrop, matching: find.byType(ImageFiltered)),
-        findsOneWidget,
-      );
-      // The backdrop lies beneath the artwork, and neither is announced.
-      final artwork = tester.widget<Image>(
-        find.byKey(MagazineCoverView.artworkKey),
-      );
-      expect(artwork.excludeFromSemantics, isTrue);
-      expect(tester.widget<Image>(backdrop).excludeFromSemantics, isTrue);
+      ]) {
+        for (final scale in [1.0, 2.0]) {
+          final where = '${copy.kind.name} text $scale';
+          final layout = await _pump(
+            tester,
+            copy,
+            artworkPath: 'Z:/${copy.kind.name}.png',
+            size: const Size(384, 594),
+            textScale: scale,
+          );
+          expect(layout.hero, CoverHeroPlacement.enlargedFill, reason: where);
+          expect(find.byType(Image), findsOneWidget, reason: where);
+          expect(find.byType(ImageFiltered), findsNothing, reason: where);
+          expect(find.byType(BackdropFilter), findsNothing, reason: where);
+          expect(
+            tester
+                .widget<Image>(find.byKey(MagazineCoverView.artworkKey))
+                .excludeFromSemantics,
+            isTrue,
+          );
+        }
+      }
     });
 
     Rect mastheadBox(WidgetTester tester) =>
@@ -434,11 +488,10 @@ void main() {
       );
     });
 
-    testWidgets('Album A7: unmeasured artwork is shown whole at the full '
-        "width, set down to the cover's foot so the masthead clears it, "
-        'its top dissolving into a blur of itself (no tile, no panel)', (
-      tester,
-    ) async {
+    testWidgets('Album hero A: unmeasured artwork is shown whole, '
+        'enlarged 1.1x and centred, raised so the masthead stands on at '
+        'most its top fifth, its top dissolving into the ink (no tile, no '
+        'panel, no blurred copy)', (tester) async {
       for (final size in [s26, const Size(393, 852), const Size(320, 420)]) {
         final copy = _copy(albumCover(artworkPath: 'Z:/b.png'));
         final layout = await _pump(
@@ -450,47 +503,48 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(layout.nameEllipsized, isFalse, reason: '$size');
         final art = artRect(tester);
-        final visible = size.height - 56;
-        // Whole, square, the cover's full width, never cut.
+        // Square, a little enlarged (at least 90 % of its width shown),
+        // centred, never above the cover's top.
         expect(art.width, moreOrLessEquals(art.height, epsilon: 0.01));
-        expect(art.left, moreOrLessEquals(0, epsilon: 0.01));
-        expect(art.width, moreOrLessEquals(size.width, epsilon: 0.01));
+        expect(
+          art.width,
+          moreOrLessEquals(
+            size.width * MagazineCoverView.heroFillScale,
+            epsilon: 0.01,
+          ),
+        );
+        expect(
+          art.left + art.right,
+          moreOrLessEquals(size.width, epsilon: 0.01),
+        );
         expect(art.top, greaterThanOrEqualTo(-0.01), reason: '$size');
-        // Never cut but for a few dp of its foot, which is left out under
-        // the text anyway (the masthead's clearance).
-        final slack = MagazineCoverView.albumFootSlack * (size.width / 393);
-        expect(
-          art.bottom,
-          lessThanOrEqualTo(visible + slack + 0.01),
-          reason: '$size',
-        );
-        expect(
-          art.bottom - visible,
-          lessThanOrEqualTo(MagazineCoverView.artworkFootShare * art.height),
-          reason: '$size',
-        );
-        // On a phone's in-page cover it rests on the cover's foot (a taller
-        // cover leaves blur below it, under the text).
-        if (size.height < 600) {
-          expect(art.bottom, greaterThanOrEqualTo(visible - 0.01));
-        }
         // The masthead lies on at most the picture's top 27 %, above a
-        // face's eyes (the Song's eye-line rule).
+        // face's eyes (the Song's eye-line rule); its letters' ink on at
+        // most the unmeasured top fifth.
         final masthead = mastheadBox(tester);
         expect(
           masthead.bottom - art.top,
           lessThanOrEqualTo(0.27 * art.height + 0.5),
           reason: '$size',
         );
+        expect(
+          masthead.top +
+              MagazineCoverView.mastheadInkBottom * masthead.height -
+              art.top,
+          lessThanOrEqualTo(
+            MagazineCoverView.fallbackInkShare * art.height + 4.5,
+          ),
+          reason: '$size',
+        );
         expectUntouched(tester);
-        // Its top edge dissolves (one mask), over a blur of itself that
-        // fills the cover; no halo, no square boundary.
+        // Its top edge dissolves (one mask) into the ink: no copy of it,
+        // no halo, no square boundary.
         final mask = find.ancestor(
           of: find.byKey(MagazineCoverView.artworkKey),
           matching: find.byType(ShaderMask),
         );
         expect(mask, findsOneWidget);
-        expect(tester.getSize(find.byKey(MagazineCoverView.backdropKey)), size);
+        expect(find.byType(Image), findsOneWidget);
         expect(
           find.byKey(const ValueKey<String>('magazine-cover-album-halo')),
           findsNothing,
@@ -498,10 +552,8 @@ void main() {
       }
     });
 
-    testWidgets('Album A7: effect layers - one image filter (the backdrop) '
-        'and at most one mask, fewer than the A6 backdrop and halo', (
-      tester,
-    ) async {
+    testWidgets('Album hero: effect layers - no image filter and at most '
+        'one mask, fewer than the A6 backdrop and halo', (tester) async {
       for (final insights in [
         null,
         _FixedInsights(
@@ -521,7 +573,7 @@ void main() {
           insights: insights,
         );
         await tester.pump();
-        expect(find.byType(ImageFiltered), findsOneWidget);
+        expect(find.byType(ImageFiltered), findsNothing);
         expect(find.byType(ShaderMask).evaluate().length, lessThanOrEqualTo(1));
         expect(find.byType(BackdropFilter), findsNothing);
       }
@@ -1147,8 +1199,8 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('Album: one spoken summary, unchanged; artwork and '
-        'backdrop are not announced', (tester) async {
+    testWidgets('Album: one spoken summary, unchanged; the artwork is not '
+        'announced', (tester) async {
       final semantics = tester.ensureSemantics();
       final copy = _copy(albumCover(artworkPath: 'Z:/b.png'));
       await _pump(
@@ -1160,15 +1212,12 @@ void main() {
       expect(find.semantics.byLabel(copy.spokenSummary()), findsOne);
       expect(find.semantics.byLabel('SONUS'), findsNothing);
       expect(find.semantics.byLabel(copy.name), findsNothing);
-      for (final key in [
-        MagazineCoverView.artworkKey,
-        MagazineCoverView.backdropKey,
-      ]) {
-        expect(
-          tester.widget<Image>(find.byKey(key)).excludeFromSemantics,
-          isTrue,
-        );
-      }
+      expect(
+        tester
+            .widget<Image>(find.byKey(MagazineCoverView.artworkKey))
+            .excludeFromSemantics,
+        isTrue,
+      );
       semantics.dispose();
     });
 
@@ -1197,10 +1246,9 @@ void main() {
         final shown = photo.height > photo.width ? photo.height : photo.width;
         final eye = photo.top + MagazineCoverView.portraitEyeLine * shown;
         expect(eye, greaterThanOrEqualTo(masthead.bottom), reason: '$size');
-        expect(
-          find.byKey(MagazineCoverView.backdropKey),
-          moved ? findsOneWidget : findsNothing,
-        );
+        // Above a moved photo only the ink: no blurred copy of it.
+        expect(find.byType(Image), findsOneWidget);
+        expect(find.byType(ImageFiltered), findsNothing);
       }
     });
 
@@ -1220,6 +1268,171 @@ void main() {
         closeTo((393 - 40) * MagazineCoverView.mastheadScale, 0.01),
       );
       expect(masthead.top, lessThan(40));
+    });
+  });
+
+  group('hero (EXPR-1.5-REFINEMENT: adaptive A/C, A the default)', () {
+    // The S26 Ultra's Home cover: the status bar and floating controls
+    // above (92 dp), the pager's controls below (56 dp).
+    const home = Size(384, 594);
+    const top = 92.0;
+
+    Rect masthead(WidgetTester tester) => tester.getRect(
+      find.ancestor(
+        of: find.text('SONUS').first,
+        matching: find.byType(FittedBox),
+      ),
+    );
+
+    testWidgets('Artist: a two-line name gives up size before the cover '
+        "stacks, so the photo's eye line clears the masthead at text 1.0", (
+      tester,
+    ) async {
+      for (final name in ['Madison Beer', 'Sabrina Carpenter']) {
+        final layout = await _pump(
+          tester,
+          _copy(artistCover(name: name, artworkPath: 'Z:/p.png')),
+          artworkPath: 'Z:/p.png',
+          size: home,
+          topReserve: top,
+        );
+        expect(tester.takeException(), isNull, reason: name);
+        expect(layout.stacked, isFalse, reason: name);
+        expect(layout.nameEllipsized, isFalse, reason: name);
+        expect(find.text(name), findsOneWidget, reason: name);
+        expect(
+          layout.nameSize,
+          greaterThanOrEqualTo(MagazineCoverView.artistFullBleedMinStep),
+          reason: name,
+        );
+        final photo = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
+        final shown = photo.height > photo.width ? photo.height : photo.width;
+        final eye = photo.top + MagazineCoverView.portraitEyeLine * shown;
+        expect(
+          eye,
+          greaterThanOrEqualTo(masthead(tester).bottom),
+          reason: name,
+        );
+      }
+      // A short name keeps its full size.
+      final short = await _pump(
+        tester,
+        _copy(artistCover(name: 'Chxrry', artworkPath: 'Z:/p.png')),
+        artworkPath: 'Z:/p.png',
+        size: home,
+        topReserve: top,
+      );
+      expect(short.nameSize, MagazineCoverView.artistSteps.first);
+    });
+
+    testWidgets('Artist, stacked (large text, narrow): the artwork block '
+        'keeps the face below the masthead; the fold never cuts a line', (
+      tester,
+    ) async {
+      var stackedCases = 0;
+      for (final (size, scale) in [
+        (home, 1.3),
+        (home, 2.0),
+        (const Size(360, 556), 2.0),
+        (const Size(320, 500), 2.0),
+      ]) {
+        final where = '$size text $scale';
+        final layout = await _pump(
+          tester,
+          _copy(artistCover(name: 'Madison Beer', artworkPath: 'Z:/p.png')),
+          artworkPath: 'Z:/p.png',
+          size: size,
+          textScale: scale,
+          topReserve: top,
+        );
+        expect(tester.takeException(), isNull, reason: where);
+        if (!layout.stacked) continue;
+        stackedCases++;
+        final photo = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
+        final eye = photo.top + MagazineCoverView.portraitEyeLine * size.width;
+        expect(
+          eye,
+          greaterThanOrEqualTo(masthead(tester).bottom),
+          reason: where,
+        );
+        // The fold at rest never cuts a line (C7, as the Song and Album).
+        final fold = size.height - 56;
+        for (final fact in _copy(artistCover()).facts) {
+          final rect = tester.getRect(find.text(fact));
+          expect(
+            rect.top >= fold || rect.bottom <= fold,
+            isTrue,
+            reason: '$where: $fact cut at the fold',
+          );
+        }
+      }
+      expect(stackedCases, greaterThanOrEqualTo(3));
+    });
+
+    testWidgets('C: artwork measured plain and dark under the masthead, its '
+        'subject in the clear zone, starts at the top edge at the cover '
+        'width; a solid masthead', (tester) async {
+      final insights = _FixedInsights.of(_quietTopAnalysis());
+      for (final copy in [
+        _copy(songCover(artworkPath: 'Z:/c.png')),
+        _copy(albumCover(artworkPath: 'Z:/c.png')),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        final layout = await _pump(
+          tester,
+          copy,
+          artworkPath: 'Z:/c.png',
+          size: home,
+          topReserve: top,
+          insights: insights,
+        );
+        final where = copy.kind.name;
+        expect(layout.hero, CoverHeroPlacement.topAnchored, reason: where);
+        expect(layout.heroCheck!.permitted, isTrue, reason: where);
+        expect(layout.masthead, MastheadTreatment.overlaid);
+        final art = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
+        expect(art.top, moreOrLessEquals(0, epsilon: 0.01), reason: where);
+        expect(art.width, moreOrLessEquals(art.height, epsilon: 0.01));
+        expect(
+          art.width,
+          inInclusiveRange(
+            home.width - 0.01,
+            home.width * MagazineCoverView.heroFillScale + 0.01,
+          ),
+          reason: where,
+        );
+        expect(find.byType(Image), findsOneWidget);
+      }
+    });
+
+    testWidgets('A whenever the rule is unsure: unmeasured, or measured '
+        'without the band measurements', (tester) async {
+      for (final insights in [
+        null,
+        _FixedInsights(
+          const ArtworkFraming(
+            quietTop: 0.45,
+            focusX: 0.5,
+            focusY: 0.7,
+            confident: true,
+          ),
+        ),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        final layout = await _pump(
+          tester,
+          _copy(albumCover(artworkPath: 'Z:/a.png')),
+          artworkPath: 'Z:/a.png',
+          size: home,
+          topReserve: top,
+          insights: insights,
+        );
+        expect(layout.hero, CoverHeroPlacement.enlargedFill);
+        expect(layout.heroCheck!.reason, 'unmeasured');
+      }
+      // No artwork: no hero.
+      final field = await _pump(tester, _copy(albumCover()), size: home);
+      expect(field.hero, isNull);
     });
   });
 
@@ -1260,7 +1473,11 @@ void main() {
       expect(layout.stacked, isFalse);
       final art = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
       final title = tester.getRect(find.text('Glass Hour'));
-      expect(art.width, moreOrLessEquals(393, epsilon: 0.5));
+      // The hero's square, a little enlarged (Option A).
+      expect(
+        art.width,
+        moreOrLessEquals(393 * MagazineCoverView.heroFillScale, epsilon: 0.5),
+      );
       expect(art.top, lessThan(title.top));
       expect(title.bottom, lessThanOrEqualTo(852 - 56));
     });
@@ -1303,9 +1520,11 @@ void main() {
         find.byType(ShaderMask).evaluate().length +
         find.byType(BackdropFilter).evaluate().length;
 
-    testWidgets('unmeasured: the whole artwork at full width, undistorted, '
-        'the letters on at most its top fifth, every line of text on screen '
-        'at rest, no more effect layers than before', (tester) async {
+    testWidgets('unmeasured: the whole artwork enlarged 1.1x and centred, '
+        'undistorted, the letters on at most its top fifth, every line of '
+        'text on screen at rest, no more effect layers than before', (
+      tester,
+    ) async {
       for (final composition in [null, SongComposition.extendedCanvas]) {
         MagazineCoverView.debugSongComposition = composition;
         for (final size in inPage) {
@@ -1331,12 +1550,26 @@ void main() {
             final image = tester.widget<Image>(
               find.byKey(MagazineCoverView.artworkKey),
             );
-            // Whole and undistorted: a square box at the cover's width,
-            // the picture contained in it.
-            expect(image.fit, BoxFit.contain, reason: where);
+            // Undistorted: a square box a little wider than the cover
+            // (Option A: at least 90 % of the width shown), centred.
+            expect(
+              image.fit,
+              anyOf(BoxFit.contain, BoxFit.cover),
+              reason: where,
+            );
             expect(art.width, moreOrLessEquals(art.height, epsilon: 0.5));
-            expect(art.left, moreOrLessEquals(0, epsilon: 0.5), reason: where);
-            expect(art.width, moreOrLessEquals(size.width, epsilon: 0.5));
+            expect(
+              art.left + art.right,
+              moreOrLessEquals(size.width, epsilon: 0.5),
+              reason: where,
+            );
+            expect(
+              art.width,
+              moreOrLessEquals(
+                size.width * MagazineCoverView.heroFillScale,
+                epsilon: 0.5,
+              ),
+            );
             // The issue line never lies on it; the letters stand on at
             // most the fallback share of its top.
             final issue = tester.getRect(
@@ -1367,12 +1600,12 @@ void main() {
             }
             // The text leaves the artwork's upper part clear.
             expect(kicker.top, greaterThan(art.top + art.height * 0.3));
-            // No floating square: no halo, and at most a blur and a mask.
+            // No floating square: no halo, no blurred copy, at most a mask.
             expect(
               find.byKey(const ValueKey<String>('magazine-cover-album-halo')),
               findsNothing,
             );
-            expect(effectLayers(tester), lessThanOrEqualTo(2), reason: where);
+            expect(effectLayers(tester), lessThanOrEqualTo(1), reason: where);
           }
         }
       }
@@ -1415,7 +1648,7 @@ void main() {
           ),
           reason: '$size',
         );
-        expect(effectLayers(tester), lessThanOrEqualTo(2), reason: '$size');
+        expect(effectLayers(tester), lessThanOrEqualTo(1), reason: '$size');
       }
     });
 
@@ -1470,8 +1703,16 @@ void main() {
           expect(focusX, inInclusiveRange(0, size.width), reason: where);
           expect(focusY, greaterThan(ink), reason: where);
           final cropped = art.width > size.width + 0.5;
+          // The hero enlarges the uncropped canvas only to the Option A
+          // level (at least 90 % of its width shown).
           if (composition == SongComposition.extendedCanvas) {
-            expect(cropped, isFalse, reason: where);
+            expect(
+              art.width,
+              lessThanOrEqualTo(
+                size.width * MagazineCoverView.heroFillScale + 0.5,
+              ),
+              reason: where,
+            );
           }
           if (composition == SongComposition.adaptive && cropped) {
             final kicker = tester.getRect(find.text(copy.kicker.toUpperCase()));
@@ -1494,8 +1735,8 @@ void main() {
           }
         }
       }
-      // Unmeasured (or unreadable) artwork is never cropped by the
-      // adaptive composition.
+      // Unmeasured (or unreadable) artwork is cropped only to the hero's
+      // Option A level, centred.
       MagazineCoverView.debugSongComposition = null;
       await tester.pumpWidget(const SizedBox.shrink());
       await _pump(
@@ -1506,11 +1747,18 @@ void main() {
         insights: _FixedInsights(ArtworkFraming.unknown),
       );
       final art = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
-      expect(art.width, moreOrLessEquals(size.width, epsilon: 0.5));
+      expect(
+        art.width,
+        moreOrLessEquals(
+          size.width * MagazineCoverView.heroFillScale,
+          epsilon: 0.5,
+        ),
+      );
+      expect(art.left + art.right, moreOrLessEquals(size.width, epsilon: 0.5));
     });
 
     testWidgets('large text: the cover stacks and scrolls, the artwork at '
-        'full width above the text; nothing overflows or is shortened', (
+        'the hero width above the text; nothing overflows or is shortened', (
       tester,
     ) async {
       for (final size in [...inPage, const Size(393, 600)]) {
@@ -1529,7 +1777,13 @@ void main() {
           expect(layout.nameEllipsized, isFalse, reason: where);
           expect(find.text(title), findsOneWidget, reason: where);
           final art = tester.getRect(find.byKey(MagazineCoverView.artworkKey));
-          expect(art.width, moreOrLessEquals(size.width, epsilon: 0.5));
+          expect(
+            art.width,
+            moreOrLessEquals(
+              size.width * MagazineCoverView.heroFillScale,
+              epsilon: 0.5,
+            ),
+          );
           for (final stat in copy.stats) {
             expect(find.text(stat.value), findsOneWidget, reason: where);
           }
@@ -1543,7 +1797,7 @@ void main() {
       }
     });
 
-    testWidgets('one spoken summary, unchanged; artwork and blur are not '
+    testWidgets('one spoken summary, unchanged; the artwork is not '
         'announced', (tester) async {
       final semantics = tester.ensureSemantics();
       final copy = _copy(songCover(artworkPath: 'Z:/s.png'));
@@ -1556,15 +1810,12 @@ void main() {
       expect(find.semantics.byLabel(copy.spokenSummary()), findsOne);
       expect(find.semantics.byLabel('SONUS'), findsNothing);
       expect(find.semantics.byLabel(copy.name), findsNothing);
-      for (final key in [
-        MagazineCoverView.artworkKey,
-        MagazineCoverView.backdropKey,
-      ]) {
-        expect(
-          tester.widget<Image>(find.byKey(key)).excludeFromSemantics,
-          isTrue,
-        );
-      }
+      expect(
+        tester
+            .widget<Image>(find.byKey(MagazineCoverView.artworkKey))
+            .excludeFromSemantics,
+        isTrue,
+      );
       semantics.dispose();
     });
 
@@ -1654,6 +1905,75 @@ void main() {
       await _pump(tester, copy);
       expect(find.byType(FilledButton), findsNothing);
       semantics.dispose();
+    });
+
+    testWidgets('the action label takes the contrast-safe colour on its '
+        'ink (B3 S7)', (tester) async {
+      final copy = _copy(const WelcomeMagazineCover());
+      await _pump(tester, copy, onAction: () {});
+      final button = tester.widget<FilledButton>(find.byType(FilledButton));
+      final states = <WidgetState>{};
+      final ink = MagazineCoverColors.accentFor(copy.kind);
+      expect(button.style!.backgroundColor!.resolve(states), ink);
+      final label = button.style!.foregroundColor!.resolve(states)!;
+      expect(label, MagazineCoverColors.onAccent(ink));
+      expect(SonusContrast.ratio(label, ink), greaterThanOrEqualTo(4.5));
+    });
+  });
+
+  // App Update 1.5 Expression, B3 S7 (B2-D2): the category inks.
+  group('editorial inks', () {
+    test('each kind takes its brand ink', () {
+      expect(
+        MagazineCoverColors.accentFor(MagazineCoverKind.artist),
+        const Color(0xFFE8333C),
+      );
+      expect(
+        MagazineCoverColors.accentFor(MagazineCoverKind.song),
+        const Color(0xFF3D7BFF),
+      );
+      expect(
+        MagazineCoverColors.accentFor(MagazineCoverKind.album),
+        const Color(0xFFE9B949),
+      );
+      expect(
+        MagazineCoverColors.accentFor(MagazineCoverKind.library),
+        const Color(0xFFE9B949),
+      );
+      expect(
+        MagazineCoverColors.accentFor(MagazineCoverKind.welcome),
+        const Color(0xFF3D7BFF),
+      );
+      expect(MagazineCoverColors.ink, SonusEditorialInks.coverInk);
+    });
+
+    test('every kind meets AA as text on the cover and under its labels, at '
+        'every text size', () {
+      for (final kind in MagazineCoverKind.values) {
+        final ink = MagazineCoverColors.accentFor(kind);
+        // Kicker, masthead and outlines: the ink drawn on the dark field.
+        expect(
+          SonusContrast.ratio(ink, MagazineCoverColors.ink),
+          greaterThanOrEqualTo(4.5),
+          reason: kind.name,
+        );
+        for (final large in [false, true]) {
+          final label = MagazineCoverColors.onAccent(ink, large: large);
+          expect(
+            SonusContrast.ratio(label, ink),
+            greaterThanOrEqualTo(large ? 3 : 4.5),
+            reason: '${kind.name} large=$large',
+          );
+        }
+        // The red and the blue take dark labels for normal text.
+        if (kind != MagazineCoverKind.album &&
+            kind != MagazineCoverKind.library) {
+          expect(
+            MagazineCoverColors.onAccent(ink),
+            SonusEditorialInks.coverInk,
+          );
+        }
+      }
     });
   });
 }

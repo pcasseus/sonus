@@ -34,4 +34,7 @@ abstract final class EntityId {
   static String syncOutbox() => 'sync_outbox_${_uuid.v4()}';
 
   static String deletionOperation() => 'deletion_${_uuid.v4()}';
+
+  /// A Chart Administration correction (App Update 1.5 Expression, B7).
+  static String chartCorrection() => 'correction_${_uuid.v4()}';
 }

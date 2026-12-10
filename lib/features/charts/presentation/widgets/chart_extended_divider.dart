@@ -7,13 +7,18 @@ import '../../domain/models/chart_type.dart';
 /// Top 200 is the Sonus Hot 100 (#1–100) and Sonus Bubbling Under
 /// (#101–200), always at their real positions: #101 is never "#1".
 abstract final class ChartZoneNames {
+  /// The official name (App Update 1.5 Expression, B7): the lifetime chart.
+  static const String sonus100 = 'Sonus 100';
+
+  /// The name headlines were written with. Headline catalogs and stored
+  /// text keep it; interface labels use [sonus100].
   static const String hot100 = 'Sonus Hot 100';
   static const String bubblingUnder = 'Sonus Bubbling Under';
   static const String releases = 'Sonus Albums & EPs';
 
-  /// The chart's own name: the Hot 100 for songs, Albums & EPs otherwise.
+  /// The chart's own name: the Sonus 100 for songs, Albums & EPs otherwise.
   static String chart(ChartType type) => switch (type) {
-    ChartType.songs => hot100,
+    ChartType.songs => sonus100,
     ChartType.albums => releases,
   };
 
@@ -41,20 +46,27 @@ abstract final class ChartZoneNames {
   /// The chart a view or story belongs to.
   static String chartOf(ChartType type, {required bool allTime}) =>
       switch ((type, allTime)) {
-        (ChartType.songs, true) => careerTop200,
-        (ChartType.songs, false) => 'Weekly Hot 100',
-        (ChartType.albums, true) => 'Career Albums & EPs',
+        // B7: the lifetime chart is the Sonus 100; the weekly charts are
+        // the weekly listening record behind Moments and Song Stats.
+        (ChartType.songs, true) => sonus100,
+        (ChartType.songs, false) => 'Weekly Top 100',
+        (ChartType.albums, true) => 'Lifetime Albums & EPs',
         (ChartType.albums, false) => 'Weekly Albums & EPs',
       };
 
   /// The zone [rank] is in, on the career or weekly chart: "Career Hot
   /// 100", "Weekly Bubbling Under", "Weekly Albums & EPs #101–200".
   static String zoneOf(ChartType type, int rank, {required bool allTime}) {
-    final scope = allTime ? 'Career' : 'Weekly';
     final lower = rank > 100;
+    if (allTime) {
+      return switch (type) {
+        ChartType.songs => lower ? 'Sonus 100 · Bubbling Under' : sonus100,
+        ChartType.albums => 'Lifetime Albums & EPs${lower ? ' #101–200' : ''}',
+      };
+    }
     return switch (type) {
-      ChartType.songs => '$scope ${lower ? 'Bubbling Under' : 'Hot 100'}',
-      ChartType.albums => '$scope Albums & EPs${lower ? ' #101–200' : ''}',
+      ChartType.songs => 'Weekly ${lower ? 'Bubbling Under' : 'Top 100'}',
+      ChartType.albums => 'Weekly Albums & EPs${lower ? ' #101–200' : ''}',
     };
   }
 }

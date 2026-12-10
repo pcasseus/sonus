@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:sonus_next/core/events/library_change_signal.dart';
+
 import 'package:sonus_next/features/account/application/controllers/account_controller.dart';
 import 'package:sonus_next/features/account/domain/entities/account_user.dart';
 import 'package:sonus_next/features/account/domain/repositories/account_repository.dart';
@@ -95,6 +97,37 @@ void main() {
       find.byKey(const ValueKey<String>('open-import-review-button')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a library edit refreshes the needs-review count '
+      '(EXPR-1.5-ACCEPTANCE item 13)', (tester) async {
+    final reviewRepository = _FakeReviewRepository([
+      review('song-1'),
+      review('song-2'),
+    ]);
+    final changes = LibraryChangeSignal();
+
+    await tester.pumpWidget(
+      _buildApp(
+        reviewRepository: reviewRepository,
+        tracks: {'song-1': track('song-1'), 'song-2': track('song-2')},
+        changes: changes,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2 items need review'), findsOneWidget);
+
+    // A Track Studio save elsewhere fixed song-1's last reason.
+    await reviewRepository.save(
+      review('song-1').copyWith(reasons: const [], resolvedAt: createdAt),
+    );
+    changes.notify(LibraryChangeKind.listeningRecorded);
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect(find.text('2 items need review'), findsOneWidget);
+
+    changes.notify(LibraryChangeKind.libraryEdited);
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect(find.text('1 item needs review'), findsOneWidget);
   });
 
   testWidgets('completed import shows needs-review count and review action', (
@@ -189,6 +222,7 @@ Widget _buildApp({
   required _FakeReviewRepository reviewRepository,
   required Map<String, LibraryTrack> tracks,
   ImportSourcePicker? sourcePicker,
+  LibraryChangeSignal? changes,
 }) {
   final workflowService = ImportWorkflowService(
     candidateDiscovery: const _FakeDiscovery(),
@@ -217,7 +251,7 @@ Widget _buildApp({
         value: sourcePicker ?? const _FakeSourcePicker(),
       ),
     ],
-    child: const MaterialApp(home: ImportsPage()),
+    child: MaterialApp(home: ImportsPage(changes: changes)),
   );
 }
 

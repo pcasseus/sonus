@@ -116,10 +116,12 @@ void main() {
       ]);
       final assets = lines.indexOf('  assets:');
       expect(lines[assets + 1], '    - $frauncesLicenseAsset');
+      // App Update 1.5 (B3 S2) bundles the 31 Expression launch families
+      // after Fraunces; sonus_font_catalog_test.dart checks them.
       expect(
         lines.where((l) => l.trimLeft().startsWith('- family:')),
-        hasLength(1),
-        reason: 'Fraunces is the only bundled font',
+        hasLength(32),
+        reason: 'Fraunces and the 31 Expression launch families',
       );
       expect(HomecomingType.fraunces, 'Fraunces');
     });

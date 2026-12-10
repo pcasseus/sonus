@@ -1,9 +1,6 @@
-import 'dart:ui' show ImageFilter;
+import '../../../charts/application/services/chart_correction_service.dart';
 import '../../application/services/song_single_presentation_service.dart';
-import '../../../artwork/presentation/pages/artwork_crop_editor_page.dart';
-import '../../../artwork/domain/entities/artwork_crop.dart';
 import '../../../artwork/application/services/artwork_crop_service.dart';
-import '../../../song_stats/presentation/song_stats_navigation.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,7 +11,7 @@ import '../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../core/design/sonus_profile_colors.dart';
 import '../../../../core/design/widgets/sonus_profile_surfaces.dart';
 import '../../../../core/design/widgets/sonus_artwork_environment.dart';
-import '../../../../core/design/widgets/sonus_frosted_glass.dart';
+import '../../../../core/design/widgets/profile/sonus_immersive_profile.dart';
 import '../../../../core/design/widgets/sonus_secondary_text_scope.dart';
 import '../../../../core/design/widgets/sonus_profile_atmosphere_builder.dart';
 import '../../../../core/design/sonus_atmosphere_colors.dart';
@@ -44,7 +41,6 @@ import 'package:sonus_next/features/library/application/services/track_profile_e
 import '../controllers/artist_profile_controller.dart';
 import '../controllers/track_selection_controller.dart';
 import '../models/artist_profile_sections.dart';
-import '../models/artist_removal_message.dart';
 import '../models/track_profile_edit_draft.dart';
 import '../widgets/permanent_deletion/permanent_deletion_sheet.dart';
 import '../../domain/deletion/permanent_deletion_impact.dart';
@@ -55,7 +51,6 @@ import '../widgets/artist_profile/artist_profile_tracks_list.dart';
 import '../widgets/artist_profile/artist_profile_playback_controls.dart';
 import '../widgets/artist_profile/artist_profile_section_heading.dart';
 import '../widgets/artist_profile/artist_profile_section_tabs.dart';
-import '../widgets/artist_profile/artist_library_placement_sheet.dart';
 import '../widgets/track_selection_bar.dart';
 import '../widgets/track_studio_launcher.dart';
 import 'album_profile_page.dart';
@@ -190,6 +185,10 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
       organization: context.read<LibraryOrganizationService?>(),
       projectArtistId: widget.projectArtistId,
       singlePresentations: _optional<SongSinglePresentationService>(context),
+      // CHART-ADMIN PHASE 2: lifetime standings use the corrections.
+      lifetimeAdjustments: _optional<ChartCorrectionService>(
+        context,
+      )?.lifetimeAdjustments,
     );
 
     // The artwork can change without this State rebuilding: when the
@@ -258,213 +257,38 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
       // The hero photo runs to the top of the screen, under the bars.
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        // Profile Lab: once scrolled, translucent glass over a blur of the
-        // page with effects on; solid otherwise.
-        backgroundColor: WidgetStateColor.resolveWith(
-          (states) => states.contains(WidgetState.scrolledUnder)
-              ? atmosphere.background.withValues(
-                  alpha: SonusTheme.of(context).decoration.allowGradients
-                      ? 0.72
-                      : 1,
-                )
-              : Colors.transparent,
-        ),
+        // B5 (spec 11.5): no bar and no title over the hero; the back and
+        // actions controls sit on small scrims, and a soft scrim keeps the
+        // status bar legible over the photo and over content scrolled under
+        // it. The name is the page's heading, in the hero.
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        automaticallyImplyLeading: false,
+        leading: sonusProfileBackButton(context, atmosphere.background),
         flexibleSpace: ValueListenableBuilder<bool>(
           valueListenable: _titleShown,
-          builder: (context, shown, _) =>
-              shown && SonusTheme.of(context).decoration.allowGradients
-              ? ClipRect(
-                  key: const ValueKey<String>('artist-profile-toolbar-glass'),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: const SizedBox.expand(),
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-        scrolledUnderElevation: 0,
-        title: ValueListenableBuilder<bool>(
-          valueListenable: _titleShown,
-          builder: (context, shown, _) => ExcludeSemantics(
-            excluding: !shown,
-            child: AnimatedOpacity(
-              key: const ValueKey<String>('artist-profile-toolbar-title'),
-              opacity: shown ? 1 : 0,
-              duration: SonusTheme.of(context).motion.reduced
-                  ? Duration.zero
-                  : const Duration(milliseconds: 160),
-              child: controller == null
-                  ? Text(widget.initialArtistName ?? 'Artist')
-                  : AnimatedBuilder(
-                      animation: controller,
-                      builder: (context, _) {
-                        return Text(
-                          controller.artist?.name ??
-                              widget.initialArtistName ??
-                              'Artist',
-                        );
-                      },
-                    ),
-            ),
+          builder: (context, scrolled, _) => SonusProfileTopScrim(
+            background: atmosphere.background,
+            scrolledUnder: scrolled,
           ),
         ),
         actions: [
+          // B6: every artist edit lives in Artist Studio (artwork,
+          // identity, placement, MusicBrainz, removal and deletion).
           if (controller != null)
-            AnimatedBuilder(
-              animation: controller,
-              builder: (context, _) {
-                return PopupMenuButton<_ArtistMenuAction>(
-                  key: const ValueKey<String>('artist-profile-artwork-menu'),
-                  enabled:
-                      controller.canEditArtwork ||
-                      controller.canEditArtist(userId) ||
-                      controller.canRemoveArtist(userId) ||
-                      artistMergeService != null ||
-                      context.read<LibraryOrganizationService?>() != null,
-                  tooltip: 'Artist actions',
-                  onSelected: (action) {
-                    unawaited(
-                      _handleArtistAction(
-                        controller,
-                        action,
-                        userId,
-                        artistMergeService,
-                      ),
-                    );
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                      key: const ValueKey<String>(
-                        'artist-profile-open-studio-menu-item',
-                      ),
-                      value: _ArtistMenuAction.studio,
-                      child: const ListTile(
-                        leading: Icon(Icons.tune_rounded),
-                        title: Text('Artist Studio'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    PopupMenuItem(
-                      key: const ValueKey<String>(
-                        'artist-profile-library-placement-menu-item',
-                      ),
-                      value: _ArtistMenuAction.libraryPlacement,
-                      enabled:
-                          context.read<LibraryOrganizationService?>() != null,
-                      child: const ListTile(
-                        leading: Icon(Icons.account_tree_outlined),
-                        title: Text('Library placement'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: _ArtistMenuAction.editName,
-                      enabled: controller.canEditArtist(userId),
-                      child: const ListTile(
-                        leading: Icon(Icons.edit_outlined),
-                        title: Text('Edit artist name'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: _ArtistMenuAction.changeHeader,
-                      enabled: controller.canEditArtwork,
-                      child: const ListTile(
-                        leading: Icon(Icons.image_outlined),
-                        title: Text('Change banner photo'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    if (controller.canCropArtwork &&
-                        controller.bannerPath != null)
-                      PopupMenuItem(
-                        key: const ValueKey<String>(
-                          'artist-profile-reposition-banner',
-                        ),
-                        value: _ArtistMenuAction.repositionBanner,
-                        child: const ListTile(
-                          leading: Icon(Icons.crop_rounded),
-                          title: Text('Reposition banner'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                    PopupMenuItem(
-                      value: _ArtistMenuAction.clearHeader,
-                      enabled: controller.canEditArtwork,
-                      child: const ListTile(
-                        leading: Icon(Icons.hide_image_outlined),
-                        title: Text('Clear banner photo'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: _ArtistMenuAction.changeTopArtists,
-                      enabled: controller.canEditArtwork,
-                      child: const ListTile(
-                        leading: Icon(Icons.account_circle_outlined),
-                        title: Text('Change portrait'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    if (controller.canCropArtwork &&
-                        controller.portraitPath != null)
-                      PopupMenuItem(
-                        key: const ValueKey<String>(
-                          'artist-profile-reposition-portrait',
-                        ),
-                        value: _ArtistMenuAction.repositionPortrait,
-                        child: const ListTile(
-                          leading: Icon(Icons.crop_rounded),
-                          title: Text('Reposition portrait'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                    PopupMenuItem(
-                      value: _ArtistMenuAction.clearTopArtists,
-                      enabled: controller.canEditArtwork,
-                      child: const ListTile(
-                        leading: Icon(Icons.person_off_outlined),
-                        title: Text('Clear portrait'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      key: const ValueKey<String>(
-                        'artist-profile-remove-artist-menu-item',
-                      ),
-                      value: _ArtistMenuAction.removeArtist,
-                      enabled: controller.canRemoveArtist(userId),
-                      child: const ListTile(
-                        leading: Icon(Icons.delete_outline),
-                        title: Text('Remove artist from library'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    // App Update 1.2: distinct from removing an empty
-                    // entry; deletes the artist and their history.
-                    PopupMenuItem(
-                      key: const ValueKey<String>(
-                        'artist-profile-delete-permanently-menu-item',
-                      ),
-                      value: _ArtistMenuAction.deletePermanently,
-                      enabled: controller.artist != null,
-                      child: ListTile(
-                        leading: Icon(
-                          Icons.delete_forever_outlined,
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                        title: const Text('Delete artist permanently…'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ],
-                );
-              },
+            SonusProfileNavScrim(
+              background: atmosphere.background,
+              child: IconButton(
+                key: const ValueKey<String>('artist-profile-open-studio'),
+                tooltip: 'Artist Studio',
+                icon: const Icon(Icons.tune_rounded),
+                onPressed: () => unawaited(
+                  _openArtistStudio(controller, userId, artistMergeService),
+                ),
+              ),
             ),
+          const SizedBox(width: 8),
         ],
       ),
       // V1: the artwork's colour and light behind the whole page, still
@@ -587,7 +411,8 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                   final gutter = SonusTheme.of(context).metrics.pageGutter;
                   Widget section(Key key, List<Widget> children) => Padding(
                     key: key,
-                    padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 0),
+                    // B5: editorial spacing between sections, no panels.
+                    padding: EdgeInsets.fromLTRB(gutter, 32, gutter, 0),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: children,
@@ -619,20 +444,14 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                               artist: artist,
                               bannerPath: controller.bannerPath,
                               portraitPath: controller.portraitPath,
-                              standing: controller.standing,
                               atmosphere: atmosphere,
                               profile: profile,
-                            ),
-                            Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                gutter,
-                                16,
-                                gutter,
-                                0,
-                              ),
-                              child: ArtistProfilePlaybackControls(
-                                controller: controller,
-                                atmosphere: atmosphere,
+                              trailing: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: ArtistProfilePlaybackControls(
+                                  controller: controller,
+                                  atmosphere: atmosphere,
+                                ),
                               ),
                             ),
                             ?_sectionTabs(
@@ -656,80 +475,54 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                                     subtitle: _topTracksSubtitle(
                                       controller.topTracksCountedElsewhere,
                                     ),
+                                    // The way to every streamed song, as
+                                    // the heading's trailing link.
+                                    action:
+                                        controller.rankedTracks.length >
+                                            topTracks.length
+                                        ? TextButton(
+                                            key: const ValueKey<String>(
+                                              'artist-profile-top-tracks-see-all',
+                                            ),
+                                            style: TextButton.styleFrom(
+                                              minimumSize: const Size(48, 48),
+                                              foregroundColor:
+                                                  profile.textPrimary,
+                                            ),
+                                            onPressed: () => _openRankedTracks(
+                                              controller,
+                                              userId,
+                                            ),
+                                            child: const Text('See All'),
+                                          )
+                                        : null,
                                   ),
                                   const SizedBox(height: 8),
-                                  _glass(
-                                    context,
-                                    profile,
+                                  _onPage(
                                     key: const ValueKey<String>(
-                                      'artist-profile-top-tracks-glass',
+                                      'artist-profile-top-tracks-rows',
                                     ),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        _tracksList(
-                                          context,
-                                          controller,
-                                          userId,
-                                          atmosphere,
-                                          tracks: [
-                                            for (final entry in topTracks)
-                                              entry.track,
-                                          ],
-                                          keyPrefix: 'artist-top-track',
-                                          selection: _selection,
-                                          profileArtistId: artist.artistId,
-                                          onPlay: controller.playTopTrack,
-                                          streamCounts: {
-                                            for (final entry in topTracks)
-                                              entry.track.songId:
-                                                  entry.streamCount,
-                                          },
-                                          onGlass: true,
-                                        ),
-                                        // V1: the way to every streamed
-                                        // song closes the section, inside
-                                        // its glass.
-                                        if (controller.rankedTracks.length >
-                                            topTracks.length)
-                                          Padding(
-                                            padding: const EdgeInsets.fromLTRB(
-                                              4,
-                                              6,
-                                              4,
-                                              2,
-                                            ),
-                                            child: TextButton.icon(
-                                              key: const ValueKey<String>(
-                                                'artist-profile-top-tracks-see-all',
-                                              ),
-                                              style: TextButton.styleFrom(
-                                                minimumSize:
-                                                    const Size.fromHeight(48),
-                                                foregroundColor:
-                                                    profile.textPrimary,
-                                                backgroundColor: profile.accent
-                                                    .withValues(alpha: 0.10),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(16),
-                                                ),
-                                              ),
-                                              onPressed: () =>
-                                                  _openRankedTracks(
-                                                    controller,
-                                                    userId,
-                                                  ),
-                                              iconAlignment: IconAlignment.end,
-                                              icon: const Icon(
-                                                Icons.arrow_forward_rounded,
-                                                size: 18,
-                                              ),
-                                              label: const Text('See All'),
-                                            ),
-                                          ),
+                                    _tracksList(
+                                      context,
+                                      controller,
+                                      userId,
+                                      atmosphere,
+                                      tracks: [
+                                        for (final entry in topTracks)
+                                          entry.track,
                                       ],
+                                      keyPrefix: 'artist-top-track',
+                                      selection: _selection,
+                                      profileArtistId: artist.artistId,
+                                      onPlay: controller.playTopTrack,
+                                      streamCounts: {
+                                        for (final entry in topTracks)
+                                          entry.track.songId: entry.streamCount,
+                                      },
+                                      onGlass: true,
+                                      dividerColor: profile.edge.withValues(
+                                        alpha: 0.28,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -771,11 +564,18 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                                                   .singlePresentations,
                                             )
                                           : cards,
+                                      // An album track that is also a
+                                      // Single opens as its own Single
+                                      // release; Song Stats is on the
+                                      // song's actions there.
                                       onSingleSongTap: (track) => unawaited(
-                                        openSongStats(
-                                          context,
-                                          songId: track.songId,
-                                          initialTitle: track.displayTitle,
+                                        _pushAndRefresh(
+                                          AlbumProfilePage.single(
+                                            songId: track.songId,
+                                            albumId: track.albumId,
+                                            editionId: track.albumEditionId,
+                                            initialTitle: track.displayTitle,
+                                          ),
                                         ),
                                       ),
                                       onAlbumTap: (album) {
@@ -807,11 +607,9 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                                       count: collaborations.length,
                                     ),
                                     const SizedBox(height: 8),
-                                    _glass(
-                                      context,
-                                      profile,
+                                    _onPage(
                                       key: const ValueKey<String>(
-                                        'artist-profile-collaborations-glass',
+                                        'artist-profile-collaborations-rows',
                                       ),
                                       _tracksList(
                                         context,
@@ -825,6 +623,9 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                                         onPlay: controller.playCollaboration,
                                         onGlass: true,
                                         groupByAlbum: true,
+                                        dividerColor: profile.edge.withValues(
+                                          alpha: 0.28,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -848,11 +649,9 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                                           'Artists who appear on these releases',
                                     ),
                                     const SizedBox(height: 8),
-                                    _glass(
-                                      context,
-                                      profile,
+                                    _onPage(
                                       key: const ValueKey<String>(
-                                        'artist-profile-collaborators-glass',
+                                        'artist-profile-collaborators-rows',
                                       ),
                                       ArtistProfileCollaborators(
                                         collaborators: collaborators,
@@ -879,30 +678,14 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
     );
   }
 
-  /// A glass section: frosted glass over the artwork environment (Profile
-  /// Lab method), a soft lit rim and an outer shadow; flat and opaque where
-  /// effects are off.
-  static Widget _glass(
-    BuildContext context,
-    SonusProfileColors profile,
-    Widget child, {
-    Key? key,
-  }) {
-    return SonusFrostedGlass(
-      key: key,
-      frosted: SonusTheme.of(context).decoration.allowGradients,
-      tint: profile.surface,
-      light: profile.light,
-      shadow: profile.backgroundDeep,
-      solid: profile.surface,
-      edge: profile.edge,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-      // Ink from the rows shows on the glass, not under it.
-      child: Material(type: MaterialType.transparency, child: child),
-    );
+  /// Rows drawn directly on the page (B5: no glass panels), on a
+  /// transparent Material so their ink shows.
+  static Widget _onPage(Widget child, {Key? key}) {
+    return Material(key: key, type: MaterialType.transparency, child: child);
   }
 
-  /// Shows the toolbar title once the hero's name has scrolled under it.
+  /// Marks the toolbar as scrolled under once the hero's name has gone
+  /// under it, so its scrim deepens.
   Widget _watchScroll(ArtistProfileController controller, Widget child) {
     return NotificationListener<ScrollUpdateNotification>(
       onNotification: (notification) {
@@ -915,7 +698,12 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
             ArtistProfileHeader.collapseOffset(
               context,
               width: MediaQuery.sizeOf(context).width,
-              hasBanner: controller.bannerPath != null,
+              hasBanner:
+                  ArtistProfileHeader.heroImagePath(
+                    controller.bannerPath,
+                    controller.portraitPath,
+                  ) !=
+                  null,
             );
         _followSection();
         return false;
@@ -1050,8 +838,7 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
     final owner = countedElsewhere.length == 1
         ? "$names's own artist total"
         : 'their own artist totals';
-    return '$base. Streams of songs by $names count toward $owner, '
-        'not the one above.';
+    return '$base. Streams of songs by $names count toward $owner.';
   }
 
   /// See All: every streamed song, ranked, playing within the ranking.
@@ -1137,12 +924,12 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
               atmosphere: atmosphere,
               profile: profile,
               summary: summary,
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 0),
-              child: ArtistProfilePlaybackControls(
-                controller: controller,
-                atmosphere: atmosphere,
+              trailing: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ArtistProfilePlaybackControls(
+                  controller: controller,
+                  atmosphere: atmosphere,
+                ),
               ),
             ),
             for (final appearance in appearances)
@@ -1150,7 +937,7 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                 key: ValueKey<String>(
                   'artist-profile-appearance-${appearance.ownerArtistId}',
                 ),
-                padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 0),
+                padding: EdgeInsets.fromLTRB(gutter, 32, gutter, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1163,9 +950,7 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                           .join(' · '),
                     ),
                     const SizedBox(height: 8),
-                    _glass(
-                      context,
-                      profile,
+                    _onPage(
                       _tracksList(
                         context,
                         controller,
@@ -1178,6 +963,7 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                         selection: _selection,
                         profileArtistId: artist.artistId,
                         onGlass: true,
+                        dividerColor: profile.edge.withValues(alpha: 0.28),
                       ),
                     ),
                     Align(
@@ -1235,6 +1021,7 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
     Future<void> Function(LibraryTrack track)? onPlay,
     TrackSelectionController? selection,
     bool onGlass = false,
+    Color? dividerColor,
     bool groupByAlbum = false,
   }) {
     return ArtistProfileTracksList(
@@ -1246,6 +1033,7 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
       streamCounts: streamCounts,
       firstRank: firstRank,
       tileColor: onGlass ? Colors.transparent : atmosphere.surface,
+      dividerColor: dividerColor,
       isTrackPlayable: controller.isTrackPlayable,
       canEditArtwork: controller.canEditTrackArtwork,
       canEditTrack: controller.canEditTrack(userId),
@@ -1283,72 +1071,6 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
         track.filePath!.trim().isNotEmpty;
   }
 
-  Future<void> _handleArtistAction(
-    ArtistProfileController controller,
-    _ArtistMenuAction action,
-    String? userId,
-    ArtistMergeService? artistMergeService,
-  ) async {
-    if (action == _ArtistMenuAction.studio) {
-      await _openArtistStudio(controller, userId, artistMergeService);
-      return;
-    }
-    if (action == _ArtistMenuAction.libraryPlacement) {
-      await _openLibraryPlacement(controller);
-      return;
-    }
-    if (action == _ArtistMenuAction.editName) {
-      await _editArtistName(controller, userId);
-      return;
-    }
-
-    if (action == _ArtistMenuAction.removeArtist) {
-      await _removeArtist(controller, userId);
-      return;
-    }
-
-    if (action == _ArtistMenuAction.deletePermanently) {
-      await _deletePermanently(
-        PermanentDeletionTarget.artist(controller.artistId),
-        controller.artist?.name,
-        artworkPath: controller.portraitPath ?? controller.headerArtworkPath,
-        leaveProfile: true,
-      );
-      return;
-    }
-
-    if (action == _ArtistMenuAction.repositionBanner ||
-        action == _ArtistMenuAction.repositionPortrait) {
-      await _repositionArtwork(
-        controller,
-        action == _ArtistMenuAction.repositionBanner
-            ? ArtworkCropTarget.artistBanner
-            : ArtworkCropTarget.artistPortrait,
-        userId,
-      );
-      return;
-    }
-
-    await _handleArtworkAction(controller, action, userId);
-  }
-
-  /// "Assign to Project", "Show as its own artist" and "Undo my choice".
-  Future<void> _openLibraryPlacement(ArtistProfileController controller) async {
-    final service = context.read<LibraryOrganizationService?>();
-    final repository = _repository;
-    final artist = controller.artist;
-
-    if (service == null || repository == null || artist == null) return;
-
-    await showArtistLibraryPlacement(
-      context,
-      artistId: artist.artistId,
-      artistName: artist.name,
-      service: service,
-      library: repository,
-    );
-  }
-
   Future<void> _openArtistStudio(
     ArtistProfileController controller,
     String? userId,
@@ -1366,8 +1088,8 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
     final externalMetadataProposalService = context
         .read<ExternalMetadataProposalService?>();
 
-    final result = await Navigator.of(context).push<ArtistStudioMergeResult>(
-      MaterialPageRoute<ArtistStudioMergeResult>(
+    final result = await Navigator.of(context).push<ArtistStudioResult>(
+      MaterialPageRoute<ArtistStudioResult>(
         builder: (_) => ArtistStudioPage(
           controller: controller,
           repository: repository,
@@ -1384,6 +1106,13 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
     if (!mounted || result == null) {
       return;
     }
+
+    if (result is ArtistStudioRemovedResult) {
+      // Removed from the library or deleted permanently in the Studio.
+      Navigator.of(context).pop();
+      return;
+    }
+    if (result is! ArtistStudioMergeResult) return;
 
     await Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
@@ -1419,274 +1148,6 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
         content: Text('$name was permanently deleted.'),
       ),
     );
-  }
-
-  Future<void> _removeArtist(
-    ArtistProfileController controller,
-    String? userId,
-  ) async {
-    final artist = controller.artist;
-
-    if (artist == null || !controller.canRemoveArtist(userId)) {
-      return;
-    }
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          key: const ValueKey<String>('artist-remove-confirmation-dialog'),
-          title: Text('Remove ${artist.name}?'),
-          content: const Text(
-            'This removes the artist entry from Sonus. '
-            'Your music and audio files will not be deleted.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              key: const ValueKey<String>('artist-remove-confirm-button'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Remove'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (!mounted || confirmed != true) {
-      return;
-    }
-
-    try {
-      final removed = await controller.removeArtist(userId: userId);
-
-      if (!mounted || !removed) {
-        return;
-      }
-
-      Navigator.of(context).pop();
-    } on ArtistStillReferencedException catch (error) {
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          key: const ValueKey<String>('artist-remove-referenced-message'),
-          content: Text(artistRemovalBlockedMessage(error.references)),
-        ),
-      );
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          key: ValueKey<String>('artist-remove-error-message'),
-          content: Text('Could not remove artist.'),
-        ),
-      );
-    }
-  }
-
-  Future<void> _editArtistName(
-    ArtistProfileController controller,
-    String? userId,
-  ) async {
-    final artist = controller.artist;
-
-    if (artist == null || !controller.canEditArtist(userId)) {
-      return;
-    }
-
-    try {
-      final name = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) {
-          return _ArtistNameEditDialog(initialName: artist.name);
-        },
-      );
-
-      if (!mounted || name == null) {
-        return;
-      }
-
-      final changed = await controller.renameArtist(userId: userId, name: name);
-
-      if (!mounted || !changed) {
-        return;
-      }
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Artist name updated.')));
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not update artist name.')),
-      );
-    }
-  }
-
-  Future<void> _handleArtworkAction(
-    ArtistProfileController controller,
-    _ArtistMenuAction action,
-    String? userId,
-  ) async {
-    try {
-      final changed = switch (action) {
-        _ArtistMenuAction.studio => false,
-        _ArtistMenuAction.libraryPlacement => false,
-        _ArtistMenuAction.editName => false,
-        _ArtistMenuAction.removeArtist ||
-        _ArtistMenuAction.deletePermanently => false,
-        _ArtistMenuAction.repositionBanner ||
-        _ArtistMenuAction.repositionPortrait => false,
-        _ArtistMenuAction.changeHeader =>
-          controller.canCropArtwork
-              ? await _pickAndCrop(
-                  controller,
-                  ArtworkCropTarget.artistBanner,
-                  userId,
-                )
-              : await controller.changeHeaderArtwork(userId: userId),
-        _ArtistMenuAction.clearHeader => await controller.clearHeaderArtwork(
-          userId: userId,
-        ),
-        _ArtistMenuAction.changeTopArtists =>
-          controller.canCropArtwork
-              ? await _pickAndCrop(
-                  controller,
-                  ArtworkCropTarget.artistPortrait,
-                  userId,
-                )
-              : await controller.changeTopArtistsArtwork(userId: userId),
-        _ArtistMenuAction.clearTopArtists =>
-          await controller.clearTopArtistsArtwork(userId: userId),
-      };
-
-      if (!mounted || !changed) {
-        return;
-      }
-
-      final message = switch (action) {
-        _ArtistMenuAction.studio => '',
-        _ArtistMenuAction.libraryPlacement => '',
-        _ArtistMenuAction.editName => '',
-        _ArtistMenuAction.removeArtist ||
-        _ArtistMenuAction.deletePermanently => '',
-        _ArtistMenuAction.repositionBanner ||
-        _ArtistMenuAction.repositionPortrait => '',
-        _ArtistMenuAction.changeHeader => 'Banner photo updated.',
-        _ArtistMenuAction.clearHeader => 'Banner photo cleared.',
-        _ArtistMenuAction.changeTopArtists => 'Portrait updated.',
-        _ArtistMenuAction.clearTopArtists => 'Portrait cleared.',
-      };
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not update artist artwork.')),
-      );
-    }
-  }
-
-  Future<bool> _pickAndCrop(
-    ArtistProfileController controller,
-    ArtworkCropTarget target,
-    String? userId,
-  ) async {
-    final path = await controller.pickArtworkFile();
-
-    if (path == null || !mounted) {
-      return false;
-    }
-
-    final decision = await showArtworkCropEditor(
-      context,
-      imagePath: path,
-      target: target,
-      previewName: controller.artist?.name,
-    );
-
-    if (decision is! ArtworkCropSave) {
-      return false;
-    }
-
-    return controller.applyArtworkCrop(
-      target: target,
-      sourcePath: path,
-      rect: decision.rect,
-      userId: userId,
-    );
-  }
-
-  Future<void> _repositionArtwork(
-    ArtistProfileController controller,
-    ArtworkCropTarget target,
-    String? userId,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final name = target == ArtworkCropTarget.artistBanner
-        ? 'banner'
-        : 'portrait';
-
-    try {
-      final source = await controller.artworkRepositionSource(target);
-
-      if (source == null || !mounted) {
-        return;
-      }
-
-      final decision = await showArtworkCropEditor(
-        context,
-        imagePath: source.filePath,
-        target: target,
-        initialRect: source.rect,
-        canReset: source.isRecropping,
-        previewName: controller.artist?.name,
-      );
-
-      final String? message = switch (decision) {
-        ArtworkCropSave(:final rect) =>
-          await controller.applyArtworkCrop(
-                target: target,
-                sourcePath: source.filePath,
-                rect: rect,
-                userId: userId,
-              )
-              ? 'The $name was repositioned.'
-              : null,
-        ArtworkCropReset() =>
-          await controller.resetArtworkCrop(target, userId: userId)
-              ? 'The full original $name is back.'
-              : null,
-        null => null,
-      };
-
-      if (message != null && mounted) {
-        messenger.showSnackBar(SnackBar(content: Text(message)));
-      }
-    } catch (_) {
-      if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(content: Text('Could not reposition the $name.')),
-        );
-      }
-    }
   }
 
   Future<void> _setTrackBlocked(
@@ -1909,72 +1370,6 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
   }
 }
 
-class _ArtistNameEditDialog extends StatefulWidget {
-  const _ArtistNameEditDialog({required this.initialName});
-
-  final String initialName;
-
-  @override
-  State<_ArtistNameEditDialog> createState() => _ArtistNameEditDialogState();
-}
-
-class _ArtistNameEditDialogState extends State<_ArtistNameEditDialog> {
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  late final TextEditingController _textController;
-
-  @override
-  void initState() {
-    super.initState();
-    _textController = TextEditingController(text: widget.initialName);
-  }
-
-  @override
-  void dispose() {
-    _textController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!(_formKey.currentState?.validate() ?? false)) {
-      return;
-    }
-
-    Navigator.of(context).pop(_textController.text);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Edit artist name'),
-      content: Form(
-        key: _formKey,
-        child: TextFormField(
-          key: const ValueKey<String>('artist-name-field'),
-          controller: _textController,
-          autofocus: true,
-          textInputAction: TextInputAction.done,
-          decoration: const InputDecoration(labelText: 'Artist name'),
-          validator: (value) {
-            if (value == null || value.trim().isEmpty) {
-              return 'Artist name cannot be blank.';
-            }
-
-            return null;
-          },
-          onFieldSubmitted: (_) => _submit(),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('Save')),
-      ],
-    );
-  }
-}
-
 /// Every streamed song of the artist, most streamed first (B-Q29/B-Q35).
 class _ArtistRankedTracksPage extends StatelessWidget {
   const _ArtistRankedTracksPage({
@@ -2010,20 +1405,6 @@ class _ArtistRankedTracksPage extends StatelessWidget {
       ),
     );
   }
-}
-
-enum _ArtistMenuAction {
-  studio,
-  libraryPlacement,
-  editName,
-  changeHeader,
-  clearHeader,
-  repositionBanner,
-  changeTopArtists,
-  repositionPortrait,
-  clearTopArtists,
-  removeArtist,
-  deletePermanently,
 }
 
 class _ArtistProfileLoadError extends StatelessWidget {

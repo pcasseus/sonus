@@ -242,6 +242,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(attempts, 2);
+    // The status sits above Retry; the longer coverage list (EXPR-1.5) can
+    // leave it scrolled out of the lazily built list.
+    await tester.scrollUntilVisible(
+      find.text('Up to date'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Up to date'), findsOneWidget);
     expect(find.text(SyncFailureKind.timeout.message), findsNothing);
   });
@@ -583,7 +590,10 @@ void main() {
     expect(
       find.descendant(
         of: synced,
-        matching: find.text('Artists, Albums, Album editions, Songs, Artwork'),
+        matching: find.textContaining(
+          'Artists, Albums, Album editions, Songs, Artwork, Playlists, '
+          'Listening history and qualified streams',
+        ),
       ),
       findsOneWidget,
     );
@@ -592,7 +602,7 @@ void main() {
         of: find.byKey(
           const ValueKey<String>('settings-sync-coverage-not-synced'),
         ),
-        matching: find.textContaining('Playlists'),
+        matching: find.textContaining('Weekly charts and their stories'),
       ),
       findsOneWidget,
     );

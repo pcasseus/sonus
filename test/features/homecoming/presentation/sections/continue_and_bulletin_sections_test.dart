@@ -1,4 +1,5 @@
-// Checkpoint B: Continue Listening and the Hot 100 Bulletin, with their
+// Checkpoint B: Continue Listening and This Week's Top 10 (the Hot 100
+// Bulletin until EXPR-1.5-ACCEPTANCE item 8), with their
 // loading, empty and error states, interactions, semantics and layout at
 // small sizes and large text.
 import 'package:flutter/material.dart';
@@ -6,10 +7,12 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_movement.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_week.dart';
 import 'package:sonus_next/features/homecoming/application/models/continue_listening.dart';
 import 'package:sonus_next/features/homecoming/application/models/home_section_state.dart';
 import 'package:sonus_next/features/homecoming/application/models/hot100_bulletin.dart';
 import 'package:sonus_next/features/homecoming/application/services/hot100_bulletin_adapter.dart';
+import 'package:sonus_next/features/homecoming/application/sources/current_chart_week.dart';
 import 'package:sonus_next/features/homecoming/presentation/sections/continue_listening_section.dart';
 import 'package:sonus_next/features/homecoming/presentation/sections/homecoming_section_copy.dart';
 import 'package:sonus_next/features/homecoming/presentation/sections/hot100_bulletin_section.dart';
@@ -33,6 +36,37 @@ Hot100Bulletin _bulletin({int ranks = 12}) => Hot100BulletinAdapter.latest([
     ],
   ),
 ])!;
+
+/// EXPR-1.5-ACCEPTANCE item 8: the week in progress, with eight songs so
+/// far, compared with last week's final chart.
+Hot100Bulletin _thisWeek({bool previousStored = true}) =>
+    Hot100BulletinAdapter.weeklyTopTen(
+      [if (previousStored) chartWeek(DateTime.utc(2026, 11, 22))],
+      current: CurrentChartWeek(
+        week: ChartWeek(
+          startUtc: DateTime.utc(2026, 11, 29),
+          endUtc: DateTime.utc(2026, 12, 6),
+        ),
+        snapshot: chartWeek(
+          DateTime.utc(2026, 11, 29),
+          ranks: 8,
+          live: true,
+          movements: const [ChartMovement.up, ChartMovement.newEntry],
+        ),
+      ),
+    )!;
+
+/// Last week's final chart, while the week in progress has too few songs.
+Hot100Bulletin _lastWeek() => Hot100BulletinAdapter.weeklyTopTen(
+  [chartWeek(DateTime.utc(2026, 11, 22))],
+  current: CurrentChartWeek(
+    week: ChartWeek(
+      startUtc: DateTime.utc(2026, 11, 29),
+      endUtc: DateTime.utc(2026, 12, 6),
+    ),
+    snapshot: chartWeek(DateTime.utc(2026, 11, 29), ranks: 0, live: true),
+  ),
+)!;
 
 const _sizes = [Size(320, 693), Size(393, 600), Size(393, 852)];
 const _scales = [1.0, 1.3, 2.0];
@@ -176,7 +210,7 @@ void main() {
     });
   });
 
-  group('Hot 100 Bulletin', () {
+  group("This Week's Top 10", () {
     Future<RecordingActions> pump(
       WidgetTester tester,
       HomeSectionState<Hot100Bulletin> state, {
@@ -198,11 +232,107 @@ void main() {
       return actions;
     }
 
+    testWidgets('item 8: the week in progress is "This week so far", with '
+        'its weekly streams; never lifetime wording', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, HomeSectionState.ready(_thisWeek()));
+      expect(find.text("This Week's Top 10"), findsOneWidget);
+      expect(
+        find.text('This week so far · November 29 – December 5, 2026'),
+        findsOneWidget,
+      );
+      expect(find.text('57 streams'), findsOneWidget);
+      expect(
+        find.semantics.byLabel(
+          'Number 1, Glass Hour by Mira Solenne, up 2 from 3, 57 streams '
+          'this week so far',
+        ),
+        findsOne,
+      );
+      expect(find.textContaining(RegExp('[Ll]ifetime')), findsNothing);
+      expect(find.textContaining('Sonus 100'), findsNothing);
+      expect(find.textContaining('Final'), findsNothing);
+      semantics.dispose();
+
+      for (final size in _sizes) {
+        await pump(
+          tester,
+          HomeSectionState.ready(_thisWeek()),
+          size: size,
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull, reason: '$size');
+      }
+    });
+
+    testWidgets('item 8: last week\'s final chart is labelled "Last week"', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, HomeSectionState.ready(_lastWeek()));
+      expect(find.text("This Week's Top 10"), findsOneWidget);
+      expect(
+        find.text('Last week · November 22–28, 2026 · Final'),
+        findsOneWidget,
+      );
+      expect(
+        find.semantics.byLabel(
+          'Number 1, Glass Hour by Mira Solenne, up 2 from 3, 57 streams '
+          'last week',
+        ),
+        findsOne,
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('item 8: without a defined comparison no movement is shown '
+        'or read', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(
+        tester,
+        HomeSectionState.ready(_thisWeek(previousStored: false)),
+      );
+      expect(
+        find.byKey(const ValueKey('homecoming-bulletin-move-1')),
+        findsNothing,
+      );
+      expect(find.text('NEW'), findsNothing);
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsNothing);
+      expect(
+        find.semantics.byLabel(
+          'Number 1, Glass Hour by Mira Solenne, 57 streams this week so far',
+        ),
+        findsOne,
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('item 8: the week in progress shows movement against last '
+        'week', (tester) async {
+      await pump(tester, HomeSectionState.ready(_thisWeek()));
+      Finder tag(int rank, Finder inner) => find.descendant(
+        of: find.byKey(ValueKey('homecoming-bulletin-move-$rank')),
+        matching: inner,
+      );
+      expect(tag(1, find.byIcon(Icons.arrow_upward_rounded)), findsOneWidget);
+      expect(tag(1, find.text('2')), findsOneWidget);
+      expect(tag(2, find.text('NEW')), findsOneWidget);
+    });
+
+    testWidgets('item 8: no link to the lifetime Sonus 100', (tester) async {
+      await pump(tester, HomeSectionState.ready(_thisWeek()));
+      expect(
+        find.byKey(const ValueKey('homecoming-bulletin-full-chart')),
+        findsNothing,
+      );
+      expect(find.textContaining('Sonus 100'), findsNothing);
+    });
+
     testWidgets('the Top 5 of the latest final week, with its dateline', (
       tester,
     ) async {
       await pump(tester, HomeSectionState.ready(_bulletin()));
-      expect(find.text('Hot 100 Bulletin'), findsOneWidget);
+      expect(find.text("This Week's Top 10"), findsOneWidget);
       expect(find.text('Week of November 22–28, 2026 · Final'), findsOneWidget);
       for (var rank = 1; rank <= 5; rank++) {
         expect(
@@ -290,7 +420,7 @@ void main() {
       expect(
         find.semantics.byLabel(
           'Number 2, Low Tide Letters by The Velvet Cartographers, up 2 '
-          'from 4, 54 streams',
+          'from 4, 54 streams that week',
         ),
         findsOne,
       );
@@ -303,7 +433,7 @@ void main() {
       await pump(tester, const HomeSectionState.failed());
       expect(find.text(HomecomingSectionCopy.bulletinFailed), findsOneWidget);
       await pump(tester, const HomeSectionState.loading());
-      expect(find.text('Hot 100 Bulletin'), findsOneWidget);
+      expect(find.text("This Week's Top 10"), findsOneWidget);
     });
 
     testWidgets('small screens and large text, expanded: no overflow', (

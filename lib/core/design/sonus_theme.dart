@@ -27,6 +27,16 @@ class SonusThemeData {
 /// [ColorScheme] and [TextTheme], with decoration switched off, so they
 /// never fail on a missing extension.
 abstract final class SonusTheme {
+  /// The opaque page colour. Use it, not `scaffoldBackgroundColor`, for
+  /// anything that must hide what is behind it: Expression themes make
+  /// pages transparent over their backdrop (B3 S3). Equal to the scaffold
+  /// colour for every other theme.
+  static Color pageBackgroundOf(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.extension<SonusColors>()?.background ??
+        theme.scaffoldBackgroundColor;
+  }
+
   static SonusThemeData of(BuildContext context) {
     final theme = Theme.of(context);
 

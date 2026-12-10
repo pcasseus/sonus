@@ -186,4 +186,26 @@ void main() {
     expect(find.text('Top 10'), findsOneWidget);
     expect(find.text('4 weeks'), findsOneWidget);
   });
+
+  testWidgets('EXPR-1.5: the percent note is shown but never spoken', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ChartEntryDetails(
+              entityId: 's1',
+              data: _career(movementNote: '+33% position'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('+33% position'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Start of week #6')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('percent|%')), findsNothing);
+    semantics.dispose();
+  });
 }

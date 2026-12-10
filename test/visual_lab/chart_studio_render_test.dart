@@ -23,7 +23,9 @@ import 'package:sonus_next/features/charts/domain/entities/chart_snapshot.dart';
 import 'package:sonus_next/features/charts/domain/models/all_time_entry_stats.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_entity_snapshot.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_movement.dart';
+import 'package:sonus_next/features/charts/application/services/sonus100_history_service.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
+import 'package:sonus_next/features/charts/domain/models/sonus100_week.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_view_size.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_rules.dart';
 import 'package:sonus_next/features/charts/domain/services/all_time_history_replay.dart';
@@ -145,6 +147,11 @@ List<ChartSnapshot> _history() {
 }
 
 class _AllTime implements AllTimeChartService {
+  // B7: the lifetime history's inputs; unused by these fakes.
+  @override
+  Future<LifetimeChartInputs> inputs(ChartType chartType) =>
+      throw UnimplementedError();
+
   @override
   Future<AllTimeChart> load({
     required ChartType chartType,
@@ -210,11 +217,115 @@ LibraryAlbum _album(String title) => LibraryAlbum(
   dateAdded: DateTime.utc(2026, 9, 1),
 );
 
-Future<ChartsController> _pump(
+/// App Update 1.5 Expression (B7): the lifetime Sonus 100's weekly
+/// history, as the app now always has it. Six closed weeks from Oct 4; the
+/// history began on this device the week of Oct 25, so the three earlier
+/// weeks are reconstructions; the week of Nov 1 was corrected since it was
+/// recorded. The fixture's own numbers, not real chart data.
+class LabSonus100History implements Sonus100HistoryService {
+  static final firstWeek = DateTime(2026, 10, 4).toUtc();
+  static final historyStart = DateTime(2026, 10, 25).toUtc();
+
+  DateTime _start(int w) => DateTime(2026, 10, 4 + 7 * w).toUtc();
+
+  int _streams(int i, int w) =>
+      (412 - i * 23) - (6 - w) * (40 - i * 2) + ((i * 7 + w * 3) % 11) * 3;
+
+  List<int> _order(int w) =>
+      [for (var i = 0; i < _songs.length; i++) i]
+        ..sort((a, b) => _streams(b, w).compareTo(_streams(a, w)));
+
+  @override
+  int get maxWeeksPerRun => 26;
+
+  @override
+  Future<int> recordDueWeeks() async => 0;
+
+  @override
+  Future<Sonus100Calendar> calendar(ChartType chartType) async =>
+      Sonus100Calendar(
+        weeks: [
+          for (var w = 5; w >= 0; w--)
+            Sonus100CalendarWeek(
+              weekStartUtc: _start(w),
+              weekEndUtc: _start(w + 1),
+              source: _start(w).isBefore(historyStart)
+                  ? Sonus100WeekSource.reconstructed
+                  : Sonus100WeekSource.recorded,
+            ),
+        ],
+        historyStartUtc: historyStart,
+        firstListeningWeekStartUtc: firstWeek,
+      );
+
+  @override
+  Future<Sonus100Week?> latestWeek(ChartType chartType) =>
+      week(chartType, _start(5));
+
+  @override
+  Future<Sonus100Week?> week(
+    ChartType chartType,
+    DateTime weekStartUtc, {
+    bool corrected = false,
+  }) async {
+    if (chartType != ChartType.songs) return null;
+    final w = [
+      for (var w = 0; w < 6; w++) w,
+    ].where((w) => _start(w) == weekStartUtc.toUtc()).firstOrNull;
+    if (w == null) return null;
+    final recorded = !_start(w).isBefore(historyStart) && !corrected;
+    final order = _order(w);
+    final previous = w == 0 ? null : _order(w - 1);
+    return Sonus100Week(
+      chartType: chartType,
+      weekStartUtc: _start(w),
+      weekEndUtc: _start(w + 1),
+      source: recorded
+          ? Sonus100WeekSource.recorded
+          : Sonus100WeekSource.reconstructed,
+      recordedAtUtc: recorded
+          ? _start(w + 1).add(const Duration(hours: 6))
+          : null,
+      correctedSinceRecorded: recorded && w == 4,
+      entries: [
+        for (var r = 0; r < order.length; r++)
+          () {
+            final i = order[r];
+            final before = previous?.indexOf(i);
+            final last = before == null ? null : before + 1;
+            var peak = r + 1;
+            for (var p = 0; p < w; p++) {
+              final rank = _order(p).indexOf(i) + 1;
+              if (rank < peak) peak = rank;
+            }
+            return Sonus100WeekEntry(
+              rank: r + 1,
+              entity: _entity(i),
+              lifetimeStreams: _streams(i, w) - (corrected && i == 0 ? 6 : 0),
+              previousRank: last,
+              movement: last == null
+                  ? ChartMovement.newEntry
+                  : last > r + 1
+                  ? ChartMovement.up
+                  : last < r + 1
+                  ? ChartMovement.down
+                  : ChartMovement.same,
+              peakRank: peak,
+              weeksOnChart: w + 1,
+            );
+          }(),
+      ],
+    );
+  }
+}
+
+Future<ChartsController> pumpChartStudio(
   WidgetTester tester, {
   SonusAppearanceSpec spec = const SonusAppearanceSpec(),
   LabDevice device = LabDevice.s26,
   Size? surface,
+  ThemeData? theme,
+  Sonus100HistoryService? lifetimeHistory,
 }) async {
   setDevice(tester, size: surface ?? device.size, ratio: device.ratio);
   final art = LabArtworkFiles.ensure();
@@ -230,6 +341,8 @@ Future<ChartsController> _pump(
       artists: const [],
     ),
     moments: page.ChartsTestMoments(),
+    // B7: the app always passes the lifetime history.
+    lifetimeHistory: lifetimeHistory ?? LabSonus100History(),
     now: () => _now,
     momentRules: () async =>
         ChartMomentRules(activatedAtUtc: DateTime.utc(2026, 11, 1)),
@@ -247,7 +360,7 @@ Future<ChartsController> _pump(
         child: MaterialApp(
           key: UniqueKey(),
           debugShowCheckedModeBanner: false,
-          theme: labTheme(spec),
+          theme: theme ?? labTheme(spec),
           themeAnimationDuration: Duration.zero,
           builder: (context, child) => RepaintBoundary(
             key: labCaptureKey,
@@ -327,7 +440,7 @@ void main() {
       testWidgets('collapsed and expanded without overflow: ${device.name}', (
         tester,
       ) async {
-        await _pump(tester, device: device);
+        await pumpChartStudio(tester, device: device);
         await _scrollToRows(tester);
         expect(tester.takeException(), isNull);
         await _expand(tester, 'songs_1');
@@ -338,7 +451,7 @@ void main() {
     }
     for (final MapEntry(key: name, value: spec) in _accessibility.entries) {
       testWidgets('expanded without overflow: $name', (tester) async {
-        await _pump(tester, spec: spec);
+        await pumpChartStudio(tester, spec: spec);
         await _scrollToRows(tester);
         await _expand(tester, 'songs_1');
         expect(tester.takeException(), isNull);
@@ -355,7 +468,7 @@ void main() {
         Future<ui.Image> shot() async =>
             (await captureLab(tester, pixelRatio: 2)).$2;
 
-        await _pump(tester);
+        await pumpChartStudio(tester);
         await _scrollToRows(tester);
         final collapsed = await shot();
         await _expand(tester, 'songs_1');
@@ -363,12 +476,12 @@ void main() {
         await _expand(tester, 'songs_4');
         final fourth = await shot();
 
-        await _pump(tester, device: LabDevice.small.withText(1.3));
+        await pumpChartStudio(tester, device: LabDevice.small.withText(1.3));
         await _scrollToRows(tester);
         await _expand(tester, 'songs_1');
         final small = await shot();
 
-        await _pump(tester, spec: _accessibility['High contrast']!);
+        await pumpChartStudio(tester, spec: _accessibility['High contrast']!);
         await _scrollToRows(tester);
         await _expand(tester, 'songs_1');
         final contrast = await shot();

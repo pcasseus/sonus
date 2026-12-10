@@ -888,6 +888,89 @@ void main() {
     );
   });
 
+  test(
+    "App Update 1.5 B7: a deleted song's chart corrections go, and so "
+    'does every recorded Sonus 100 week it appears in; others stay',
+    () async {
+      await seedWorld();
+      Future<void> correction(String id, String songId, {String? reverses}) =>
+          db.insert(DatabaseTables.chartCorrections, {
+            'id': id,
+            'song_id': songId,
+            'kind': reverses == null ? 'adjust' : 'undo',
+            'count_delta': reverses == null ? -1 : 1,
+            'reverses_id': reverses,
+            'previous_total': 2,
+            'resulting_total': 1,
+            'song_title': songId,
+            'artist_name': 'Artist',
+            'created_at_utc': stamp,
+          });
+      await correction('c-echo', 'echo');
+      await correction('u-echo', 'echo', reverses: 'c-echo');
+      await correction('c-other', 'other-song');
+
+      Future<void> week(String start, List<String> songs) async {
+        await db.insert(DatabaseTables.sonus100WeekSnapshots, {
+          'chart_type': 'songs',
+          'week_start_utc': start,
+          'week_end_utc': start.replaceFirst('T00', 'T23'),
+          'recorded_at_utc': stamp,
+          'rules_version': 1,
+          'source_play_count': songs.length,
+          'correction_count': 0,
+          'entry_count': songs.length,
+        });
+        for (final (index, songId) in songs.indexed) {
+          await db.insert(DatabaseTables.sonus100WeekEntries, {
+            'chart_type': 'songs',
+            'week_start_utc': start,
+            'rank': index + 1,
+            'entity_id': songId,
+            'title': songId,
+            'artist_name': 'Artist',
+            'lifetime_streams': 1,
+            'movement': 'newEntry',
+            'peak_rank': index + 1,
+            'weeks_on_chart': 1,
+          });
+        }
+      }
+
+      await week('2026-11-01T00:00:00.000Z', ['other-song']);
+      await week('2026-11-08T00:00:00.000Z', ['other-song', 'echo']);
+
+      // B7 hardening: the preview names exactly what goes.
+      final preview = await service.preview(
+        const PermanentDeletionTarget.song('echo'),
+      );
+      expect(preview.chartCorrectionIds, {'c-echo', 'u-echo'});
+      expect(preview.recordedSonus100Weeks, {'songs:2026-11-08T00:00:00.000Z'});
+
+      await service.delete(preview);
+      expect(
+        [
+          for (final r in await db.query(DatabaseTables.chartCorrections))
+            r['id'],
+        ],
+        ['c-other'],
+      );
+      expect(
+        [
+          for (final r in await db.query(DatabaseTables.sonus100WeekSnapshots))
+            r['week_start_utc'],
+        ],
+        ['2026-11-01T00:00:00.000Z'],
+      );
+      expect(
+        await count(DatabaseTables.sonus100WeekEntries, 'week_start_utc = ?', [
+          '2026-11-08T00:00:00.000Z',
+        ]),
+        0,
+      );
+    },
+  );
+
   test('deleting the same thing twice changes nothing more', () async {
     await seedWorld();
     final preview = await service.preview(
@@ -944,6 +1027,38 @@ void main() {
     },
   );
 
+  // Stage 2: a story's published words go with the Moments it tells, in
+  // the same step; every other story keeps its words.
+  test('published words of a deleted story go; others stay', () async {
+    await seedWorld();
+    await moment('m_opening', entity: 'opening', artistId: 'nova');
+    await moment('m_echo', entity: 'echo', artistId: 'echo');
+    Future<void> words(String key, List<String> events) =>
+        db.insert(DatabaseTables.momentStoryWordings, {
+          'story_key': key,
+          'story_id': 'story-$key',
+          'family': 'songStreamMilestone',
+          'event_keys': '[${events.map((e) => '"$e"').join(',')}]',
+          'occurred_at': stamp,
+          'publisher': 'pulsePop',
+          'variant_id': 'v1',
+          'headline': 'Words of $key',
+          'kicker': 'K',
+          'status': 'S',
+          'captured_at': stamp,
+        });
+    await words('w1:opening', ['m_opening']);
+    await words('w1:both', ['m_echo', 'm_opening']);
+    await words('w1:echo', ['m_echo']);
+
+    await service.delete(
+      await service.preview(const PermanentDeletionTarget.song('opening')),
+    );
+
+    final left = await db.query(DatabaseTables.momentStoryWordings);
+    expect([for (final r in left) r['story_key']], ['w1:echo']);
+  });
+
   test("a release: its stories and its songs' stories go", () async {
     await seedWorld();
     await moment('m_bonus', entity: 'bonus', artistId: 'nova');
@@ -963,5 +1078,55 @@ void main() {
     final left = await db.query(DatabaseTables.chartMomentEvents);
     expect(left.map((m) => m['id']), ['m_glow']);
     expect(await count(DatabaseTables.artists, "id = 'nova'"), 1);
+  });
+
+  test('Profile Title Typography: the title styles of everything deleted '
+      'go; other styles and every imported font and wordmark stay', () async {
+    await seedWorld();
+    Future<void> style(String kind, String id) =>
+        db.insert(DatabaseTables.entityTitleStyles, {
+          'entity_kind': kind,
+          'entity_id': id,
+          'style_json': '{"v":1,"source":"bundled_family","family":"Anton"}',
+          'updated_at': stamp,
+        });
+    await style('artist', 'nova');
+    await style('album', 'nova_album');
+    await style('album_edition', 'nova_dlx');
+    await style('song', 'bonus');
+    await style('song', 'glow');
+    await style('album', 'lights');
+    await db.insert(DatabaseTables.typographyAssets, {
+      'id': 'font_1',
+      'kind': 'font',
+      'file_name': '${'a' * 64}.ttf',
+      'sha256': 'a' * 64,
+      'byte_size': 100,
+      'family_name': 'Lettering',
+      'permission_confirmed_at': stamp,
+      'created_at': stamp,
+    });
+
+    // An edition: its own style and its own song's go.
+    await service.delete(
+      await service.preview(const PermanentDeletionTarget.edition('nova_dlx')),
+    );
+    Future<Set<String>> styled() async => {
+      for (final row in await db.query(DatabaseTables.entityTitleStyles))
+        '${row['entity_kind']}:${row['entity_id']}',
+    };
+    expect(await styled(), {
+      'artist:nova',
+      'album:nova_album',
+      'song:glow',
+      'album:lights',
+    });
+
+    // An artist: its name's style, its releases' and its songs' go.
+    await service.delete(
+      await service.preview(const PermanentDeletionTarget.artist('nova')),
+    );
+    expect(await styled(), {'song:glow', 'album:lights'});
+    expect(await count(DatabaseTables.typographyAssets), 1);
   });
 }

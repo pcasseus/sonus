@@ -51,10 +51,15 @@ class MagazineCoverPager extends StatefulWidget {
     this.initialPage = 0,
     this.onOpenCover,
     this.openHintFor,
+    this.topReserve = 0,
   });
 
   /// The cover shown first (for example one restored by Phase 3).
   final int initialPage;
+
+  /// Space at the top each cover keeps free of text (its artwork fills
+  /// it): see [MagazineCoverView.topReserve].
+  final double topReserve;
 
   /// D7: one constant, inside the approved 6-8 s range.
   static const Duration rotationInterval = Duration(seconds: 7);
@@ -453,6 +458,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
       copy,
       _artworkOf(cover),
       reserve,
+      widget.topReserve,
       hint,
       multiple,
       _count,
@@ -469,6 +475,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
       copy: copy,
       artworkPath: _artworkOf(cover),
       bottomReserve: reserve,
+      topReserve: widget.topReserve,
       insights: widget.insights,
       onAction: action == null ? null : () => _runAction(index),
       semanticPosition: multiple ? index + 1 : null,
@@ -514,7 +521,7 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
   }
 
   /// Once a cover settles, prepares it and then the covers either side of
-  /// it (artwork decoded, its small copy for the blurs, its measurements),
+  /// it (artwork decoded and measured),
   /// one at a time, so a turn slides in a finished cover instead of an
   /// empty one that fills in, and changes its masthead, mid-turn.
   void _schedulePrepare() {
@@ -613,7 +620,7 @@ class _Controls extends StatelessWidget {
     // reads as a dark band under the tabs while Home scrolls (device review
     // 2026-12-05, r12).
     final ink = MagazineCoverColors.ink.withValues(alpha: 0.96);
-    final background = Theme.of(context).scaffoldBackgroundColor;
+    final background = SonusTheme.pageBackgroundOf(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(

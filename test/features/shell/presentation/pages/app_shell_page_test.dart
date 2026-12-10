@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,11 +18,15 @@ import 'package:sonus_next/features/player/domain/services/playback_engine.dart'
 import 'package:sonus_next/features/player/presentation/controllers/playback_state_controller.dart';
 import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.dart';
 
 void main() {
   /// The shell as the app hosts it: the playback slot is the app-level
   /// playback host's, below every route, with a song queued.
-  Widget buildSubject({ThemeData? theme}) {
+  Widget buildSubject({
+    ThemeData? theme,
+    ShellChrome chrome = ShellChrome.overlay,
+  }) {
     final engine = _FakePlaybackEngine();
     final coordinator = PlaybackCoordinator(engine: engine);
     final stateController = PlaybackStateController(coordinator: coordinator);
@@ -44,20 +49,61 @@ void main() {
           routes: routes,
           child: navigator!,
         ),
-        home: const AppShellPage(),
+        home: AppShellPage(chrome: chrome),
       ),
     );
   }
 
-  testWidgets('shows all six primary destinations', (tester) async {
-    await tester.pumpWidget(buildSubject());
+  Finder key(String value) => find.byKey(ValueKey<String>(value));
 
-    expect(find.text('Home'), findsWidgets);
-    expect(find.text('Hot 100'), findsOneWidget);
-    expect(find.text('Tracks'), findsOneWidget);
-    expect(find.text('Library'), findsOneWidget);
-    expect(find.text('Playlists'), findsOneWidget);
-    expect(find.text('Settings'), findsOneWidget);
+  /// Opens a destination More holds (B4).
+  Future<void> openFromMore(WidgetTester tester, String name) async {
+    await tester.tap(key('dock-more'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('more-destination-$name'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the dock shows the four primary destinations and More; no '
+      'tab strip (B4)', (tester) async {
+    await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
+    await tester.pump();
+
+    for (final name in ['home', 'hot100', 'library', 'insights']) {
+      expect(key('dock-destination-$name'), findsOneWidget, reason: name);
+    }
+    expect(key('dock-more'), findsOneWidget);
+    expect(find.byType(TabBar), findsNothing);
+    expect(key('shell-settings-button'), findsNothing, reason: 'in More');
+    expect(key('shell-search-button'), findsOneWidget);
+    expect(key('shell-import-button'), findsOneWidget);
+    for (final label in ['Home', 'Sonus 100', 'Library', 'Insights', 'More']) {
+      expect(
+        find.descendant(
+          of: key('shell-dock-surface'),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+        reason: label,
+      );
+    }
+    // One navigation control per destination: nothing duplicated.
+    expect(key('shell-dock-navigation'), findsOneWidget);
+  });
+
+  testWidgets('More opens Tracks, Playlists and Settings', (tester) async {
+    await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
+    await tester.tap(key('dock-more'));
+    await tester.pumpAndSettle();
+
+    expect(key('shell-more-sheet'), findsOneWidget);
+    for (final name in ['tracks', 'playlists', 'settings']) {
+      expect(key('more-destination-$name'), findsOneWidget, reason: name);
+    }
   });
 
   SonusBrandMarkPainter markPainter(WidgetTester tester) {
@@ -72,12 +118,16 @@ void main() {
         as SonusBrandMarkPainter;
   }
 
-  testWidgets('shows the Waveform S brand mark beside the wordmark', (
-    tester,
-  ) async {
+  testWidgets('with the header: shows the Waveform S brand mark beside '
+      'the wordmark', (tester) async {
     await tester.pumpWidget(
-      buildSubject(theme: SonusThemeFactory.build(const SonusAppearanceSpec())),
+      buildSubject(
+        theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+        chrome: ShellChrome.header,
+      ),
     );
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
     final mark = tester.widget<SonusBrandMark>(
       find.byKey(const ValueKey<String>('sonus-app-mark')),
@@ -105,6 +155,8 @@ void main() {
       final colors = theme.extension<SonusColors>()!;
 
       await tester.pumpWidget(buildSubject(theme: theme));
+      // The dock shows the shell's navigation from the next frame.
+      await tester.pump();
       // Let the theme transition finish before reading the colours.
       await tester.pumpAndSettle();
 
@@ -117,8 +169,13 @@ void main() {
     final semantics = tester.ensureSemantics();
 
     await tester.pumpWidget(
-      buildSubject(theme: SonusThemeFactory.build(const SonusAppearanceSpec())),
+      buildSubject(
+        theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+        chrome: ShellChrome.header,
+      ),
     );
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
     final appBar = find.byType(AppBar);
     expect(
@@ -142,10 +199,13 @@ void main() {
           textScaler: TextScaler.linear(2),
         ),
         child: buildSubject(
+          chrome: ShellChrome.header,
           theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
         ),
       ),
     );
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
@@ -164,9 +224,117 @@ void main() {
     );
   });
 
-  testWidgets('tabs stay scrollable and readable in every theme at 320px', (
-    tester,
-  ) async {
+  testWidgets(
+    'the overlay (FP-10): the waveform S and both controls fit at 320px with 2x text, 48dp targets',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 640),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: buildSubject(
+            theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+          ),
+        ),
+      );
+      // The dock shows the shell's navigation from the next frame.
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final mark = tester.getRect(
+        find.byKey(const ValueKey<String>('sonus-app-mark')),
+      );
+      expect(mark.size, const Size(28, 28));
+      for (final control in ['shell-search-button', 'shell-import-button']) {
+        final size = tester.getSize(find.byKey(ValueKey<String>(control)));
+        expect(size.width, greaterThanOrEqualTo(48), reason: control);
+        expect(size.height, greaterThanOrEqualTo(48), reason: control);
+      }
+      expect(mark.left, greaterThanOrEqualTo(0));
+      expect(
+        mark.right,
+        lessThanOrEqualTo(
+          tester
+              .getRect(
+                find.byKey(const ValueKey<String>('shell-search-button')),
+              )
+              .left,
+        ),
+      );
+    },
+  );
+
+  // EXPR-1.5-ACCEPTANCE-CLOSURE: the waveform S sits on the same disc as
+  // Search and Imports (size, colour, opacity), dark enough over Home's
+  // artwork for the S's coloured strokes; opaque and bordered in High
+  // Contrast.
+  for (final highContrast in [false, true]) {
+    testWidgets('the overlay: the waveform S, Search and Imports share one '
+        '48dp disc${highContrast ? ' (High contrast)' : ''}', (tester) async {
+      await tester.pumpWidget(
+        buildSubject(
+          theme: SonusThemeFactory.build(
+            SonusAppearanceSpec(highContrast: highContrast),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      (Size, BoxDecoration) disc(String control) {
+        final box = find
+            .ancestor(of: key(control), matching: find.byType(DecoratedBox))
+            .first;
+        return (
+          tester.getSize(box),
+          tester.widget<DecoratedBox>(box).decoration as BoxDecoration,
+        );
+      }
+
+      final (markSize, mark) = disc('sonus-app-mark');
+      for (final control in ['shell-search-button', 'shell-import-button']) {
+        final (size, decoration) = disc(control);
+        expect(markSize, size, reason: control);
+        expect(mark, decoration, reason: control);
+      }
+      expect(markSize, const Size(48, 48));
+      expect(mark.shape, BoxShape.circle);
+      if (highContrast) {
+        expect(mark.color!.a, 1);
+        expect(mark.border, isNotNull);
+      } else {
+        // Over Home's cover.
+        expect(mark.color!.a, closeTo(0.8, 0.01));
+        expect(mark.border, isNull);
+      }
+    });
+  }
+
+  testWidgets('the overlay (FP-10): the waveform S without the wordmark, '
+      'announced once, no strip', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      buildSubject(theme: SonusThemeFactory.build(const SonusAppearanceSpec())),
+    );
+    await tester.pump();
+    final mark = tester.widget<SonusBrandMark>(
+      find.byKey(const ValueKey<String>('sonus-app-mark')),
+    );
+    expect(mark.concept, SonusBrandConcept.waveformS);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byKey(const ValueKey<String>('sonus-app-title')), findsNothing);
+    expect(find.bySemanticsLabel('Sonus'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('the dock fits and keeps 48dp targets in every theme at '
+      '320px (B4)', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -176,10 +344,22 @@ void main() {
           theme: SonusThemeFactory.build(SonusAppearanceSpec(themeId: themeId)),
         ),
       );
+      // The dock shows the shell's navigation from the next frame.
+      await tester.pump();
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull, reason: themeId.label);
-      expect(tester.widget<TabBar>(find.byType(TabBar)).isScrollable, isTrue);
+      for (final name in [
+        'dock-destination-home',
+        'dock-destination-hot100',
+        'dock-destination-library',
+        'dock-destination-insights',
+        'dock-more',
+      ]) {
+        final size = tester.getSize(key(name));
+        expect(size.width, greaterThanOrEqualTo(48), reason: name);
+        expect(size.height, greaterThanOrEqualTo(48), reason: name);
+      }
     }
   });
 
@@ -193,12 +373,14 @@ void main() {
         ),
       ),
     );
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey<String>('app-tab-library')));
+    await tester.tap(key('dock-destination-library'));
     await tester.pump();
 
     final pageView = tester.widget<PageView>(find.byType(PageView));
-    expect(pageView.controller!.page, 4);
+    expect(pageView.controller!.page, 2);
     expect(
       find.byKey(const ValueKey<String>('app-destination-library')),
       findsOneWidget,
@@ -211,8 +393,10 @@ void main() {
     await tester.pumpWidget(
       buildSubject(theme: SonusThemeFactory.build(const SonusAppearanceSpec())),
     );
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey<String>('app-tab-library')));
+    await tester.tap(key('dock-destination-library'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -220,13 +404,15 @@ void main() {
         .widget<PageView>(find.byType(PageView))
         .controller;
     expect(controller!.page, greaterThan(0));
-    expect(controller.page, lessThan(4));
+    expect(controller.page, lessThan(2));
 
     await tester.pumpAndSettle();
   });
 
   testWidgets('opens search from the global top bar', (tester) async {
     await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
     await tester.tap(find.byKey(const ValueKey<String>('shell-search-button')));
 
@@ -242,6 +428,8 @@ void main() {
 
   testWidgets('opens imports from the global top bar', (tester) async {
     await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
     await tester.tap(find.byKey(const ValueKey<String>('shell-import-button')));
 
@@ -251,49 +439,67 @@ void main() {
     expect(find.byKey(const ValueKey<String>('imports-page')), findsOneWidget);
   });
 
-  testWidgets('settings button selects settings destination', (tester) async {
+  testWidgets('Settings opens from More as a page with a back control; the '
+      'dock keeps only the mini-player there, and Back returns', (
+    tester,
+  ) async {
     await tester.pumpWidget(buildSubject());
-
-    await tester.tap(
-      find.byKey(const ValueKey<String>('shell-settings-button')),
-    );
-
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
+    await tester.tap(key('dock-destination-library'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey<String>('settings-account-cloud')),
-      findsOneWidget,
-    );
+    await openFromMore(tester, 'settings');
+
+    expect(key('settings-account-cloud'), findsOneWidget);
+    expect(key('shell-secondary-settings'), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(key('playback-host-bar'), findsOneWidget, reason: 'mini-player');
+    expect(key('dock-destination-library'), findsNothing, reason: 'folded');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(key('app-destination-library'), findsOneWidget);
+    expect(key('dock-destination-library'), findsOneWidget);
   });
 
-  testWidgets('tapping a tab changes the visible destination', (tester) async {
+  testWidgets('More opens Tracks', (tester) async {
     await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey<String>('app-tab-tracks')));
+    await openFromMore(tester, 'tracks');
 
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey<String>('app-destination-tracks')),
-      findsOneWidget,
-    );
+    expect(key('app-destination-tracks'), findsOneWidget);
   });
 
-  testWidgets('tapping playlists shows playlists destination', (tester) async {
+  testWidgets('More opens Playlists', (tester) async {
     await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey<String>('app-tab-playlists')));
+    await openFromMore(tester, 'playlists');
 
+    expect(key('app-destination-playlists'), findsOneWidget);
+  });
+
+  testWidgets('a dock tap changes the visible destination', (tester) async {
+    await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
+
+    await tester.tap(key('dock-destination-library'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey<String>('app-destination-playlists')),
-      findsOneWidget,
-    );
+    expect(key('app-destination-library'), findsOneWidget);
+    final selected = tester.getSemantics(key('dock-destination-library'));
+    expect(selected.flagsCollection.isSelected, Tristate.isTrue);
   });
 
   testWidgets('swiping changes the visible destination', (tester) async {
     await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
     await tester.drag(find.byType(PageView), const Offset(-500, 0));
 
@@ -309,13 +515,15 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
     expect(
       find.byKey(const ValueKey<String>('shell-playback-slot')),
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const ValueKey<String>('app-tab-library')));
+    await tester.tap(key('dock-destination-library'));
 
     await tester.pumpAndSettle();
 
@@ -329,15 +537,15 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey<String>('app-tab-tracks')));
+    await tester.tap(key('dock-destination-insights'));
 
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey<String>('app-destination-tracks')),
-      findsOneWidget,
-    );
+    final page = tester.widget<PageView>(find.byType(PageView)).controller!;
+    expect(page.page, 3);
 
     await tester.tap(find.byKey(const ValueKey<String>('shell-search-button')));
 
@@ -352,18 +560,19 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey<String>('app-destination-tracks')),
-      findsOneWidget,
-    );
+    expect(page.page, 3);
+    final selected = tester.getSemantics(key('dock-destination-insights'));
+    expect(selected.flagsCollection.isSelected, Tristate.isTrue);
   });
 
   testWidgets('returns to the selected destination after closing imports', (
     tester,
   ) async {
     await tester.pumpWidget(buildSubject());
+    // The dock shows the shell's navigation from the next frame.
+    await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey<String>('app-tab-library')));
+    await tester.tap(key('dock-destination-library'));
 
     await tester.pumpAndSettle();
 

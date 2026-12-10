@@ -124,7 +124,33 @@ enum MomentFamily {
 
   /// Two artists hold every position from #1 to #N (N at least 4) between
   /// them (App Update 1.2, REF-19).
-  artistJointControl;
+  artistJointControl,
+
+  // App Update 1.5 milestone records (owner approval 2026-12-09), told by
+  // MilestoneRecordStories from their own recorded events, never by the
+  // story planner or a headline catalog.
+
+  /// An album edition's 1st, 2nd, … track to reach a stream milestone.
+  editionMilestone,
+
+  /// The final track of an album edition reaching it: every track has.
+  editionComplete,
+
+  /// A Deluxe (or other non-Standard) edition's exclusive tracks: their
+  /// 1st, 2nd, … track to reach a stream milestone, and the final one.
+  deluxeExtras,
+
+  /// A song setting or breaking its artist's fastest-to-threshold record.
+  artistSpeedRecord;
+
+  /// The App Update 1.5 milestone record families.
+  bool get isMilestoneRecord => switch (this) {
+    editionMilestone ||
+    editionComplete ||
+    deluxeExtras ||
+    artistSpeedRecord => true,
+    _ => false,
+  };
 
   /// The App Update 1.2 artist-dominance families.
   bool get isArtistDominance => switch (this) {
@@ -174,7 +200,11 @@ enum MomentFamily {
     artistTop10Presence ||
     artistHot100Presence ||
     artistJointControl ||
-    songHot100ClimbRun => MomentTier.notable,
+    songHot100ClimbRun ||
+    editionMilestone ||
+    editionComplete ||
+    deluxeExtras ||
+    artistSpeedRecord => MomentTier.notable,
     // Capped like other minor stories; an exit after a verified Top 40
     // peak is planned as mandatory (uncapped) instead.
     songBubblingUnderFall || songHot100Exit => MomentTier.minor,

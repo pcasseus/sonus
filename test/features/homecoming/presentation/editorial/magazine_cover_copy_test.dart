@@ -102,11 +102,11 @@ void main() {
         'final release: never a finalized peak or weeks at #1)', () {
       final copy = copyOf(songCover(peak: 7, weeksAtOne: 2, now: 3));
       expect(copy.stats.map((s) => '${s.value} ${s.label}'), [
-        '#3 HOT 100 NOW',
+        '#3 SONUS 100 NOW',
         '312 STREAMS',
         '3:12 LENGTH',
       ]);
-      expect(copy.stats.first.spoken, 'Number 3 on the Sonus Hot 100 now');
+      expect(copy.stats.first.spoken, 'Number 3 on the Sonus 100 now');
       expect(copy.stats.last.spoken, 'Length 3 minutes 12 seconds');
       expect(copy.facts, isEmpty);
       // Off the chart now: no position, whatever its finalized peak.
@@ -145,10 +145,10 @@ void main() {
       final copy = copyOf(
         artistCover(chartedSong: 'Call Security', chartedRank: 4),
       );
-      expect(copy.facts.last, 'Call Security · #4 on the Hot 100 now');
+      expect(copy.facts.last, 'Call Security · #4 on the Sonus 100 now');
       expect(
         copy.spokenFacts!.last,
-        'Call Security is number 4 on the Sonus Hot 100 now',
+        'Call Security is number 4 on the Sonus 100 now',
       );
       expect(
         copyOf(artistCover()).facts.where((f) => f.contains('Hot 100')),
@@ -315,7 +315,7 @@ void main() {
       expect(
         copy.spokenSummary(position: 2, count: 3),
         'Song cover, 2 of 3. Top song · December so far. Glass Hour, by Mira '
-        'Solenne. $line. Number 1 on the Sonus Hot 100 now. '
+        'Solenne. $line. Number 1 on the Sonus 100 now. '
         '312 streams. Length 3 minutes 12 seconds.',
       );
     });

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/design/sonus_theme.dart';
-import '../../../../core/design/sonus_theme_id.dart';
 import '../../../../core/design/sonus_tokens.dart';
 import '../../../../core/design/sonus_typography.dart';
 import '../../../../core/design/widgets/sonus_decorations.dart';
@@ -12,7 +11,7 @@ import '../../application/controllers/appearance_controller.dart';
 import '../widgets/appearance/appearance_accessibility_controls.dart';
 import '../widgets/appearance/appearance_preview.dart';
 import '../widgets/appearance/appearance_schedule_section.dart';
-import '../widgets/appearance/appearance_theme_tile.dart';
+import '../widgets/appearance/appearance_theme_gallery.dart';
 
 /// Theme, typography, decoration, accessibility and scheduling choices.
 ///
@@ -118,9 +117,6 @@ class _SaveErrorBanner extends StatelessWidget {
 class _ThemeSection extends StatelessWidget {
   const _ThemeSection({required this.controller});
 
-  /// Fits the longest theme name on one line at 1x text.
-  static const double _minTileWidth = 115;
-
   final AppearanceController controller;
 
   @override
@@ -135,53 +131,7 @@ class _ThemeSection extends StatelessWidget {
           _ScheduleOverrideNotice(controller: controller),
           SizedBox(height: metrics.spaceMd),
         ],
-        LayoutBuilder(
-          builder: (context, constraints) {
-            // Three across on typical phones, fewer on narrow screens or
-            // with large text, so a name like "Monochrome" never breaks
-            // mid-word.
-            final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-            final columns = (constraints.maxWidth / (_minTileWidth * textScale))
-                .floor()
-                .clamp(1, 3);
-            final spacing = metrics.spaceSm;
-            const ids = SonusThemeId.values;
-
-            Widget tile(SonusThemeId id) => AppearanceThemeTile(
-              themeId: id,
-              baseSpec: controller.spec,
-              selected: controller.resolved.theme == id,
-              onSelected: () {
-                unawaited(controller.selectTheme(id));
-              },
-            );
-
-            // Tiles in a row share the tallest tile's height, so a name
-            // that wraps (e.g. "Concrete & Spray") keeps the grid even.
-            return Column(
-              children: [
-                for (var start = 0; start < ids.length; start += columns) ...[
-                  if (start > 0) SizedBox(height: spacing),
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var column = 0; column < columns; column++) ...[
-                          if (column > 0) SizedBox(width: spacing),
-                          Expanded(
-                            child: start + column < ids.length
-                                ? tile(ids[start + column])
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            );
-          },
-        ),
+        AppearanceThemeGallery(controller: controller),
       ],
     );
   }

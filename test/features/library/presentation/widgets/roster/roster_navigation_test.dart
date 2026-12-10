@@ -9,6 +9,7 @@ import 'package:sonus_next/features/library/application/models/library_artist.da
 import 'package:sonus_next/features/library/application/repositories/library_query_repository.dart';
 import 'package:sonus_next/features/library/presentation/models/artist_library_statistics.dart';
 import 'package:sonus_next/features/library/presentation/models/library_navigation_memory.dart';
+import 'package:sonus_next/features/library/presentation/pages/artist_profile_page.dart';
 import 'package:sonus_next/features/library/presentation/pages/library_page.dart';
 import 'package:sonus_next/features/library/presentation/services/artist_library_statistics_service.dart';
 
@@ -419,7 +420,7 @@ void main() {
       await tester.tap(byKey('roster-select'));
       await tester.pumpAndSettle();
       expect(byKey('artist-profile-page'), findsOneWidget);
-      expect(find.text(_name(4, upper: false)), findsWidgets);
+      expect(profileTitle(4), findsOneWidget);
     });
 
     testWidgets('6. paging and sorting', (tester) async {
@@ -548,7 +549,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(byKey('artist-profile-page'), findsOneWidget);
-    expect(find.text(_name(10, upper: false)), findsWidgets);
+    expect(profileTitle(10), findsOneWidget);
   });
 
   // App Update 1.3 (REF-1.3-05, ROSTER approval 2026-11-15): opening the
@@ -623,6 +624,16 @@ void main() {
     });
   });
 }
+
+/// The Artist Profile opened for artist [i]: matched on the page's own
+/// artist, not on text. (Its name is no longer shown in a bar title since
+/// App Update 1.5 B5, and this fixture's library returns no artist record.)
+Finder profileTitle(int i) => find.byWidgetPredicate(
+  (widget) =>
+      widget is ArtistProfilePage &&
+      widget.artistId == 'a$i' &&
+      widget.initialArtistName == _name(i, upper: false),
+);
 
 String _name(int i, {bool upper = true}) {
   final name = '${String.fromCharCode(90 - i % 26)}${i ~/ 26} Artist $i';

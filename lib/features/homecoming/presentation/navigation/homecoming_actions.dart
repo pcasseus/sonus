@@ -181,6 +181,11 @@ class HomecomingActions {
           id: song.songId,
           title: song.displayTitle,
           subtitle: 'Song • ${song.artistName}',
+          artist: song.artistName,
+          context: MomentRelatedLink.songContext(
+            sameAlbum: song.albumId == track!.albumId,
+            albumTitle: album?.displayTitle,
+          ),
           image: MomentImage(
             kind: MomentImageKind.cover,
             entityId: song.songId,
@@ -194,6 +199,11 @@ class HomecomingActions {
           kind: story.facts.releaseLabel,
           title: release.title,
           subtitle: '${story.facts.releaseLabel} • ${album.artistName}',
+          artist: album.artistName,
+          context: MomentRelatedLink.releaseContext(
+            story.facts.releaseLabel,
+            songStory: item.chartType == ChartType.songs,
+          ),
           image: MomentImage(
             kind: MomentImageKind.cover,
             entityId: album.albumId,
@@ -206,6 +216,7 @@ class HomecomingActions {
           kind: 'Artist',
           title: artist.name,
           subtitle: 'Artist',
+          context: 'Artist',
           image: MomentImage(
             kind: MomentImageKind.portrait,
             entityId: artist.artistId,

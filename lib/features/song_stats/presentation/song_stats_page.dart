@@ -18,6 +18,8 @@ import '../../charts/domain/models/chart_type.dart';
 import '../../charts/presentation/widgets/chart_extended_divider.dart';
 import '../../charts/presentation/widgets/chart_movement_indicator.dart';
 import '../../library/application/models/library_track.dart';
+import '../../library/domain/profile_title/profile_title_style.dart';
+import '../../library/presentation/widgets/profile_title/sonus_styled_profile_title.dart';
 import '../../player/application/controllers/playback_coordinator.dart';
 import '../application/song_stats_models.dart';
 import '../application/song_stats_service.dart';
@@ -247,6 +249,14 @@ class _HeroState extends State<_Hero> with SonusArtworkColorsRequest<_Hero> {
     final canPlay = identity.isPlayable && playback != null && track != null;
     final badge = identity.status.badge;
     final radius = BorderRadius.circular(tokens.metrics.cardRadius + 4);
+    final heroStart = Color.alphaBlend(
+      accent.withValues(alpha: 0.34),
+      colors.surface,
+    );
+    final heroEnd = Color.alphaBlend(
+      colors.accentSecondary.withValues(alpha: 0.12),
+      colors.surface,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -268,16 +278,7 @@ class _HeroState extends State<_Hero> with SonusArtworkColorsRequest<_Hero> {
                 ? LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [
-                      Color.alphaBlend(
-                        accent.withValues(alpha: 0.34),
-                        colors.surface,
-                      ),
-                      Color.alphaBlend(
-                        colors.accentSecondary.withValues(alpha: 0.12),
-                        colors.surface,
-                      ),
-                    ],
+                    colors: [heroStart, heroEnd],
                   )
                 : null,
           ),
@@ -300,15 +301,22 @@ class _HeroState extends State<_Hero> with SonusArtworkColorsRequest<_Hero> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        // Profile Title Typography (proposed Song
+                        // Profile): the song's own title style, only for a
+                        // song in the library.
+                        SonusStyledProfileTitle(
                           identity.title,
-                          key: const ValueKey<String>('song-stats-title'),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w900,
+                          target: track == null
+                              ? null
+                              : ProfileTitleTarget.song(track.songId),
+                          surface: ProfileTitleSurface.songHero,
+                          textKey: const ValueKey<String>('song-stats-title'),
+                          style: ProfileTitleSurface.songHero.baseStyle(
+                            context,
                           ),
+                          grounds: gradient
+                              ? [heroStart, heroEnd]
+                              : [colors.surface],
                         ),
                         if (identity.artistLine.isNotEmpty) ...[
                           const SizedBox(height: 4),
@@ -406,7 +414,7 @@ class _ChartHistorySectionState extends State<_ChartHistorySection> {
         icon: Icons.leaderboard_outlined,
         title: 'No chart stats available',
         message:
-            'This song has not held a Hot 100 or Bubbling Under position '
+            'This song has not held a weekly Top 100 or Bubbling Under position '
             'in a recorded chart week.',
       );
     }
@@ -704,7 +712,7 @@ class _FinalizedTiles extends StatelessWidget {
         ),
         _Tile(
           key: const ValueKey<String>('song-stats-hot100-weeks'),
-          label: 'Weeks on Hot 100',
+          label: 'Weeks in weekly Top 100',
           value: '${history.hot100Weeks}',
         ),
         _Tile(
@@ -723,7 +731,7 @@ class _FinalizedTiles extends StatelessWidget {
         if (hot100Debut != null && !identical(hot100Debut, debut))
           _Tile(
             key: const ValueKey<String>('song-stats-hot100-debut'),
-            label: 'Hot 100 debut',
+            label: 'Weekly Top 100 debut',
             value: '#${hot100Debut.rank}',
             caption: 'Week of ${chartShortDate(hot100Debut.weekStartUtc)}',
           ),
@@ -752,9 +760,9 @@ class _WeekRow extends StatelessWidget {
     SongChartWeekEvent.down => 'Down ${-week.positions!}',
     SongChartWeekEvent.same => 'No change',
     SongChartWeekEvent.promoted =>
-      'Into the Hot 100 from Bubbling Under (#${week.previousRank})',
+      'Into the weekly Top 100 from Bubbling Under (#${week.previousRank})',
     SongChartWeekEvent.demoted =>
-      'To Bubbling Under from the Hot 100 (#${week.previousRank})',
+      'To Bubbling Under from the weekly Top 100 (#${week.previousRank})',
   };
 
   @override
@@ -770,12 +778,12 @@ class _WeekRow extends StatelessWidget {
       SongChartWeekEvent.reentry => colors.chartReentry,
       SongChartWeekEvent.same => colors.textSecondary,
     };
-    final zone = week.isHot100 ? 'Weekly Hot 100' : 'Weekly Bubbling Under';
+    final zone = week.isHot100 ? 'Weekly Top 100' : 'Weekly Bubbling Under';
     final label = chartWeekLabel(week.weekStartUtc, week.weekEndUtc);
     final badges = [
       if (week.newPeak) 'NEW PEAK',
       if (week.hot100Debut && week.event != SongChartWeekEvent.debut)
-        'HOT 100 DEBUT',
+        'TOP 100 DEBUT',
     ];
 
     return Semantics(
@@ -900,7 +908,9 @@ class _ListeningSectionState extends State<_ListeningSection> {
               key: const ValueKey<String>('song-stats-streams'),
               label: 'Streams',
               value: PulseFormat.grouped(listening.streams),
-              caption: 'Qualified plays, all time',
+              caption: listening.corrected
+                  ? 'Qualified plays, all time, with chart corrections'
+                  : 'Qualified plays, all time',
               featured: true,
             ),
             _Tile(

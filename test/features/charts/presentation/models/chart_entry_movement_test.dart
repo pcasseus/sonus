@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
 import 'package:sonus_next/features/charts/domain/entities/chart_entry.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_journey_facts.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_entity_snapshot.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_movement.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_ranking_history.dart';
@@ -24,6 +25,7 @@ ChartEntry entry({
   DateTime? firstHot100At,
   int? peakRank,
   DateTime? peakAchievedAt,
+  ChartJourneyFacts? journey,
 }) => ChartEntry(
   entity: const ChartEntitySnapshot(
     entityId: 'song',
@@ -42,6 +44,7 @@ ChartEntry entry({
   priorPeakRank: priorPeakRank,
   firstChartedAt: firstChartedAt,
   firstHot100At: firstHot100At,
+  journey: journey,
 );
 
 ChartEntryMovement live(ChartEntry e, {DateTime? at}) =>
@@ -70,7 +73,8 @@ void main() {
       expect(m.positionPercent, closeTo(4 / 99 * 100, 1e-9));
       expect(m.shortLabel, '+4');
       expect(m.percentLabel, '+4% position');
-      expect(m.spokenLabel(6), 'Up 4 places, 4 percent position movement');
+      expect(m.spokenLabel(6), 'Up 4 positions');
+      expect(m.spokenLabel(6), isNot(contains('percent')));
     });
 
     test('a fall from #1 to #100 is exactly −100%; = has no percentage', () {
@@ -157,8 +161,9 @@ void main() {
         ),
       );
       expect(m.achievement, ChartAchievement.newEntry);
-      // Live, so provisional until the week is finalized (App Update 1.3).
-      expect(m.spokenLabel(1), 'New entry at number 1, provisional');
+      // EXPR-1.5-ACCEPTANCE item 23: live status is announced once, at the
+      // chart level, not on each row.
+      expect(m.spokenLabel(1), 'New entry at number 1');
     });
 
     test(
@@ -175,7 +180,7 @@ void main() {
         expect(m.achievement, ChartAchievement.newPeak);
         expect(m.highlighted, isTrue);
         expect(m.provisional, isTrue);
-        expect(m.spokenLabel(7), endsWith('provisional new peak'));
+        expect(m.spokenLabel(7), endsWith(', new peak'));
 
         final notBetter = live(
           entry(
@@ -352,9 +357,14 @@ void main() {
         movement: ChartMovement.up,
         previousFinalRank: 10,
       );
+      final semantics = tester.ensureSemantics();
       await pump(tester, live(e), e);
       expect(find.text('+4'), findsOneWidget);
       expect(find.text('+4% position'), findsOneWidget);
+      // EXPR-1.5-FINAL-POLISH: shown, but spoken as positions only.
+      expect(find.bySemanticsLabel('Up 4 positions'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('percent|%')), findsNothing);
+      semantics.dispose();
     });
 
     testWidgets('NEW lit within 24 h, plain afterwards', (tester) async {
@@ -363,23 +373,25 @@ void main() {
         movement: ChartMovement.newEntry,
         firstHot100At: now.subtract(const Duration(hours: 5)),
       );
-      // A live NEW says it is provisional (App Update 1.3).
+      // EXPR-1.5-ACCEPTANCE item 23: a Hot 100 debut is a TOP 100 DEBUT;
+      // LIVE is said once by the chart, never on the badge.
       await pump(tester, live(e), e);
-      expect(find.text('NEW · LIVE'), findsOneWidget);
+      expect(find.text('TOP 100 DEBUT'), findsOneWidget);
+      expect(find.textContaining('LIVE'), findsNothing);
       expect(
         find.byKey(const ValueKey('charts-achievement-song-lit')),
         findsOneWidget,
       );
 
       await pump(tester, live(e, at: now.add(const Duration(days: 1))), e);
-      expect(find.text('NEW · LIVE'), findsOneWidget);
+      expect(find.text('TOP 100 DEBUT'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('charts-achievement-song-plain')),
         findsOneWidget,
       );
     });
 
-    testWidgets('gold peak: live vs finalized wording', (tester) async {
+    testWidgets('gold peak reads PEAK, live or finalized', (tester) async {
       final e = entry(
         rank: 7,
         movement: ChartMovement.up,
@@ -387,26 +399,27 @@ void main() {
         priorPeakRank: 9,
       );
       await pump(tester, live(e), e);
-      expect(find.text('PEAK · LIVE'), findsOneWidget);
+      expect(find.text('PEAK'), findsOneWidget);
       await pump(tester, finalized(e), e);
-      expect(find.text('NEW PEAK'), findsOneWidget);
+      expect(find.text('PEAK'), findsOneWidget);
       await pump(tester, finalized(e), e, theme: SonusThemeId.monochrome);
       expect(tester.takeException(), isNull);
     });
   });
 
-  testWidgets('a finalized NEW or RE-ENTRY carries no LIVE label', (
+  testWidgets('no badge carries a LIVE label, live or finalized', (
     tester,
   ) async {
     for (final (movement, label) in const [
-      (ChartMovement.newEntry, 'NEW'),
+      (ChartMovement.newEntry, 'TOP 100 DEBUT'),
       (ChartMovement.reentry, 'RE-ENTRY'),
     ]) {
       final e = entry(rank: 20, movement: movement);
       final finalized = ChartEntryMovement.of(e, live: false, now: now);
       final provisional = ChartEntryMovement.of(e, live: true, now: now);
       expect(finalized.spokenLabel(20), isNot(contains('provisional')));
-      expect(provisional.spokenLabel(20), endsWith(', provisional'));
+      // Live status is the chart's, said once (EXPR-1.5-ACCEPTANCE).
+      expect(provisional.spokenLabel(20), isNot(contains('provisional')));
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -422,7 +435,159 @@ void main() {
           ),
         ),
       );
-      expect(find.text('$label · LIVE'), findsOneWidget);
+      expect(find.text(label), findsOneWidget);
+      expect(find.textContaining('LIVE'), findsNothing);
     }
+  });
+
+  group('the chart journey (EXPR-1.5-ACCEPTANCE items 20-23)', () {
+    final weekStart = now.subtract(const Duration(days: 2));
+
+    Future<void> pump(
+      WidgetTester tester,
+      ChartEntryMovement m,
+      ChartEntry e,
+    ) => tester.pumpWidget(
+      MaterialApp(
+        theme: SonusThemeFactory.build(
+          SonusAppearanceSpec(themeId: SonusThemeId.neonMixtape),
+        ),
+        home: Scaffold(
+          body: Center(
+            child: ChartMovementIndicator(entry: e, movement: m),
+          ),
+        ),
+      ),
+    );
+
+    test('the engine records each journey fact on its own baseline', () {
+      final cutoff = DateTime.utc(2026, 11, 1);
+      ChartRankingEvent play(String id, DateTime at) =>
+          ChartRankingEvent(entityId: id, qualifiedAt: at);
+      final before = DateTime.utc(2026, 10, 20);
+      final results = AllTimeChartRankingEngine().rank(
+        events: [
+          for (var i = 0; i < 3; i++)
+            play('a', before.add(Duration(minutes: i))),
+          for (var i = 0; i < 2; i++)
+            play('b', before.add(Duration(hours: 1, minutes: i))),
+          play('d', before.add(const Duration(hours: 2))),
+          // c enters after the cutoff at #4, then climbs to #2 on its plays.
+          for (var i = 0; i < 3; i++)
+            play('c', cutoff.add(Duration(hours: 1 + i))),
+        ],
+        comparisonStartUtc: cutoff,
+      );
+      final c = results.firstWhere((r) => r.entityId == 'c');
+      expect(c.rank, 2);
+      expect(c.entryRank, 4);
+      expect(c.debutRank, 4);
+      expect(c.debutAt, cutoff.add(const Duration(hours: 1)));
+      expect(c.observedRank, 2);
+      expect(c.observedAt, cutoff.add(const Duration(hours: 3)));
+      expect(c.priorObservedRank, 3);
+      // d was passed by c, a fall it never observed itself.
+      final d = results.firstWhere((r) => r.entityId == 'd');
+      expect(d.rank, 4);
+      expect(d.debutRank, 3);
+      expect(d.entryRank, isNull);
+      expect(d.observedRank, 3);
+    });
+
+    test('a debut that climbed today shows its move at once', () {
+      final m = live(
+        entry(
+          rank: 122,
+          movement: ChartMovement.newEntry,
+          firstChartedAt: now.subtract(const Duration(hours: 3)),
+          journey: ChartJourneyFacts(
+            currentRank: 122,
+            entryRank: 190,
+            debutRank: 190,
+            comparisonStartUtc: weekStart,
+          ),
+        ),
+      );
+      expect(m.kind, ChartMoveKind.debut);
+      expect(m.sinceEntry, 68);
+      expect(m.shortLabel, '+68');
+      expect(m.sinceEntryNote, 'since entering at #190');
+      expect(m.badgeLabel, 'BUBBLING UNDER DEBUT');
+      expect(
+        m.spokenLabel(122),
+        'New entry, up 68 positions since it entered at number 190',
+      );
+    });
+
+    test('a debut that has not moved since it entered stays NEW', () {
+      final m = live(
+        entry(
+          rank: 190,
+          movement: ChartMovement.newEntry,
+          journey: ChartJourneyFacts(
+            currentRank: 190,
+            entryRank: 190,
+            comparisonStartUtc: weekStart,
+          ),
+        ),
+      );
+      expect(m.sinceEntry, isNull);
+      expect(m.shortLabel, 'NEW');
+    });
+
+    test('a first arrival in the Hot 100 is a TOP 100 DEBUT, not a reset', () {
+      final m = live(
+        entry(
+          rank: 88,
+          movement: ChartMovement.up,
+          previousFinalRank: 140,
+          previousExtendedRank: 140,
+          journey: ChartJourneyFacts(
+            currentRank: 88,
+            debutRank: 199,
+            firstHot100EverAt: now.subtract(const Duration(hours: 1)),
+            comparisonStartUtc: weekStart,
+          ),
+        ),
+      );
+      expect(m.kind, ChartMoveKind.promoted);
+      expect(m.positions, 52);
+      expect(m.achievement, ChartAchievement.top100Debut);
+      expect(m.badgeLabel, 'TOP 100 DEBUT');
+      expect(m.spokenLabel(88), endsWith('first time in the Hot 100'));
+    });
+
+    test('an earlier Hot 100 arrival is not a debut again', () {
+      final m = live(
+        entry(
+          rank: 88,
+          movement: ChartMovement.up,
+          previousFinalRank: 140,
+          previousExtendedRank: 140,
+          journey: ChartJourneyFacts(
+            currentRank: 88,
+            firstHot100EverAt: weekStart.subtract(const Duration(days: 30)),
+            comparisonStartUtc: weekStart,
+          ),
+        ),
+      );
+      expect(m.achievement, isNot(ChartAchievement.top100Debut));
+    });
+
+    testWidgets('the row shows the move and where it entered', (tester) async {
+      final e = entry(
+        rank: 122,
+        movement: ChartMovement.newEntry,
+        journey: ChartJourneyFacts(
+          currentRank: 122,
+          entryRank: 190,
+          comparisonStartUtc: weekStart,
+        ),
+      );
+      await pump(tester, live(e), e);
+      expect(find.text('+68'), findsOneWidget);
+      expect(find.text('since entering at #190'), findsOneWidget);
+      expect(find.text('BUBBLING UNDER DEBUT'), findsOneWidget);
+    });
   });
 }

@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/events/library_change_signal.dart';
+import '../../../charts/application/services/chart_correction_service.dart';
 import '../../../charts/application/services/library_release_chart_eligibility.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
 import '../../../library/application/services/library_organization_service.dart';
@@ -113,6 +114,8 @@ class _PulseInsightsScopeState extends State<PulseInsightsScope> {
           : LibraryReleaseChartEligibility(organization),
       behaviorMetrics: behavior,
       nowLocal: widget.nowLocal,
+      // Chart Administration: lifetime totals use the corrections.
+      lifetimeAdjustments: _lifetimeAdjustmentsOf(context),
     );
     final controller = PulseInsightsController(
       loader: service,
@@ -207,4 +210,16 @@ class _LazyRecords implements PulseListeningRecords {
   Future<List<PulsePlayRecord>> audibleSessions(
     AnalyticsTimeWindow window,
   ) async => (await _ready).audibleSessions(window);
+}
+
+/// Chart Administration's lifetime adjustments, when the app provides the
+/// corrections service.
+Future<Map<String, int>> Function()? _lifetimeAdjustmentsOf(
+  BuildContext context,
+) {
+  try {
+    return context.read<ChartCorrectionService?>()?.lifetimeAdjustments;
+  } on ProviderNotFoundException {
+    return null;
+  }
 }

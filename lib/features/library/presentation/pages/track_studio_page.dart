@@ -22,8 +22,11 @@ import '../../application/services/song_artist_credit_service.dart';
 import '../../application/services/track_profile_editing_service.dart';
 import '../../domain/entities/song.dart';
 import '../../domain/entities/song_artist_credit.dart';
+import '../../domain/profile_title/profile_title_style.dart';
 import '../models/track_profile_edit_draft.dart';
+import 'profile_title_style_page.dart';
 import 'single_presentation_editor_page.dart';
+import '../widgets/profile_title/sonus_styled_profile_title.dart';
 import '../widgets/musicbrainz_search_dialog.dart';
 import '../widgets/track_credit_editor_dialog.dart';
 
@@ -377,6 +380,34 @@ class _TrackStudioPageState extends State<TrackStudioPage> {
                               widget.onClearArtwork!();
                             },
                     ),
+                    // Saved on its own, at once: never part of the
+                    // song's draft.
+                    if (profileTitleStylesOf(context) case final styles?)
+                      ListTile(
+                        key: const ValueKey<String>('track-studio-title-style'),
+                        leading: const Icon(Icons.text_fields_rounded),
+                        title: const Text('Title style'),
+                        subtitle: Text(
+                          profileTitleStyleSummary(
+                            styles,
+                            ProfileTitleStyleKey.song(widget.track.songId),
+                            title: widget.track.displayTitle,
+                          ),
+                        ),
+                        onTap: () => unawaited(
+                          openProfileTitleStyleEditor(
+                            context,
+                            repository: styles,
+                            subject: SongTitleSubject(
+                              songId: widget.track.songId,
+                              title: widget.track.displayTitle,
+                              creditLine: widget.track.creditLine,
+                              albumTitle: widget.track.albumDisplayTitle,
+                              artworkPath: widget.track.artworkPath,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 16),

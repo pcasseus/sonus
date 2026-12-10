@@ -20,7 +20,8 @@ import 'package:sonus_next/features/homecoming/presentation/sections/hot100_bull
 import '../../support/homecoming_page_harness.dart';
 import '../../support/homecoming_test_fonts.dart';
 
-/// Records the Bulletin's two navigations and shows View Full Hot 100.
+/// Records the section's navigations, and would show View Full Hot 100
+/// (which EXPR-1.5-ACCEPTANCE item 8 removed from the section).
 class _Actions extends HomecomingActions {
   final List<String> log = [];
 
@@ -249,7 +250,7 @@ void main() {
 
     testWidgets('every chart fact is kept', (tester) async {
       final actions = await pump(tester);
-      expect(find.text('Hot 100 Bulletin'), findsOneWidget);
+      expect(find.text("This Week's Top 10"), findsOneWidget);
       expect(find.text('Week of November 22–28, 2026 · Final'), findsOneWidget);
       for (var rank = 1; rank <= 5; rank++) {
         final (title, artist, _, _, _) = _fixture[rank - 1];
@@ -304,16 +305,17 @@ void main() {
 
       await tester.tap(_row(3));
       expect(actions.log, ['song song-3']);
-      await tester.ensureVisible(find.byKey(_fullChart));
-      await tester.pump();
-      await tester.tap(find.byKey(_fullChart));
-      expect(actions.log, ['song song-3', 'full hot 100']);
+      // EXPR-1.5-ACCEPTANCE item 8: no "View Full Sonus 100" link (the
+      // lifetime chart is not this weekly ranking), even where a shell
+      // could open it.
+      expect(find.byKey(_fullChart), findsNothing);
       expect(find.text('Show the Top 10'), findsOneWidget);
       await expand(tester);
       expect(find.text('Show the Top 5'), findsOneWidget);
       expect(_row(10), findsOneWidget);
       expect(find.text('Lantern Season'), findsOneWidget);
-      expect(find.byKey(_fullChart), findsOneWidget);
+      expect(find.byKey(_fullChart), findsNothing);
+      expect(actions.log, ['song song-3']);
     });
 
     testWidgets('the row still reads as one sentence; the thumbnail is '
@@ -323,7 +325,7 @@ void main() {
       expect(
         find.semantics.byLabel(
           'Number 2, $_longTitle by The Velvet Cartographers, up 12 from 14, '
-          '131 streams',
+          '131 streams that week',
         ),
         findsOne,
       );

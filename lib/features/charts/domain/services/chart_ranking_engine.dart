@@ -8,16 +8,49 @@ class ChartRankingEvent {
     required this.entityId,
     required this.qualifiedAt,
     this.sourceEventId,
-  });
+  }) : countDelta = 1,
+       isCorrection = false;
+
+  /// A chart correction (App Update 1.5 Expression, B7): [countDelta]
+  /// changes the entity's lifetime total at [at], the instant the
+  /// correction was made. Only the lifetime Sonus 100 applies these; a
+  /// correction is never a play, never counts toward a week and never
+  /// earns a peak or a Moment.
+  const ChartRankingEvent.correction({
+    required this.entityId,
+    required DateTime at,
+    required this.countDelta,
+    required String correctionId,
+  }) : qualifiedAt = at,
+       sourceEventId = correctionId,
+       isCorrection = true;
 
   final String entityId;
+
+  /// When the play qualified, or when a correction was made.
   final DateTime qualifiedAt;
+
+  /// 1 for a play; the change to the lifetime total for a correction.
+  final int countDelta;
+
+  final bool isCorrection;
 
   /// Stable id of the qualified listening event responsible for this
   /// standings recalculation.
   ///
   /// Pure ranking callers may omit this when Moment observation is unused.
   final String? sourceEventId;
+
+  /// The order lifetime replays apply events in: by time, then entity id;
+  /// at the very same instant a play comes before a correction (B7), so
+  /// the order never depends on how the events were listed.
+  static int chronological(ChartRankingEvent a, ChartRankingEvent b) {
+    final byTime = a.qualifiedAt.toUtc().compareTo(b.qualifiedAt.toUtc());
+    if (byTime != 0) return byTime;
+    final byEntity = a.entityId.compareTo(b.entityId);
+    if (byEntity != 0 || a.isCorrection == b.isCorrection) return byEntity;
+    return a.isCorrection ? 1 : -1;
+  }
 }
 
 typedef ChartRankObservationCallback =

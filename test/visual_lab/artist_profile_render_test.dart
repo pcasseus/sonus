@@ -1,5 +1,5 @@
-// The real Artist Profile with the approved Profile Lab rendering
-// (artwork environment, frosted glass, local grounds): measured on
+// The real Artist Profile, immersive since App Update 1.5 B5 (artwork
+// environment, rows directly on the page, local grounds): measured on
 // generated artwork, and rendered to boards for review.
 //
 // Boards are written only with --dart-define=SONUS_LAB_OUT=<folder>
@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_artwork_palette.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_tokens.dart';
+import 'package:sonus_next/core/design/widgets/profile/sonus_immersive_profile.dart';
 import 'package:sonus_next/features/library/application/models/library_track.dart';
 import 'package:sonus_next/features/library/domain/entities/album_edition.dart';
 import 'package:sonus_next/features/library/presentation/pages/artist_profile_page.dart';
@@ -302,21 +303,22 @@ void main() {
       expect(position.pixels, 0);
     });
 
-    testWidgets('statistics plate, glass toolbar and release carousel', (
+    // B5: no statistics plate and no toolbar glass or title; the toolbar's
+    // scrim deepens once scrolled. The release carousel stays.
+    testWidgets('no statistics plate, an untitled toolbar, release carousel', (
       tester,
     ) async {
       await open(tester);
-      expect(_key('artist-profile-stats-plate'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: _key('artist-profile-stats-plate'),
-          matching: _key('artist-profile-listening'),
-        ),
-        findsOneWidget,
-      );
+      expect(_key('artist-profile-stats-plate'), findsNothing);
+      expect(_key('artist-profile-listening'), findsNothing);
       expect(_key('artist-profile-toolbar-glass'), findsNothing);
+      bool scrolledUnder() => tester
+          .widget<SonusProfileTopScrim>(find.byType(SonusProfileTopScrim))
+          .scrolledUnder;
+      expect(scrolledUnder(), isFalse);
       await _scroll(tester, 2000);
-      expect(_key('artist-profile-toolbar-glass'), findsOneWidget);
+      expect(scrolledUnder(), isTrue);
+      expect(_key('artist-profile-toolbar-title'), findsNothing);
       final releases = find.descendant(
         of: _key('artist-profile-albums-grid'),
         matching: find.byType(Scrollable),
@@ -348,30 +350,32 @@ void main() {
     }
   });
 
-  group('Artist Profile: the glass reads as its own material', () {
+  // B5: the rows sit directly on the artwork's environment. On real
+  // renders the ground just inside the rows' edge matches the page just
+  // outside it: there is no plate.
+  group('Artist Profile: Top Tracks rows sit on the page itself', () {
     for (final variant in LabVariant.values) {
       testWidgets(variant.label, (tester) async {
         final (banner, portrait, covers) = generated(variant);
         await _pump(tester, banner: banner, portrait: portrait, covers: covers);
         await _scroll(tester, 520);
-        final glass = tester.getRect(_key('artist-profile-top-tracks-glass'));
+        final rows = tester.getRect(_key('artist-profile-top-tracks-rows'));
         final (pixels, _) = await captureLab(tester);
-        // Bare plate inside the right edge, against the page just outside.
         final band = Rect.fromLTRB(
-          glass.right - 10,
-          glass.top + 20,
-          glass.right - 4,
-          (glass.bottom - 20).clamp(glass.top + 21, 800),
+          rows.right - 4,
+          rows.top + 20,
+          rows.right - 1,
+          (rows.bottom - 20).clamp(rows.top + 21, 800),
         );
         final outside = Rect.fromLTRB(
-          glass.right + 3,
+          rows.right + 3,
           band.top,
-          (glass.right + 9).clamp(0, 383),
+          (rows.right + 9).clamp(0, 383),
           band.bottom,
         );
         double median(Rect r) =>
             percentile(pixelsIn(pixels, r, step: 1).map(lStar).toList(), 0.5);
-        expect((median(band) - median(outside)).abs(), greaterThan(2.5));
+        expect((median(band) - median(outside)).abs(), lessThan(2.5));
       });
     }
   });

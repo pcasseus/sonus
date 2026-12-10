@@ -41,6 +41,7 @@ class AlbumProfileController extends ChangeNotifier with PlaybackShuffleMode {
     ArtworkCropService? artworkCropService,
     AlbumEditionDiscLabelRepository? discLabelRepository,
     Random? random,
+    String? singleSongId,
   }) : this._(
          repository,
          albumId,
@@ -56,6 +57,7 @@ class AlbumProfileController extends ChangeNotifier with PlaybackShuffleMode {
          random ?? Random(),
          initialEditionId,
          discLabelRepository,
+         singleSongId,
        );
 
   AlbumProfileController._(
@@ -73,6 +75,7 @@ class AlbumProfileController extends ChangeNotifier with PlaybackShuffleMode {
     this._random,
     this._initialEditionId,
     this._discLabelRepository,
+    this.singleSongId,
   ) {
     watchPlaybackShuffle();
   }
@@ -96,6 +99,12 @@ class AlbumProfileController extends ChangeNotifier with PlaybackShuffleMode {
 
   /// Disc names (REF-13c); without it discs are shown by number only.
   final AlbumEditionDiscLabelRepository? _discLabelRepository;
+
+  /// Set when the page shows one song's Single release (owner direction
+  /// 2026-12-10): an album track also designated a Single. The album and
+  /// edition load as they are; only this song is listed, played and
+  /// counted. Nothing is copied or created.
+  final String? singleSongId;
 
   LibraryAlbum? _album;
   List<LibraryAlbumEdition> _editions = const [];
@@ -880,7 +889,13 @@ class AlbumProfileController extends ChangeNotifier with PlaybackShuffleMode {
     _album = view.album;
     _editions = view.editions;
     _selectedEdition = view.edition;
-    _tracks = view.tracks;
+    final single = singleSongId;
+    _tracks = single == null
+        ? view.tracks
+        : [
+            for (final track in view.tracks)
+              if (track.songId == single) track,
+          ];
     _discLabels = view.discLabels;
     _pendingEditionId = null;
   }

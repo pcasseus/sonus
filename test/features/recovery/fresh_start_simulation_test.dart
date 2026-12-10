@@ -464,6 +464,92 @@ void main() {
       'finalized_at_utc': '2026-12-14T09:00:00.000Z',
     });
 
+    // App Update 1.5 (B7): a recorded Sonus 100 week and a correction
+    // (a session removal and an adjustment). No foreign keys to plays.
+    await db.insert(DatabaseTables.sonus100WeekSnapshots, {
+      'chart_type': 'songs',
+      'week_start_utc': '2026-11-29T05:00:00.000Z',
+      'week_end_utc': '2026-12-06T05:00:00.000Z',
+      'recorded_at_utc': '2026-12-07T09:00:00.000Z',
+      'rules_version': 1,
+      'source_play_count': 9,
+      'correction_count': 0,
+      'entry_count': 1,
+    });
+    await db.insert(DatabaseTables.sonus100WeekEntries, {
+      'chart_type': 'songs',
+      'week_start_utc': '2026-11-29T05:00:00.000Z',
+      'rank': 1,
+      'entity_id': singleSongId,
+      'title': 'Original Title',
+      'artist_id': 'artist-at-record',
+      'artist_name': 'Original Artist',
+      'album_title': 'Original Album',
+      'lifetime_streams': 9,
+      'previous_rank': 2,
+      'movement': 'up',
+      'peak_rank': 1,
+      'weeks_on_chart': 3,
+    });
+    await db.insert(DatabaseTables.chartCorrections, {
+      'id': 'correction-1',
+      'song_id': singleSongId,
+      'kind': 'removeSessions',
+      'count_delta': 0,
+      'play_count': 1,
+      'previous_total': 9,
+      'resulting_total': 8,
+      'reason': 'Left on repeat',
+      'song_title': 'Original Title',
+      'artist_name': 'Original Artist',
+      'created_at_utc': '2026-12-07T10:00:00.000Z',
+    });
+    await db.insert(DatabaseTables.chartCorrectionPlays, {
+      'correction_id': 'correction-1',
+      'play_id': 'play-0',
+      'song_id': singleSongId,
+      'qualified_at': '2026-11-30T00:00:00.000Z',
+    });
+    // Chart Administration Phase 2 (version 53, proposed): what the
+    // correction did, that it was worked out, and the review's standing.
+    await db.insert(DatabaseTables.chartCorrectionEffects, {
+      'id': 'correction-1|retracted|moment-1',
+      'cause_id': 'correction-1',
+      'kind': 'retracted',
+      'achievement_key': 'alltime|songs|numberOne|$singleSongId|',
+      'moment_id': 'moment-1',
+      'cause_kind': 'removeSessions',
+      'cause_created_at_utc': '2026-12-07T10:00:00.000Z',
+      'cause_received_at_utc': '2026-12-07T10:00:00.000Z',
+      'recorded_at_utc': '2026-12-07T10:00:01.000Z',
+      'previous_json':
+          '{"key":"k","occurred_at_utc":"2026-11-30T00:00:00.000Z"}',
+      'corrected_json': null,
+    });
+    await db.insert(DatabaseTables.chartCorrectionEffectMarks, {
+      'entry_id': 'correction-1',
+      'processed_at_utc': '2026-12-07T10:00:01.000Z',
+    });
+    await db.insert(DatabaseTables.chartAuditStandings, {
+      'correction_id': 'correction-1',
+      'rank_before': 3,
+      'rank_after': 9,
+      'peak_before': 1,
+      'peak_after': 1,
+      'recorded_at_utc': '2026-12-07T10:00:00.000Z',
+    });
+
+    // Profile Title Typography: a release title in an imported font.
+    final typographyFont = await _seedTypographyFont(device);
+    await db.insert(DatabaseTables.typographyAssets, typographyFont);
+    await db.insert(DatabaseTables.entityTitleStyles, {
+      'entity_kind': 'album',
+      'entity_id': soundtrack,
+      'style_json':
+          '{"v":1,"source":"imported_font","fontAssetId":"${typographyFont['id']}"}',
+      'updated_at': '2026-12-09T10:00:00.000Z',
+    });
+
     // Step 5: soundtrack collaborators and user edits.
     await db.insert(DatabaseTables.albumReleaseClassifications, {
       'album_id': soundtrack,
@@ -605,6 +691,33 @@ void main() {
       activationUtc: DateTime.utc(2026, 9, 1),
       now: () => _now,
     ).record(referenceLocal: _now.toLocal());
+
+    // Stage 2 (version 52): a Moments start and one published story's
+    // first words, about a stored all-time Moment.
+    await db.insert(DatabaseTables.momentRuleStarts, {
+      'name': 'milestone_cadence_1_5',
+      'from_utc': '2026-10-20T05:41:13.579Z',
+    });
+    final told = (await db.query(
+      DatabaseTables.chartMomentEvents,
+      where: "scope = 'allTime'",
+      orderBy: 'id',
+      limit: 1,
+    )).single;
+    await db.insert(DatabaseTables.momentStoryWordings, {
+      'story_key': 'w1:fresh-start',
+      'story_id': 'moment-feed:fresh-start',
+      'family': 'songStreamMilestone',
+      'event_keys': '["${told['deduplication_key']}"]',
+      'occurred_at': told['occurred_at'],
+      'publisher': 'pulsePop',
+      'variant_id': 'v1',
+      'headline': 'Words as first told',
+      'body': null,
+      'kicker': 'STREAMING MILESTONE',
+      'status': 'MILESTONE',
+      'captured_at': _now.toIso8601String(),
+    });
 
     return {
       'deluxe': deluxe,
@@ -771,6 +884,41 @@ void main() {
       );
       expect(await dbB.query(DatabaseTables.magazineCoverIssues), hasLength(2));
 
+      // The Sonus 100's recorded week and the correction ledger come back
+      // exactly as they were.
+      for (final table in [
+        DatabaseTables.sonus100WeekSnapshots,
+        DatabaseTables.sonus100WeekEntries,
+        DatabaseTables.chartCorrections,
+        DatabaseTables.chartCorrectionPlays,
+        // Stage 2: the Moments start and the published words.
+        DatabaseTables.momentRuleStarts,
+        DatabaseTables.momentStoryWordings,
+        DatabaseTables.chartCorrectionEffects,
+        DatabaseTables.chartCorrectionEffectMarks,
+        DatabaseTables.chartAuditStandings,
+      ]) {
+        final restored = await dbB.query(table);
+        expect(restored, await dbA.query(table), reason: table);
+        expect(restored, hasLength(1), reason: table);
+      }
+
+      // Profile Title Typography: the imported font's file comes back in
+      // the new phone's typography folder (never its artwork folder).
+      final fontRow = (await dbB.query(DatabaseTables.typographyAssets)).single;
+      final fontFile = File(
+        path.join(
+          phoneB.support.path,
+          'sonus',
+          'typography',
+          fontRow['file_name']! as String,
+        ),
+      );
+      expect(
+        sha256.convert(await fontFile.readAsBytes()).toString(),
+        fontRow['sha256'],
+      );
+
       // The named disc comes back on its edition and disc.
       final discLabels = await dbB.query(DatabaseTables.albumEditionDiscLabels);
       expect(discLabels.single['album_edition_id'], ids['deluxe']);
@@ -836,4 +984,29 @@ void main() {
       }
     },
   );
+}
+
+/// Profile Title Typography: an OFL font from the bundled set, imported on
+/// [device] (its file in `sonus/typography/`, named by its content).
+Future<Map<String, Object?>> _seedTypographyFont(_Device device) async {
+  final bytes = await File(
+    path.join('assets', 'fonts', 'anton', 'Anton-Regular.ttf'),
+  ).readAsBytes();
+  final digest = sha256.convert(bytes).toString();
+  final folder = Directory(
+    path.join(device.support.path, 'sonus', 'typography'),
+  );
+  await folder.create(recursive: true);
+  await File(path.join(folder.path, '$digest.ttf')).writeAsBytes(bytes);
+  return {
+    'id': 'typography-font-1',
+    'kind': 'font',
+    'file_name': '$digest.ttf',
+    'sha256': digest,
+    'byte_size': bytes.length,
+    'family_name': 'Anton',
+    'full_name': 'Anton Regular',
+    'permission_confirmed_at': '2026-12-09T10:00:00.000Z',
+    'created_at': '2026-12-09T10:00:00.000Z',
+  };
 }

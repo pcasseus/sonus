@@ -55,6 +55,49 @@ class InMemoryCloudArchive implements CloudArchiveGateway {
   @override
   Future<bool> supportsPermanentDeletion() async => supportsDeletion;
 
+  /// Whether this fake server carries chart corrections (20261208000001).
+  /// Without it, a chart_correction write is refused, as the kind check
+  /// refuses it.
+  bool supportsCorrections = false;
+
+  @override
+  Future<bool> supportsChartCorrections() async => supportsCorrections;
+
+  /// Whether this fake server carries Stage 2 moment records
+  /// (20261210000001). Without it, their writes are refused, as the kind
+  /// check refuses them.
+  bool supportsMoments = false;
+
+  @override
+  Future<bool> supportsMomentRecords() async => supportsMoments;
+
+  void _checkKind(CloudArchiveRecord record) {
+    if (CloudArchiveKind.chartCorrections.contains(record.kind) &&
+        !supportsCorrections) {
+      throw StateError('kind check: ${record.kind.wireName}');
+    }
+    if (CloudArchiveKind.momentRecords.contains(record.kind) &&
+        !supportsMoments) {
+      throw StateError('kind check: ${record.kind.wireName}');
+    }
+  }
+
+  @override
+  Future<List<CloudArchiveRecord>> readKind({
+    required String userId,
+    required CloudArchiveKind kind,
+    String? afterKey,
+    required int limit,
+  }) async {
+    final keys = [
+      for (final r in rowsFor(userId).values)
+        if (r.kind == kind &&
+            (afterKey == null || r.key.compareTo(afterKey) > 0))
+          r,
+    ]..sort((a, b) => a.key.compareTo(b.key));
+    return keys.take(limit).toList();
+  }
+
   @override
   Future<List<CloudArchiveRecord>> readPage({
     required String userId,
@@ -92,6 +135,7 @@ class InMemoryCloudArchive implements CloudArchiveGateway {
     required String userId,
     required CloudArchiveRecord record,
   }) async {
+    _checkKind(record);
     if (rowsFor(userId).containsKey(record.recordId)) {
       return const CloudArchiveWriteResult(CloudArchiveWriteOutcome.conflict);
     }
@@ -104,9 +148,32 @@ class InMemoryCloudArchive implements CloudArchiveGateway {
     required CloudArchiveRecord record,
     required int expectedServerRevision,
   }) async {
+    _checkKind(record);
     final current = rowsFor(userId)[record.recordId];
     if (current == null || current.serverRevision != expectedServerRevision) {
       return const CloudArchiveWriteResult(CloudArchiveWriteOutcome.conflict);
+    }
+    // A starting point is permanent (20261210000001).
+    if (record.kind == CloudArchiveKind.momentRuleStart &&
+        (record.isDeleted || current.fingerprint != record.fingerprint)) {
+      throw StateError('A Moments starting point is permanent.');
+    }
+    // The server's rules for corrections (20261208000001) and published
+    // Moments (20261210000001).
+    if (record.kind == CloudArchiveKind.chartCorrection ||
+        record.kind == CloudArchiveKind.momentEvent ||
+        record.kind == CloudArchiveKind.momentWording) {
+      if (current.isDeleted && !record.isDeleted) {
+        throw StateError('A deleted archive record cannot be restored.');
+      }
+      if (record.isDeleted && record.payload.isNotEmpty) {
+        throw StateError('A deleted archive record keeps no content.');
+      }
+      if (!current.isDeleted &&
+          !record.isDeleted &&
+          current.fingerprint != record.fingerprint) {
+        throw StateError('A published record cannot be changed.');
+      }
     }
     return _store(userId, record, expectedServerRevision + 1);
   }

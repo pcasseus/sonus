@@ -83,6 +83,7 @@ void main() {
     required _RecordingChartRepository charts,
     _RecordingMomentRepository? moments,
     DateTime? momentsActivationWeekStartUtc,
+    DateTime? weeklyMomentsRetiredFromWeekStartUtc,
     ChartRestoreGeneration? restoreGeneration,
     ReleaseChartEligibility? releaseEligibility,
     ChartArtistAttribution? artistAttribution,
@@ -120,6 +121,8 @@ void main() {
       qualifiedPlays: qualifiedPlays,
       moments: moments,
       momentsActivationWeekStartUtc: momentsActivationWeekStartUtc,
+      weeklyMomentsRetiredFromWeekStartUtc:
+          weeklyMomentsRetiredFromWeekStartUtc,
       now: () => DateTime.utc(2026, 10, 4, 1),
       restoreGeneration: restoreGeneration,
       releaseEligibility: releaseEligibility,
@@ -224,6 +227,59 @@ void main() {
       {for (final event in artistEvents) event.entity.artistId},
       {'owner'},
     );
+  });
+
+  group('EXPR-1.5-FINAL-POLISH: weekly-chart Moments are retired', () {
+    final week = ChartWeek(
+      startUtc: DateTime.utc(2026, 9, 27),
+      endUtc: DateTime.utc(2026, 10, 4),
+    );
+
+    Future<(_RecordingMomentRepository, _RecordingChartRepository)> finalize(
+      DateTime? retiredFrom,
+    ) async {
+      final moments = _RecordingMomentRepository();
+      final charts = _RecordingChartRepository();
+      await createService(
+        qualifiedPlays: _MutableQualifiedPlayRepository([
+          play(
+            id: '1',
+            songId: 'song-a',
+            albumId: 'album-a',
+            qualifiedAt: DateTime.utc(2026, 9, 28, 10),
+          ),
+        ]),
+        charts: charts,
+        moments: moments,
+        momentsActivationWeekStartUtc: DateTime.utc(2026, 9, 1),
+        weeklyMomentsRetiredFromWeekStartUtc: retiredFrom,
+      ).reconcileCompletedWeek(week);
+      return (moments, charts);
+    }
+
+    test('a week from the retirement on: its snapshot is kept, no Moments '
+        'are made', () async {
+      for (final from in [week.startUtc, DateTime.utc(2026, 9, 1)]) {
+        final (moments, charts) = await finalize(from);
+        expect(moments.publications, isEmpty, reason: '$from');
+        expect(
+          await charts.getForWeek(
+            chartType: ChartType.songs,
+            weekStartUtc: week.startUtc,
+          ),
+          isNotNull,
+          reason: 'the weekly snapshot is still finalized',
+        );
+      }
+    });
+
+    test('a week before the retirement keeps its rules, even finalized '
+        'late', () async {
+      final (moments, _) = await finalize(DateTime.utc(2026, 10, 4));
+      expect(moments.publications, isNotEmpty);
+      final (unretired, _) = await finalize(null);
+      expect(unretired.publications, isNotEmpty);
+    });
   });
 
   group('REF-19: dominance history evidence flows from stored weeks', () {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../sonus_theme.dart';
 import 'sonus_decorations.dart';
+import 'sonus_display_text.dart';
 
 /// The large title at the top of a main destination (Library, Tracks,
 /// Search, Playlists), with an optional summary line and trailing actions.
@@ -54,7 +55,7 @@ class SonusPageHeader extends StatelessWidget {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: AlignmentDirectional.centerStart,
-                    child: Text(
+                    child: SonusDisplayText(
                       title,
                       key: titleKey,
                       maxLines: 1,

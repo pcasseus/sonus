@@ -13,6 +13,8 @@ import 'package:sonus_next/features/charts/application/services/all_time_chart_s
 import 'package:sonus_next/features/charts/application/services/all_time_moment_service.dart';
 import 'package:sonus_next/features/charts/application/services/chart_moment_feed_pager.dart';
 import 'package:sonus_next/features/charts/application/services/this_week_chart_service.dart';
+import 'package:sonus_next/features/charts/domain/corrections/correction_ledger.dart';
+import 'package:sonus_next/features/charts/domain/moments/correction_moment_guard.dart';
 import 'package:sonus_next/features/charts/domain/entities/all_time_chart.dart';
 import 'package:sonus_next/features/charts/domain/entities/chart_entry.dart';
 import 'package:sonus_next/features/charts/domain/entities/chart_snapshot.dart';
@@ -1226,6 +1228,11 @@ LibraryAlbum _libraryAlbum({required String albumId, String? artworkPath}) {
 
 /// Serves each given snapshot's entries as the all-time chart.
 class _FakeAllTimeChartService implements AllTimeChartService {
+  // B7: the lifetime history's inputs; unused by these fakes.
+  @override
+  Future<LifetimeChartInputs> inputs(ChartType chartType) =>
+      throw UnimplementedError();
+
   _FakeAllTimeChartService({
     required this.snapshot,
     this.snapshotsByType = const {},
@@ -1417,6 +1424,24 @@ class _FakeAllTimeMomentService implements AllTimeMomentService {
     if (error != null) throw error;
     return const [];
   }
+
+  // CHART-ADMIN PHASE 1: the impact preview's replay; never used here.
+  @override
+  Future<List<ChartMomentEvent>> recalculate({
+    required DateTime referenceLocal,
+    required DateTime fromUtc,
+    ChartMomentRules rules = ChartMomentRules.legacy,
+  }) async => const [];
+
+  // CHART-ADMIN PHASE 2: replays under a ledger prefix; never used here.
+  @override
+  Future<Map<String, MomentFact>> achievementsUnder({
+    required CorrectionLedger prefix,
+    required CorrectionLedger ledger,
+    required DateTime referenceLocal,
+    required DateTime fromUtc,
+    ChartMomentRules rules = ChartMomentRules.legacy,
+  }) async => const {};
 }
 
 class _FakeChartRepository implements ChartRepository {

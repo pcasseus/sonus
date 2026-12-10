@@ -13,6 +13,14 @@ const int stagingApiPort = 55421;
 /// The marker row that exists only in the staging database.
 const String stagingMarkerName = 'sonus_pd_staging';
 
+/// Every isolated stack the harness may use: its dedicated API port and
+/// the marker row that exists only in its database. App Update 1.5 adds
+/// sonus_cs_local (ports 557xx), for migration 20261208000001.
+const Map<int, String> stagingStacks = {
+  stagingApiPort: stagingMarkerName,
+  55721: 'sonus_cs_local',
+};
+
 const String _url = String.fromEnvironment('SONUS_STAGING_URL');
 const String _anonKey = String.fromEnvironment('SONUS_STAGING_ANON_KEY');
 const String _serviceKey = String.fromEnvironment('SONUS_STAGING_SERVICE_KEY');
@@ -34,8 +42,13 @@ class StagingConfig {
   final String serviceKey;
 
   /// '' for the main run; 'no-capability' for the run against a server
-  /// with migration 20261108000001 rolled back.
+  /// with migration 20261108000001 rolled back; 'no-corrections' for the
+  /// run against a server with migration 20261208000001 rolled back.
   final String phase;
+
+  /// The marker row the server must carry: the one of the stack on
+  /// [url]'s port.
+  String get markerName => stagingStacks[url.port]!;
 }
 
 class StagingRefused implements Exception {
@@ -83,8 +96,10 @@ StagingConfig? checkStagingTarget({
     if (!const {'127.0.0.1', 'localhost'}.contains(uri.host)) {
       reasons.add('host must be 127.0.0.1 or localhost, not "${uri.host}"');
     }
-    if (uri.port != stagingApiPort) {
-      reasons.add('port must be the staging port $stagingApiPort');
+    if (!stagingStacks.containsKey(uri.port)) {
+      reasons.add(
+        'port must be a staging port (${stagingStacks.keys.join(' or ')})',
+      );
     }
     if (uri.path.isNotEmpty && uri.path != '/') {
       reasons.add('the URL must have no path');
@@ -114,7 +129,17 @@ StagingConfig? checkStagingTarget({
       reasons.add('$name has role ${claims['role']}, expected $role');
     }
   }
-  if (!const {'', 'no-capability', 'old-b', 'old-d'}.contains(phase)) {
+  if (!const {
+    '',
+    'no-capability',
+    'no-corrections',
+    'old-b',
+    'old-d',
+    // Stage 2 moment records (moment_records_staging_test.dart).
+    'no-moments',
+    'moments-forward',
+    'moments-after-old',
+  }.contains(phase)) {
     reasons.add('unknown SONUS_STAGING_PHASE "$phase"');
   }
   if (reasons.isNotEmpty) throw StagingRefused(reasons);
