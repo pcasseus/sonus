@@ -1,4 +1,5 @@
--- Rollback for the PROPOSED 20261210000002 (chart correction audit).
+-- Rollback for 20261210000002 (chart correction audit; in the ordered chain
+-- since EXPR-1.5-FINAL, not deployed).
 -- Restores the 20261210000001 (Stage 2) rules and probe; chart corrections
 -- and Moments records stay as they are, and every row is kept.
 --

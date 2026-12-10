@@ -1,10 +1,13 @@
 -- CHART-ADMIN PHASE 3 (owner-authorised 2026-12-10, local development and
 -- testing only): the old-client gate for chart corrections.
 --
--- PROPOSED. NOT DEPLOYED. Kept outside supabase/migrations (like
--- 20261210000002) so the deploy scripts' later-migration refusal holds and
--- `supabase db push` never sees it. Applying it anywhere but an isolated
--- local stack needs the owner's separate authorisation.
+-- EXPR-1.5-FINAL (owner-approved integration 2026-12-10): moved from
+-- supabase/proposed into the ordered chain 20261208000001 ->
+-- 20261210000001 -> 20261210000002 -> 20261210000003. NOT DEPLOYED. The
+-- four are applied together in ONE transaction, never one at a time and
+-- never with `supabase db push` (which applies each file on its own): see
+-- deploy/20261210000003_CHAIN_RUNBOOK.md. Production needs the owner's
+-- separate authorisation.
 --
 -- THE HAZARD IT CLOSES. Sonus 1.5 (installed, 53492e2) already knows the
 -- chart_correction kind:

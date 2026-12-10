@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 
--- CHART-ADMIN PHASE 3: rollback for the PROPOSED gate 20261210000003.
+-- CHART-ADMIN PHASE 3: rollback for the gate 20261210000003 (in the ordered
+-- chain since EXPR-1.5-FINAL, not deployed).
 --
 -- FAILS CLOSED. It never puts chart_corrections_v1 back in the probe (that
 -- would reopen the hazard for Sonus 1.5); after it, no corrections

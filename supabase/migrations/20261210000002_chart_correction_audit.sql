@@ -1,10 +1,13 @@
 -- CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): correction effects and
 -- audit standings reach every device.
 --
--- PROPOSED. NOT DEPLOYED. Kept outside supabase/migrations so the deploy
--- scripts' later-migration refusal (sn50_cc_migrate.ps1 Check-Repo) holds
--- and `supabase db push` never sees it. Applying it anywhere but an
--- isolated local stack needs the owner's separate authorisation.
+-- EXPR-1.5-FINAL (owner-approved integration 2026-12-10): moved from
+-- supabase/proposed into the ordered chain 20261208000001 ->
+-- 20261210000001 -> 20261210000002 -> 20261210000003. NOT DEPLOYED. The
+-- four are applied together in ONE transaction, never one at a time and
+-- never with `supabase db push` (which applies each file on its own): see
+-- deploy/20261210000003_CHAIN_RUNBOOK.md. Production needs the owner's
+-- separate authorisation.
 --
 -- DEPENDS ON 20261208000001 (chart corrections) and 20261210000001 (Stage 2
 -- moment records), neither deployed. It refuses to run (and changes
