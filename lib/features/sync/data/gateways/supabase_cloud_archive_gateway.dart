@@ -57,7 +57,13 @@ class SupabaseCloudArchiveGateway implements CloudArchiveGateway {
 
   @override
   Future<bool> supportsChartCorrections() async =>
-      (await _capabilityList()).contains('chart_corrections_v1');
+      (await _capabilityList()).contains(chartCorrectionsCapability);
+
+  /// CHART-ADMIN PHASE 3: what a server with the old-client gate
+  /// (20261210000003, proposed) advertises instead of chart_corrections_v1,
+  /// and the mark this build puts on every record it writes there, so the
+  /// gate can tell it from a build without correction effects.
+  static const chartCorrectionsCapability = 'chart_corrections_v2';
 
   @override
   Future<bool> supportsMomentRecords() async =>
@@ -145,7 +151,12 @@ class SupabaseCloudArchiveGateway implements CloudArchiveGateway {
     final List<Map<String, dynamic>> inserted = await client
         .from(table)
         .upsert(
-          _toRow(userId, record),
+          {
+            ..._toRow(userId, record),
+            // As the sync pass's probe read it (no extra request).
+            if (_capabilities?.contains(chartCorrectionsCapability) ?? false)
+              'writer_capability': chartCorrectionsCapability,
+          },
           onConflict: _conflictTarget,
           ignoreDuplicates: true,
         )

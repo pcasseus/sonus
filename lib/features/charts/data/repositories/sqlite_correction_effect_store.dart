@@ -40,7 +40,8 @@ class SqliteCorrectionEffectStore implements CorrectionEffectStore {
     return [
       for (final row in await db.query(
         _effects,
-        orderBy: 'recorded_at_utc, rowid',
+        // CHART-ADMIN PHASE 3: ledger order, the same on every device.
+        orderBy: 'cause_created_at_utc, cause_id, id',
       ))
         _effectOf(row),
     ];

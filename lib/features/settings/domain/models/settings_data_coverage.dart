@@ -25,14 +25,20 @@ abstract final class SettingsDataCoverage {
 
   /// Archive kinds the server must announce before Sonus sends them.
   static const Set<CloudArchiveKind> needsCloudSupport = {
+    // CHART-ADMIN PHASE 3: a correction travels with its effects and
+    // standing, all three only with chart_corrections_v2.
     CloudArchiveKind.chartCorrection,
+    CloudArchiveKind.chartCorrectionEffect,
+    CloudArchiveKind.chartAuditStanding,
   };
 
   /// What syncs only once the account's cloud supports it; until then it
   /// stays on this device and in its backups.
   static List<String> get syncedWhenCloudSupports => [
-    for (final kind in CloudArchiveKind.values)
-      if (needsCloudSupport.contains(kind)) _archiveLabel(kind),
+    ...{
+      for (final kind in CloudArchiveKind.values)
+        if (needsCloudSupport.contains(kind)) _archiveLabel(kind),
+    },
   ];
 
   /// Data cloud sync deliberately keeps on this device.
@@ -171,7 +177,11 @@ abstract final class SettingsDataCoverage {
     CloudArchiveKind.momentWording => 'Sonus 100 Moments',
     CloudArchiveKind.libraryDeletion =>
       'What you permanently deleted, so it never comes back',
-    CloudArchiveKind.chartCorrection => 'Chart corrections',
+    // CHART-ADMIN PHASE 3: what each correction did, kept with it (no new
+    // wording).
+    CloudArchiveKind.chartCorrection ||
+    CloudArchiveKind.chartCorrectionEffect ||
+    CloudArchiveKind.chartAuditStanding => 'Chart corrections',
   };
 
   static String _deviceLocalLabel(DeviceLocalDataEntity entity) =>

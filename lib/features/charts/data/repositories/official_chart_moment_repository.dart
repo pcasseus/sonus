@@ -76,6 +76,13 @@ class OfficialChartMomentRepository implements ChartMomentRepository {
   ) {
     if (event.scope != ChartMomentScope.allTime) return event;
     if (state.isRetracted(event.id)) return null;
+    // CHART-ADMIN PHASE 3: an achievement is official once. A re-earned
+    // row stands only while its original is retracted; when the original
+    // is official again (revised or reinstated, here or by an effect
+    // adopted from another device) the re-earned row stays stored, as
+    // superseded.
+    final key = achievementKeyOf(event.id);
+    if (key != event.id && !state.isRetracted(key)) return null;
     final revised = state.revisedFact(event.id);
     if (revised == null) return event;
     return event.withCorrectedFacts(
@@ -147,20 +154,16 @@ class OfficialChartMomentRepository implements ChartMomentRepository {
   }
 }
 
-/// The official state from the effect store, re-read when [store] records.
+/// The official state from the effect store.
+///
+/// CHART-ADMIN PHASE 3: worked out again on every read. Adopting another
+/// device's copy of an effect replaces one record with another, so the
+/// count alone cannot tell that the state changed.
 class OfficialMomentStateCache {
   OfficialMomentStateCache(this._store);
 
   final CorrectionEffectStore _store;
-  int _seen = -1;
-  OfficialMomentState _state = OfficialMomentState.none;
 
-  Future<OfficialMomentState> read() async {
-    final effects = await _store.effects();
-    if (effects.length != _seen) {
-      _seen = effects.length;
-      _state = OfficialMomentState.of(effects);
-    }
-    return _state;
-  }
+  Future<OfficialMomentState> read() async =>
+      OfficialMomentState.of(await _store.effects());
 }

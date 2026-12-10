@@ -188,7 +188,19 @@ class CloudArchiveSyncService {
 
   /// Whether [kind] may be sent or applied on this pass.
   bool _kindSupported(CloudArchiveKind kind) =>
-      !CloudArchiveKind.momentRecords.contains(kind) || _momentsSupported;
+      (!CloudArchiveKind.momentRecords.contains(kind) || _momentsSupported) &&
+      (!CloudArchiveKind.chartCorrections.contains(kind) ||
+          _correctionsSupported);
+
+  /// CHART-ADMIN PHASE 3: the kinds whose first cloud copy every device
+  /// adopts in place of its own (another device may have worked out the
+  /// same slot differently).
+  static const _adopted = {
+    CloudArchiveKind.momentRuleStart,
+    CloudArchiveKind.momentWording,
+    CloudArchiveKind.chartCorrectionEffect,
+    CloudArchiveKind.chartAuditStanding,
+  };
 
   Future<CloudArchiveSyncReport> synchronize(String userId) async {
     final report = CloudArchiveSyncReport();
@@ -238,6 +250,12 @@ class CloudArchiveSyncService {
     final states = await _store.states(userId);
     final local = await _store.collect();
     final seen = <String>{};
+    // CHART-ADMIN PHASE 3: records agreed with the cloud during this pass.
+    final agreedNow = <String>{};
+    // Once this device adopts another device's effect, its later effects
+    // for that achievement are worked out again: none is sent this pass.
+    var effectsAdopted = false;
+    final adopt = <CloudArchiveKind, List<String>>{};
 
     for (final record in local) {
       SyncCancellation.checkpoint();
@@ -258,7 +276,24 @@ class CloudArchiveSyncService {
       final state = states[record.recordId];
       if (state != null && state.pendingApply) continue;
       if (state != null && state.fingerprint == record.fingerprint) continue;
-      if (state != null && !record.kind.mutable) continue;
+      if (state != null && !record.kind.mutable) {
+        // CHART-ADMIN PHASE 3: an effect or standing worked out again here
+        // (a restored backup without them) after the cloud agreed one: the
+        // cloud's copy is put back, never this device's.
+        if (record.kind == CloudArchiveKind.chartCorrectionEffect ||
+            record.kind == CloudArchiveKind.chartAuditStanding) {
+          (adopt[record.kind] ??= []).add(record.key);
+        }
+        continue;
+      }
+      if (record.kind == CloudArchiveKind.chartCorrectionEffect &&
+          (effectsAdopted || !_effectReady(record, local, states, agreedNow))) {
+        continue;
+      }
+      if (record.kind == CloudArchiveKind.chartAuditStanding &&
+          !_agreedCorrection(record.key, states, agreedNow)) {
+        continue;
+      }
 
       if (!await _dependenciesInCloud(userId, record)) continue;
 
@@ -272,9 +307,25 @@ class CloudArchiveSyncService {
 
       if (result.outcome == CloudArchiveWriteOutcome.applied) {
         await _agree(userId, record, result.serverRevision!);
+        agreedNow.add(record.recordId);
         report.uploaded++;
       } else {
-        await _resolve(userId, record, report);
+        final adopted = await _resolve(userId, record, report);
+        if (adopted != null) agreedNow.add(record.recordId);
+        if (adopted == true &&
+            record.kind == CloudArchiveKind.chartCorrectionEffect) {
+          effectsAdopted = true;
+        }
+      }
+    }
+    for (final MapEntry(key: kind, value: keys) in adopt.entries) {
+      for (final cloud in await _gateway.fetch(
+        userId: userId,
+        kind: kind,
+        keys: keys,
+      )) {
+        SyncCancellation.checkpoint();
+        await _download(userId, cloud, report);
       }
     }
 
@@ -299,7 +350,7 @@ class CloudArchiveSyncService {
       // never removed from the cloud by its absence: it is applied again
       // (a restored backup from before it), or, when what it is about was
       // permanently deleted here, emptied in the cloud (by _download).
-      if (kind == CloudArchiveKind.chartCorrection) {
+      if (CloudArchiveKind.chartCorrections.contains(kind)) {
         if (_correctionsSupported) (missing[kind] ??= []).add(key);
         continue;
       }
@@ -380,9 +431,6 @@ class CloudArchiveSyncService {
   Future<void> _catchUp(String userId, CloudArchiveSyncReport report) async {
     Map<String, CloudArchiveRecord>? local;
     for (final kind in CloudArchiveKind.values) {
-      if (kind == CloudArchiveKind.chartCorrection && !_correctionsSupported) {
-        continue;
-      }
       if (!_kindSupported(kind)) continue;
       if (await _store.caughtUp(userId, kind)) continue;
       local ??= {
@@ -445,8 +493,63 @@ class CloudArchiveSyncService {
     return ready;
   }
 
+  /// CHART-ADMIN PHASE 3: the ledger order every device shares (when a
+  /// correction was made, then its id), from an effect's payload.
+  static (String, String) _causeOrder(CloudArchiveRecord effect) => (
+    '${effect.payload['cause_created_at_utc']}',
+    '${effect.payload['cause_id']}',
+  );
+
+  static bool _before((String, String) a, (String, String) b) {
+    final at = a.$1.compareTo(b.$1);
+    return at < 0 || (at == 0 && a.$2.compareTo(b.$2) < 0);
+  }
+
+  bool _agreedCorrection(
+    String correctionId,
+    Map<String, CloudArchiveState> states,
+    Set<String> agreedNow,
+  ) {
+    final id = '${CloudArchiveKind.chartCorrection.wireName}:$correctionId';
+    final state = states[id];
+    return agreedNow.contains(id) || (state != null && !state.pendingApply);
+  }
+
+  /// CHART-ADMIN PHASE 3: an effect is sent only once its correction is in
+  /// the cloud, and after every earlier effect (ledger order) on the same
+  /// achievement: the cloud never holds an effect another device could not
+  /// place.
+  bool _effectReady(
+    CloudArchiveRecord effect,
+    List<CloudArchiveRecord> local,
+    Map<String, CloudArchiveState> states,
+    Set<String> agreedNow,
+  ) {
+    final cause = effect.payload['cause_id'];
+    if (cause is! String || !_agreedCorrection(cause, states, agreedNow)) {
+      return false;
+    }
+    final key = effect.payload['achievement_key'];
+    final order = _causeOrder(effect);
+    for (final other in local) {
+      if (other.kind != CloudArchiveKind.chartCorrectionEffect ||
+          other.payload['achievement_key'] != key ||
+          !_before(_causeOrder(other), order)) {
+        continue;
+      }
+      final state = states[other.recordId];
+      final agreed =
+          agreedNow.contains(other.recordId) ||
+          (state != null && !state.pendingApply);
+      if (!agreed) return false;
+    }
+    return true;
+  }
+
   /// The write was refused: the cloud already has a different copy.
-  Future<void> _resolve(
+  /// Returns whether this device took the cloud's copy (true), kept the
+  /// same content (false), or nothing was settled (null).
+  Future<bool?> _resolve(
     String userId,
     CloudArchiveRecord local,
     CloudArchiveSyncReport report,
@@ -456,27 +559,27 @@ class CloudArchiveSyncService {
       kind: local.kind,
       keys: [local.key],
     )).singleOrNull;
-    if (cloud == null) return; // Retried next sync.
+    if (cloud == null) return null; // Retried next sync.
 
     if (cloud.fingerprint == local.fingerprint) {
       // The same content, such as our own write whose response was lost.
       await _agree(userId, cloud, cloud.serverRevision!);
-      return;
+      return false;
     }
 
-    if (local.kind == CloudArchiveKind.momentRuleStart ||
-        local.kind == CloudArchiveKind.momentWording) {
+    if (_adopted.contains(local.kind)) {
       // Stage 2: the first copy stands on every device. Another device's
       // starting point is kept here for the Moments rules to consider; a
-      // story's first words replace this device's.
+      // story's first words replace this device's. CHART-ADMIN PHASE 3:
+      // so do a correction's effects and its standing.
       await _download(userId, cloud, report);
-      return;
+      return true;
     }
 
     if (!local.kind.mutable) {
       // Immutable: the first copy stands; nothing here is changed.
       await _agree(userId, cloud, cloud.serverRevision!);
-      return;
+      return false;
     }
 
     if (cloud.isDeleted ||
@@ -494,7 +597,7 @@ class CloudArchiveSyncService {
         report.uploaded++;
         report.conflictsNewerWon++;
       }
-      return;
+      return false;
     }
 
     if (local.kind == CloudArchiveKind.playlist) {
@@ -509,6 +612,7 @@ class CloudArchiveSyncService {
       report.conflictsNewerWon++;
     }
     await _download(userId, cloud, report);
+    return true;
   }
 
   Future<void> _pull(String userId, CloudArchiveSyncReport report) async {

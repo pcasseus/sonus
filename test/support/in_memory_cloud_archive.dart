@@ -72,9 +72,9 @@ class InMemoryCloudArchive implements CloudArchiveGateway {
   Future<bool> supportsMomentRecords() async => supportsMoments;
 
   void _checkKind(CloudArchiveRecord record) {
-    if (record.kind == CloudArchiveKind.chartCorrection &&
+    if (CloudArchiveKind.chartCorrections.contains(record.kind) &&
         !supportsCorrections) {
-      throw StateError('kind check: chart_correction');
+      throw StateError('kind check: ${record.kind.wireName}');
     }
     if (CloudArchiveKind.momentRecords.contains(record.kind) &&
         !supportsMoments) {

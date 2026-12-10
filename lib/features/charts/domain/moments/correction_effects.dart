@@ -44,6 +44,20 @@ enum CorrectionEffectKind {
       values.firstWhere((kind) => kind.name == name);
 }
 
+/// CHART-ADMIN PHASE 3: an effect's slot id (see [CorrectionEffect.id]).
+String effectSlot(String causeId, {String? momentId, required String key}) =>
+    momentId != null ? '$causeId|m:$momentId' : '$causeId|k:$key';
+
+/// CHART-ADMIN PHASE 3: [effects] in ledger order (the order every device
+/// folds them in), each correction's own effects by slot.
+List<CorrectionEffect> inLedgerOrder(Iterable<CorrectionEffect> effects) =>
+    [...effects]..sort((a, b) {
+      final at = a.causeCreatedAtUtc.compareTo(b.causeCreatedAtUtc);
+      if (at != 0) return at;
+      final cause = a.causeId.compareTo(b.causeId);
+      return cause != 0 ? cause : a.id.compareTo(b.id);
+    });
+
 /// The suffix that gives a re-earned Moment its own stable identity, so
 /// insert-or-ignore never blocks it and a replay never duplicates it.
 String reearnedMomentId(String key, String retractingCorrectionId) =>
@@ -91,7 +105,18 @@ class CorrectionEffect {
 
   /// Stable: the same cause, kind and Moment always give the same id, so
   /// re-deriving or syncing it again never duplicates it.
-  String get id => '$causeId|${kind.name}|${momentId ?? key}';
+  /// CHART-ADMIN PHASE 3: the slot this effect fills, the same on every
+  /// device: one per correction and published row, or per correction and
+  /// achievement when no row is involved. Two devices that classify the
+  /// same slot differently collide on it, and the first cloud copy stands.
+  String get id => effectSlot(causeId, momentId: momentId, key: key);
+
+  /// Ledger order, the same on every device: when the correction was
+  /// made, then its id.
+  bool causedBefore(String otherCauseId, DateTime otherCreatedAtUtc) =>
+      causeCreatedAtUtc.isBefore(otherCreatedAtUtc) ||
+      (causeCreatedAtUtc.isAtSameMomentAs(otherCreatedAtUtc) &&
+          causeId.compareTo(otherCauseId) < 0);
 
   final CorrectionEffectKind kind;
 
@@ -442,14 +467,17 @@ class ProvenanceMomentGuard {
         );
         continue;
       }
-      // Every row retracted: the latest retraction's cause.
+      // Every row retracted: the latest retraction's cause, in ledger
+      // order (CHART-ADMIN PHASE 3: the same on every device, so a
+      // re-earned Moment has the same identity everywhere).
       final cause = rows
           .map((row) => state.retraction(row.id))
           .whereType<CorrectionEffect>()
           .fold<CorrectionEffect?>(
             null,
             (latest, e) =>
-                latest == null || e.recordedAtUtc.isAfter(latest.recordedAtUtc)
+                latest == null ||
+                    latest.causedBefore(e.causeId, e.causeCreatedAtUtc)
                 ? e
                 : latest,
           );

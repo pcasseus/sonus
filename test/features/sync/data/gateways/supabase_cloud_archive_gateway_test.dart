@@ -109,12 +109,36 @@ void main() {
 
   // App Update 1.5 (B7 release hardening).
   group('capabilities', () {
-    test('a server with 20261208000001 carries corrections and deletion; '
-        'asked once', () async {
-      respond = (_) => ['permanent_deletion_v1', 'chart_corrections_v1'];
+    test('a server with the old-client gate (20261210000003) carries '
+        'corrections and deletion; asked once (CHART-ADMIN PHASE 3)', () async {
+      respond = (_) => [
+        'permanent_deletion_v1',
+        'moment_records_v1',
+        'chart_audit_v1',
+        'chart_corrections_v2',
+      ];
       expect(await gateway.supportsChartCorrections(), isTrue);
       expect(await gateway.supportsPermanentDeletion(), isTrue);
       expect(requests.single.uri.path, '/rest/v1/rpc/sonus_capabilities');
+    });
+
+    test('a server with only chart_corrections_v1 (no gate) is never sent '
+        'a correction (CHART-ADMIN PHASE 3)', () async {
+      respond = (_) => ['permanent_deletion_v1', 'chart_corrections_v1'];
+      expect(await gateway.supportsChartCorrections(), isFalse);
+    });
+
+    test('behind the gate every insert carries the writer mark; elsewhere '
+        'none (CHART-ADMIN PHASE 3)', () async {
+      respond = (_) => ['permanent_deletion_v1', 'chart_corrections_v2'];
+      await gateway.supportsChartCorrections();
+      respond = (_) => [
+        {'server_revision': 1},
+      ];
+      await gateway.insertIfAbsent(userId: 'user-1', record: record);
+      final body = jsonDecode(requests.last.body);
+      final row = Map<String, dynamic>.from(body is List ? body.first : body);
+      expect(row['writer_capability'], 'chart_corrections_v2');
     });
 
     test('the deployed 1.2 server carries deletion only', () async {
@@ -147,7 +171,7 @@ void main() {
         limit: 50,
       );
       final query = requests.single;
-      expect(query.query('kind'), 'eq.chart_correction');
+      expect(query.query('kind'), 'eq.chart_correction_v2');
       expect(query.query('record_key'), 'gt.c-1');
       expect(query.query('order'), 'record_key.asc.nullslast');
       expect(query.query('limit'), '50');

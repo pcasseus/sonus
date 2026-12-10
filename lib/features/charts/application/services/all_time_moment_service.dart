@@ -355,10 +355,17 @@ class AllTimeMomentService {
     final published = await publishedReader.published();
     for (final index in pending) {
       final entry = ledger.entries[index];
+      // CHART-ADMIN PHASE 3: the state before the entry is the effects of
+      // the corrections before it in ledger order, as every device folds
+      // them, never of later ones this device happened to receive first.
+      final earlier = [
+        for (final e in await store.effects())
+          if (e.causedBefore(entry.id, entry.createdAtUtc)) e,
+      ];
       final effects = CorrectionEffectEvaluator.evaluate(
         entry: entry,
         published: published,
-        state: OfficialMomentState.of(await store.effects()),
+        state: OfficialMomentState.of(earlier),
         before: await historyUnder(index),
         after: await historyUnder(index + 1),
         recordedAtUtc: _now().toUtc(),

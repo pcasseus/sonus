@@ -76,6 +76,8 @@ void main() {
     expect(SettingsDataCoverage.syncedWhenCloudSupports, ['Chart corrections']);
     expect(SettingsDataCoverage.needsCloudSupport, {
       CloudArchiveKind.chartCorrection,
+      CloudArchiveKind.chartCorrectionEffect,
+      CloudArchiveKind.chartAuditStanding,
     });
     expect(
       SettingsDataCoverage.syncKeepsOnDevice,

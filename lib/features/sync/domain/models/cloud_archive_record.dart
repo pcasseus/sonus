@@ -22,7 +22,13 @@ enum CloudArchiveKind {
   /// Administration ledger (key: the correction id). Written once, never
   /// changed; an Undo is its own record. Needs a server with the
   /// chart_corrections_v1 capability (migration 20261208000001).
-  chartCorrection('chart_correction', mutable: false),
+  ///
+  /// CHART-ADMIN PHASE 3 (owner-authorised 2026-12-10): sent and read as
+  /// chart_correction_v2, with chart_corrections_v2 only. Sonus 1.5 reads
+  /// the v1 name, so it never sees (or applies) a correction it cannot
+  /// work out the Moments effects of; the server's write gate
+  /// (20261210000003, proposed) refuses every new v1 record.
+  chartCorrection('chart_correction_v2', mutable: false),
 
   /// Stage 2 (Moments compatibility migration 20261210000001): one stored
   /// Moment Sonus 1.0 cannot read, or that no earlier version uploaded
@@ -37,7 +43,25 @@ enum CloudArchiveKind {
 
   /// Stage 2: the words one published story was first told with (key:
   /// MomentStoryWording.keyFor). The first copy stands, on every device.
-  momentWording('moment_wording', mutable: false);
+  momentWording('moment_wording', mutable: false),
+
+  /// CHART-ADMIN PHASE 3: one durable effect of a correction on the
+  /// Moments (key: its slot, `<correction>|m:<moment>` or
+  /// `<correction>|k:<achievement>`). The first copy in the cloud stands
+  /// on every device, so every device shows the same official Moments.
+  chartCorrectionEffect('chart_correction_effect', mutable: false),
+
+  /// CHART-ADMIN PHASE 3: the Sonus 100 standing a correction's review
+  /// showed (key: the correction id). The first copy stands.
+  chartAuditStanding('chart_audit_standing', mutable: false);
+
+  /// CHART-ADMIN PHASE 3: the correction kinds, sent and read only with
+  /// chart_corrections_v2.
+  static const Set<CloudArchiveKind> chartCorrections = {
+    chartCorrection,
+    chartCorrectionEffect,
+    chartAuditStanding,
+  };
 
   /// The Stage 2 kinds, sent and read only with moment_records_v1.
   static const Set<CloudArchiveKind> momentRecords = {

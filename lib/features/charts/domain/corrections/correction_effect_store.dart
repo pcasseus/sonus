@@ -26,7 +26,9 @@ abstract interface class PublishedAllTimeMoments {
 abstract interface class CorrectionEffectStore {
   Future<Set<String>> processedEntryIds();
 
-  /// Every effect, in the order recorded.
+  /// Every effect, in ledger order (CHART-ADMIN PHASE 3: when each
+  /// correction was made, then its id; the order every device folds them
+  /// in, whatever order they were worked out or arrived in).
   Future<List<CorrectionEffect>> effects();
 
   Future<void> record(String entryId, List<CorrectionEffect> effects);
@@ -45,7 +47,8 @@ class InMemoryCorrectionEffectStore implements CorrectionEffectStore {
   Future<Set<String>> processedEntryIds() async => {..._processed};
 
   @override
-  Future<List<CorrectionEffect>> effects() async => List.unmodifiable(_effects);
+  Future<List<CorrectionEffect>> effects() async =>
+      List.unmodifiable(inLedgerOrder(_effects));
 
   @override
   Future<void> record(String entryId, List<CorrectionEffect> effects) async {
