@@ -1,3 +1,4 @@
+import '../../../charts/application/services/chart_correction_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -156,6 +157,10 @@ class _LibraryPageState extends State<LibraryPage> {
             context,
           ),
           organization: organization,
+          // CHART-ADMIN PHASE 2: lifetime standings use the corrections.
+          lifetimeAdjustments: _optional<ChartCorrectionService>(
+            context,
+          )?.lifetimeAdjustments,
         );
     _statistics = ArtistReelStatisticsController(load: service.load);
 

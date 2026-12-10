@@ -1,3 +1,4 @@
+import '../../../charts/application/services/chart_correction_service.dart';
 import '../../application/services/song_single_presentation_service.dart';
 import '../../../artwork/application/services/artwork_crop_service.dart';
 import '../../../song_stats/presentation/song_stats_navigation.dart';
@@ -185,6 +186,10 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
       organization: context.read<LibraryOrganizationService?>(),
       projectArtistId: widget.projectArtistId,
       singlePresentations: _optional<SongSinglePresentationService>(context),
+      // CHART-ADMIN PHASE 2: lifetime standings use the corrections.
+      lifetimeAdjustments: _optional<ChartCorrectionService>(
+        context,
+      )?.lifetimeAdjustments,
     );
 
     // The artwork can change without this State rebuilding: when the

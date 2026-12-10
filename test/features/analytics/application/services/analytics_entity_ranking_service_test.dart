@@ -490,4 +490,78 @@ void main() {
       );
     });
   });
+
+  group(
+    'CHART-ADMIN PHASE 2: lifetime uses Chart Administration corrections',
+    () {
+      final reference = DateTime(2026, 12, 10, 12);
+      List<QualifiedPlay> plays() => [
+        for (var i = 0; i < 6; i++)
+          play(
+            id: 'a$i',
+            songId: 'song-a',
+            artistId: 'artist-x',
+            albumId: 'album-p',
+            albumEditionId: 'edition-p',
+            qualifiedAt: DateTime.utc(2026, 11, 2 + i, 12),
+          ),
+        for (var i = 0; i < 4; i++)
+          play(
+            id: 'b$i',
+            songId: 'song-b',
+            artistId: 'artist-y',
+            albumId: 'album-q',
+            albumEditionId: 'edition-q',
+            qualifiedAt: DateTime.utc(2026, 11, 3 + i, 12),
+          ),
+      ];
+
+      test('an adjustment lowers the song, its release and its artist; the '
+          'order follows the corrected totals', () async {
+        final rankings = await AnalyticsEntityRankingService(
+          qualifiedPlays: FakeQualifiedPlayRepository(plays()),
+          lifetimeAdjustments: () async => {'song-a': -3},
+        ).load(period: AnalyticsPeriod.lifetime, referenceLocal: reference);
+        expect(
+          rankings.songs.map((e) => (e.entityId, e.qualifiedStreamCount)),
+          [('song-b', 4), ('song-a', 3)],
+        );
+        expect(
+          rankings.artists.map((e) => (e.entityId, e.qualifiedStreamCount)),
+          [('artist-y', 4), ('artist-x', 3)],
+        );
+        expect(rankings.albums.last.entityId, 'album-p');
+        expect(rankings.albums.last.qualifiedStreamCount, 3);
+        expect(rankings.albumEditions.last.qualifiedStreamCount, 3);
+      });
+
+      test('a total corrected to nothing leaves the ranking', () async {
+        final rankings = await AnalyticsEntityRankingService(
+          qualifiedPlays: FakeQualifiedPlayRepository(plays()),
+          lifetimeAdjustments: () async => {'song-a': -6},
+        ).load(period: AnalyticsPeriod.lifetime, referenceLocal: reference);
+        expect(rankings.songs.map((e) => e.entityId), ['song-b']);
+        expect(rankings.artists.map((e) => e.entityId), ['artist-y']);
+      });
+
+      test('other periods never apply them (a correction is not a listen in '
+          'any month)', () async {
+        var asked = 0;
+        final rankings =
+            await AnalyticsEntityRankingService(
+              qualifiedPlays: FakeQualifiedPlayRepository(plays()),
+              lifetimeAdjustments: () async {
+                asked++;
+                return {'song-a': -6};
+              },
+            ).load(
+              period: AnalyticsPeriod.month,
+              referenceLocal: DateTime(2026, 11, 15),
+            );
+        expect(asked, 0);
+        expect(rankings.songs.first.entityId, 'song-a');
+        expect(rankings.songs.first.qualifiedStreamCount, 6);
+      });
+    },
+  );
 }

@@ -40,7 +40,12 @@ class ArtistLibraryStatisticsService {
     this._listeningSegments,
     this._organization,
     DateTime Function()? clock,
+    this._lifetimeAdjustments,
   }) : _clock = clock ?? DateTime.now;
+
+  /// CHART-ADMIN PHASE 2: Chart Administration's adjustments, so artists'
+  /// lifetime standings match the Sonus 100.
+  final LifetimeStreamAdjustments? _lifetimeAdjustments;
 
   final LibraryQueryRepository _library;
   final QualifiedPlayRepository? _qualifiedPlays;
@@ -117,6 +122,7 @@ class ArtistLibraryStatisticsService {
       return await AnalyticsEntityRankingService(
         qualifiedPlays: qualifiedPlays,
         artistAttribution: attribution,
+        lifetimeAdjustments: _lifetimeAdjustments,
       ).load(period: AnalyticsPeriod.lifetime, referenceLocal: _clock());
     } catch (error, stackTrace) {
       _log('Artists could not be ranked', error, stackTrace);

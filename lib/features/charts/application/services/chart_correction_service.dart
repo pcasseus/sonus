@@ -85,6 +85,18 @@ class ChartCorrectionService {
 
   Future<int> effectiveTotal(String songId) => _store.effectiveTotal(songId);
 
+  /// CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): each song's
+  /// adjustments and resets in force, summed, for lifetime rankings outside
+  /// the charts (artist rankings and profiles). Session removals are not
+  /// here: they are left out of the plays themselves.
+  Future<Map<String, int>> lifetimeAdjustments() async {
+    final out = <String, int>{};
+    for (final c in await _store.countCorrections()) {
+      out[c.songId] = (out[c.songId] ?? 0) + c.countDelta;
+    }
+    return out;
+  }
+
   Future<List<ChartCorrectionPlay>> songPlays(String songId) =>
       _store.songPlays(songId);
 

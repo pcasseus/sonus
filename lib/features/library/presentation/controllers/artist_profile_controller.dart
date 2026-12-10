@@ -55,6 +55,7 @@ class ArtistProfileController extends ChangeNotifier with PlaybackShuffleMode {
     DateTime Function()? clock,
     Random? random,
     SongSinglePresentationService? singlePresentations,
+    LifetimeStreamAdjustments? lifetimeAdjustments,
   }) : this._(
          repository,
          artistId,
@@ -74,6 +75,7 @@ class ArtistProfileController extends ChangeNotifier with PlaybackShuffleMode {
          clock ?? DateTime.now,
          random ?? Random(),
          singlePresentations,
+         lifetimeAdjustments,
        );
 
   ArtistProfileController._(
@@ -95,9 +97,14 @@ class ArtistProfileController extends ChangeNotifier with PlaybackShuffleMode {
     this._clock,
     this._random,
     this._singlePresentationService,
+    this._lifetimeAdjustments,
   ) {
     watchPlaybackShuffle();
   }
+
+  /// CHART-ADMIN PHASE 2: Chart Administration's adjustments, so the
+  /// artist's lifetime standing matches the Sonus 100.
+  final LifetimeStreamAdjustments? _lifetimeAdjustments;
 
   /// App Update 1.3 (REF-1.3-04): Singles' own release dates and covers.
   final SongSinglePresentationService? _singlePresentationService;
@@ -763,6 +770,7 @@ class ArtistProfileController extends ChangeNotifier with PlaybackShuffleMode {
       final rankings = await AnalyticsEntityRankingService(
         qualifiedPlays: qualifiedPlays,
         artistAttribution: attribution,
+        lifetimeAdjustments: _lifetimeAdjustments,
       ).load(period: AnalyticsPeriod.lifetime, referenceLocal: _clock());
 
       _rankedTracks = ArtistProfileSections.topTracks(
