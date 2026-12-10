@@ -78,6 +78,9 @@ import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
 import 'package:sonus_next/features/charts/domain/models/chart_view_size.dart';
 import 'package:sonus_next/features/charts/domain/moments/chart_moment_rules.dart';
 import 'package:sonus_next/features/charts/domain/moments/correction_moment_guard.dart';
+import 'package:sonus_next/features/charts/domain/moments/correction_effects.dart';
+import 'package:sonus_next/features/charts/domain/corrections/correction_effect_store.dart';
+import 'package:sonus_next/features/charts/data/repositories/official_chart_moment_repository.dart';
 import 'package:sonus_next/features/charts/domain/services/all_time_history_replay.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_correction_play_window.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_ranking_engine.dart';
@@ -91,7 +94,12 @@ import 'package:sonus_next/features/library/data/repositories/sqlite_deletion_jo
 import 'package:sonus_next/features/library/data/repositories/sqlite_library_query_repository.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/preview_input_guard.dart';
+
 const String _source = String.fromEnvironment('SONUS_PREVIEW_DB');
+const String _permittedBackupDb = String.fromEnvironment(
+  'SONUS_PERMITTED_BACKUP_DB',
+);
 const String _work = String.fromEnvironment('SONUS_PREVIEW_WORK');
 const String _song = String.fromEnvironment('SONUS_PREVIEW_SONG');
 const String _date = String.fromEnvironment('SONUS_PREVIEW_DATE');
@@ -455,6 +463,34 @@ void main() {
   test(
     'previews a session removal under the corrected-official model',
     () async {
+      // CHART-ADMIN PHASE 2: refuse archives, preferences, auth or session
+      // records, and phone_backups but an explicitly permitted DB copy.
+      PreviewInputGuard.check(
+        _source,
+        kind: PreviewInputKind.database,
+        permittedBackupCopies: [_permittedBackupDb],
+      );
+      if (_work.isNotEmpty) {
+        PreviewInputGuard.check(
+          _work,
+          kind: PreviewInputKind.outputFolder,
+          permittedBackupCopies: [_permittedBackupDb],
+        );
+      }
+      if (_out.isNotEmpty) {
+        PreviewInputGuard.check(
+          _out,
+          kind: PreviewInputKind.outputFolder,
+          permittedBackupCopies: [_permittedBackupDb],
+        );
+      }
+      if (_rulesJson.isNotEmpty) {
+        PreviewInputGuard.check(
+          _rulesJson,
+          kind: PreviewInputKind.json,
+          permittedBackupCopies: [_permittedBackupDb],
+        );
+      }
       final source = File(_source);
       final sourceHashBefore = _hash(source);
       final stamp = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -631,29 +667,27 @@ void main() {
       // The in-app impact preview, on its own copy of BEFORE (the app's
       // ChartCorrectionImpactPreviewer, as Chart Administration's review
       // runs it), before anything is applied to AFTER.
-      final inAppImpact = await ChartCorrectionImpactPreviewer(
-        copies: _FileCopies(beforeFile, '${work.path}/in_app_preview.db'),
-        rules: () async => rules,
-        nowLocal: () => asOf,
-        momentsActivationUtc: _momentsActivationUtc,
-      ).preview(
-        RemoveSessionsRequest(
-          id: 'chart-admin-preview-copy-only',
-          song: ChartCorrectionSong(
-            songId: _song,
-            title: song['title']! as String,
-            artistName: song['artist']! as String,
-          ),
-          playIds: chosenIds,
-        ),
-      );
+      final inAppImpact =
+          await ChartCorrectionImpactPreviewer(
+            copies: _FileCopies(beforeFile, '${work.path}/in_app_preview.db'),
+            rules: () async => rules,
+            nowLocal: () => asOf,
+            momentsActivationUtc: _momentsActivationUtc,
+          ).preview(
+            RemoveSessionsRequest(
+              id: 'chart-admin-preview-copy-only',
+              song: ChartCorrectionSong(
+                songId: _song,
+                title: song['title']! as String,
+                artistName: song['artist']! as String,
+              ),
+              playIds: chosenIds,
+            ),
+          );
 
       // Applied at the instant the data was taken (on the copy only).
       final service = ChartCorrectionService(
-        store: SqliteChartCorrectionStore(
-          after,
-          nowUtc: () => asOf.toUtc(),
-        ),
+        store: SqliteChartCorrectionStore(after, nowUtc: () => asOf.toUtc()),
         changes: LibraryChangeSignal(),
       );
       final request = RemoveSessionsRequest(
@@ -1177,6 +1211,15 @@ void main() {
       // and a copy of AFTER without it (the 1.5 behaviour). It writes
       // Moments into those copies only.
       final after15File = afterFile.copySync('${work.path}/after_1_5.db');
+      // CHART-ADMIN PHASE 2: the same pass under the Phase 2 model, on its
+      // own copy of AFTER.
+      final afterP2File = afterFile.copySync('${work.path}/after_phase2.db');
+      final afterP2 = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: afterP2File.path,
+      );
+      final phase2Effects = InMemoryCorrectionEffectStore();
+      final phase2Reports = <ProvenanceReport>[];
       final after15 = AppDatabase(
         databaseFactory: databaseFactoryFfi,
         databasePath: after15File.path,
@@ -1184,6 +1227,7 @@ void main() {
       Future<(Set<String>, List<CorrectionGuardReport>)> recordPass(
         AppDatabase app, {
         required bool guarded,
+        bool phase2 = false,
       }) async {
         final db = await app.database;
         final keysBefore = {
@@ -1219,8 +1263,12 @@ void main() {
           artistAttribution: OrganizationArtistAttribution(organization),
           momentsCutoff: journal.momentsCutoff,
           corrections: store,
-          correctionStamps: guarded ? store.stamps : null,
+          correctionStamps: guarded && !phase2 ? store.stamps : null,
           onCorrectionGuard: reports.add,
+          correctionLedger: phase2 ? store : null,
+          correctionEffects: phase2 ? phase2Effects : null,
+          publishedMoments: phase2 ? SqlitePublishedAllTimeMoments(app) : null,
+          onProvenance: phase2Reports.add,
         ).record(referenceLocal: asOf, rules: rules);
         return (
           {
@@ -1270,11 +1318,88 @@ void main() {
       }
 
       final (newBefore, _) = await recordPass(before, guarded: true);
-      final (newGuarded, guardReports) = await recordPass(
-        after,
-        guarded: true,
-      );
+      final (newGuarded, guardReports) = await recordPass(after, guarded: true);
       final (newUnguarded, _) = await recordPass(after15, guarded: false);
+      final (newPhase2, _) = await recordPass(
+        afterP2,
+        guarded: true,
+        phase2: true,
+      );
+      final p2Ledger = await SqliteChartCorrectionStore(afterP2).ledger();
+      final p2Effects = await phase2Effects.effects();
+      final p2Db = await afterP2.database;
+      Map<String, Object?> factJson(MomentFact? f) => f == null
+          ? const {}
+          : {
+              'occurred_local': _localIso(f.occurredAtUtc),
+              'source_play': f.sourceId,
+              'rank': f.currentRank,
+              'previous_rank': f.previousRank,
+              'streams': f.streams,
+              'milestone': f.milestone,
+            };
+      Future<String?> titleOf(String key) async {
+        final rows = await p2Db.rawQuery(
+          'SELECT entity_title FROM chart_moment_events WHERE id = ?',
+          [key],
+        );
+        if (rows.isNotEmpty) return rows.first['entity_title'] as String?;
+        final parts = key.split('|');
+        return parts.length > 3 ? titles[parts[3]] ?? parts[3] : key;
+      }
+
+      report['phase2'] = {
+        'model':
+            'CHART-ADMIN PHASE 2 provenance guard and correction effects '
+            '(AllTimeMomentService with correctionLedger, an in-memory '
+            'effect store and the published all-time Moments), on its own '
+            'copy of AFTER, at the instant the data was taken',
+        'ledger': [
+          for (final e in p2Ledger.entries)
+            {
+              'id': e.id,
+              'kind': e.kind.wireName,
+              'created_local': _localIso(e.createdAtUtc),
+              'received_local': _localIso(e.receivedAtUtc),
+              'removed_plays': e.removedPlayIds.length,
+            },
+        ],
+        'effect_counts': {
+          for (final kind in CorrectionEffectKind.values)
+            kind.name: p2Effects.where((e) => e.kind == kind).length,
+        },
+        'audit_records_that_would_be_written': [
+          for (final e in p2Effects)
+            {
+              'effect_id': e.id,
+              'kind': e.kind.name,
+              'achievement': e.key,
+              'entity': await titleOf(e.key),
+              'moment_row': e.momentId,
+              'cause': e.causeId,
+              'cause_kind': e.causeKind.wireName,
+              'cause_created_local': _localIso(e.causeCreatedAtUtc),
+              'cause_received_local': _localIso(e.causeReceivedAtUtc),
+              'recorded_local': _localIso(e.recordedAtUtc),
+              'previously_reported': factJson(e.previous),
+              'corrected': factJson(e.corrected),
+            },
+        ],
+        'next_pass_told': [
+          for (final r in phase2Reports)
+            for (final e in r.told)
+              {
+                'id': e.id,
+                'occurred_local': _localIso(e.occurredAt),
+                'reearned': e.id.contains('|reearned|'),
+              },
+        ],
+        'next_pass_recognised_not_told': [
+          for (final r in phase2Reports) ...r.withheld.map((e) => e.id),
+        ].length,
+        'new_rows_on_phase2_copy': newPhase2.length,
+      };
+      await afterP2.close();
       final correctionInstant = asOf.toUtc();
       report['next_recorder_pass'] = {
         'reference_local': asOf.toIso8601String(),

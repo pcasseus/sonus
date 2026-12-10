@@ -35,7 +35,12 @@ import 'package:sonus_next/features/charts/data/repositories/sqlite_chart_correc
 import 'package:sonus_next/features/charts/domain/models/chart_correction_request.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_correction_play_window.dart';
 
+import 'support/preview_input_guard.dart';
+
 const String _source = String.fromEnvironment('SONUS_CORRECTION_DB');
+const String _permittedBackupDb = String.fromEnvironment(
+  'SONUS_PERMITTED_BACKUP_DB',
+);
 const String _song = String.fromEnvironment('SONUS_CORRECTION_SONG');
 const String _date = String.fromEnvironment('SONUS_CORRECTION_DATE');
 const String _after = String.fromEnvironment('SONUS_CORRECTION_AFTER');
@@ -60,6 +65,20 @@ void main() {
   test(
     'previews a session removal by local date and cutoff, on a copy',
     () async {
+      // CHART-ADMIN PHASE 2: refuse archives, preferences, auth or session
+      // records, and phone_backups but an explicitly permitted DB copy.
+      PreviewInputGuard.check(
+        _source,
+        kind: PreviewInputKind.database,
+        permittedBackupCopies: [_permittedBackupDb],
+      );
+      if (_out.isNotEmpty) {
+        PreviewInputGuard.check(
+          _out,
+          kind: PreviewInputKind.outputFolder,
+          permittedBackupCopies: [_permittedBackupDb],
+        );
+      }
       final source = File(_source);
       final before = _hash(source);
       final temp = Directory.systemTemp.createTempSync('sonus-correction-');
