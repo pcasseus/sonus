@@ -65,6 +65,7 @@
         "lib/features/shell/presentation/pages/app_shell_page.dart",
         "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart",
         "lib/features/shell/presentation/widgets/playback_host.dart",
+        "lib/features/shell/presentation/widgets/shell_page_background.dart",
         "lib/features/shell/presentation/widgets/shell_playback_slot.dart",
         "lib/features/shell/presentation/widgets/shell_top_inset.dart",
         "lib/features/shell/presentation/widgets/sonus_dock.dart",
@@ -133,6 +134,7 @@
         "lib/features/shell/presentation/pages/app_shell_page.dart",
         "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart",
         "lib/features/shell/presentation/widgets/playback_host.dart",
+        "lib/features/shell/presentation/widgets/shell_page_background.dart",
         "lib/features/shell/presentation/widgets/shell_playback_slot.dart",
         "lib/features/shell/presentation/widgets/shell_top_inset.dart",
         "lib/features/shell/presentation/widgets/sonus_dock.dart",
@@ -200,6 +202,7 @@
         "lib/features/shell/application/controllers/shell_home_coordination.dart",
         "lib/features/shell/domain/models/app_destination.dart",
         "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart",
+        "lib/features/shell/presentation/widgets/shell_page_background.dart",
         "lib/features/shell/presentation/widgets/shell_top_inset.dart"
       ]
     },
@@ -318,20 +321,21 @@
     "lib/features/home/presentation/controllers/home_controller.dart": "7d4726023dbe09ed74eded52f2f735635d4a24d275cde652db91f385f3385803",
     "lib/features/home/presentation/pages/home_page.dart": "164ecde1e8a1a95015dcab1ce5a3e1851e5ff79b458d1d326689ec12ca27d4c2",
     "lib/features/home/presentation/scopes/home_scope.dart": "2a132edb4959462dc6b172c31b2efdcec11211d4772ba2ad2981f11e0f8efa53",
-    "lib/features/library/presentation/pages/library_page.dart": "e2046cc758fe1e72382548cc949dbae8f4aed19210d68686f8befdbc48cdcf35",
-    "lib/features/library/presentation/widgets/roster/artist_roster.dart": "af16120eb2938bd0103276e49ce5ab9df42ee5385ee344bb3f1378e3573985eb",
+    "lib/features/library/presentation/pages/library_page.dart": "5563e148fba6929291d127f9dcf1d7f2f7781bc354549a92dbf5ffc837a91231",
+    "lib/features/library/presentation/widgets/roster/artist_roster.dart": "4d4431e92e10a11135d37ea23203f4784e1048af10c960293132d5aa639d9a08",
     "lib/features/player/presentation/pages/now_playing_page.dart": "447b7bd536bcce30e1fd759e7025df12e85098841b83038381b1652945c5b067",
     "lib/features/settings/presentation/scopes/appearance_scope.dart": "f39d676979c07c14c3c918a4aab4b7be417b8c0d0e28532d735e5cda66bdbf04",
     "lib/features/shell/application/controllers/app_shell_controller.dart": "e7a55a3180d07ed581ea3d55f1d1c0e550796c6eba87a5fdb3b6eb4f58cbfd55",
-    "lib/features/shell/application/controllers/shell_dock_controller.dart": "17d0ad3060285f04f5151528a542e654a50d5d80ac44341140b9095a4e625263",
+    "lib/features/shell/application/controllers/shell_dock_controller.dart": "e5611056e8ddb434c62bb967bea882b6688f4c51c97e53a589864cae40611646",
     "lib/features/shell/application/controllers/shell_home_coordination.dart": "050e8391274bc3e81ec2c2d873c56c57820254d6ecced2f7aa83169f5ac20f91",
     "lib/features/shell/domain/models/app_destination.dart": "f1d75a1620936787bc3c79530b1b4006f5e204c0c2cda04e95c4f63b0d254139",
-    "lib/features/shell/presentation/pages/app_shell_page.dart": "ded81b497a81410435dbbf208edf38f5d957516bfa2b75700bf5a81766b0693c",
+    "lib/features/shell/presentation/pages/app_shell_page.dart": "b941f8f1c8cfd5bc6bcbe25cbc95851076b091be188ef271bd2da18b3e3d8d9f",
     "lib/features/shell/presentation/widgets/keyboard_inset_guard.dart": "8cfab0be0d1e02a5b23f07a56e76224eba76f6d6942ee43241b65ddcb10c2477",
-    "lib/features/shell/presentation/widgets/playback_host.dart": "a556bbbbaaf50b442b6a50ff0f824ee4053609a7e9cbba96f8265c3be2cf4bff",
+    "lib/features/shell/presentation/widgets/playback_host.dart": "f5129b8bb5ee8b143f2cf2cac38560b7faa9b6b310be73db3580c8a22a2abf65",
+    "lib/features/shell/presentation/widgets/shell_page_background.dart": "c483fd8785927e5dd97c127ddd81b6c02b90f825730c2ee4c47a3a53455321d3",
     "lib/features/shell/presentation/widgets/shell_playback_slot.dart": "bc884265a10281aa2cfb7da1526d881818aa8f294e7706a41cc97443783ad90c",
-    "lib/features/shell/presentation/widgets/shell_top_inset.dart": "4f313d0bc40e28945f3902599f01a09d7bccddfb72e1cd783221a8986f89f2c2",
-    "lib/features/shell/presentation/widgets/sonus_dock.dart": "20f906370b8f9c8caab739b5a70d1b7d8456b078e1e304b929b9e7a679ef4e87",
+    "lib/features/shell/presentation/widgets/shell_top_inset.dart": "0ad4aed999d8b7926f89933e79075993fbb1a0c1a0c63ff90265442c87ac70f3",
+    "lib/features/shell/presentation/widgets/sonus_dock.dart": "739ca9164ed6cfbdeb82a2cb128c95c12c01db6cba808b92c4df9f2a73810194",
     "lib/features/shell/presentation/widgets/sonus_system_bars.dart": "416e6dc40e1404cd60cdee5825f6c5c42b78bc3dc7535d4cf515543b29d0dd6e"
   },
   "approvals": [
@@ -1108,6 +1112,54 @@
         "navigation: shared now includes lib/core/design/widgets/playback/sonus_mini_player_colors.dart",
         "navigation: shared now includes lib/features/shell/presentation/widgets/shell_top_inset.dart",
         "now_playing: shared now includes lib/core/design/widgets/playback/sonus_mini_player_colors.dart"
+      ]
+    },
+    {
+      "date": "2026-12-10",
+      "approval": "EXPR-1.5-REFINEMENT-NAVIGATION, -HOME, -ROSTER: seven-destination dock with the 52 dp row restored (dba4ad1), Expression Home presentation, Library roster top/bottom atmosphere; approved by the owner 2026-12-10, recorded on expr-1.5-final",
+      "protectedChanges": {
+        "roster": [
+          "lib/features/library/presentation/widgets/roster/artist_roster.dart"
+        ],
+        "navigation": [
+          "lib/features/shell/application/controllers/shell_dock_controller.dart",
+          "lib/features/shell/presentation/pages/app_shell_page.dart",
+          "lib/features/shell/presentation/widgets/playback_host.dart",
+          "lib/features/shell/presentation/widgets/sonus_dock.dart"
+        ]
+      },
+      "sharedChanges": {
+        "roster": [
+          "lib/features/library/presentation/pages/library_page.dart",
+          "lib/features/shell/application/controllers/shell_dock_controller.dart",
+          "lib/features/shell/presentation/pages/app_shell_page.dart",
+          "lib/features/shell/presentation/widgets/playback_host.dart",
+          "lib/features/shell/presentation/widgets/shell_page_background.dart",
+          "lib/features/shell/presentation/widgets/shell_top_inset.dart",
+          "lib/features/shell/presentation/widgets/sonus_dock.dart"
+        ],
+        "home": [
+          "lib/features/shell/application/controllers/shell_dock_controller.dart",
+          "lib/features/shell/presentation/pages/app_shell_page.dart",
+          "lib/features/shell/presentation/widgets/playback_host.dart",
+          "lib/features/shell/presentation/widgets/shell_page_background.dart",
+          "lib/features/shell/presentation/widgets/shell_top_inset.dart",
+          "lib/features/shell/presentation/widgets/sonus_dock.dart"
+        ],
+        "navigation": [
+          "lib/features/shell/presentation/widgets/shell_page_background.dart",
+          "lib/features/shell/presentation/widgets/shell_top_inset.dart"
+        ],
+        "now_playing": [
+          "lib/features/shell/application/controllers/shell_dock_controller.dart",
+          "lib/features/shell/presentation/widgets/playback_host.dart",
+          "lib/features/shell/presentation/widgets/sonus_dock.dart"
+        ]
+      },
+      "dependencyListChanges": [
+        "roster: shared now includes lib/features/shell/presentation/widgets/shell_page_background.dart",
+        "home: shared now includes lib/features/shell/presentation/widgets/shell_page_background.dart",
+        "navigation: shared now includes lib/features/shell/presentation/widgets/shell_page_background.dart"
       ]
     }
   ]
