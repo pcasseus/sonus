@@ -18,6 +18,8 @@ import 'package:sonus_next/features/charts/domain/moments/chart_moment_scope.dar
 import 'package:sonus_next/features/charts/domain/services/all_time_history_replay.dart';
 import 'package:sonus_next/features/charts/presentation/editorial/moment_editorial_desk.dart';
 import 'package:sonus_next/features/charts/presentation/editorial/moment_facts.dart';
+import 'package:sonus_next/features/charts/presentation/editorial/moment_visuals.dart';
+import 'package:sonus_next/features/charts/presentation/news/moment_feed_cards.dart';
 import 'package:sonus_next/features/charts/presentation/news/moment_story_format.dart';
 import 'package:sonus_next/features/charts/presentation/pages/moment_story_page.dart';
 import 'package:sonus_next/features/library/domain/entities/library_organization.dart';
@@ -365,7 +367,9 @@ void main() {
       WidgetTester tester,
       MomentStory story,
       MomentJourneyLoader load, {
-      bool reduceMotion = false,
+      // The live marker pulses continuously, so a test settles with motion
+      // reduced unless it is about the pulse.
+      bool reduceMotion = true,
       LibraryChangeSignal? changes,
       bool settle = true,
       double textScale = 1,
@@ -440,95 +444,155 @@ void main() {
       semantics.dispose();
     });
 
-    group('Daily History and Intraday (EXPR-1.5-ACCEPTANCE items 24-26)', () {
-      MomentChartJourney withMoves(List<ChartRankObservation> moves) =>
-          MomentChartJourney(
-            chartType: ChartType.songs,
-            entityId: 'song-angel',
-            days: [
+    group('The unified Chart Journey (owner direction 2026-12-10)', () {
+      MomentChartJourney withMoves(
+        List<ChartRankObservation> moves, {
+        int? live = 3,
+        List<ChartDayStanding>? days,
+      }) => MomentChartJourney(
+        chartType: ChartType.songs,
+        entityId: 'song-angel',
+        days:
+            days ??
+            [
               ChartDayStanding(dayStartLocal: DateTime(2026, 11, 4), rank: 20),
               ChartDayStanding(dayStartLocal: DateTime(2026, 11, 5), rank: 8),
             ],
-            totals: const ChartDayTotals(chartDays: 2, hot100Days: 2),
-            peakRank: 3,
-            currentRank: 3,
-            observations: moves,
-          );
+        totals: const ChartDayTotals(chartDays: 2, hot100Days: 2),
+        peakRank: 3,
+        currentRank: live,
+        observations: moves,
+      );
       final today = DateTime(_at.year, _at.month, _at.day);
+      final moves = [
+        // Yesterday's climb: history, never today's yellow.
+        ChartRankObservation(
+          rank: 8,
+          at: today.subtract(const Duration(hours: 3)).toUtc(),
+          previousRank: 20,
+        ),
+        ChartRankObservation(
+          rank: 16,
+          at: today.add(const Duration(minutes: 30)).toUtc(),
+          previousRank: 20,
+        ),
+        ChartRankObservation(
+          rank: 3,
+          at: today.add(const Duration(hours: 1)).toUtc(),
+          previousRank: 16,
+        ),
+      ];
+      Finder jumps() => find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith(
+              'moment-journey-jump-',
+            ),
+      );
 
-      testWidgets('the daily view rings a notable climb in gold, at the '
-          'chosen threshold', (tester) async {
+      testWidgets('one timeline: pink closes, then today\'s yellow climbs at '
+          'the threshold, then blue LIVE; no Daily/Intraday switch', (
+        tester,
+      ) async {
         final semantics = tester.ensureSemantics();
-        await open(tester, allTime, (_, _) async => withMoves(const []));
-        expect(find.text('Daily'), findsOneWidget);
-        // 20 -> 8 is a climb of 12: marked at 10+, the default.
+        await open(tester, allTime, (_, _) async => withMoves(moves));
+        expect(find.text('Daily'), findsNothing);
+        expect(find.text('Intraday'), findsNothing);
+        // 16 -> 3 (13) is a climb at 10+; 20 -> 16 (4) is not; yesterday's
+        // 20 -> 8 is not today's.
         expect(
-          find.bySemanticsLabel(RegExp(r'#8, climbed 12 positions')),
+          find.bySemanticsLabel(
+            RegExp(
+              r'Nov 4: #20, Nov 5: #8, Today 1:00 AM: #3, climbed 13 '
+              r'positions, Live now, provisional: #3',
+            ),
+          ),
           findsOneWidget,
         );
+        expect(jumps(), findsOneWidget);
+        expect(
+          find.descendant(of: jumps(), matching: find.text('+13')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: jumps(), matching: find.text('1:00 AM')),
+          findsOneWidget,
+        );
+        expect(inLive('LIVE'), findsOneWidget);
+        expect(inLive('#3'), findsOneWidget);
+        // The legend names each marker.
+        final legend = find.byKey(
+          ValueKey<String>('moment-journey-legend-${allTime.id}'),
+        );
+        for (final name in const ['Day close', 'Climb today', 'Live']) {
+          expect(
+            find.descendant(of: legend, matching: find.text(name)),
+            findsOneWidget,
+          );
+        }
+
         await chooseClimb(tester, allTime, 15);
-        expect(find.bySemanticsLabel(RegExp('climbed 12')), findsNothing);
+        expect(jumps(), findsNothing);
+        expect(find.bySemanticsLabel(RegExp('climbed')), findsNothing);
         await chooseClimb(tester, allTime, 5);
-        // 8 -> LIVE 3 is a climb of 5.
-        expect(
-          find.bySemanticsLabel(RegExp(r'provisional: #3, climbed 5')),
-          findsOneWidget,
-        );
+        expect(jumps(), findsOneWidget, reason: 'the 4-place move stays out');
         semantics.dispose();
       });
 
-      testWidgets("intraday: today's observed positions, with times and gold "
-          "on a big climb", (tester) async {
-        final semantics = tester.ensureSemantics();
+      testWidgets('every one of today\'s climbs is reachable, none capped', (
+        tester,
+      ) async {
+        final many = [
+          for (var i = 0; i < 12; i++)
+            ChartRankObservation(
+              rank: 150 - i * 12,
+              at: today.add(Duration(minutes: 10 + i * 20)).toUtc(),
+              previousRank: 150 - i * 12 + 12,
+            ),
+        ];
         await open(
           tester,
           allTime,
-          (_, _) async => withMoves([
-            ChartRankObservation(
-              rank: 8,
-              at: today.subtract(const Duration(hours: 3)).toUtc(),
-              previousRank: 20,
-            ),
-            ChartRankObservation(
-              rank: 16,
-              at: today.add(const Duration(minutes: 30)).toUtc(),
-              previousRank: 20,
-            ),
-            ChartRankObservation(
-              rank: 3,
-              at: today.add(const Duration(hours: 1)).toUtc(),
-              previousRank: 16,
-            ),
-          ]),
+          (_, _) async => withMoves(many, live: 18),
+          size: const Size(400, 2400),
         );
-        await tester.tap(find.text('Intraday'));
+        expect(jumps(), findsNWidgets(12));
+        expect(find.textContaining('moves today'), findsNothing);
+      });
+
+      testWidgets('a long history opens at the newest end and scrolls left '
+          'to the first day', (tester) async {
+        final days = [
+          for (var i = 0; i < 40; i++)
+            ChartDayStanding(
+              dayStartLocal: DateTime(2026, 9, 26 + i),
+              rank: 60 - i,
+            ),
+        ];
+        await open(
+          tester,
+          allTime,
+          (_, _) async => withMoves(const [], days: days, live: 12),
+          size: const Size(400, 2400),
+        );
+        final timeline = find.byKey(
+          ValueKey<String>('moment-journey-timeline-${allTime.id}'),
+        );
+        final box = tester.getRect(timeline);
+        bool visible(String text) {
+          final f = find.descendant(of: timeline, matching: find.text(text));
+          if (f.evaluate().isEmpty) return false;
+          final r = tester.getRect(f.first);
+          return r.right > box.left && r.left < box.right;
+        }
+
+        expect(visible('LIVE'), isTrue);
+        expect(visible('Nov 4'), isTrue, reason: 'the last completed day');
+        expect(visible('Sep 26'), isFalse);
+        await tester.drag(timeline, const Offset(5000, 0));
         await tester.pumpAndSettle();
-        final chart = find.byKey(
-          ValueKey<String>('moment-journey-intraday-${allTime.id}'),
-        );
-        expect(chart, findsOneWidget);
-        // Yesterday's move is not today's.
-        expect(
-          find.descendant(of: chart, matching: find.text('#8')),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: chart, matching: find.text('#16')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: chart, matching: find.text('#3')),
-          findsOneWidget,
-        );
-        // 16 -> 3 is gold at 10+; 20 -> 16 is not.
-        expect(
-          find.bySemanticsLabel(RegExp(r'#3, climbed 13 positions')),
-          findsOneWidget,
-        );
-        expect(find.bySemanticsLabel(RegExp('climbed 4')), findsNothing);
-        await chooseClimb(tester, allTime, 15);
-        expect(find.bySemanticsLabel(RegExp('climbed')), findsNothing);
-        semantics.dispose();
+        expect(visible('Sep 26'), isTrue);
+        expect(visible('LIVE'), isFalse);
       });
 
       // EXPR-1.5-ACCEPTANCE-CLOSURE item 10: one compact climb filter.
@@ -623,9 +687,8 @@ void main() {
         expect(find.text('Climbs 5+'), findsOneWidget);
       });
 
-      final seven = MomentChartJourney(
-        chartType: ChartType.songs,
-        entityId: 'song-angel',
+      final seven = withMoves(
+        [moves.last],
         days: [
           for (final (i, rank) in const [41, 37, 36, 22, 19, 18, 12].indexed)
             ChartDayStanding(
@@ -633,24 +696,19 @@ void main() {
               rank: rank,
             ),
         ],
-        totals: const ChartDayTotals(chartDays: 7, hot100Days: 7),
-        peakRank: 3,
-        currentRank: 3,
       );
 
-      // The test font is much wider than Roboto (a square per letter): 800
-      // dp fits the labels under their points at 1x; 420-480 dp do not at
-      // 2x. (Narrower at 2x, the facts card's "Sonus 100" alone would not
-      // fit in this font.)
-      for (final (scale, width, layout) in const [
-        (1.0, 800.0, 'columns'),
-        (1.0, 384.0, null),
-        (1.3, 384.0, null),
-        (2.0, 420.0, 'table'),
-        (2.0, 480.0, 'table'),
+      // The test font is much wider than Roboto (a square per letter).
+      for (final (scale, width) in const [
+        (1.0, 800.0),
+        (1.0, 384.0),
+        (1.3, 384.0),
+        (2.0, 420.0),
       ]) {
-        testWidgets('${scale}x text at $width dp: every rank, date and LIVE '
-            'at the full size, nothing overflows', (tester) async {
+        testWidgets('${scale}x text at $width dp: every rank, date, time and '
+            'LIVE at the full size and unclipped, reachable by scrolling', (
+          tester,
+        ) async {
           await open(
             tester,
             allTime,
@@ -658,77 +716,66 @@ void main() {
             textScale: scale,
             size: Size(width, 2400),
           );
-          // Large text in the test font pushes the card down the list.
+          final timeline = find.byKey(
+            ValueKey<String>('moment-journey-timeline-${allTime.id}'),
+          );
           await tester.scrollUntilVisible(
-            find.byKey(ValueKey<String>('moment-story-journey-${allTime.id}')),
+            timeline,
             300,
             scrollable: find.byType(Scrollable).first,
           );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          if (layout != null) {
-            expect(
-              find.byKey(ValueKey<String>('moment-journey-labels-$layout')),
-              findsOneWidget,
-            );
-          }
-          final card = find.byKey(
-            ValueKey<String>('moment-story-journey-${allTime.id}'),
-          );
-          final cardBox = tester.renderObject<RenderBox>(card);
-          final cardRect = cardBox.localToGlobal(Offset.zero) & cardBox.size;
           final shown = <String>[];
           for (final e
               in find
                   .descendant(
-                    of: find.descendant(of: card, matching: find.byType(Text)),
+                    of: find.descendant(
+                      of: timeline,
+                      matching: find.byType(Text),
+                    ),
                     matching: find.byType(RichText),
                   )
                   .evaluate()) {
             final p = e.renderObject! as RenderParagraph;
             final text = p.text.toPlainText();
-            shown.add(text.replaceAll('\n', ' '));
+            shown.add(text);
             expect(p.didExceedMaxLines, isFalse, reason: text);
             expect(p.textScaler.scale(10), closeTo(scale * 10, 0.001));
-            final r = p.localToGlobal(Offset.zero) & p.size;
-            expect(r.left, greaterThanOrEqualTo(cardRect.left - 0.01));
-            expect(r.right, lessThanOrEqualTo(cardRect.right + 0.01));
-            // Each label is wide enough for its longest line, unclipped.
             expect(
-              p.getMaxIntrinsicWidth(double.infinity) <= p.size.width + 0.5 ||
-                  text.contains(' '),
-              isTrue,
+              p.getMaxIntrinsicWidth(double.infinity),
+              lessThanOrEqualTo(p.size.width + 0.5),
               reason: text,
             );
           }
-          // Nothing scales a label down.
           expect(
-            find.descendant(of: card, matching: find.byType(FittedBox)),
+            find.descendant(of: timeline, matching: find.byType(FittedBox)),
             findsNothing,
           );
           for (final label in const [
             '#41', '#37', '#36', '#22', '#19', '#18', '#12', '#3', //
-            'Oct 30', 'Oct 31', 'Nov 1', 'Nov 5', 'LIVE',
+            'Oct 30', 'Oct 31', 'Nov 1', 'Nov 5', '1:00 AM', '+13', 'LIVE',
           ]) {
             expect(shown, contains(label), reason: label);
           }
         });
       }
 
-      testWidgets('at 2x the filter moves under the view switch; at 1x they '
-          'share a row', (tester) async {
-        Future<(Rect, Rect)> rects(double scale) async {
+      testWidgets('at 2x the filter moves under the legend; at 1x they share '
+          'a row', (tester) async {
+        // The test font is about twice Roboto's width.
+        Future<(Rect, Rect)> rects(double scale, double width) async {
           await open(
             tester,
             allTime,
             (_, _) async => seven,
             textScale: scale,
-            size: const Size(600, 2400),
+            size: Size(width, 2400),
           );
           return (
             tester.getRect(
               find.byKey(
-                ValueKey<String>('moment-journey-views-${allTime.id}'),
+                ValueKey<String>('moment-journey-legend-${allTime.id}'),
               ),
             ),
             tester.getRect(
@@ -739,14 +786,14 @@ void main() {
           );
         }
 
-        final (views1, filter1) = await rects(1);
-        expect(filter1.left, greaterThan(views1.right));
-        final (views2, filter2) = await rects(2);
+        final (legend1, filter1) = await rects(1, 900);
+        expect(filter1.left, greaterThan(legend1.right));
+        final (legend2, filter2) = await rects(2, 600);
         expect(tester.takeException(), isNull);
-        expect(filter2.top, greaterThanOrEqualTo(views2.bottom));
+        expect(filter2.top, greaterThanOrEqualTo(legend2.bottom));
       });
 
-      testWidgets('High Contrast keeps pink history, cyan LIVE and gold '
+      testWidgets('High Contrast keeps pink history, blue LIVE and yellow '
           'climbs apart, each at least 7:1 on the card', (tester) async {
         late MomentEditorialPalette palette;
         await tester.pumpWidget(
@@ -788,22 +835,44 @@ void main() {
         expect(palette.pink, palette.outline);
       });
 
-      testWidgets('intraday with nothing observed today says so', (
+      testWidgets('the default colours: a yellow climb and a blue LIVE, '
+          'apart from the pink history', (tester) async {
+        late MomentEditorialPalette palette;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+            home: Builder(
+              builder: (context) {
+                final theme = SonusTheme.of(context);
+                palette = MomentEditorialPalette.of(
+                  theme.colors,
+                  theme.decoration,
+                );
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        final series = MomentJourneyColors.of(palette);
+        final yellow = HSVColor.fromColor(series.climb).hue;
+        final blue = HSVColor.fromColor(series.live).hue;
+        expect(yellow, inInclusiveRange(40, 60));
+        expect(blue, inInclusiveRange(200, 235));
+      });
+
+      testWidgets('no climb today: no yellow marker, and nothing invented', (
         tester,
       ) async {
+        final semantics = tester.ensureSemantics();
         await open(tester, allTime, (_, _) async => withMoves(const []));
-        await tester.tap(find.text('Intraday'));
-        await tester.pumpAndSettle();
+        expect(jumps(), findsNothing);
         expect(
-          find.byKey(
-            ValueKey<String>('moment-journey-intraday-empty-${allTime.id}'),
+          find.bySemanticsLabel(
+            RegExp(r'Nov 4: #20, Nov 5: #8, Live now, provisional: #3'),
           ),
           findsOneWidget,
         );
-        expect(
-          find.textContaining('No position changes observed today'),
-          findsOneWidget,
-        );
+        semantics.dispose();
       });
     });
 
@@ -851,8 +920,8 @@ void main() {
       expect(inLive('#7'), findsOneWidget);
     });
 
-    testWidgets('no ranked day shown and not charting now: the unavailable '
-        'message, never an empty chart', (tester) async {
+    testWidgets('charted before, off the chart now: its whole history with '
+        'the gaps, and LIVE unranked', (tester) async {
       final offChart = [
         for (var day = 1; day <= 9; day++)
           ChartDayStanding(
@@ -865,23 +934,57 @@ void main() {
         allTime,
         (_, _) async => journeyWith(null, history: offChart),
       );
+      expect(chart(allTime), findsOneWidget);
+      expect(unavailable(allTime), findsNothing);
+      expect(inLive('—'), findsOneWidget);
+      expect(find.text('#40'), findsNWidgets(2));
+    });
+
+    testWidgets('no ranked day and not charting now: the unavailable '
+        'message, never an empty chart', (tester) async {
+      final offChart = [
+        for (var day = 1; day <= 3; day++)
+          ChartDayStanding(dayStartLocal: DateTime(2026, 11, day), rank: null),
+      ];
+      await open(
+        tester,
+        allTime,
+        (_, _) async => journeyWith(null, history: offChart),
+      );
       expect(chart(allTime), findsNothing);
       expect(unavailable(allTime), findsOneWidget);
     });
 
-    testWidgets('the marker pulses a few times, then rests', (tester) async {
+    testWidgets('the live marker pulses continuously while it is shown', (
+      tester,
+    ) async {
       await open(
         tester,
         allTime,
         (_, _) async => journeyWith(2),
+        reduceMotion: false,
         settle: false,
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.hasRunningAnimations, isTrue, reason: 'pulsing');
+      await tester.pump(const Duration(seconds: 10));
+      expect(tester.hasRunningAnimations, isTrue, reason: 'still pulsing');
+    });
 
-      await tester.pump(const Duration(seconds: 5));
-      expect(tester.hasRunningAnimations, isFalse, reason: 'at rest');
+    testWidgets('off the chart now: no live marker, so no pulse', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        allTime,
+        (_, _) async => journeyWith(null),
+        reduceMotion: false,
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.hasRunningAnimations, isFalse);
     });
 
     testWidgets('Reduce Motion: no pulse', (tester) async {
@@ -921,6 +1024,255 @@ void main() {
       expect(loads, 2);
       expect(inLive('#1'), findsOneWidget);
       expect(find.text('#4'), findsOneWidget, reason: 'history unchanged');
+    });
+  });
+
+  // Owner direction 2026-12-10: Related is an editorial list that never
+  // includes the story's own song.
+  group('Related', () {
+    final opened = <String>[];
+    setUp(opened.clear);
+
+    MomentRelatedLink link(
+      String kind,
+      String title, {
+      String? id,
+      String? artist = 'Madison Beer',
+      String? context,
+    }) => MomentRelatedLink(
+      kind: kind,
+      id: id,
+      title: title,
+      subtitle: '$kind • Madison Beer',
+      artist: kind == 'Artist' ? null : artist,
+      context: context,
+      image: MomentImage(
+        kind: kind == 'Artist'
+            ? MomentImageKind.portrait
+            : MomentImageKind.cover,
+        entityId: id ?? title,
+      ),
+      onOpen: () => opened.add('$kind:${id ?? title}'),
+    );
+
+    Future<void> pumpRelated(
+      WidgetTester tester,
+      List<MomentRelatedLink> related, {
+      double textScale = 1,
+      Size size = const Size(400, 2400),
+    }) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final story = _story([
+        _event(
+          ChartMomentScope.finalized,
+          ChartMomentEventType.newPeak,
+          currentRank: 3,
+        ),
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations: true,
+              textScaler: TextScaler.linear(textScale),
+            ),
+            child: child!,
+          ),
+          home: MomentStoryPage(
+            story: story,
+            now: _at,
+            journey: loader,
+            related: related,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    List<String> rowKeys(WidgetTester tester) {
+      final rows = find.descendant(
+        of: find.byKey(const ValueKey<String>('moment-story-related-list')),
+        matching: find.byType(InkWell),
+      );
+      return [
+        for (final element in rows.evaluate())
+          (element.widget.key! as ValueKey<String>).value,
+      ];
+    }
+
+    test("curate: never the story's own song, by id or under its title "
+        '(its own Single); each link once; release, songs, artist', () {
+      final curated = MomentRelatedLink.curate(
+        [
+          link('Song', 'angel wings', id: 'song-angel'),
+          link('Song', 'Angel Wings ', id: 'song-angel-duplicate'),
+          link('Song', 'Spinnin', id: 'song-spin'),
+          link('Song', 'Spinnin', id: 'song-spin'),
+          link('Single', 'angel wings - Single'),
+          link('Artist', 'Madison Beer'),
+          link('Album', 'Locket'),
+        ],
+        chartType: ChartType.songs,
+        entityId: 'song-angel',
+        entityTitle: 'angel wings',
+      );
+      expect(
+        [for (final l in curated) '${l.kind}:${l.id ?? l.title}'],
+        ['Album:Locket', 'Song:song-spin', 'Artist:Madison Beer'],
+      );
+    });
+
+    test('curate: an album named like the song stays (it is the album); '
+        'an album story keeps its links; at most five', () {
+      expect(
+        MomentRelatedLink.curate(
+          [link('Album', 'angel wings')],
+          chartType: ChartType.songs,
+          entityId: 'song-angel',
+          entityTitle: 'angel wings',
+        ),
+        hasLength(1),
+      );
+      final many = MomentRelatedLink.curate(
+        [
+          for (var i = 0; i < 8; i++) link('Song', 'Song $i', id: 's$i'),
+          link('Album', 'Locket'),
+          link('Artist', 'Madison Beer'),
+        ],
+        chartType: ChartType.albums,
+        entityId: 'album-locket',
+        entityTitle: 'Locket',
+      );
+      expect(many, hasLength(MomentRelatedLink.maxShown));
+      expect(many.first.kind, 'Album');
+    });
+
+    test('context lines', () {
+      expect(
+        MomentRelatedLink.songContext(sameAlbum: true, albumTitle: 'Locket'),
+        'Also on Locket',
+      );
+      expect(
+        MomentRelatedLink.songContext(sameAlbum: false, albumTitle: 'Locket'),
+        'More by this artist',
+      );
+      expect(
+        MomentRelatedLink.releaseContext('EP', songStory: true),
+        "The EP it's on",
+      );
+      expect(
+        MomentRelatedLink.releaseContext('Album', songStory: true),
+        "The album it's on",
+      );
+      expect(
+        MomentRelatedLink.releaseContext('Album', songStory: false),
+        'Album',
+      );
+    });
+
+    testWidgets('an editorial list: thumbnail, title, artist, context, '
+        'rules between rows, no boxed cards; rows open their links', (
+      tester,
+    ) async {
+      await pumpRelated(tester, [
+        link('Song', 'angel wings', id: 'song-angel'),
+        link('Song', 'Spinnin', id: 'song-spin', context: 'Also on Locket'),
+        link('Album', 'Locket', context: "The album it's on"),
+        link('Artist', 'Madison Beer', context: 'Artist'),
+      ]);
+
+      expect(find.text('Related'), findsOneWidget);
+      expect(rowKeys(tester), [
+        'moment-story-related-Album',
+        'moment-story-related-Song-song-spin',
+        'moment-story-related-Artist',
+      ]);
+      final list = find.byKey(
+        const ValueKey<String>('moment-story-related-list'),
+      );
+      expect(
+        find.descendant(of: list, matching: find.byType(Divider)),
+        findsNWidgets(2),
+      );
+      expect(
+        find.descendant(of: list, matching: find.text('angel wings')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: list, matching: find.text('Also on Locket')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: list, matching: find.text('Madison Beer')),
+        findsNWidgets(3),
+        reason: 'the byline of the album and song, and the artist row',
+      );
+      // No panel behind a row: the rows sit on the page.
+      expect(
+        find.descendant(
+          of: list,
+          matching: find.byWidgetPredicate((w) => w is Ink),
+        ),
+        findsNothing,
+      );
+      // Small thumbnails.
+      final thumb = find.descendant(
+        of: find.byKey(const ValueKey<String>('moment-story-related-Album')),
+        matching: find.byType(MomentArtwork),
+      );
+      expect(tester.getSize(thumb), const Size(48, 48));
+      // Each row is at least a comfortable touch target.
+      for (final key in rowKeys(tester)) {
+        expect(
+          tester.getSize(find.byKey(ValueKey<String>(key))).height,
+          greaterThanOrEqualTo(48),
+        );
+      }
+
+      await tester.ensureVisible(
+        find.byKey(
+          const ValueKey<String>('moment-story-related-Song-song-spin'),
+        ),
+      );
+      await tester.tap(
+        find.byKey(
+          const ValueKey<String>('moment-story-related-Song-song-spin'),
+        ),
+      );
+      expect(opened, ['Song:song-spin']);
+    });
+
+    testWidgets('nothing relevant left: no Related section', (tester) async {
+      await pumpRelated(tester, [
+        link('Song', 'angel wings', id: 'song-angel'),
+        link('Single', 'angel wings'),
+      ]);
+      expect(find.text('Related'), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('moment-story-related-list')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('large text: rows wrap, nothing overflows', (tester) async {
+      await pumpRelated(
+        tester,
+        [
+          link(
+            'Song',
+            'A very long song title that will not fit on one line at all',
+            id: 'long',
+            context: 'Also on A Rather Long Deluxe Edition Title',
+          ),
+          link('Artist', 'Madison Beer', context: 'Artist'),
+        ],
+        textScale: 2,
+        size: const Size(360, 4000),
+      );
+      expect(tester.takeException(), isNull);
+      expect(rowKeys(tester), hasLength(2));
     });
   });
 }

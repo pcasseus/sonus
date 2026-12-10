@@ -494,7 +494,21 @@ Future<void> _openFeature(WidgetTester tester) async {
   );
   await tester.ensureVisible(open.first);
   await tester.tap(open.first);
-  await settleLab(tester);
+  // The Chart Journey's LIVE marker pulses for as long as the story is open
+  // (owner direction 2026-12-10), so the page never settles: pump through
+  // the route transition, the journey's load and the pictures instead.
+  for (var frame = 0; frame < 20; frame++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  for (var round = 0; round < 6; round++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  for (var frame = 0; frame < 10; frame++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
 }
 
 const _modes = <String, SonusAppearanceSpec>{

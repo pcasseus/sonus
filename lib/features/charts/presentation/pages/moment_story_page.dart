@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -30,10 +29,93 @@ class MomentRelatedLink {
     required this.image,
     required this.onOpen,
     this.id,
+    this.artist,
+    this.context,
   });
+
+  /// At most this many links show (owner direction 2026-12-10).
+  static const int maxShown = 5;
+
+  /// The links a story's Related section shows (owner direction
+  /// 2026-12-10), in the order of their relevance: the release, then
+  /// other songs, then the artist; each link once; never the story's own
+  /// song (a song story's song by its id, or a link to it under its title,
+  /// such as its own Single), at most [maxShown]. Empty when nothing is
+  /// left: the section is then left out.
+  static List<MomentRelatedLink> curate(
+    Iterable<MomentRelatedLink> links, {
+    required ChartType chartType,
+    required String entityId,
+    required String entityTitle,
+  }) {
+    final storySong = chartType == ChartType.songs;
+    final ownTitle = _titleKey(entityTitle);
+    bool isOwnSong(MomentRelatedLink link) {
+      if (!storySong || link.kind == 'Artist') return false;
+      if (link.kind == 'Song') {
+        return link.id == entityId || _titleKey(link.title) == ownTitle;
+      }
+      // A Single of the song, under the song's own title, is the song.
+      return link.kind == 'Single' && _titleKey(link.title) == ownTitle;
+    }
+
+    int priority(MomentRelatedLink link) => switch (link.kind) {
+      'Song' => 1,
+      'Artist' => 2,
+      _ => 0,
+    };
+
+    final seen = <String>{};
+    final kept = <(int, int, MomentRelatedLink)>[];
+    var order = 0;
+    for (final link in links) {
+      if (isOwnSong(link)) continue;
+      final identity = link.id ?? _titleKey(link.title);
+      if (!seen.add('${link.kind}\u0000$identity')) continue;
+      kept.add((priority(link), order++, link));
+    }
+    kept.sort((a, b) {
+      final byPriority = a.$1.compareTo(b.$1);
+      return byPriority != 0 ? byPriority : a.$2.compareTo(b.$2);
+    });
+    return [for (final (_, _, link) in kept.take(maxShown)) link];
+  }
+
+  /// The context line of a suggested song: "Also on [albumTitle]" for a
+  /// song of the story's album, otherwise "More by this artist".
+  static String songContext({required bool sameAlbum, String? albumTitle}) =>
+      !sameAlbum
+      ? 'More by this artist'
+      : albumTitle == null || albumTitle.trim().isEmpty
+      ? 'From the same album'
+      : 'Also on ${albumTitle.trim()}';
+
+  /// The context line of the release: "The album it's on" ("The EP it's
+  /// on") on a song's story, the format ("Album", "EP") on the release's
+  /// own.
+  static String releaseContext(String label, {required bool songStory}) =>
+      songStory
+      ? "The ${label == label.toUpperCase() ? label : label.toLowerCase()} "
+            "it's on"
+      : label;
+
+  /// A title as the curation compares it: case, spacing and a trailing
+  /// " - Single" ignored.
+  static String _titleKey(String title) => title
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceFirst(RegExp(r'\s*[-–(]\s*single\)?$'), '');
 
   /// "Song", "Album", "EP" or "Artist".
   final String kind;
+
+  /// The artist the row names under its title (null for an artist).
+  final String? artist;
+
+  /// A short line on why it is here, such as "Also on Housewife"; the
+  /// [subtitle] stands in without it.
+  final String? context;
 
   /// The linked entity, when the row can hold several of one [kind] (the
   /// suggested songs, App Update 1.3); it keeps each card's key unique.
@@ -66,9 +148,6 @@ class MomentStoryPage extends StatefulWidget {
   /// Loads the subject's chart journey; none for artist stories.
   final MomentJourneyLoader? journey;
   final List<MomentRelatedLink> related;
-
-  /// Completed days the journey shows.
-  static const int journeyDays = 7;
 
   /// Reloads the journey's live position after new listening (App Update
   /// 1.3, REF-1.3-02); the shared signal if null.
@@ -158,6 +237,12 @@ class _MomentStoryPageState extends State<MomentStoryPage> {
     final story = widget.story;
     final body = story.body;
     final kind = MomentKind.of(story);
+    final related = MomentRelatedLink.curate(
+      widget.related,
+      chartType: story.item.chartType,
+      entityId: story.item.entity.entityId,
+      entityTitle: story.item.entity.title,
+    );
 
     return Scaffold(
       key: ValueKey<String>('moment-story-page-${story.id}'),
@@ -251,7 +336,7 @@ class _MomentStoryPageState extends State<MomentStoryPage> {
                 const SizedBox(height: 20),
                 _Updates(story: story, now: widget.now),
               ],
-              if (widget.related.isNotEmpty) ...[
+              if (related.isNotEmpty) ...[
                 const SizedBox(height: 22),
                 Semantics(
                   header: true,
@@ -264,7 +349,7 @@ class _MomentStoryPageState extends State<MomentStoryPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                _RelatedRow(links: widget.related, palette: palette),
+                _RelatedList(links: related, palette: palette),
               ],
             ],
           );
@@ -643,8 +728,9 @@ class _Tile extends StatelessWidget {
   }
 }
 
-/// The verified chart journey: the rank at the close of each of the last
-/// completed days. A day off the chart is a gap, never a guessed point.
+/// The verified chart journey: every completed day's close since it first
+/// charted, today's observed climbs and the live position, on one
+/// scrollable timeline. A day off the chart is a gap, never a guessed point.
 class _JourneyCard extends StatelessWidget {
   const _JourneyCard({
     required this.story,
@@ -670,7 +756,7 @@ class _JourneyCard extends StatelessWidget {
     final colors = tokens.colors;
     final theme = Theme.of(context);
     final journey = this.journey;
-    final days = journey?.recent(MomentStoryPage.journeyDays) ?? const [];
+    final days = journey?.days ?? const <ChartDayStanding>[];
     final chartName = ChartZoneNames.chartOf(
       story.item.chartType,
       allTime: true,
@@ -713,10 +799,9 @@ class _JourneyCard extends StatelessWidget {
       );
     } else {
       ready = true;
-      content = _JourneyViews(
+      content = _UnifiedJourney(
         story: story,
         journey: journey,
-        days: days,
         chartName: chartName,
         palette: palette,
         now: now,
@@ -757,22 +842,62 @@ class _JourneyCard extends StatelessWidget {
 }
 
 String _dailyExplanation(String chartName) =>
-    'Rank at the close of each completed day on the $chartName. '
-    "LIVE is today's position so far: provisional, and never added to the "
-    'finalized history.';
+    'Rank at the close of each completed day on the $chartName, and the '
+    "climbs observed today. LIVE is today's position so far: provisional, "
+    'and never added to the finalized history.';
 
-enum _JourneyView { daily, intraday }
+/// What one point on the unified Chart Journey is.
+enum _PointKind {
+  /// A completed day's close: finalized history, pink. Never provisional.
+  close,
 
-/// Daily History and Intraday Movement (EXPR-1.5-ACCEPTANCE items 24-26),
-/// with gold rings on notable climbs. Pink is finalized history, cyan is
-/// live and provisional, gold marks a climb of at least the chosen number
-/// of positions (5, 10 or 15). Every point is a real close or a position
-/// observed on one of its own plays; an empty view says so.
-class _JourneyViews extends StatefulWidget {
-  const _JourneyViews({
+  /// A climb observed today on one of its own plays, at least the chosen
+  /// threshold: yellow, with its time.
+  jump,
+
+  /// The position now: provisional, blue, at the live end.
+  live,
+}
+
+/// One point of the unified Chart Journey (owner direction 2026-12-10):
+/// every point is a real close, a real observation or the live rank;
+/// nothing is interpolated or invented to smooth the line.
+@immutable
+class _JourneyPoint {
+  const _JourneyPoint.close(this.at, this.rank)
+    : kind = _PointKind.close,
+      gain = null;
+  const _JourneyPoint.jump(this.at, int this.rank, int this.gain)
+    : kind = _PointKind.jump;
+  const _JourneyPoint.live(this.at, this.rank)
+    : kind = _PointKind.live,
+      gain = null;
+
+  final _PointKind kind;
+
+  /// The day (close), the observed instant (jump) or now (live), local.
+  final DateTime at;
+
+  /// Null for a completed day off the chart, or LIVE when it is not on the
+  /// chart now: a gap, never a point.
+  final int? rank;
+
+  /// Positions gained in an observed climb.
+  final int? gain;
+}
+
+/// The unified Chart Journey (owner direction 2026-12-10, replacing the
+/// separate Daily and Intraday views): one horizontally scrollable
+/// timeline of the completed days' closes (pink circles), today's observed
+/// climbs of at least the chosen threshold (yellow triangles, with their
+/// times) and the live position (a blue ringed dot at the live end,
+/// pulsing gently unless motion is reduced). It opens at the newest end;
+/// earlier days scroll in from the left. Each marker kind has its own
+/// shape, so none depends on colour or animation alone.
+class _UnifiedJourney extends StatefulWidget {
+  const _UnifiedJourney({
     required this.story,
     required this.journey,
-    required this.days,
     required this.chartName,
     required this.palette,
     required this.now,
@@ -780,183 +905,189 @@ class _JourneyViews extends StatefulWidget {
 
   final MomentStory story;
   final MomentChartJourney journey;
-  final List<ChartDayStanding> days;
   final String chartName;
   final MomentEditorialPalette palette;
   final DateTime now;
 
-  /// The most intraday moves drawn; earlier ones are counted, not drawn.
-  static const int intradayShown = 7;
+  /// One pulse of the live marker.
+  static const Duration pulse = Duration(milliseconds: 1600);
+
+  /// The narrowest column; wider when its labels need it.
+  static const double minColumn = 56;
+  static const double chartHeight = 112;
 
   @override
-  State<_JourneyViews> createState() => _JourneyViewsState();
+  State<_UnifiedJourney> createState() => _UnifiedJourneyState();
 }
 
-class _JourneyViewsState extends State<_JourneyViews> {
-  _JourneyView _view = _JourneyView.daily;
-
+class _UnifiedJourneyState extends State<_UnifiedJourney>
+    with SingleTickerProviderStateMixin {
   /// Used when no shared threshold is provided (tests, previews).
   int _localThreshold = ChartJourneyJumpThreshold.defaultValue;
 
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: _UnifiedJourney.pulse,
+  );
+  bool _reduced = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced =
+        SonusTheme.of(context).motion.reduced ||
+        MediaQuery.disableAnimationsOf(context);
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(_UnifiedJourney old) {
+    super.didUpdateWidget(old);
+    _syncPulse();
+  }
+
+  /// A continuous, subtle pulse while there is a live position and motion
+  /// is allowed; otherwise a still marker (its ring still marks it).
+  void _syncPulse() {
+    final pulsing = !_reduced && widget.journey.currentRank != null;
+    if (pulsing && !_pulse.isAnimating) {
+      _pulse.repeat();
+    } else if (!pulsing && (_pulse.isAnimating || _pulse.value != 0)) {
+      _pulse.stop();
+      _pulse.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-    final colors = tokens.colors;
+    final colors = SonusTheme.of(context).colors;
     final theme = Theme.of(context);
     final shared = context.watch<ChartJourneyJumpThreshold?>();
     final threshold = shared?.value ?? _localThreshold;
     final journey = widget.journey;
-    final days = widget.days;
-    final palette = widget.palette;
     final id = widget.story.id;
-    final series = MomentJourneyColors.of(palette);
-    final gold = series.climb;
+    final series = MomentJourneyColors.of(widget.palette);
+    final localizations = MaterialLocalizations.of(context);
+    String time(DateTime at) =>
+        localizations.formatTimeOfDay(TimeOfDay.fromDateTime(at.toLocal()));
 
-    final Widget body;
-    final String explanation;
-    switch (_view) {
-      case _JourneyView.daily:
-        explanation = _dailyExplanation(widget.chartName);
-        final live = journey.currentRank;
-        final ranks = [for (final day in days) day.rank];
-        final climbs = <int, int>{};
-        for (var i = 1; i < ranks.length; i++) {
-          final a = ranks[i - 1];
-          final b = ranks[i];
-          if (a != null && b != null && a - b >= threshold) climbs[i] = a - b;
-        }
-        final last = ranks.isEmpty ? null : ranks.last;
-        if (live != null && last != null && last - live >= threshold) {
-          climbs[ranks.length] = last - live;
-        }
-        body = Semantics(
-          label: [
-            for (final (i, day) in days.indexed)
-              '${_date(day.dayStartLocal)}: '
-                  '${day.rank == null ? 'off the chart' : '#${day.rank}'}'
-                  '${_climbWords(climbs[i])}',
-            live == null
-                ? 'Live now: not on the chart'
-                : 'Live now, provisional: #$live'
-                      '${_climbWords(climbs[ranks.length])}',
-          ].join(', '),
-          excludeSemantics: true,
-          child: _JourneyChart(
-            key: ValueKey<String>('moment-story-journey-$id'),
-            days: days,
-            liveRank: live,
-            palette: palette,
-            textColor: colors.textPrimary,
-            labelColor: colors.textSecondary,
-            gridColor: colors.divider,
-            climbs: climbs.keys.toSet(),
-            series: series,
+    final live = journey.currentRank;
+    final points = <_JourneyPoint>[
+      for (final day in journey.days)
+        _JourneyPoint.close(day.dayStartLocal, day.rank),
+      for (final o in journey.intraday(widget.now))
+        if ((o.gain ?? 0) >= threshold)
+          _JourneyPoint.jump(o.at.toLocal(), o.rank, o.gain!),
+      // LIVE always ends the timeline; off the chart it shows "—", no marker.
+      _JourneyPoint.live(widget.now.toLocal(), live),
+    ];
+
+    final rankStyle = theme.textTheme.labelLarge?.copyWith(
+      color: colors.textPrimary,
+      fontWeight: FontWeight.w800,
+    );
+    final captionStyle = theme.textTheme.labelSmall?.copyWith(
+      color: colors.textSecondary,
+    );
+    final labels = [
+      for (final point in points)
+        switch (point.kind) {
+          _PointKind.close => _ColumnLabel(
+            point.rank == null ? '—' : '#${point.rank}',
+            _date(point.at),
+            rankStyle,
+            captionStyle,
           ),
-        );
-      case _JourneyView.intraday:
-        explanation =
-            'Each position it took today on the ${widget.chartName}, '
-            'observed when it was played: live and provisional until the '
-            'day closes. A fall, when others pass it, is not an observation.';
-        final today = journey.intraday(widget.now);
-        if (today.isEmpty) {
-          body = Padding(
-            key: ValueKey<String>('moment-journey-intraday-empty-$id'),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              'No position changes observed today. A move appears here the '
-              'moment one of its plays changes its position.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.textSecondary,
-              ),
+          _PointKind.jump => _ColumnLabel(
+            '#${point.rank}',
+            time(point.at),
+            rankStyle?.copyWith(color: series.climb),
+            captionStyle,
+            gain: '+${point.gain}',
+            gainStyle: captionStyle?.copyWith(
+              color: series.climb,
+              fontWeight: FontWeight.w800,
             ),
-          );
-        } else {
-          final shown = today.length <= _JourneyViews.intradayShown
-              ? today
-              : today.sublist(today.length - _JourneyViews.intradayShown);
-          final climbs = {
-            for (final (i, o) in shown.indexed)
-              if ((o.gain ?? 0) >= threshold) i,
-          };
-          final localizations = MaterialLocalizations.of(context);
-          String time(DateTime at) => localizations.formatTimeOfDay(
-            TimeOfDay.fromDateTime(at.toLocal()),
-          );
-          body = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(
-                label: [
-                  for (final o in shown)
-                    '${time(o.at)}: #${o.rank}'
-                        '${o.previousRank == null ? ', entered the chart' : ''}'
-                        '${_climbWords((o.gain ?? 0) >= threshold ? o.gain : null)}',
-                ].join(', '),
-                excludeSemantics: true,
-                child: _IntradayChart(
-                  key: ValueKey<String>('moment-journey-intraday-$id'),
-                  observations: shown,
-                  climbs: climbs,
-                  palette: palette,
-                  series: series,
-                  textColor: colors.textPrimary,
-                  labelColor: colors.textSecondary,
-                  gridColor: colors.divider,
-                  time: time,
-                ),
-              ),
-              if (today.length > shown.length) ...[
-                const SizedBox(height: 6),
-                Text(
-                  'The last ${shown.length} of ${today.length} moves today.',
-                  key: ValueKey<String>('moment-journey-intraday-count-$id'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ],
-          );
-        }
-    }
+          ),
+          _PointKind.live => _ColumnLabel(
+            point.rank == null ? '—' : '#${point.rank}',
+            'LIVE',
+            rankStyle?.copyWith(color: series.liveText),
+            captionStyle?.copyWith(
+              color: series.liveText,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
+          ),
+        },
+    ];
+
+    final semantics = [
+      for (final point in points)
+        switch (point.kind) {
+          _PointKind.close =>
+            '${_date(point.at)}: '
+                '${point.rank == null ? 'off the chart' : '#${point.rank}'}',
+          _PointKind.jump =>
+            'Today ${time(point.at)}: #${point.rank}${_climbWords(point.gain)}',
+          _PointKind.live =>
+            point.rank == null
+                ? 'Live now: not on the chart'
+                : 'Live now, provisional: #${point.rank}',
+        },
+    ].join(', ');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          explanation,
+          _dailyExplanation(widget.chartName),
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.textSecondary,
           ),
         ),
         const SizedBox(height: 10),
-        // The view switch and the climb filter share a row when they fit;
-        // at large text the filter moves under the switch.
+        // The legend and the climb filter share a row when they fit; at
+        // large text the filter moves under the legend.
         OverflowBar(
           spacing: 8,
           overflowSpacing: 8,
           alignment: MainAxisAlignment.spaceBetween,
           overflowAlignment: OverflowBarAlignment.start,
           children: [
-            SegmentedButton<_JourneyView>(
-              key: ValueKey<String>('moment-journey-views-$id'),
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: _JourneyView.daily, label: Text('Daily')),
-                ButtonSegment(
-                  value: _JourneyView.intraday,
-                  label: Text('Intraday'),
+            Wrap(
+              key: ValueKey<String>('moment-journey-legend-$id'),
+              spacing: 14,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _LegendItem(
+                  kind: _PointKind.close,
+                  series: series,
+                  label: 'Day close',
+                ),
+                _LegendItem(
+                  kind: _PointKind.jump,
+                  series: series,
+                  label: 'Climb today',
+                ),
+                _LegendItem(
+                  kind: _PointKind.live,
+                  series: series,
+                  label: 'Live',
                 ),
               ],
-              selected: {_view},
-              onSelectionChanged: (selection) =>
-                  setState(() => _view = selection.first),
             ),
             _ClimbFilter(
               key: ValueKey<String>('moment-journey-threshold-$id'),
               threshold: threshold,
-              ring: gold,
+              ring: series.climb,
               onChosen: (choice) {
                 if (shared != null) {
                   shared.choose(choice);
@@ -968,9 +1099,130 @@ class _JourneyViewsState extends State<_JourneyViews> {
           ],
         ),
         const SizedBox(height: 12),
-        body,
+        Semantics(
+          label: semantics,
+          excludeSemantics: true,
+          child: _Timeline(
+            key: ValueKey<String>('moment-story-journey-$id'),
+            scrollKey: ValueKey<String>('moment-journey-timeline-$id'),
+            points: points,
+            labels: labels,
+            series: series,
+            grid: colors.divider,
+            glow: widget.palette.glow,
+            pulse: _pulse,
+          ),
+        ),
+        if (live == null) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Not on the all-time chart right now.',
+            key: const ValueKey<String>('moment-journey-live-unranked'),
+            style: theme.textTheme.bodySmall?.copyWith(color: series.liveText),
+          ),
+        ],
       ],
     );
+  }
+}
+
+/// One legend entry: the marker's own shape and colour, and its name.
+class _LegendItem extends StatelessWidget {
+  const _LegendItem({
+    required this.kind,
+    required this.series,
+    required this.label,
+  });
+
+  final _PointKind kind;
+  final MomentJourneyColors series;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SonusTheme.of(context).colors;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox.square(
+          dimension: 22,
+          child: CustomPaint(
+            painter: _MarkerPainter(kind: kind, series: series),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: Theme.of(
+            context,
+          ).textTheme.labelMedium?.copyWith(color: colors.textSecondary),
+        ),
+      ],
+    );
+  }
+}
+
+class _MarkerPainter extends CustomPainter {
+  const _MarkerPainter({required this.kind, required this.series});
+
+  final _PointKind kind;
+  final MomentJourneyColors series;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      _drawMarker(canvas, size.center(Offset.zero), kind, series, pulse: 0);
+
+  @override
+  bool shouldRepaint(_MarkerPainter old) =>
+      old.kind != kind || old.series != series;
+}
+
+/// Draws one marker: a pink circle (close), a yellow upward triangle
+/// (observed climb) or a blue dot in a blue ring (live), whose pulse
+/// [pulse] (0-1) widens a fading halo.
+void _drawMarker(
+  Canvas canvas,
+  Offset at,
+  _PointKind kind,
+  MomentJourneyColors series, {
+  required double pulse,
+  bool glow = false,
+}) {
+  switch (kind) {
+    case _PointKind.close:
+      if (glow) {
+        canvas.drawCircle(
+          at,
+          9,
+          Paint()..color = series.historyPoint.withValues(alpha: 0.25),
+        );
+      }
+      canvas.drawCircle(at, 5, Paint()..color = series.historyPoint);
+    case _PointKind.jump:
+      const r = 7.5;
+      final path = Path()
+        ..moveTo(at.dx, at.dy - r)
+        ..lineTo(at.dx + r * 0.95, at.dy + r * 0.65)
+        ..lineTo(at.dx - r * 0.95, at.dy + r * 0.65)
+        ..close();
+      canvas.drawPath(path, Paint()..color = series.climb);
+    case _PointKind.live:
+      if (pulse > 0) {
+        canvas.drawCircle(
+          at,
+          9 + 9 * pulse,
+          Paint()..color = series.live.withValues(alpha: 0.35 * (1 - pulse)),
+        );
+      }
+      canvas.drawCircle(
+        at,
+        9,
+        Paint()
+          ..color = series.live
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      canvas.drawCircle(at, 5, Paint()..color = series.live);
   }
 }
 
@@ -1083,8 +1335,9 @@ String _climbWords(int? gain) => gain == null
     ? ''
     : ', climbed $gain ${gain == 1 ? 'position' : 'positions'}';
 
-/// One column's labels under a journey chart: the rank, then the date,
-/// time or LIVE, always at the full text size (never shrunk to fit).
+/// One column's labels under the timeline: the rank, the date, time or
+/// LIVE, and for a climb the positions gained; always at the full text
+/// size (a column widens rather than shrinking its labels).
 @immutable
 class _ColumnLabel {
   const _ColumnLabel(
@@ -1092,55 +1345,47 @@ class _ColumnLabel {
     this.caption,
     this.rankStyle,
     this.captionStyle, {
-    this.climbed = false,
+    this.gain,
+    this.gainStyle,
   });
 
   final String rank;
   final String caption;
   final TextStyle? rankStyle;
   final TextStyle? captionStyle;
-
-  /// Whether this column's point wears a climb ring.
-  final bool climbed;
+  final String? gain;
+  final TextStyle? gainStyle;
 }
 
-enum _LabelLayout { columns, wrappedColumns, table }
-
-/// A journey chart and its labels (EXPR-1.5-ACCEPTANCE-CLOSURE item 10),
-/// always at the full text size:
-/// - under each point, its rank and date (or time) when they fit the
-///   column whole;
-/// - the same with the date over two lines ("Oct" / "30") when only that
-///   fits;
-/// - otherwise (large text) the chart keeps the full width and the values
-///   follow it as a small table, oldest first, two to a row where they fit:
-///   "Oct 30  #41", a gold ring beside a ringed climb, LIVE last.
-/// The points and ranks are the same in every layout.
-class _JourneyStrip extends StatelessWidget {
-  const _JourneyStrip({
-    required this.chart,
+/// The scrollable timeline: one column per point, as wide as its labels
+/// need (at least [_UnifiedJourney.minColumn]), filling the width when the
+/// history is short and scrolling when it is long. It opens at the newest
+/// end.
+class _Timeline extends StatelessWidget {
+  const _Timeline({
+    super.key,
+    required this.scrollKey,
+    required this.points,
     required this.labels,
-    required this.ring,
-    this.liveKey,
+    required this.series,
+    required this.grid,
+    required this.glow,
+    required this.pulse,
   });
 
-  /// Draws the columns evenly across the width.
-  final Widget chart;
+  final Key scrollKey;
+  final List<_JourneyPoint> points;
   final List<_ColumnLabel> labels;
+  final MomentJourneyColors series;
+  final Color grid;
+  final bool glow;
+  final Animation<double> pulse;
 
-  /// The climb ring's colour, for the table.
-  final Color ring;
-
-  /// Set on the last label (the daily view's LIVE).
-  final Key? liveKey;
-
-  static const double chartHeight = 96;
-  static const double columnPadding = 4;
-  static const double cellGap = 24;
-  static const double ringSize = 12;
+  static const double columnPadding = 12;
 
   @override
   Widget build(BuildContext context) {
+    if (points.isEmpty) return const SizedBox.shrink();
     final base = DefaultTextStyle.of(context).style;
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
@@ -1156,391 +1401,112 @@ class _JourneyStrip extends StatelessWidget {
       return width;
     }
 
-    var whole = 0.0;
-    var words = 0.0;
-    var cell = 0.0;
-    var captions = 0.0;
+    var widest = 0.0;
     for (final label in labels) {
-      final rank = measure(label.rank, label.rankStyle);
-      final caption = measure(label.caption, label.captionStyle);
-      whole = math.max(whole, math.max(rank, caption));
-      words = math.max(words, rank);
-      for (final word in label.caption.split(' ')) {
-        words = math.max(words, measure(word, label.captionStyle));
+      widest = math.max(widest, measure(label.rank, label.rankStyle));
+      widest = math.max(widest, measure(label.caption, label.captionStyle));
+      if (label.gain != null) {
+        widest = math.max(widest, measure(label.gain!, label.gainStyle));
       }
-      captions = math.max(captions, caption);
-      cell = math.max(cell, rank);
     }
+    final column = math.max(
+      _UnifiedJourney.minColumn,
+      widest.ceilToDouble() + columnPadding,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final available = constraints.maxWidth;
-        final column = available / math.max(labels.length, 1);
-        final layout = whole.ceil() + columnPadding <= column
-            ? _LabelLayout.columns
-            : words.ceil() + columnPadding <= column
-            ? _LabelLayout.wrappedColumns
-            : _LabelLayout.table;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(height: chartHeight, child: chart),
-            const SizedBox(height: 6),
-            if (layout == _LabelLayout.table)
-              _table(available, captions.ceilToDouble(), cell.ceilToDouble())
-            else
-              _columns(wrapped: layout == _LabelLayout.wrappedColumns),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _columns({required bool wrapped}) => Row(
-    key: const ValueKey<String>('moment-journey-labels-columns'),
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      for (final (i, label) in labels.indexed)
-        Expanded(
-          key: i == labels.length - 1 ? liveKey : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: columnPadding / 2),
+        final total = math.max(constraints.maxWidth, column * points.length);
+        final step = total / points.length;
+        return SingleChildScrollView(
+          key: scrollKey,
+          scrollDirection: Axis.horizontal,
+          // The newest end shows first; earlier days scroll in from the left.
+          reverse: true,
+          child: SizedBox(
+            width: total,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  label.rank,
-                  textAlign: TextAlign.center,
-                  style: label.rankStyle,
-                ),
-                Text(
-                  wrapped ? label.caption.replaceAll(' ', '\n') : label.caption,
-                  textAlign: TextAlign.center,
-                  style: label.captionStyle,
-                ),
-              ],
-            ),
-          ),
-        ),
-    ],
-  );
-
-  /// [captions]: the widest date, so the ranks line up; [ranks]: the
-  /// widest rank.
-  Widget _table(double available, double captions, double ranks) {
-    final cell = captions + 8 + ringSize + 4 + ranks;
-    final perRow = cell * 2 + cellGap <= available ? 2 : 1;
-    final width = perRow == 2 ? (available - cellGap) / 2 : available;
-    return Wrap(
-      key: const ValueKey<String>('moment-journey-labels-table'),
-      spacing: cellGap,
-      runSpacing: 4,
-      children: [
-        for (final (i, label) in labels.indexed)
-          SizedBox(
-            key: i == labels.length - 1 ? liveKey : null,
-            width: width,
-            // The date and its rank sit together, the ranks lined up; the
-            // space between pairs is wider than within one. Should a pair
-            // not fit, the rank moves under its date.
-            child: Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                ConstrainedBox(
-                  constraints: BoxConstraints(minWidth: captions),
-                  child: Text(label.caption, style: label.captionStyle),
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox.square(
-                      dimension: ringSize,
-                      child: label.climbed
-                          ? DecoratedBox(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(color: ring, width: 2),
-                              ),
-                            )
-                          : null,
+                SizedBox(
+                  height: _UnifiedJourney.chartHeight,
+                  child: AnimatedBuilder(
+                    animation: pulse,
+                    builder: (context, _) => CustomPaint(
+                      key: const ValueKey<String>('moment-journey-paint'),
+                      size: Size.infinite,
+                      painter: _TimelinePainter(
+                        points: points,
+                        step: step,
+                        series: series,
+                        grid: grid,
+                        glow: glow,
+                        pulse: pulse.value,
+                      ),
                     ),
-                    const SizedBox(width: 4),
-                    Text(label.rank, style: label.rankStyle),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  key: const ValueKey<String>('moment-journey-labels-columns'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (i, label) in labels.indexed)
+                      SizedBox(
+                        key: points[i].kind == _PointKind.live
+                            ? const ValueKey<String>('moment-journey-live')
+                            : points[i].kind == _PointKind.jump
+                            ? ValueKey<String>('moment-journey-jump-$i')
+                            : null,
+                        width: step,
+                        child: Column(
+                          children: [
+                            Text(
+                              label.rank,
+                              textAlign: TextAlign.center,
+                              style: label.rankStyle,
+                            ),
+                            Text(
+                              label.caption,
+                              textAlign: TextAlign.center,
+                              style: label.captionStyle,
+                            ),
+                            if (label.gain != null)
+                              Text(
+                                label.gain!,
+                                textAlign: TextAlign.center,
+                                style: label.gainStyle,
+                              ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ],
             ),
           ),
-      ],
+        );
+      },
     );
   }
 }
 
-/// Today's observed positions, oldest first, in cyan (live and
-/// provisional), with gold rings on notable climbs.
-class _IntradayChart extends StatelessWidget {
-  const _IntradayChart({
-    super.key,
-    required this.observations,
-    required this.climbs,
-    required this.palette,
+/// Draws the timeline: pink lines between consecutive ranked closes (a day
+/// off the chart stays a gap), a yellow line into each observed climb, a
+/// blue dashed line into the live position, then the markers.
+class _TimelinePainter extends CustomPainter {
+  _TimelinePainter({
+    required this.points,
+    required this.step,
     required this.series,
-    required this.textColor,
-    required this.labelColor,
-    required this.gridColor,
-    required this.time,
-  });
-
-  final List<ChartRankObservation> observations;
-  final Set<int> climbs;
-  final MomentEditorialPalette palette;
-  final MomentJourneyColors series;
-  final Color textColor;
-  final Color labelColor;
-  final Color gridColor;
-  final String Function(DateTime) time;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final rankStyle = theme.textTheme.labelLarge?.copyWith(
-      color: series.liveText,
-      fontWeight: FontWeight.w800,
-    );
-    final timeStyle = theme.textTheme.labelSmall?.copyWith(color: labelColor);
-    return _JourneyStrip(
-      chart: CustomPaint(
-        key: const ValueKey<String>('moment-journey-intraday-paint'),
-        size: Size.infinite,
-        painter: _JourneyPainter(
-          ranks: [for (final o in observations) o.rank],
-          liveRank: null,
-          liveColumn: false,
-          line: series.live,
-          point: series.live,
-          live: series.live,
-          grid: gridColor,
-          glow: palette.glow,
-          pulse: 0,
-          climbs: climbs,
-          gold: series.climb,
-        ),
-      ),
-      ring: series.climb,
-      labels: [
-        for (final (i, o) in observations.indexed)
-          _ColumnLabel(
-            '#${o.rank}',
-            time(o.at),
-            rankStyle,
-            timeStyle,
-            climbed: climbs.contains(i),
-          ),
-      ],
-    );
-  }
-}
-
-/// The completed days, then today's provisional live position (App Update
-/// 1.3, REF-1.3-02). The live position is read from the same replay as the
-/// days and is never stored: it changes no peak, streak or Moment.
-class _JourneyChart extends StatefulWidget {
-  const _JourneyChart({
-    super.key,
-    required this.days,
-    required this.liveRank,
-    required this.palette,
-    required this.textColor,
-    required this.labelColor,
-    required this.gridColor,
-    required this.series,
-    this.climbs = const {},
-  });
-
-  final List<ChartDayStanding> days;
-
-  /// Columns (days, then the live column) that climbed at least the
-  /// chosen threshold: ringed in gold.
-  final Set<int> climbs;
-
-  /// Pink history, cyan LIVE, gold climbs.
-  final MomentJourneyColors series;
-
-  /// The rank now; null when it is not on the chart now.
-  final int? liveRank;
-  final MomentEditorialPalette palette;
-  final Color textColor;
-  final Color labelColor;
-  final Color gridColor;
-
-  /// How long one pulse of the live marker takes, and how many it gives:
-  /// a subtle pulse when the story opens, then a still marker.
-  static const Duration pulse = Duration(milliseconds: 1400);
-  static const int pulses = 3;
-
-  @override
-  State<_JourneyChart> createState() => _JourneyChartState();
-}
-
-class _JourneyChartState extends State<_JourneyChart>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: _JourneyChart.pulse,
-  );
-  bool? _reduced;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final reduced =
-        SonusTheme.of(context).motion.reduced ||
-        MediaQuery.disableAnimationsOf(context);
-    if (reduced == _reduced) return;
-    _reduced = reduced;
-    if (reduced || widget.liveRank == null) {
-      _still();
-    } else {
-      _startPulse();
-    }
-  }
-
-  @override
-  void didUpdateWidget(_JourneyChart old) {
-    super.didUpdateWidget(old);
-    if (old.liveRank == widget.liveRank || _reduced != false) return;
-    if (widget.liveRank == null) {
-      _still();
-    } else {
-      _startPulse();
-    }
-  }
-
-  void _still() {
-    _pulse.stop();
-    _pulse.value = 0;
-  }
-
-  void _startPulse() {
-    _pulse.value = 0;
-    _pulse.repeat(count: _JourneyChart.pulses).whenComplete(() {
-      if (mounted) _pulse.value = 0;
-    });
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = widget.palette;
-    final textColor = widget.textColor;
-    final rankStyle = theme.textTheme.labelLarge?.copyWith(
-      color: textColor,
-      fontWeight: FontWeight.w800,
-    );
-    final dateStyle = theme.textTheme.labelSmall?.copyWith(
-      color: widget.labelColor,
-    );
-    final series = widget.series;
-    final live = widget.liveRank;
-    return Column(
-      children: [
-        _JourneyStrip(
-          liveKey: const ValueKey<String>('moment-journey-live'),
-          chart: AnimatedBuilder(
-            animation: _pulse,
-            builder: (context, _) => CustomPaint(
-              key: const ValueKey<String>('moment-journey-paint'),
-              size: Size.infinite,
-              painter: _JourneyPainter(
-                ranks: [for (final day in widget.days) day.rank],
-                liveRank: live,
-                line: series.history,
-                point: series.historyPoint,
-                live: series.live,
-                grid: widget.gridColor,
-                glow: palette.glow,
-                pulse: _pulse.value,
-                climbs: widget.climbs,
-                gold: series.climb,
-              ),
-            ),
-          ),
-          ring: series.climb,
-          labels: [
-            for (final (i, day) in widget.days.indexed)
-              _ColumnLabel(
-                day.rank == null ? '—' : '#${day.rank}',
-                _date(day.dayStartLocal),
-                rankStyle,
-                dateStyle,
-                climbed: widget.climbs.contains(i),
-              ),
-            _ColumnLabel(
-              live == null ? '—' : '#$live',
-              'LIVE',
-              rankStyle?.copyWith(color: series.liveText),
-              dateStyle?.copyWith(
-                color: series.liveText,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.8,
-              ),
-              climbed: widget.climbs.contains(widget.days.length),
-            ),
-          ],
-        ),
-        if (live == null) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Not on the all-time chart right now.',
-            key: const ValueKey<String>('moment-journey-live-unranked'),
-            style: theme.textTheme.bodySmall?.copyWith(color: series.liveText),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// Draws the finalized days in pink (a gap stays a gap) and the live
-/// position in the last column: a cyan dashed segment from the last
-/// completed day, then a cyan circle.
-class _JourneyPainter extends CustomPainter {
-  _JourneyPainter({
-    required this.ranks,
-    required this.liveRank,
-    required this.line,
-    required this.point,
-    required this.live,
     required this.grid,
     required this.glow,
     required this.pulse,
-    this.liveColumn = true,
-    this.climbs = const {},
-    this.gold = const Color(0xFFFFC94D),
   });
 
-  /// Whether the last column is kept for the live position (the daily
-  /// view); the intraday view draws its observations only.
-  final bool liveColumn;
-
-  /// Columns ringed in gold: notable climbs (EXPR-1.5-ACCEPTANCE item 24).
-  final Set<int> climbs;
-  final Color gold;
-
-  /// The completed days' ranks; null is a day off the chart.
-  final List<int?> ranks;
-
-  /// The live position, drawn in the last column; null when off the chart.
-  final int? liveRank;
-  final Color line;
-  final Color point;
-  final Color live;
+  final List<_JourneyPoint> points;
+  final double step;
+  final MomentJourneyColors series;
   final Color grid;
   final bool glow;
 
@@ -1549,88 +1515,59 @@ class _JourneyPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final known = [...ranks.whereType<int>(), ?liveRank];
-    final columns = ranks.length + (liveColumn ? 1 : 0);
-    final step = size.width / math.max(columns, 1);
-    final ring = Paint()
-      ..color = gold
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5;
-
-    final gridPaint = Paint()
-      ..color = grid
-      ..strokeWidth = 1;
     canvas.drawLine(
       Offset(0, size.height - 1),
       Offset(size.width, size.height - 1),
-      gridPaint,
+      Paint()
+        ..color = grid
+        ..strokeWidth = 1,
     );
+    final known = [for (final p in points) ?p.rank];
     if (known.isEmpty) return;
-
-    final best = known.reduce(math.min);
-    final worst = known.reduce(math.max);
-    const pad = 10.0;
+    // A logarithmic rank scale: the top places keep their detail when a
+    // long history reaches far down the chart. Only real points are placed.
+    final best = math.log(known.reduce(math.min));
+    final worst = math.log(known.reduce(math.max));
+    const pad = 14.0;
     double y(int rank) => worst == best
         ? size.height / 2
-        : pad + (rank - best) / (worst - best) * (size.height - pad * 2);
-    Offset at(int index, int rank) => Offset(step * (index + 0.5), y(rank));
+        : pad +
+              (math.log(rank) - best) /
+                  (worst - best) *
+                  (size.height - pad * 2);
+    Offset at(int i) => Offset(step * (i + 0.5), y(points[i].rank!));
 
-    final paint = Paint()
-      ..color = line
+    Paint stroke(Color color) => Paint()
+      ..color = color
       ..strokeWidth = 2.5
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
-    // Only consecutive known days are joined: a gap stays a gap.
-    for (var i = 1; i < ranks.length; i++) {
-      final a = ranks[i - 1];
-      final b = ranks[i];
-      if (a == null || b == null) continue;
-      canvas.drawLine(at(i - 1, a), at(i, b), paint);
+    for (var i = 1; i < points.length; i++) {
+      final a = points[i - 1];
+      final b = points[i];
+      // Only two real, ranked points are ever joined: a gap stays a gap.
+      if (a.rank == null || b.rank == null) continue;
+      switch (b.kind) {
+        case _PointKind.close:
+          canvas.drawLine(at(i - 1), at(i), stroke(series.history));
+        case _PointKind.jump:
+          canvas.drawLine(at(i - 1), at(i), stroke(series.climb));
+        case _PointKind.live:
+          _dashed(canvas, at(i - 1), at(i), stroke(series.live));
+      }
     }
-    final dot = Paint()..color = point;
-    final halo = Paint()..color = point.withValues(alpha: 0.25);
-    for (var i = 0; i < ranks.length; i++) {
-      final rank = ranks[i];
-      if (rank == null) continue;
-      if (glow) canvas.drawCircle(at(i, rank), 9, halo);
-      canvas.drawCircle(at(i, rank), 5, dot);
-      if (climbs.contains(i)) canvas.drawCircle(at(i, rank), 10, ring);
-    }
-
-    final now = liveRank;
-    if (now == null) return;
-    final liveAt = at(ranks.length, now);
-    final last = ranks.isEmpty ? null : ranks.last;
-    if (last != null) {
-      _dashed(
+    for (var i = 0; i < points.length; i++) {
+      final point = points[i];
+      if (point.rank == null) continue;
+      _drawMarker(
         canvas,
-        at(ranks.length - 1, last),
-        liveAt,
-        Paint()
-          ..color = live
-          ..strokeWidth = 2.5
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round,
+        at(i),
+        point.kind,
+        series,
+        pulse: point.kind == _PointKind.live ? pulse : 0,
+        glow: glow,
       );
     }
-    if (pulse > 0) {
-      canvas.drawCircle(
-        liveAt,
-        6 + 8 * pulse,
-        Paint()
-          ..color = live.withValues(alpha: 0.45 * (1 - pulse))
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-    } else if (glow) {
-      canvas.drawCircle(
-        liveAt,
-        10,
-        Paint()..color = live.withValues(alpha: 0.25),
-      );
-    }
-    canvas.drawCircle(liveAt, 6, Paint()..color = live);
-    if (climbs.contains(ranks.length)) canvas.drawCircle(liveAt, 11, ring);
   }
 
   static void _dashed(Canvas canvas, Offset from, Offset to, Paint paint) {
@@ -1646,26 +1583,13 @@ class _JourneyPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_JourneyPainter old) =>
-      !_sameRanks(old.ranks, ranks) ||
-      old.liveRank != liveRank ||
-      old.line != line ||
-      old.point != point ||
-      old.live != live ||
+  bool shouldRepaint(_TimelinePainter old) =>
+      !identical(old.points, points) ||
+      old.step != step ||
+      old.series != series ||
       old.grid != grid ||
       old.glow != glow ||
-      old.pulse != pulse ||
-      old.liveColumn != liveColumn ||
-      old.gold != gold ||
-      !setEquals(old.climbs, climbs);
-
-  static bool _sameRanks(List<int?> a, List<int?> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
+      old.pulse != pulse;
 }
 
 class _FactsCard extends StatelessWidget {
@@ -1829,71 +1753,98 @@ class _Updates extends StatelessWidget {
   }
 }
 
-class _RelatedRow extends StatelessWidget {
-  const _RelatedRow({required this.links, required this.palette});
+/// The Related section (owner direction 2026-12-10): an editorial list,
+/// not boxed cards. Each row a small picture (round for an artist), the
+/// title, the artist and a short line on why it is here, with fine rules
+/// between rows; the whole row opens it.
+class _RelatedList extends StatelessWidget {
+  const _RelatedList({required this.links, required this.palette});
 
   final List<MomentRelatedLink> links;
   final MomentEditorialPalette palette;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-    final colors = tokens.colors;
+    final colors = SonusTheme.of(context).colors;
     final theme = Theme.of(context);
-    Widget card(MomentRelatedLink link) {
+    final rule = palette.outline.withValues(alpha: 0.55);
+
+    Widget row(MomentRelatedLink link) {
       final artist = link.kind == 'Artist';
+      final byline = artist ? null : link.artist;
+      final why = link.context ?? link.subtitle;
       return Semantics(
         button: true,
-        label: 'Open ${link.kind.toLowerCase()}, ${link.title}',
+        label: [
+          'Open ${link.kind.toLowerCase()}, ${link.title}',
+          ?byline,
+          if (why.isNotEmpty) why,
+        ].join(', '),
         excludeSemantics: true,
-        child: Material(
-          type: MaterialType.transparency,
-          child: Ink(
-            decoration: palette.panelDecoration(
-              BorderRadius.circular(18),
-              lift: artist ? 0.22 : 0.08,
-            ),
-            child: InkWell(
-              key: ValueKey<String>(
-                link.id == null
-                    ? 'moment-story-related-${link.kind}'
-                    : 'moment-story-related-${link.kind}-${link.id}',
-              ),
-              borderRadius: BorderRadius.circular(18),
-              onTap: link.onOpen,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox.square(
-                      dimension: links.length > 2 ? 72 : 88,
-                      child: MomentArtwork(
-                        image: link.image,
-                        radius: artist ? 44 : 12,
-                      ),
+        child: InkWell(
+          key: ValueKey<String>(
+            link.id == null
+                ? 'moment-story-related-${link.kind}'
+                : 'moment-story-related-${link.kind}-${link.id}',
+          ),
+          onTap: link.onOpen,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 48,
+                    child: MomentArtwork(
+                      image: link.image,
+                      radius: artist ? 24 : 6,
                     ),
-                    const SizedBox(height: 10),
-                    Text(
-                      link.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w800,
-                      ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          link.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (byline != null && byline.isNotEmpty)
+                          Text(
+                            byline,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.textPrimary.withValues(alpha: 0.86),
+                            ),
+                          ),
+                        if (why.isNotEmpty)
+                          Text(
+                            why,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.textSecondary,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      link.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: colors.textSecondary,
+                  ),
+                ],
               ),
             ),
           ),
@@ -1901,30 +1852,15 @@ class _RelatedRow extends StatelessWidget {
       );
     }
 
-    final scale = MediaQuery.textScalerOf(context).scale(1);
-    if (scale >= 1.3 || links.length > 3) {
-      return Wrap(
-        spacing: 10,
-        runSpacing: 10,
-        children: [
-          for (final link in links)
-            SizedBox(
-              width: scale >= 1.3 ? double.infinity : 160,
-              child: card(link),
-            ),
+    return Column(
+      key: const ValueKey<String>('moment-story-related-list'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < links.length; i++) ...[
+          if (i > 0) Divider(height: 1, thickness: 1, color: rule),
+          row(links[i]),
         ],
-      );
-    }
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < links.length; i++) ...[
-            if (i > 0) const SizedBox(width: 10),
-            Expanded(child: card(links[i])),
-          ],
-        ],
-      ),
+      ],
     );
   }
 }

@@ -354,9 +354,9 @@ class MomentEditorialPalette {
         4.5,
         colors.textPrimary,
       ),
-      live: _readable(_liveCyan, surface, 3, colors.textPrimary),
+      live: _readable(_liveBlue, surface, 3, colors.textPrimary),
       liveText: _readable(
-        Color.lerp(_liveCyan, Colors.white, 0.2)!,
+        Color.lerp(_liveBlue, Colors.white, 0.2)!,
         surface,
         4.5,
         colors.textPrimary,
@@ -383,12 +383,12 @@ class MomentEditorialPalette {
   final Color purpleText;
 
   /// App Update 1.3 (REF-1.3-02): the Chart Journey's provisional live
-  /// position, a cyan that contrasts with the finalized pink history (3:1
+  /// position, a blue that contrasts with the finalized pink history (3:1
   /// for the line and marker, 4.5:1 for [liveText]). High contrast uses
   /// the text colour; the dashed line and LIVE label still set it apart.
   final Color live;
   final Color liveText;
-  static const Color _liveCyan = Color(0xFF2FD9EE);
+  static const Color _liveBlue = Color(0xFF4D9CFF);
   final Color up;
   final Color down;
   final Color gold;
@@ -551,7 +551,13 @@ class MomentJourneyColors {
         historyPoint: palette.pinkText,
         live: palette.live,
         liveText: palette.liveText,
-        climb: palette.gold,
+        // A clear yellow, apart from the editorial gold.
+        climb: MomentEditorialPalette._readable(
+          climbYellow,
+          palette.surface,
+          3,
+          palette.outline,
+        ),
       );
     }
     Color strong(Color color) => MomentEditorialPalette._readable(
@@ -561,12 +567,12 @@ class MomentJourneyColors {
       palette.outline,
     );
     final pink = strong(highContrastPink);
-    final cyan = strong(highContrastCyan);
+    final blue = strong(highContrastBlue);
     return MomentJourneyColors(
       history: pink,
       historyPoint: pink,
-      live: cyan,
-      liveText: cyan,
+      live: blue,
+      liveText: blue,
       climb: strong(highContrastGold),
     );
   }
@@ -575,19 +581,23 @@ class MomentJourneyColors {
   /// Contrast.
   static const double highContrastRatio = 7;
   static const Color highContrastPink = Color(0xFFFF7AC6);
-  static const Color highContrastCyan = Color(0xFF5CE6FA);
-  static const Color highContrastGold = Color(0xFFFFD54F);
+  static const Color highContrastBlue = Color(0xFF8CC2FF);
+  static const Color highContrastGold = Color(0xFFFFE066);
+
+  /// Today's observed climbs on the Chart Journey.
+  static const Color climbYellow = Color(0xFFFFD83D);
 
   /// Finalized history: the line, and its points.
   final Color history;
   final Color historyPoint;
 
-  /// LIVE and today's observed positions: the line and marker, and the
-  /// rank and LIVE labels.
+  /// LIVE, the live end of the unified Chart Journey (blue): its dashed
+  /// line and ringed marker, and its rank and LIVE labels.
   final Color live;
   final Color liveText;
 
-  /// The rings on notable climbs, and the climb filter's ring.
+  /// Today's observed climbs (yellow): their triangles and lines, and the
+  /// climb filter's ring.
   final Color climb;
 }
 

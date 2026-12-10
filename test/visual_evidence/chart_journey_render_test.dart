@@ -22,9 +22,10 @@ import 'package:sonus_next/features/library/domain/entities/library_organization
 import '../support/device_layout.dart';
 import '../visual_baselines/support/baseline_app.dart';
 
-/// EXPR-1.5-ACCEPTANCE evidence: the Chart Journey's Daily History and
-/// Intraday views with gold climb rings, at S26 size, 1x and 2x text and
-/// High Contrast. Writes PNGs only with --dart-define=SONUS_EVIDENCE_OUT.
+/// Evidence for the unified Chart Journey (owner direction 2026-12-10):
+/// pink day closes, today's yellow climbs and the blue LIVE end on one
+/// scrollable timeline, at S26 size, 1x, 1.3x and 2x text and High
+/// Contrast. Writes PNGs only with --dart-define=SONUS_EVIDENCE_OUT.
 class _Lookups implements MomentLookups {
   @override
   String? artistName(String artistId) => 'Madison Beer';
@@ -123,35 +124,47 @@ void main() {
   ]);
   final local = _at.toLocal();
   final today = DateTime(local.year, local.month, local.day);
+  // Three weeks of closes, one day off the chart (a gap), then today's
+  // observed climbs: +6 (yellow at 5+ only), then +12 and +16 (at 10+).
+  const closes = <int?>[
+    88, 74, 70, 61, 66, 52, 47, null, 58, 44, 41, 37, 36, 33, //
+    35, 31, 29, 27, 26, 31, 30,
+  ];
   final journey = MomentChartJourney(
     chartType: ChartType.songs,
     entityId: 'song-angel',
     days: [
-      for (final (i, rank) in const [41, 37, 36, 22, 19, 18, 12].indexed)
+      for (final (i, rank) in closes.indexed)
         ChartDayStanding(
-          dayStartLocal: today.subtract(Duration(days: 7 - i)),
+          dayStartLocal: today.subtract(Duration(days: closes.length - i)),
           rank: rank,
         ),
     ],
-    totals: const ChartDayTotals(chartDays: 7, hot100Days: 7),
+    totals: const ChartDayTotals(chartDays: 20, hot100Days: 20),
     peakRank: 3,
     currentRank: 3,
     observations: [
+      // Yesterday's: history, never today's yellow.
+      ChartRankObservation(
+        rank: 30,
+        at: today.subtract(const Duration(hours: 5)).toUtc(),
+        previousRank: 33,
+      ),
+      ChartRankObservation(
+        rank: 24,
+        at: today.add(const Duration(hours: 1, minutes: 5)).toUtc(),
+        previousRank: 30,
+      ),
       ChartRankObservation(
         rank: 12,
-        at: today.subtract(const Duration(hours: 5)).toUtc(),
-        previousRank: 18,
+        at: today.add(const Duration(hours: 2, minutes: 40)).toUtc(),
+        previousRank: 24,
       ),
-      // Today: +2, then +7 (gold at 5+, not at 10+).
-      ChartRankObservation(
-        rank: 10,
-        at: today.add(const Duration(hours: 1)).toUtc(),
-        previousRank: 12,
-      ),
+      // Passed by others in between (a fall is never an observation).
       ChartRankObservation(
         rank: 3,
-        at: today.add(const Duration(hours: 2, minutes: 10)).toUtc(),
-        previousRank: 10,
+        at: today.add(const Duration(hours: 3, minutes: 15)).toUtc(),
+        previousRank: 19,
       ),
     ],
   );
@@ -163,86 +176,94 @@ void main() {
     ('hc', const SonusAppearanceSpec(highContrast: true), 1.0),
     ('hc_2x', const SonusAppearanceSpec(highContrast: true), 2.0),
   ]) {
-    testWidgets('chart journey $name', (tester) async {
+    testWidgets('unified chart journey $name', (tester) async {
       setDevice(tester);
-      await tester.pumpWidget(
-        MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: baselineTheme(spec),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(scale),
-              highContrast: spec.highContrast,
-              disableAnimations: true,
+      Future<void> pump({required bool reduced}) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: baselineTheme(spec),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(scale),
+                highContrast: spec.highContrast,
+                disableAnimations: reduced,
+              ),
+              child: child!,
             ),
-            child: child!,
+            home: MomentStoryPage(
+              story: story,
+              now: today.add(const Duration(hours: 4)),
+              journey: (_, _) async => journey,
+              changes: LibraryChangeSignal(),
+            ),
           ),
-          home: MomentStoryPage(
-            story: story,
-            now: today.add(const Duration(hours: 4)),
-            journey: (_, _) async => journey,
-            changes: LibraryChangeSignal(),
+        );
+      }
+
+      Future<void> toCard() async {
+        final timeline = find.byKey(
+          ValueKey<String>('moment-journey-timeline-${story.id}'),
+        );
+        await tester.scrollUntilVisible(
+          timeline,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        // The card's title at the top of the screen, under the back button.
+        await tester.runAsync(
+          () => Scrollable.ensureVisible(
+            tester.element(find.text('Chart Journey')),
+            alignment: 0.0,
+            duration: Duration.zero,
           ),
-        ),
-      );
+        );
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, 90));
+      }
+
+      await pump(reduced: true);
       await tester.pumpAndSettle();
-      final card = find.byKey(
-        ValueKey<String>('moment-journey-views-${story.id}'),
-      );
-      await tester.scrollUntilVisible(
-        card,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      // The card's title at the top of the screen, under the back button.
-      final title = find.text('Chart Journey');
-      await tester.runAsync(
-        () => Scrollable.ensureVisible(
-          tester.element(title),
-          alignment: 0.0,
-          duration: Duration.zero,
-        ),
-      );
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, 90));
+      await toCard();
       await tester.pumpAndSettle();
-      await _shot(tester, 'journey_daily_$name');
-      // The labels under the chart, in full.
-      final live = find.byKey(const ValueKey<String>('moment-journey-live'));
-      await tester.runAsync(
-        () => Scrollable.ensureVisible(
-          tester.element(live),
-          alignment: 0.85,
-          duration: Duration.zero,
-        ),
+      await _shot(tester, 'journey_unified_$name');
+
+      // Earlier history: scroll the timeline back to its first day.
+      final timeline = find.byKey(
+        ValueKey<String>('moment-journey-timeline-${story.id}'),
       );
+      await tester.drag(timeline, const Offset(3000, 0));
       await tester.pumpAndSettle();
-      await _shot(tester, 'journey_daily_labels_$name');
-      await tester.runAsync(
-        () => Scrollable.ensureVisible(
-          tester.element(title),
-          alignment: 0.0,
-          duration: Duration.zero,
-        ),
-      );
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, 90));
+      await _shot(tester, 'journey_unified_earliest_$name');
+      await tester.drag(timeline, const Offset(-3000, 0));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Intraday'));
-      await tester.pumpAndSettle();
-      await _shot(tester, 'journey_intraday_$name');
-      final five = find.byKey(
-        const ValueKey<String>('moment-journey-threshold-5'),
-      );
-      if (five.evaluate().isEmpty) {
-        // The compact climb filter: open its menu first.
+
+      Future<void> choose(int value) async {
         await tester.tap(
           find.byKey(ValueKey<String>('moment-journey-threshold-${story.id}')),
         );
         await tester.pumpAndSettle();
-        await _shot(tester, 'journey_intraday_menu_$name');
+        if (value == 5) await _shot(tester, 'journey_unified_menu_$name');
+        await tester.tap(
+          find.byKey(ValueKey<String>('moment-journey-threshold-$value')),
+        );
+        await tester.pumpAndSettle();
       }
-      await tester.tap(five);
-      await tester.pumpAndSettle();
-      await _shot(tester, 'journey_intraday_5plus_$name');
+
+      await choose(5);
+      await _shot(tester, 'journey_unified_5plus_$name');
+      await choose(15);
+      await _shot(tester, 'journey_unified_15plus_$name');
+      await choose(10);
+
+      if (scale == 1.0) {
+        // Motion allowed: the live marker mid-pulse.
+        await pump(reduced: false);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 700));
+        await _shot(tester, 'journey_unified_pulse_$name');
+        await pump(reduced: true);
+        await tester.pumpAndSettle();
+      }
     });
   }
 }
