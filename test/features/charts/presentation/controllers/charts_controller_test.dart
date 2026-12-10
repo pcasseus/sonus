@@ -1422,6 +1422,14 @@ class _FakeAllTimeMomentService implements AllTimeMomentService {
     if (error != null) throw error;
     return const [];
   }
+
+  // CHART-ADMIN PHASE 1: the impact preview's replay; never used here.
+  @override
+  Future<List<ChartMomentEvent>> recalculate({
+    required DateTime referenceLocal,
+    required DateTime fromUtc,
+    ChartMomentRules rules = ChartMomentRules.legacy,
+  }) async => const [];
 }
 
 class _FakeChartRepository implements ChartRepository {
