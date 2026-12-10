@@ -37,6 +37,13 @@
 // publish with the Phase 1 guard and without it (the 1.5 behaviour), each
 // on its own copy. The correction is applied, on the copies only, at the
 // instant the data was taken.
+//
+// EXPR-1.5-FINAL (owner request 2026-12-10, FTH to zero): SONUS_PREVIEW_SELECTION
+// may also be `all`: every counted qualified play of the song, on any day,
+// as one Remove-sessions request; every session of the song is listed.
+// On the device the same end state takes one Remove-sessions correction
+// per day (the app's window is one day at a time). DATE then only names
+// the reference day for the weekly-reset week.
 import 'dart:convert';
 import 'dart:io';
 
@@ -112,6 +119,15 @@ const String _offset = String.fromEnvironment(
   'SONUS_PREVIEW_ZONE_OFFSET_MINUTES',
 );
 const String _rulesJson = String.fromEnvironment('SONUS_PREVIEW_RULES_JSON');
+
+/// EXPR-1.5-FINAL (owner request 2026-12-10, combined FLO + FTH preview):
+/// optional; a NEW file to receive a consistent copy (VACUUM INTO) of the
+/// end-to-end path copy just after Confirm and its Moments pass, before
+/// Undo, so a second preview can start from the first correction as the
+/// app confirms it. Never the input; refused if the file exists.
+const String _keepConfirmed = String.fromEnvironment(
+  'SONUS_PREVIEW_KEEP_CONFIRMED',
+);
 const String _selection = String.fromEnvironment(
   'SONUS_PREVIEW_SELECTION',
   defaultValue: 'qualified',
@@ -588,7 +604,9 @@ void main() {
         };
         bool onDay(DateTime? t) =>
             t != null && !t.isBefore(dayStart) && t.isBefore(dayEnd);
-        if (!onDay(started) && !onDay(qualified)) continue;
+        if (_selection != 'all' && !onDay(started) && !onDay(qualified)) {
+          continue;
+        }
         final playId = r['play_id'] as String?;
         dayRows.add({
           'session_id': r['id'],
@@ -616,8 +634,13 @@ void main() {
 
       // The selection this run previews (Phase 1 C: both are produced,
       // neither is chosen).
-      expect(_selection, anyOf('qualified', 'started'));
-      final chosenIds = _selection == 'qualified'
+      expect(_selection, anyOf('qualified', 'started', 'all'));
+      final chosenIds = _selection == 'all'
+          ? {
+              for (final p in songPlays)
+                if (p.counted) p.playId,
+            }
+          : _selection == 'qualified'
           ? appWindowIds
           : {
               for (final r in dayRows)
@@ -1069,7 +1092,9 @@ void main() {
               'ChartCorrectionPlayWindow.afterLocalTime: a qualified play is '
               'chosen when its qualifying instant is on the date, strictly '
               'after the minute, by this machine\'s local time',
-          'this_run': _selection == 'qualified'
+          'this_run': _selection == 'all'
+              ? 'all: every counted qualified play of the song, on any day'
+              : _selection == 'qualified'
               ? 'qualified: the app window above'
               : 'started: counted qualified plays whose playback session '
                     'started on the date, strictly after the minute (local)',
@@ -1661,8 +1686,11 @@ void main() {
 
       // Step 3: the exact effects before confirming (the review's impact,
       // computed on its own copy).
+      // EXPR-1.5-FINAL: the path's ids name the song, so a preview that
+      // starts from another song's kept confirmed copy never reuses its id
+      // (the app gives every correction a new id).
       final pathRequest = RemoveSessionsRequest(
-        id: 'chart-admin-path-copy-only',
+        id: 'chart-admin-path-copy-only-$_song',
         song: ChartCorrectionSong(
           songId: _song,
           title: song['title']! as String,
@@ -1690,6 +1718,16 @@ void main() {
       );
       final correctedResults = officialResults(corrected);
       final correctedMoments = await officialMoments();
+      if (_keepConfirmed.isNotEmpty) {
+        expect(File(_keepConfirmed).existsSync(), isFalse);
+        expect(
+          File(_keepConfirmed).absolute.path,
+          isNot(File(_source).absolute.path),
+        );
+        await (await path.database).execute('VACUUM INTO ?', [
+          _keepConfirmed,
+        ]);
+      }
 
       // Step 6: the Receipts (Chart Audit).
       ChartAuditService audit() => ChartAuditService(
@@ -1708,9 +1746,9 @@ void main() {
       final undo = await timed(
         'undo',
         () => pathService.apply(
-          const UndoCorrectionRequest(
-            id: 'chart-admin-path-undo-copy-only',
-            correctionId: 'chart-admin-path-copy-only',
+          UndoCorrectionRequest(
+            id: 'chart-admin-path-undo-copy-only-$_song',
+            correctionId: pathRequest.id,
           ),
         ),
       );
