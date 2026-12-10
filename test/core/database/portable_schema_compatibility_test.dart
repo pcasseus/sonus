@@ -92,8 +92,9 @@ void main() {
       49,
       50,
       51,
+      52,
     });
-    expect(AppDatabase.databaseVersion, 51);
+    expect(AppDatabase.databaseVersion, 52);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -156,7 +157,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 51);
+      expect(await userVersion(await v48.database), 52);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -240,7 +241,7 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 51);
+      expect(await userVersion(db), 52);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);
@@ -260,6 +261,10 @@ void main() {
         // Migration 51 adds Profile Title Typography, empty.
         DatabaseTables.typographyAssets,
         DatabaseTables.entityTitleStyles,
+        // Migration 52 (Stage 2) adds the Moments starts and published
+        // wording, empty.
+        DatabaseTables.momentRuleStarts,
+        DatabaseTables.momentStoryWordings,
       ]) {
         expect(rowsAfter[table], isEmpty, reason: table);
       }
@@ -329,6 +334,8 @@ void main() {
         ..remove(DatabaseTables.chartCorrectionPlays)
         ..remove(DatabaseTables.typographyAssets)
         ..remove(DatabaseTables.entityTitleStyles)
+        ..remove(DatabaseTables.momentRuleStarts)
+        ..remove(DatabaseTables.momentStoryWordings)
         ..remove(DatabaseTables.chartHistoryOrigin)
         ..remove(DatabaseTables.libraryDeletionLedger)
         ..remove(DatabaseTables.libraryDeletionJournal)

@@ -98,6 +98,10 @@ abstract final class SettingsDataCoverage {
     // Profile Title Typography (database version 51; wording for review).
     DatabaseTables.entityTitleStyles: 'Title styles, fonts and wordmarks',
     DatabaseTables.typographyAssets: 'Title styles, fonts and wordmarks',
+    // Stage 2 (database version 52): Moments starting points and published
+    // wording.
+    DatabaseTables.momentRuleStarts: 'Personal charts and chart moments',
+    DatabaseTables.momentStoryWordings: 'Personal charts and chart moments',
     DatabaseTables.playlists: 'Playlists',
     DatabaseTables.playlistItems: 'Playlists',
     DatabaseTables.mediaFileBindings:
@@ -156,7 +160,12 @@ abstract final class SettingsDataCoverage {
     CloudArchiveKind.releaseClassification ||
     CloudArchiveKind.projectAssignment =>
       'Soundtrack and collaborator organization',
-    CloudArchiveKind.allTimeMoment => 'Sonus 100 Moments',
+    // Stage 2: stored Moments, their starts and their words are the same
+    // Moments to the listener (no new wording).
+    CloudArchiveKind.allTimeMoment ||
+    CloudArchiveKind.momentEvent ||
+    CloudArchiveKind.momentRuleStart ||
+    CloudArchiveKind.momentWording => 'Sonus 100 Moments',
     CloudArchiveKind.libraryDeletion =>
       'What you permanently deleted, so it never comes back',
     CloudArchiveKind.chartCorrection => 'Chart corrections',

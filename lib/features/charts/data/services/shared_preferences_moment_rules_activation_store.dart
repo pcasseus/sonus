@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../application/services/moment_rule_starts.dart';
 import '../../application/services/moment_rules_activation.dart';
 
 /// Device preferences, beside the Moments last-seen time: no database
@@ -18,7 +19,8 @@ class SharedPreferencesMomentRulesActivationStore
         MomentJointControlStore,
         MomentNewReleaseDebutStore,
         MomentMilestoneCadenceStore,
-        MomentMilestoneRecordsStore {
+        MomentMilestoneRecordsStore,
+        MomentWordingStartStore {
   SharedPreferencesMomentRulesActivationStore([
     SharedPreferencesAsync? preferences,
   ]) : _preferences = preferences;
@@ -55,6 +57,11 @@ class SharedPreferencesMomentRulesActivationStore
   /// extras, artist speed records) started.
   static const String milestoneRecordsKey =
       'charts.moments.milestone_records_1_5_from_utc';
+
+  /// Where this install began keeping the words of every story it shows
+  /// (Stage 2). Device-local: never backed up or synced.
+  static const String wordingSnapshotsKey =
+      'charts.moments.wording_snapshots_from_utc';
 
   SharedPreferencesAsync? _preferences;
 
@@ -129,4 +136,12 @@ class SharedPreferencesMomentRulesActivationStore
   @override
   Future<void> writeMilestoneRecordsStart(String fromUtc) =>
       _platform.setString(milestoneRecordsKey, fromUtc);
+
+  @override
+  Future<String?> readWordingSnapshotsStart() =>
+      _platform.getString(wordingSnapshotsKey);
+
+  @override
+  Future<void> writeWordingSnapshotsStart(String fromUtc) =>
+      _platform.setString(wordingSnapshotsKey, fromUtc);
 }

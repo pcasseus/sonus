@@ -1,3 +1,4 @@
+import '../../../charts/application/services/moment_records_hold.dart';
 import '../../application/services/cloud_correction_readiness.dart';
 import '../../application/services/cloud_deletion_readiness.dart';
 import '../../../library/data/repositories/sqlite_album_edition_disc_label_repository.dart';
@@ -233,6 +234,9 @@ class SyncComposition {
     final archive = CloudArchiveSyncService(
       gateway: archiveGateway,
       store: SqliteCloudArchiveStore(appDatabase: database, changes: changes),
+      // Stage 2: milestone records wait for the first read of the cloud's
+      // stored Moments.
+      momentRecordsHold: MomentRecordsHold.shared,
       queueArtworkUpload: ({required userId, required artworkId}) =>
           localSyncRepository.recordUpsert(
             userId: userId,

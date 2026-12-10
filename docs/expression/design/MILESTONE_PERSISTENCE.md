@@ -632,6 +632,416 @@ phone". It is new wording and needs owner approval.
 - Restore-order guard.
 - Legacy Moments goldens unchanged.
 
+## Stage 2 design (implemented on branch `stage2-moment-records`, 2026-12-09)
+
+Owner authorisation (2026-12-09): design and implement the compatibility
+migration locally, with isolated database and staging verification;
+include the older Moments stories and their starting points. Not deployed,
+not pushed, not merged. It supersedes the plan in section 7 where they
+differ; the differences are called out below.
+
+Two layers carry the history:
+- **the cloud archive**, behind the capability `moment_records_v1` of
+  cloud migration `20261210000001` (three new kinds);
+- **the local database and backup file**, local schema version 51 (two new
+  optional portable tables). This closes the local backup gap from the
+  Stage 1 tests (item 29 bylines), which section 8 left optional.
+
+### 1. The wording snapshot
+
+What it is:
+- The exact words of a published story, kept the first time the Moments
+  feed shows it. It stores the publisher (byline), variant, headline, body,
+  kicker and status, together with the story id, its family, when it
+  occurred, the deduplication keys of the Moments it tells, and when the
+  words were kept.
+- It lives in the local table `moment_story_wordings`, keyed
+  `'w1:' + sha256(story id)`.
+
+How it is kept:
+- `ChartsController._composeMomentStories` tells each composed story with
+  its kept words (`MomentStoryWordings.told`), then keeps the words of
+  every shown story that has none yet (`_keepWordings`).
+- The write runs in the background with insert-or-ignore, so the first
+  words stand. It is skipped if a restore happened since the load began
+  (`restoreGeneration`).
+
+What is not kept:
+- Developing stories, and stories with updates: their words change during
+  their day by design.
+- New-release stories that are not yet recorded: those have their own
+  publication record (1.3).
+
+When kept words are used:
+- Only when the story id and the family match.
+- A story whose family changed (for example, after a merge) is told as
+  composed. Its kept row remains.
+- Kept words override wording only. Facts, ranks, visuals and updates are
+  always composed.
+
+Why a snapshot and not only recomputation:
+- The words of a story depend on the starts, the refined catalog version,
+  the lookups (names, formats, covers) and the editorial rotation.
+- Section 3 shows that the starts can be carried, but the other inputs
+  cannot all be frozen. Keeping the words makes the published story a
+  historical record.
+- It is additive. A story without a snapshot is told exactly as today.
+
+Where the snapshots go:
+- **Backups.** Both new tables are portable data: they are in every
+  version 51 backup, optional, and listed in the manifest.
+- **The cloud.** Each snapshot is one `moment_wording` record.
+- **When a backup is restored:**
+  - A restore keeps a wording row only if every Moment it tells is kept
+    and none is in this device's deletion ledger
+    (`RestoreLedgerFilter`).
+  - Restoring an older backup without the table clears this device's
+    wordings, as for the chart correction ledger (`clearedWhenAbsentTables`).
+    This is because the Moments they tell are replaced.
+- **Permanent deletion:** it deletes the wording rows of the deleted
+  Moments in the same transaction.
+
+### 2. Dominance history (rows, start, joint control)
+
+The rows:
+- Weekly artist-dominance and joint chart control stories are `finalized`
+  rows of type `artistSimultaneousThresholdSongs`. They are told by their
+  `source_id` prefix (`dominance:` and `joint:`).
+- No version uploaded them before.
+- Their keys are deterministic: the snapshot id comes from the chart type
+  and week, so every device computes the same key for the same week.
+
+How they sync:
+- Stage 2 uploads them as `moment_event`, payload = the whole row.
+- They are applied through the same path as all-time Moments, so they
+  arrive with identical ids, keys, `source_id`, `occurred_at` and
+  `created_at`.
+
+Their starts:
+- `dominance_1_2` and `joint_control_1_2` are mirrored and synced like
+  every other start.
+- They are **recording-only** (see section 3): they decide which weeks
+  get recorded, not how a recorded story reads. So they are never
+  adopted. A restored dominance story comes back as its stored row and is
+  told the same; an earlier start would only record weeks late that this
+  device never told.
+
+### 3. The starts, and the exact merge rule
+
+Where they live:
+- Preferences remain the source of truth.
+- `MomentRulesActivation` mirrors every start this build carries into the
+  local table `moment_rule_starts(name, from_utc)`:
+  - names: `rules_activated`, `refined_catalog_v<n>`, `device_polish`,
+    `chronicle_1_1`, `dominance_1_2`, `joint_control_1_2`,
+    `new_release_debuts_1_3`, `milestone_cadence_1_5`,
+    `milestone_records_1_5`;
+  - the table is in backups, and each row is one `moment_rule_start`
+    record in the cloud.
+- Applying a start from a backup or from the cloud only ever stores it in
+  the table, and only when none is stored or it is earlier
+  (`_applyRuleStart`). The cloud keeps its first copy: the trigger forbids
+  any change.
+- **On every rules load**, `reconcileStarts()` runs before the rules are
+  resolved. Afterwards, `reconcileStarts(adopt: false)` brings the table
+  up to this install's starts (compare-and-set, so a restore landing in
+  between is never overwritten).
+
+**The rule.** For each start the build carries:
+- S is the start in the table (from a restored backup or another device;
+  the cloud's first copy).
+- L is this install's start in preferences.
+- W is where this install began keeping every story's words. It is
+  recorded once, at the first run of a Stage 2 build. It is an instant
+  only if the install then held **no Moment at all** (a fresh install).
+  Otherwise it is the marker `held-moments` (an update from an earlier
+  version, whose stories may have been shown in words never kept).
+
+| Case | Result |
+|---|---|
+| S absent, unreadable, or not UTC | L stays |
+| the start is recording-only (`dominance_1_2`, `joint_control_1_2`, `milestone_records_1_5`) | L stays (never adopted, no backfill) |
+| no L | S is adopted |
+| S at or after L | L stays: a start never moves later |
+| S before L, W is an instant and L is at or after W | S is adopted: every story shown here since W keeps its words |
+| S before L otherwise | S is adopted only if no Moment here occurred at or after S and before L (none could read differently) |
+
+After adopting a start:
+- The memoised rules are dropped, so the next load uses it.
+- The table then holds the effective start, which is what the next
+  backup and upload carry.
+
+Failure handling:
+- A storage failure leaves every start as it is and is logged.
+- W is not recorded until the database copy is attached, so a fresh
+  install is never mistaken for an update.
+
+This differs from section 7, item 6:
+- The adoption is driven by the table, not by the sync apply.
+- It covers every start, which answers open question 2.
+- It never backfills recording-only starts, which answers open question 3:
+  only what was recorded is told.
+
+Effect:
+- A new phone restored from a backup or from the cloud adopts the old
+  phone's cadence start, chronicle, polish and catalog starts. Its
+  restored item 29 milestones therefore keep their PulsePop byline.
+- An updated phone (W = `held-moments`) keeps its own starts whenever a
+  story it told could change.
+
+### 4. The server
+
+The migration `20261210000001_moment_records.sql` adds three kinds:
+- `moment_event`: Moments 1.0 cannot read, plus the weekly dominance and
+  joint control stories.
+- `moment_rule_start`: permanent. No delete, no payload change, no
+  tombstone.
+- `moment_wording`.
+
+The record rules:
+- `moment_event` and `moment_wording` cannot change while live. A
+  tombstone is final and empty.
+- Every earlier kind keeps its rules.
+- `sonus_capabilities()` adds `moment_records_v1`.
+
+Idempotency:
+- **Server.** The migration uses `drop constraint if exists` and `create
+  or replace`, so re-applying changes nothing. The clients write with
+  `ON CONFLICT DO NOTHING` (insert-only for immutable kinds), so the first
+  copy stands.
+- **Client.** Keys are stable: the Moment's deduplication key, the rule
+  name, or the story-key hash. Applying a record is insert-or-ignore, or
+  an earlier-only update for starts.
+
+Ordering:
+- The migration **depends on 20261208000001**. A guard block refuses to
+  run (error 55000, nothing changed) unless the probe returns
+  `chart_corrections_v1`.
+- Both migrations replace the kind check, the trigger function and the
+  probe wholesale. 20261210000001 carries everything 20261208000001
+  added, so it can never re-enable corrections on a server that rolled
+  them back.
+
+Rollback (`deploy/20261210000001_rollback.sql`): it restores the
+20261208000001 function and probe, choosing its path automatically.
+- **Before real use** (no row of the three kinds): it also narrows the
+  kind check.
+- **After real use**: it rolls back the probe and the rules only. The rows
+  and the kinds stay. Stage 2 clients stop sending and applying the three
+  kinds, and every client keeps syncing. Re-applying the migration later
+  restores everything with every row intact.
+
+### 5. The client
+
+Capability-gated upload and restore:
+- `CloudArchiveSyncService` asks the probe once per pass
+  (`supportsMomentRecords`).
+- **Without the capability**, behaviour is exactly as today:
+  - the three kinds are not collected for upload, not retried, and not
+    caught up;
+  - a pulled record of these kinds is skipped, but the cursor advances;
+  - their `caughtUp` marks are forgotten, so the first pass with the
+    capability reads every record once. This matters because the cursor
+    may already have passed them.
+
+The 1.0 exclusion is kept:
+- `all_time_moment` still carries only all-time Moments of the 35 Sonus
+  1.0 event types (`MomentArchiveCompatibility.sonus10EventTypes`), which
+  is exactly what 1.5 uploads.
+- Every other all-time Moment (the three 1.5 record types and any later
+  type) goes to `moment_event`.
+
+Restore path:
+- `moment_event` is applied through the same code as `all_time_moment`:
+  - the moment deletion ledger (a Moment deleted here is never revived,
+    and its cloud copy is emptied);
+  - the merge chains (ids remapped as for all-time Moments);
+  - insert-or-ignore on the deduplication key.
+- A record that is missing here (for example, after restoring an older
+  backup) but present in the cloud is fetched and applied again, unless
+  it was deleted here, in which case the cloud copy is emptied.
+- A `moment_wording` is applied as received: the cloud's first copy
+  replaces this device's words for that story (`_resolve` downloads on a
+  conflict), unless one of its Moments was deleted here. Content this
+  version cannot read waits (missing dependencies) for an update.
+
+Upload of existing local stories:
+- On the first capable pass, everything already on the device is
+  collected and sent. That includes every stored Moment, the starts (the
+  mirror is filled on the first rules load) and the words of every story
+  shown since the update.
+- Words of stories shown before the update were never kept; those
+  stories are told from their facts and starts, as today.
+
+Wait for the first catch-up (restore-order guard):
+- While a capable pass has not finished catching up `moment_event`,
+  `MomentRecordsHold.shared` is held.
+- While it is held, `AllTimeMomentService` records no milestone record.
+  So a new phone never records its own version of a record (possibly
+  with a different ordinal or time) before the original arrives.
+- The hold is released in a `finally` block, so a failed pass releases
+  it too.
+
+### 6. Older clients are unaffected
+
+| Version | How it reads the archive | Moments reader | With Stage 2 records in the account |
+|---|---|---|---|
+| 1.0 (484f384) | `kind in (` its 7 kinds `)` (`supabase_cloud_archive_gateway.dart:42`) | strict `fromRow` (fails on an unknown type) | never sees the three kinds; `all_time_moment` holds only its 35 types |
+| 1.1 (4f7a36d) to 1.3 | `kind in (` its 7 or 8 kinds `)` | `tryFromRow` (skips unknown) | never sees the three kinds |
+| 1.4 (5b6fbe9) | `kind in (` its 8 kinds `)` (line 61) | `tryFromRow` | never sees the three kinds |
+| 1.5 (3bcd44d) | `kind in (` its 9 kinds `)` (line 82) | `tryFromRow` | never sees the three kinds; uploads the same `all_time_moment` set |
+
+The server never sends an older client a row of a kind it did not ask
+for. The kinds it does read keep the same content and rules.
+
+Proof by test:
+- `milestone_persistence_restore_test.dart` checks that every
+  `all_time_moment` is of a 1.0 type and that the older kinds hold
+  nothing else.
+- The staging harness runs a real 1.4 client and a real 1.0 archive
+  client against the account after Stage 2 uploads (section 7).
+
+### 7. Verification (2026-12-09)
+
+Unit tests (all pass):
+- `test/features/recovery/milestone_persistence_restore_test.dart`:
+  - The Stage 1 tests are cherry-picked from caa3796. "No backup carries
+    a start" becomes "the backup carries the starts in
+    `moment_rule_starts` only". The known-gap test becomes "Stage 2 closes
+    the item 29 gap". The skipped test "a new install tells every restored
+    song milestone with its original byline" is un-skipped and passes.
+  - New group "Stage 2: the cloud archive (moment_records_v1)":
+    - every kind is sent;
+    - a fresh phone restores word for word with identical ids and times,
+      adopts the cadence start, keeps its own records start;
+    - a second sync writes nothing;
+    - the first copy of the words stands;
+    - with the capability absent nothing is sent, and everything arrives
+      once it is present;
+    - a deleted Moment and its words are emptied in the cloud;
+    - the hold is set during the first catch-up.
+- `test/features/charts/application/services/moment_rule_starts_reconcile_test.dart`
+  covers every row of the rule table:
+  - fresh install;
+  - recording-only;
+  - W instant;
+  - L before W;
+  - an updated install;
+  - never later;
+  - starts not carried by this build;
+  - unreadable copy;
+  - a restore racing the write;
+  - no mirror yet.
+- `test/core/database/moment_records_schema_migration_test.dart`: v51 is
+  additive and idempotent, and older backups restore.
+- Wording rows go with deleted Moments:
+  - `restore_ledger_filter_wording_test.dart`;
+  - `permanent_deletion_service_test.dart`.
+- Fixtures shared with the staging harness: `test/support/locket_moments.dart`.
+
+SQL gates (isolated stack `sonus_cs_local`; `sql_gates_1`): 38 of 38
+steps pass (details in the runbook).
+
+Staging harness (`run_stage2_harness.sh`; results in section 7a).
+
+### 7a. Staging harness results
+
+Run `harness_2` (final code), isolated stack `sonus_cs_local` only, logs
+in `C:/dev/sonus/test_runs/2026-12-09-stage2-local/harness_2`: **every
+phase passed (RESULT=0).** An earlier run, `harness_1`, passed phases 1-6;
+its phase 8 failed to compile because of an edit made during the run, so
+`harness_2` repeats every phase.
+
+| Phase | What ran | Result |
+|---|---|---|
+| 1 default, whole `test/integration/staging` | MR0-MR5: A with every kind uploads; fresh B restores word for word; second sync writes nothing; recording again adds nothing. Also chart corrections CC0-CC7, permanent deletion S3-S7 and C1-C15, guard | 43 passed, 2 skipped (phase-only files) |
+| 2 1.4 client (5b6fbe9, `cs-oldclient-14`) | an install and a fresh install sync twice and load Moments; it listens and syncs again; cloud moment records untouched | 3 passed; 68 stored Moments, 36 stories, no sync error, no Stage 2 table |
+| 3 1.0 archive client (484f384, `cs-oldclient-10`) | 1.0's own archive sync, twice; Moments load (strict reader) | 2 passed; 69 records read (68 Moments, all 1.0 types), second pass 0/0, no load error. Control: one `editionTrackMilestone` row makes 1.0 fail ("No enum value with that name") |
+| 4 moments-after-old | cloud moment records identical to A's upload; A and B sync without change | 1 passed |
+| 5 rollback after real use | notice "Rolled back after real use: probe and rules only; rows and kinds kept." | probe = `permanent_deletion_v1,chart_corrections_v1` |
+| 6 no-moments | a new account's device with every kind sends none of the three kinds; listening and the 68 1.0 Moments sync; B holds no record, weekly story, start or words | 2 passed |
+| 7-8 forward again, moments-forward | the same devices send 4 starts, 69 words and the moment events; B equal to A; a further sync writes nothing | 1 passed |
+| 9 verify | three capabilities, 6 triggers, kind check with the three kinds | pass |
+
+Device A's account in phase 1: 101 stored Moments (68 of 1.0 types as
+`all_time_moment`; 30 milestone records and 3 weekly dominance and joint
+control stories as `moment_event`), 4 starts and 69 kept wordings.
+
+What could not be run:
+- Sonus 1.0 has no staging harness. Its archive sync and Moments reader
+  ran as composed in 1.0's `SyncScope`, but the library-table sync did
+  not. That sync never touches the archive.
+- The "existing" 1.4 install first synced after A's upload, not before.
+  Its second and later passes run with the cursor past the new records.
+- Sonus 1.1 to 1.3 and 1.5 (3bcd44d) were not run. They are proved by
+  code (section 6): the same `kind in (...)` reader as 1.4.
+
+### 8. Local schema 51 and older builds
+
+Version 51 is additive and backward compatible. It adds two tables, with
+no change to any existing table. Both are optional in a backup: a version
+31 to 50 backup restores on a 51 build. Starts are kept as they are on
+this device; wordings are cleared, because the Moments they tell are
+replaced.
+
+An older build restoring a version 51 backup **fails cleanly**, as
+today's version check does:
+- `BackupCompatibility.restorableDatabaseVersions` of a version 50 build
+  (1.5 at 3bcd44d) ends at 50, so its restore preview says the backup
+  cannot be restored, and nothing is written.
+- Installing an older APK over a newer one is a versionCode downgrade,
+  which Android refuses; it is not a restore path.
+
+### 9. Remaining recovery limitations
+
+- **Words of stories shown before the update are not kept.** On a new
+  phone they are told from facts and starts. With the carried starts this
+  is identical for every rule in section 3. It can differ only where
+  inputs outside the starts changed: names, covers, formats, or the
+  rotation for families whose variant depends on lookups.
+- **A merge that changes a story's id or family** loses its kept words.
+  The story is told as composed; the kept row stays.
+- **Names are frozen in the words** (for example, an artist renamed
+  later). This is intended for a historical record. Facts and visuals
+  stay current.
+- **Hold and app exit.** Killing the app during the first capable sync
+  releases the hold with the process. On the next launch, milestone
+  records may be recorded before the catch-up resumes. The UNIQUE
+  deduplication key prevents a duplicate of the same record, but a
+  record computed here first stands locally over the original.
+- **Recording-only starts are not adopted.** Weeks or plays the old phone
+  never processed are not recorded late on a new phone (by design).
+- **Without the capability** (before deployment, or after a rollback),
+  milestone records, weekly stories, starts and words reach a new phone
+  only through a local backup file.
+- **Android Auto Backup** remains outside Sonus's control.
+
+### 10. Production deployment prerequisites (ordered)
+
+1. Owner authorisation for production (separate from this staging work).
+2. Fresh production backup (`cloud_backups/<date>-before-moment-records`)
+   with row counts per kind.
+3. 20261208000001 deployed and verified first. Its probe must return
+   `chart_corrections_v1`, or 20261210000001 refuses to run.
+4. Apply 20261210000001 with the pinned CLI (2.121.0), once.
+5. Run `deploy/20261210000001_verify.sql`:
+   - the probe returns all three capabilities;
+   - 6 tombstone triggers exist;
+   - the kind check includes the three kinds;
+   - each new kind holds 0 rows;
+   - every earlier count is unchanged.
+6. Rollback criteria:
+   - verify fails;
+   - a Stage 2 sync fails on a moment kind;
+   - any older client's sync fails after a Stage 2 device has synced.
+
+   Before any Stage 2 device syncs, the rollback takes the before-use
+   path; afterwards, the probe-only path. No row is ever removed.
+7. App version gating: release the Stage 2 build (local schema 51) only
+   after verify passes. Older builds need no change. A Stage 2 build
+   reaching users first behaves as 1.5 until the probe offers
+   `moment_records_v1`.
+
 ## 8. Is a 1.5 data-safety correction needed?
 
 **No.**

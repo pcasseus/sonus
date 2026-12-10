@@ -664,6 +664,33 @@ void main() {
       now: () => _now,
     ).record(referenceLocal: _now.toLocal());
 
+    // Stage 2 (version 52): a Moments start and one published story's
+    // first words, about a stored all-time Moment.
+    await db.insert(DatabaseTables.momentRuleStarts, {
+      'name': 'milestone_cadence_1_5',
+      'from_utc': '2026-10-20T05:41:13.579Z',
+    });
+    final told = (await db.query(
+      DatabaseTables.chartMomentEvents,
+      where: "scope = 'allTime'",
+      orderBy: 'id',
+      limit: 1,
+    )).single;
+    await db.insert(DatabaseTables.momentStoryWordings, {
+      'story_key': 'w1:fresh-start',
+      'story_id': 'moment-feed:fresh-start',
+      'family': 'songStreamMilestone',
+      'event_keys': '["${told['deduplication_key']}"]',
+      'occurred_at': told['occurred_at'],
+      'publisher': 'pulsePop',
+      'variant_id': 'v1',
+      'headline': 'Words as first told',
+      'body': null,
+      'kicker': 'STREAMING MILESTONE',
+      'status': 'MILESTONE',
+      'captured_at': _now.toIso8601String(),
+    });
+
     return {
       'deluxe': deluxe,
       'madison': madison,
@@ -836,6 +863,9 @@ void main() {
         DatabaseTables.sonus100WeekEntries,
         DatabaseTables.chartCorrections,
         DatabaseTables.chartCorrectionPlays,
+        // Stage 2: the Moments start and the published words.
+        DatabaseTables.momentRuleStarts,
+        DatabaseTables.momentStoryWordings,
       ]) {
         final restored = await dbB.query(table);
         expect(restored, await dbA.query(table), reason: table);

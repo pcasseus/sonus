@@ -81,7 +81,9 @@ class AllTimeMomentService {
     CorrectionEffectStore? correctionEffects,
     PublishedAllTimeMoments? publishedMoments,
     void Function(ProvenanceReport report)? onProvenance,
+    bool Function()? milestoneRecordsHeld,
   }) : _corrections = corrections,
+       _milestoneRecordsHeld = milestoneRecordsHeld,
        _correctionLedger = correctionLedger,
        _correctionEffects = correctionEffects,
        _publishedMoments = publishedMoments,
@@ -135,6 +137,10 @@ class AllTimeMomentService {
   final PublishedAllTimeMoments? _publishedMoments;
 
   final void Function(ProvenanceReport report)? _onProvenance;
+
+  /// Stage 2: true while the first sync with stored Moments in the cloud
+  /// has not finished (MomentRecordsHold); milestone records then wait.
+  final bool Function()? _milestoneRecordsHeld;
 
   final QualifiedPlayRepository _qualifiedPlays;
   final LibraryQueryRepository _library;
@@ -524,7 +530,9 @@ class AllTimeMomentService {
     final singles = await excludedReleaseIds(_releaseEligibility);
     entities[ChartType.albums]!.removeWhere((id, _) => singles.contains(id));
     final createdAt = _now().toUtc();
-    final records = rules.milestoneRecordsFromUtc == null
+    final records =
+        rules.milestoneRecordsFromUtc == null ||
+            (_milestoneRecordsHeld?.call() ?? false)
         ? null
         : await _milestoneRecords(
             plays: plays,

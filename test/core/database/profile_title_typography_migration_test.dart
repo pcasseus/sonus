@@ -155,8 +155,8 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 51);
-      expect(await _userVersion(db), 51);
+      expect(AppDatabase.databaseVersion, 52);
+      expect(await _userVersion(db), 52);
       for (final table in _newTables) {
         expect(await db.query(table), isEmpty, reason: table);
       }
@@ -194,9 +194,14 @@ void main() {
     );
     try {
       final db = await upgraded.database;
-      expect(await _userVersion(db), 51);
+      expect(await _userVersion(db), 52);
       final after = await _checksums(db);
-      for (final table in _newTables) {
+      for (final table in [
+        ..._newTables,
+        // Version 52 (Stage 2): the Moments starts and wording, empty.
+        DatabaseTables.momentRuleStarts,
+        DatabaseTables.momentStoryWordings,
+      ]) {
         expect(after.remove(table)!.$1, 0, reason: table);
       }
       expect(after, checksumsBefore);
@@ -220,7 +225,7 @@ void main() {
           databasePath: file,
         );
         final reopened = await upgraded.database;
-        expect(await _userVersion(reopened), 51);
+        expect(await _userVersion(reopened), 52);
         expect(await _checksums(reopened), withStyles);
         await upgraded.close();
       }

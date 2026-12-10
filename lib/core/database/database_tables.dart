@@ -48,6 +48,10 @@ abstract final class DatabaseTables {
   // listener imported. Local only: never synced.
   static const String entityTitleStyles = 'entity_title_styles';
   static const String typographyAssets = 'typography_assets';
+  // Moments starting points and published wording (Stage 2, database
+  // version 52; version 51 on its own branch).
+  static const String momentRuleStarts = 'moment_rule_starts';
+  static const String momentStoryWordings = 'moment_story_wordings';
 
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';

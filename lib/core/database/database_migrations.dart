@@ -7,6 +7,7 @@ import '../identity/text_normalizer.dart';
 import 'database_tables.dart';
 import 'schema/sonus100_schema.dart';
 import 'schema/profile_title_typography_schema.dart';
+import 'schema/moment_records_schema.dart';
 import 'schema/album_edition_disc_label_schema.dart';
 import 'schema/magazine_cover_archive_schema.dart';
 import 'schema/new_release_publication_schema.dart';
@@ -607,9 +608,20 @@ abstract final class DatabaseMigrations {
         // No downgrade handler: a version 51 database opened by a version
         // 50 build is unsupported (install-device.ps1 refuses downgrades).
         // Stage 2's Moments records, which also claimed 51 on their own
-        // branch, must become `case 52` (or a rebased successor); the
-        // ladder never skips a version.
+        // branch, became `case 52` on chart-admin-phase3.
         await ProfileTitleTypographySchema.create(db);
+        return;
+
+      case 52:
+        // Stage 2 (Moments compatibility migration), renumbered from its
+        // own branch's 51 to 52 on chart-admin-phase3 (CHART-ADMIN PHASE 3,
+        // owner-approved order: 51 Expression baseline, 52 Stage 2, 53
+        // chart correction effects). Where each Moments
+        // rule started, and the words each published story was first told
+        // with. Two new, empty tables; every existing row is untouched.
+        // Starts are mirrored from preferences on the next Moments load;
+        // a story's words are kept when it is next shown.
+        await MomentRecordsSchema.create(db);
         return;
 
       default:

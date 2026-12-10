@@ -100,6 +100,10 @@ class SqliteRestoreExecutor {
     DatabaseTables.sonus100WeekEntries,
     DatabaseTables.chartCorrections,
     DatabaseTables.chartCorrectionPlays,
+    // Moments starting points and published wording (database version
+    // 52, Stage 2; 51 on its own branch).
+    DatabaseTables.momentRuleStarts,
+    DatabaseTables.momentStoryWordings,
   ];
 
   /// Profile Title Typography (database version 51), optional and merged
@@ -116,9 +120,16 @@ class SqliteRestoreExecutor {
   /// Optional tables cleared when the backup lacks them: corrections made
   /// here apply to this device's plays, and a backup made before the
   /// ledger existed restores plays that no correction has touched.
+  ///
+  /// Published wording is about the Moments it tells; a backup made before
+  /// it was kept replaces those Moments, so this device's words go too and
+  /// each restored story keeps its words from when it is next shown.
+  /// Starting points are not cleared: they mirror this device's own
+  /// preferences, which a restore never touches.
   static const clearedWhenAbsentTables = [
     DatabaseTables.chartCorrections,
     DatabaseTables.chartCorrectionPlays,
+    DatabaseTables.momentStoryWordings,
   ];
 
   Future<void> apply({

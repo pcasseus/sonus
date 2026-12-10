@@ -22,7 +22,29 @@ enum CloudArchiveKind {
   /// Administration ledger (key: the correction id). Written once, never
   /// changed; an Undo is its own record. Needs a server with the
   /// chart_corrections_v1 capability (migration 20261208000001).
-  chartCorrection('chart_correction', mutable: false);
+  chartCorrection('chart_correction', mutable: false),
+
+  /// Stage 2 (Moments compatibility migration 20261210000001): one stored
+  /// Moment Sonus 1.0 cannot read, or that no earlier version uploaded
+  /// (MomentArchiveCompatibility), keyed by its deduplication key. Needs a
+  /// server with the moment_records_v1 capability.
+  momentEvent('moment_event', mutable: false),
+
+  /// Stage 2: where one Moments rule started on the first device that
+  /// recorded it (key: the rule's name). The first copy stands; a device
+  /// adopts it only by MomentRulesActivation.reconcileStarts.
+  momentRuleStart('moment_rule_start', mutable: false),
+
+  /// Stage 2: the words one published story was first told with (key:
+  /// MomentStoryWording.keyFor). The first copy stands, on every device.
+  momentWording('moment_wording', mutable: false);
+
+  /// The Stage 2 kinds, sent and read only with moment_records_v1.
+  static const Set<CloudArchiveKind> momentRecords = {
+    momentEvent,
+    momentRuleStart,
+    momentWording,
+  };
 
   const CloudArchiveKind(this.wireName, {required this.mutable});
 

@@ -55,6 +55,11 @@ abstract final class BackupCompatibility {
     // fonts and wordmarks (optional tables, and the optional typography/
     // folder). A build of version 50 refuses a version 51 backup cleanly.
     51,
+    // Stage 2 (Moments compatibility migration; 51 on its own branch, 52
+    // here): adds the Moments starts and published wording (optional
+    // tables). A build of version 51 or earlier refuses a version 52 backup
+    // (not in its set), cleanly.
+    52,
   };
 
   static bool canRestore(BackupManifest manifest) =>

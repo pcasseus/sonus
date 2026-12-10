@@ -290,6 +290,30 @@ class PermanentDeletionService {
     }
     await ledgerAll(DeletionLedgerEntity.moment, momentKeys);
 
+    // Stage 2: the published words of a story that tells any of them go
+    // too (the cloud copy is emptied by the archive sync).
+    if (momentKeys.isNotEmpty) {
+      final deleted = momentKeys.toSet();
+      for (final row in await txn.query(
+        DatabaseTables.momentStoryWordings,
+        columns: ['story_key', 'event_keys'],
+      )) {
+        final Object? keys;
+        try {
+          keys = jsonDecode(row['event_keys']! as String);
+        } on FormatException {
+          continue;
+        }
+        if (keys is List && keys.any(deleted.contains)) {
+          await txn.delete(
+            DatabaseTables.momentStoryWordings,
+            where: 'story_key = ?',
+            whereArgs: [row['story_key']],
+          );
+        }
+      }
+    }
+
     // App Update 1.3: a deleted song's published new-release story goes
     // with its Moments, in this same step. Nothing else ever removes one
     // (no foreign key: removing a song row keeps published history).

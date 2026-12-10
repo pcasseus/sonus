@@ -8,6 +8,7 @@ import 'schema/magazine_cover_archive_schema.dart';
 import 'schema/new_release_publication_schema.dart';
 import 'schema/sonus100_schema.dart';
 import 'schema/profile_title_typography_schema.dart';
+import 'schema/moment_records_schema.dart';
 import 'schema/song_single_presentation_schema.dart';
 import 'schema/lyrics_provenance_schema.dart';
 import 'schema/artwork_crop_schema.dart';
@@ -35,7 +36,7 @@ class AppDatabase {
        _databasePathOverride = databasePath;
 
   static const String databaseName = 'sonus_next.db';
-  static const int databaseVersion = 51;
+  static const int databaseVersion = 52;
 
   /// Coordinates normal database transactions with recovery.
   final LibraryMutationCoordinator mutationCoordinator;
@@ -115,6 +116,7 @@ class AppDatabase {
     await MagazineCoverArchiveSchema.create(db);
     await Sonus100Schema.create(db);
     await ProfileTitleTypographySchema.create(db);
+    await MomentRecordsSchema.create(db);
   }
 
   Future<void> _onUpgrade(
