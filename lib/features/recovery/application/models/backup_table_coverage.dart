@@ -219,9 +219,32 @@ abstract final class BackupCoverageContract {
       table: DatabaseTables.chartCorrections,
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
+      // CHART-ADMIN PHASE 2 (database version 53): when an entry
+      // reached this device. Older backups restore it as null (arrived
+      // when made).
+      columnsAddedLater: {'received_at_utc'},
     ),
     BackupTableCoverage(
       table: DatabaseTables.chartCorrectionPlays,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    // CHART-ADMIN PHASE 2 (database version 53): the correction
+    // effects, their marks and the audit standings. Backups made before
+    // restore without them: the effects are worked out again from the
+    // restored ledger; a standing not in the backup is not recorded.
+    BackupTableCoverage(
+      table: DatabaseTables.chartCorrectionEffects,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartCorrectionEffectMarks,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartAuditStandings,
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
     ),

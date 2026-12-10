@@ -27,6 +27,7 @@ import 'schema/sync_schema.dart';
 import 'schema/organization_schema.dart';
 import 'schema/release_date_precision_backfill.dart';
 import 'schema/media_file_signature_schema.dart';
+import 'schema/chart_correction_effects_schema.dart';
 
 abstract final class DatabaseMigrations {
   static Future<void> migrate(
@@ -622,6 +623,15 @@ abstract final class DatabaseMigrations {
         // Starts are mirrored from preferences on the next Moments load;
         // a story's words are kept when it is next shown.
         await MomentRecordsSchema.create(db);
+
+      case 53:
+        // CHART-ADMIN PHASE 2 design, taken in by CHART-ADMIN PHASE 3:
+        // correction effects, their marks and the audit standings, three new, empty tables, and
+        // chart_corrections.received_at_utc (null for every existing entry,
+        // which arrived when it was made). No existing row is rewritten.
+        // No downgrade handler: a version 53 database opened by an older
+        // build is unsupported (install-device.ps1 refuses downgrades).
+        await ChartCorrectionEffectsSchema.create(db);
         return;
 
       default:

@@ -516,4 +516,90 @@ void main() {
     expect(await b.count(DatabaseTables.chartCorrections), 0);
     expect(await b.total(), 10);
   });
+
+  group('CHART-ADMIN PHASE 2 (local schema v53, proposed): arrival', () {
+    Future<Map<String, Object?>> row(_Device device, String id) async =>
+        (await (await device.db).query(
+          DatabaseTables.chartCorrections,
+          where: 'id = ?',
+          whereArgs: [id],
+        )).single;
+
+    test('a correction made here arrived when it was made; the upload is '
+        'exactly what 1.5 sends (no arrival column)', () async {
+      await a.correct(
+        const AdjustStreamsRequest(id: 'c1', song: _opening, amount: 3),
+      );
+      expect((await row(a, 'c1'))['received_at_utc'], isNull);
+      await a.sync();
+      final sent = corrections().single.payload['correction']! as Map;
+      expect(sent.containsKey('received_at_utc'), isFalse);
+      expect(sent['id'], 'c1');
+    });
+
+    test(
+      'a synced correction records when it reached this device; an '
+      'arrival in the payload is ignored; never before it was made',
+      () async {
+        await a.correct(
+          const AdjustStreamsRequest(id: 'c1', song: _opening, amount: 3),
+        );
+        await a.sync();
+        final record = corrections().single;
+        final made = DateTime.parse(
+          (record.payload['correction']! as Map)['created_at_utc']! as String,
+        );
+
+        final later = made.add(const Duration(days: 2));
+        final tampered = CloudArchiveRecord(
+          kind: record.kind,
+          key: record.key,
+          payload: {
+            ...record.payload,
+            'correction': {
+              ...(record.payload['correction']! as Map),
+              'received_at_utc': '2020-01-01T00:00:00.000Z',
+            },
+          },
+          clientUpdatedAt: record.clientUpdatedAt,
+        );
+        final arriving = SqliteCloudArchiveStore(
+          appDatabase: b.database,
+          changes: LibraryChangeSignal(),
+          now: () => later,
+        );
+        expect(
+          await arriving.apply(tampered),
+          CloudArchiveApplyOutcome.applied,
+        );
+        expect(
+          DateTime.parse((await row(b, 'c1'))['received_at_utc']! as String),
+          later,
+        );
+
+        // A device whose clock is behind the correction's own instant: the
+        // arrival is the instant it was made, never earlier.
+        await a.correct(
+          const AdjustStreamsRequest(id: 'c2', song: _opening, amount: 1),
+        );
+        await a.sync();
+        final second = corrections().firstWhere((r) => r.key == 'c2');
+        final behind = SqliteCloudArchiveStore(
+          appDatabase: b.database,
+          changes: LibraryChangeSignal(),
+          now: () => DateTime.utc(2026, 1, 1),
+        );
+        expect(await behind.apply(second), CloudArchiveApplyOutcome.applied);
+        expect(
+          (await row(b, 'c2'))['received_at_utc'],
+          (await row(a, 'c2'))['created_at_utc'],
+        );
+
+        // Uploaded again from B: unchanged in the cloud (it refuses changes).
+        final writes = cloud.writes;
+        await b.sync();
+        expect(cloud.writes, writes);
+      },
+    );
+  });
 }

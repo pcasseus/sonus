@@ -2,6 +2,7 @@ import '../../application/services/chart_correction_service.dart';
 import '../../application/services/correction_impact/chart_correction_impact_previewer.dart';
 import '../../data/services/sqlite_correction_preview_copies.dart';
 import '../../data/services/chart_journey_jump_threshold.dart';
+import '../../data/repositories/sqlite_correction_effect_store.dart';
 import '../../data/repositories/sqlite_chart_correction_store.dart';
 import '../../../library/data/repositories/sqlite_deletion_journal_reader.dart';
 import 'dart:async';
@@ -250,8 +251,9 @@ class _ChartsScopeState extends State<ChartsScope> {
     // again, the same, from the ledger and the published Moments.
     if (!identical(_correctionEffectsDatabase, database)) {
       _correctionEffectsDatabase = database;
-      _correctionEffects = InMemoryCorrectionEffectStore();
-      _auditStandings = InMemoryChartAuditStandingStore();
+      // Local schema v53: durable effects and standings.
+      _correctionEffects = SqliteCorrectionEffectStore(database);
+      _auditStandings = SqliteChartAuditStandingStore(database);
     }
     final correctionEffects = _correctionEffects!;
     final officialState = OfficialMomentStateCache(correctionEffects);

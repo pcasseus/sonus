@@ -409,6 +409,9 @@ void main() {
         'song_title': 'Song A',
         'artist_name': 'Artist A',
         'created_at_utc': '2026-12-01T00:00:00.000Z',
+        // Chart Administration Phase 2 (version 53, proposed): arrived
+        // when it was made.
+        'received_at_utc': null,
       };
 
       final full = await verifiedFixtureContents(

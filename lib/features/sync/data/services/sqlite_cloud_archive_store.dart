@@ -5,6 +5,7 @@ import '../../../library/application/services/remote_library_deletion_applier.da
 import '../../../library/data/repositories/sqlite_library_deletion_ledger.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../../../../core/database/schema/chart_correction_effects_schema.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_tables.dart';
 import '../../../../core/database/schema/sync_schema.dart';
@@ -235,7 +236,11 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
           kind: CloudArchiveKind.chartCorrection,
           key: row['id']! as String,
           payload: {
-            'correction': {...row},
+            // CHART-ADMIN PHASE 2 (v53): the arrival column stays
+            // on this device. The cloud refuses any change to a correction
+            // already uploaded, and 1.5 clients cannot insert a column
+            // they do not have, so the payload stays exactly as 1.5 wrote it.
+            'correction': {...row}..remove(_receivedAt),
             'plays': plays[row['id']] ?? const <Map<String, Object?>>[],
           },
           clientUpdatedAt: _latest([row['created_at_utc']]),
@@ -538,7 +543,7 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
         if (!applied) return CloudArchiveApplyOutcome.missingDependencies;
 
       case CloudArchiveKind.chartCorrection:
-        return _applyCorrection(txn, record);
+        return _applyCorrection(txn, record, _now().toUtc());
 
       case CloudArchiveKind.momentRuleStart:
         return _applyRuleStart(txn, record);
@@ -633,6 +638,8 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
     return CloudArchiveApplyOutcome.applied;
   }
 
+  static const _receivedAt = ChartCorrectionEffectsSchema.receivedAtColumn;
+
   /// The songs a correction record is about, along their merge chains.
   static Future<List<String>> _correctionSongChain(
     DatabaseExecutor db,
@@ -666,13 +673,17 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
   static Future<CloudArchiveApplyOutcome> _applyCorrection(
     Transaction txn,
     CloudArchiveRecord record,
+    DateTime nowUtc,
   ) async {
     final correction = record.payload['correction'];
     final plays = record.payload['plays'];
     if (correction is! Map || plays is! List) {
       return CloudArchiveApplyOutcome.missingDependencies;
     }
-    final row = Map<String, Object?>.from(correction);
+    final row = Map<String, Object?>.from(correction)
+      // CHART-ADMIN PHASE 2 (v53): arrival is this device's own
+      // fact, never taken from the record.
+      ..remove(_receivedAt);
     final id = row['id'];
     final kind = row['kind'];
     if (id != record.key ||
@@ -728,6 +739,13 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
         'qualified_at': play['qualified_at'],
       });
     }
+    // CHART-ADMIN PHASE 2 (v53): when it reached this device
+    // (never before it was made, whatever this device's clock says), so
+    // Moments told here before it arrived are never back-dated by it.
+    final created = DateTime.tryParse('${row['created_at_utc']}')?.toUtc();
+    row[_receivedAt] =
+        (created != null && created.isAfter(nowUtc) ? created : nowUtc)
+            .toIso8601String();
     try {
       await txn.insert(DatabaseTables.chartCorrections, row);
       for (final play in excluded) {

@@ -104,6 +104,11 @@ class SqliteRestoreExecutor {
     // 52, Stage 2; 51 on its own branch).
     DatabaseTables.momentRuleStarts,
     DatabaseTables.momentStoryWordings,
+    // CHART-ADMIN PHASE 2 (database version 53), after the
+    // ledger they belong to.
+    DatabaseTables.chartCorrectionEffects,
+    DatabaseTables.chartCorrectionEffectMarks,
+    DatabaseTables.chartAuditStandings,
   ];
 
   /// Profile Title Typography (database version 51), optional and merged
@@ -130,6 +135,11 @@ class SqliteRestoreExecutor {
     DatabaseTables.chartCorrections,
     DatabaseTables.chartCorrectionPlays,
     DatabaseTables.momentStoryWordings,
+    // CHART-ADMIN PHASE 2 (v53): effects and marks are worked out
+    // again from the restored ledger; standings belong to its entries.
+    DatabaseTables.chartCorrectionEffects,
+    DatabaseTables.chartCorrectionEffectMarks,
+    DatabaseTables.chartAuditStandings,
   ];
 
   Future<void> apply({

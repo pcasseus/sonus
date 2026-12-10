@@ -60,6 +60,12 @@ abstract final class BackupCompatibility {
     // tables). A build of version 51 or earlier refuses a version 52 backup
     // (not in its set), cleanly.
     52,
+    // Chart Administration (Phase 2 design, Phase 3): adds the correction
+    // effects, their marks and the audit standings (optional tables) and
+    // the nullable arrival column of the ledger (older rows restore as
+    // null). A build of version 52 or earlier refuses a version 53 backup
+    // cleanly.
+    53,
   };
 
   static bool canRestore(BackupManifest manifest) =>

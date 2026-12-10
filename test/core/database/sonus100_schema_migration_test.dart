@@ -8,6 +8,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/database/database_migrations.dart';
 import 'package:sonus_next/core/database/database_tables.dart';
+import 'package:sonus_next/core/database/schema/chart_correction_effects_schema.dart';
 import 'package:sonus_next/core/database/schema/sonus100_schema.dart';
 import 'package:sonus_next/features/recovery/application/models/backup_compatibility.dart';
 import 'package:sonus_next/features/recovery/application/models/backup_table_coverage.dart';
@@ -95,7 +96,7 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 52);
+      expect(AppDatabase.databaseVersion, 53);
       for (final table in _tables) {
         expect(await db.query(table), isEmpty, reason: table);
       }
@@ -122,6 +123,9 @@ void main() {
         newVersion: 50,
       );
       await Sonus100Schema.create(upgraded);
+      // A fresh install is now version 53 (proposed): the later additions
+      // to the same tables, applied in turn.
+      await ChartCorrectionEffectsSchema.create(upgraded);
       expect(await _schema(upgraded), await _schema(await app.database));
       expect(await _schema(upgraded), isNotEmpty);
       expect(await upgraded.query('keep_me'), [
@@ -305,9 +309,13 @@ void main() {
     expect(SqliteRestoreExecutor.clearedWhenAbsentTables, [
       DatabaseTables.chartCorrections,
       DatabaseTables.chartCorrectionPlays,
-      // Stage 2 (version 51): published wording goes with the Moments a
+      // Stage 2 (version 52): published wording goes with the Moments a
       // backup replaces.
       DatabaseTables.momentStoryWordings,
+      // Chart Administration Phase 2 (version 53, proposed).
+      DatabaseTables.chartCorrectionEffects,
+      DatabaseTables.chartCorrectionEffectMarks,
+      DatabaseTables.chartAuditStandings,
     ]);
     expect(
       BackupCoverageContract.tables

@@ -510,6 +510,34 @@ void main() {
       'song_id': singleSongId,
       'qualified_at': '2026-11-30T00:00:00.000Z',
     });
+    // Chart Administration Phase 2 (version 53, proposed): what the
+    // correction did, that it was worked out, and the review's standing.
+    await db.insert(DatabaseTables.chartCorrectionEffects, {
+      'id': 'correction-1|retracted|moment-1',
+      'cause_id': 'correction-1',
+      'kind': 'retracted',
+      'achievement_key': 'alltime|songs|numberOne|$singleSongId|',
+      'moment_id': 'moment-1',
+      'cause_kind': 'removeSessions',
+      'cause_created_at_utc': '2026-12-07T10:00:00.000Z',
+      'cause_received_at_utc': '2026-12-07T10:00:00.000Z',
+      'recorded_at_utc': '2026-12-07T10:00:01.000Z',
+      'previous_json':
+          '{"key":"k","occurred_at_utc":"2026-11-30T00:00:00.000Z"}',
+      'corrected_json': null,
+    });
+    await db.insert(DatabaseTables.chartCorrectionEffectMarks, {
+      'entry_id': 'correction-1',
+      'processed_at_utc': '2026-12-07T10:00:01.000Z',
+    });
+    await db.insert(DatabaseTables.chartAuditStandings, {
+      'correction_id': 'correction-1',
+      'rank_before': 3,
+      'rank_after': 9,
+      'peak_before': 1,
+      'peak_after': 1,
+      'recorded_at_utc': '2026-12-07T10:00:00.000Z',
+    });
 
     // Profile Title Typography: a release title in an imported font.
     final typographyFont = await _seedTypographyFont(device);
@@ -866,6 +894,9 @@ void main() {
         // Stage 2: the Moments start and the published words.
         DatabaseTables.momentRuleStarts,
         DatabaseTables.momentStoryWordings,
+        DatabaseTables.chartCorrectionEffects,
+        DatabaseTables.chartCorrectionEffectMarks,
+        DatabaseTables.chartAuditStandings,
       ]) {
         final restored = await dbB.query(table);
         expect(restored, await dbA.query(table), reason: table);

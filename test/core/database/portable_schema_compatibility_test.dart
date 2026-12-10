@@ -93,8 +93,10 @@ void main() {
       50,
       51,
       52,
+      // Chart Administration Phase 3: correction effects.
+      53,
     });
-    expect(AppDatabase.databaseVersion, 52);
+    expect(AppDatabase.databaseVersion, 53);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -157,7 +159,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 52);
+      expect(await userVersion(await v48.database), 53);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -241,7 +243,7 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 52);
+      expect(await userVersion(db), 53);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);
@@ -265,6 +267,10 @@ void main() {
         // wording, empty.
         DatabaseTables.momentRuleStarts,
         DatabaseTables.momentStoryWordings,
+        // Migration 53 (proposed) adds the correction effects, empty.
+        DatabaseTables.chartCorrectionEffects,
+        DatabaseTables.chartCorrectionEffectMarks,
+        DatabaseTables.chartAuditStandings,
       ]) {
         expect(rowsAfter[table], isEmpty, reason: table);
       }
@@ -336,6 +342,9 @@ void main() {
         ..remove(DatabaseTables.entityTitleStyles)
         ..remove(DatabaseTables.momentRuleStarts)
         ..remove(DatabaseTables.momentStoryWordings)
+        ..remove(DatabaseTables.chartCorrectionEffects)
+        ..remove(DatabaseTables.chartCorrectionEffectMarks)
+        ..remove(DatabaseTables.chartAuditStandings)
         ..remove(DatabaseTables.chartHistoryOrigin)
         ..remove(DatabaseTables.libraryDeletionLedger)
         ..remove(DatabaseTables.libraryDeletionJournal)

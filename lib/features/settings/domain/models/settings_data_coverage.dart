@@ -95,6 +95,9 @@ abstract final class SettingsDataCoverage {
     DatabaseTables.sonus100WeekEntries: 'Personal charts and chart moments',
     DatabaseTables.chartCorrections: 'Chart corrections',
     DatabaseTables.chartCorrectionPlays: 'Chart corrections',
+    DatabaseTables.chartCorrectionEffects: 'Chart corrections',
+    DatabaseTables.chartCorrectionEffectMarks: 'Chart corrections',
+    DatabaseTables.chartAuditStandings: 'Chart corrections',
     // Profile Title Typography (database version 51; wording for review).
     DatabaseTables.entityTitleStyles: 'Title styles, fonts and wordmarks',
     DatabaseTables.typographyAssets: 'Title styles, fonts and wordmarks',

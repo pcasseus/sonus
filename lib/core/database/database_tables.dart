@@ -43,6 +43,14 @@ abstract final class DatabaseTables {
   static const String chartCorrections = 'chart_corrections';
   static const String chartCorrectionPlays = 'chart_correction_plays';
 
+  // CHART-ADMIN PHASE 2 (local schema v53): what each correction
+  // did to the published Moments, which entries have been worked out, and
+  // the standing the review showed.
+  static const String chartCorrectionEffects = 'chart_correction_effects';
+  static const String chartCorrectionEffectMarks =
+      'chart_correction_effect_marks';
+  static const String chartAuditStandings = 'chart_audit_standings';
+
   // Profile Title Typography (App Update 1.5 refinement, database version
   // 51): per-entity hero title styles and the fonts and PNG wordmarks the
   // listener imported. Local only: never synced.

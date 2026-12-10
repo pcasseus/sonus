@@ -150,6 +150,8 @@ void main() {
       50,
       51,
       52,
+      // Chart Administration Phase 3: correction effects.
+      53,
     });
     expect(
       BackupCompatibility.restorableDatabaseVersions,

@@ -9,7 +9,7 @@ void main() {
     final tables = BackupCoverageContract.tables;
     final names = tables.map((entry) => entry.table).toSet();
 
-    expect(tables.length, 51);
+    expect(tables.length, 54);
     expect(names.length, tables.length);
     expect(names.every((name) => name.trim().isNotEmpty), isTrue);
   });
@@ -19,7 +19,7 @@ void main() {
         .map((entry) => entry.table)
         .toSet();
 
-    expect(names.length, 32);
+    expect(names.length, 35);
 
     expect(
       names,
@@ -63,6 +63,10 @@ void main() {
         // The Moments starts and published wording (Stage 2, version 52).
         DatabaseTables.momentRuleStarts,
         DatabaseTables.momentStoryWordings,
+        // Chart Administration Phase 2 (version 53, proposed).
+        DatabaseTables.chartCorrectionEffects,
+        DatabaseTables.chartCorrectionEffectMarks,
+        DatabaseTables.chartAuditStandings,
       ]),
     );
   });
@@ -92,6 +96,10 @@ void main() {
         // The Moments starts and published wording (Stage 2, version 52).
         DatabaseTables.momentRuleStarts,
         DatabaseTables.momentStoryWordings,
+        // Chart Administration Phase 2 (version 53, proposed).
+        DatabaseTables.chartCorrectionEffects,
+        DatabaseTables.chartCorrectionEffectMarks,
+        DatabaseTables.chartAuditStandings,
       },
     );
     expect(
