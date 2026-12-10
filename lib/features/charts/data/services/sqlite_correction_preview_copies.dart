@@ -17,12 +17,17 @@ class SqliteCorrectionPreviewCopies implements CorrectionPreviewCopies {
   SqliteCorrectionPreviewCopies(
     this._source, {
     sqflite.DatabaseFactory? databaseFactory,
-  }) : _factory = databaseFactory ?? sqflite.databaseFactory;
+  }) : _givenFactory = databaseFactory;
 
   static const fileName = 'sonus_correction_preview.db';
 
   final AppDatabase _source;
-  final sqflite.DatabaseFactory _factory;
+  final sqflite.DatabaseFactory? _givenFactory;
+
+  /// Resolved only when a copy is made, so building the Charts scope never
+  /// touches the global factory (unset in tests and before start-up).
+  sqflite.DatabaseFactory get _factory =>
+      _givenFactory ?? sqflite.databaseFactory;
 
   /// One copy at a time (they share the file): completes when the current
   /// one is disposed.
