@@ -1628,7 +1628,9 @@ String _monthYear(DateTime instant) {
 String? _dateline(ChartsController? controller) {
   if (controller == null || !controller.hasLifetimeHistory) return null;
   final start = controller.lifetimeWeekStartUtc;
-  if (start == null) return 'As of ${chartShortDate(DateTime.now())}';
+  if (start == null) {
+    return 'As of ${chartShortDate(controller.currentTime().toLocal())}';
+  }
   final week = controller.lifetimeCalendar.weekStarting(start);
   return 'Week ending ${_weekEndingLabel(start, week?.weekEndUtc)}';
 }

@@ -13,6 +13,8 @@
 // (test/support/root_shell_harness.dart) at the S26 Ultra's 384 x 832 dp,
 // at text 1.0 and 2.0. The content positions pinned below were measured at
 // 20c4247, before the fix (SHELL_GEOMETRY_RECORD=<file> writes them again).
+// The Sonus 100 dateline reads the harness clock (Nov 16, 2026), not the
+// machine's, so this test passes on any day (EXPR-1.5-FINAL).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -146,7 +148,7 @@ const Map<String, List<String>> _pinned = {
   's26_t10_hot100_rest': [
     'THE LIFETIME CHART@20.00,114.00,295.20x20.00',
     'Sonus 100@20.00,137.00,270.36x30.00',
-    'As of Dec 9, 2026@20.00,175.00,239.70x20.00',
+    'As of Nov 16, 2026@20.00,175.00,253.80x20.00',
     'Every qualified stream s@20.00,195.00,344.00x48.00',
     'Charts@74.70,293.00,84.60x20.00',
     'Moments@239.65,293.00,98.70x20.00',
@@ -259,13 +261,13 @@ const Map<String, List<String>> _pinned = {
   's26_t20_hot100_rest': [
     'THE LIFETIME CHART@20.00,114.00,344.00x120.00',
     'Sonus 100@20.00,237.00,344.00x120.00',
-    'As of Dec 9, 2026@20.00,365.00,344.00x80.00',
+    'As of Nov 16, 2026@20.00,365.00,344.00x80.00',
     'Every qualified stream s@20.00,445.00,344.00x160.00',
     '󰉲@332.00,572.60,24.00x24.00',
   ],
   's26_t20_hot100_scrolled': [
     'Sonus 100@20.00,-89.16,344.00x120.00',
-    'As of Dec 9, 2026@20.00,38.84,344.00x80.00',
+    'As of Nov 16, 2026@20.00,38.84,344.00x80.00',
     'Every qualified stream s@20.00,118.84,344.00x160.00',
     'Charts@46.00,314.84,142.00x80.00',
     'Moments@200.00,314.84,156.00x80.00',
