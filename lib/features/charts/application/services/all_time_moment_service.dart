@@ -17,6 +17,9 @@ import '../../domain/moments/chart_moment_event_type.dart';
 import '../../domain/moments/chart_moment_rules.dart';
 import '../../domain/moments/artist_fastest_record_detector.dart';
 import '../../domain/moments/chart_moment_scope.dart';
+import '../../domain/corrections/correction_effect_store.dart';
+import '../../domain/corrections/correction_ledger.dart';
+import '../../domain/moments/correction_effects.dart';
 import '../../domain/moments/correction_moment_guard.dart';
 import '../../domain/moments/edition_milestone_detector.dart';
 import '../../domain/moments/stream_threshold_reaches.dart';
@@ -74,7 +77,15 @@ class AllTimeMomentService {
     ChartCorrectionReader? corrections,
     Future<List<ChartCorrectionStamp>> Function()? correctionStamps,
     void Function(CorrectionGuardReport report)? onCorrectionGuard,
+    CorrectionLedgerSource? correctionLedger,
+    CorrectionEffectStore? correctionEffects,
+    PublishedAllTimeMoments? publishedMoments,
+    void Function(ProvenanceReport report)? onProvenance,
   }) : _corrections = corrections,
+       _correctionLedger = correctionLedger,
+       _correctionEffects = correctionEffects,
+       _publishedMoments = publishedMoments,
+       _onProvenance = onProvenance,
        _correctionStamps = correctionStamps,
        _onCorrectionGuard = onCorrectionGuard,
        _qualifiedPlays = qualifiedPlays,
@@ -109,6 +120,21 @@ class AllTimeMomentService {
   /// Told what the guard held back on a pass (classified, class 1 or 3, or
   /// a revised class 2). Phase 2 records class 3 with its provenance.
   final void Function(CorrectionGuardReport report)? _onCorrectionGuard;
+
+  /// CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): the ledger with
+  /// arrival instants. When set it replaces Phase 1's global cutoff with
+  /// the provenance guard ([ProvenanceMomentGuard]): a story is told only
+  /// if this device could have observed it live, on the ledger it had
+  /// received by then.
+  final CorrectionLedgerSource? _correctionLedger;
+
+  /// Where each correction's effects on Moments are recorded, once.
+  final CorrectionEffectStore? _correctionEffects;
+
+  /// The all-time Moments already published.
+  final PublishedAllTimeMoments? _publishedMoments;
+
+  final void Function(ProvenanceReport report)? _onProvenance;
 
   final QualifiedPlayRepository _qualifiedPlays;
   final LibraryQueryRepository _library;
@@ -185,6 +211,14 @@ class AllTimeMomentService {
     ChartMomentRules rules = ChartMomentRules.legacy,
   }) async {
     final generation = _restoreGeneration?.call();
+    final ledger = await _correctionLedger?.ledger();
+    if (ledger != null && !ledger.isEmpty) {
+      await _deriveEffects(
+        ledger,
+        referenceLocal: referenceLocal,
+        rules: rules,
+      );
+    }
     final eventsFrom = await _replayer(
       referenceLocal: referenceLocal,
       rules: rules,
@@ -195,8 +229,26 @@ class AllTimeMomentService {
     // App Update 1.2 (D5): no play before the latest permanent deletion may
     // create a story. The journal is read only when there is something to
     // tell, and the stories are recomputed only just after a deletion.
-    // CHART-ADMIN PHASE 1: the same for the latest correction.
-    if (events.isNotEmpty) {
+    if (events.isNotEmpty && ledger != null) {
+      // CHART-ADMIN PHASE 2: the deletion cutoff stays; corrections are
+      // judged by provenance, not by a global cutoff.
+      var from = storiesFrom;
+      final deletionCutoff = await _momentsCutoff?.call();
+      if (deletionCutoff != null && deletionCutoff.isAfter(storiesFrom)) {
+        from = deletionCutoff;
+        events = await eventsFrom(from);
+      }
+      if (!ledger.isEmpty && events.isNotEmpty) {
+        events = await _provenance(
+          events,
+          ledger: ledger,
+          from: from,
+          referenceLocal: referenceLocal,
+          rules: rules,
+        );
+      }
+    } else if (events.isNotEmpty) {
+      // CHART-ADMIN PHASE 1: the same for the latest correction.
       final deletionCutoff = await _momentsCutoff?.call();
       final guard = await _guard();
       final cutoff = _latestOf(deletionCutoff, guard.cutoffUtc);
@@ -239,6 +291,127 @@ class AllTimeMomentService {
       rules: rules,
     );
     return eventsFrom(fromUtc.toUtc());
+  }
+
+  /// CHART-ADMIN PHASE 2: the achievements (by key, at their first
+  /// occurrence from [fromUtc]) of the history under [prefix] of the
+  /// device's [ledger]: which plays it removes and which count corrections
+  /// are in force. Saves nothing.
+  Future<Map<String, MomentFact>> achievementsUnder({
+    required CorrectionLedger prefix,
+    required CorrectionLedger ledger,
+    required DateTime referenceLocal,
+    required DateTime fromUtc,
+    ChartMomentRules rules = ChartMomentRules.legacy,
+  }) async {
+    final eventsFrom = await _replayer(
+      referenceLocal: referenceLocal,
+      rules: rules,
+      under: prefix,
+      ledger: ledger,
+    );
+    final out = <String, MomentFact>{};
+    for (final event in await eventsFrom(fromUtc.toUtc())) {
+      final fact = _factOf(event);
+      final had = out[fact.key];
+      if (had == null || fact.occurredAtUtc.isBefore(had.occurredAtUtc)) {
+        out[fact.key] = fact;
+      }
+    }
+    return out;
+  }
+
+  /// Records the effects of every ledger entry not yet worked out, in the
+  /// order they arrived: each against the history just before it.
+  Future<void> _deriveEffects(
+    CorrectionLedger ledger, {
+    required DateTime referenceLocal,
+    required ChartMomentRules rules,
+  }) async {
+    final store = _correctionEffects;
+    final publishedReader = _publishedMoments;
+    if (store == null || publishedReader == null) return;
+    final processed = await store.processedEntryIds();
+    final pending = [
+      for (final (index, entry) in ledger.entries.indexed)
+        if (!processed.contains(entry.id)) index,
+    ];
+    if (pending.isEmpty) return;
+    final histories = <int, Map<String, MomentFact>>{};
+    Future<Map<String, MomentFact>> historyUnder(int count) async =>
+        histories[count] ??= await achievementsUnder(
+          prefix: ledger.prefix(count),
+          ledger: ledger,
+          referenceLocal: referenceLocal,
+          fromUtc: _activationUtc,
+          rules: rules,
+        );
+    final published = await publishedReader.published();
+    for (final index in pending) {
+      final entry = ledger.entries[index];
+      final effects = CorrectionEffectEvaluator.evaluate(
+        entry: entry,
+        published: published,
+        state: OfficialMomentState.of(await store.effects()),
+        before: await historyUnder(index),
+        after: await historyUnder(index + 1),
+        recordedAtUtc: _now().toUtc(),
+      );
+      await store.record(entry.id, effects);
+    }
+  }
+
+  /// [events] that may be told now, by provenance; re-earned ones under
+  /// their own identity.
+  Future<List<ChartMomentEvent>> _provenance(
+    List<ChartMomentEvent> events, {
+    required CorrectionLedger ledger,
+    required DateTime from,
+    required DateTime referenceLocal,
+    required ChartMomentRules rules,
+  }) async {
+    final effects = await _correctionEffects?.effects() ?? const [];
+    final guard = ProvenanceMomentGuard(
+      ledger: ledger,
+      state: OfficialMomentState.of(effects),
+      published: await _publishedMoments?.published() ?? const [],
+    );
+    final verdicts = await guard.decide(
+      [for (final event in events) _factOf(event)],
+      asKnown: (prefix) => achievementsUnder(
+        prefix: prefix,
+        ledger: ledger,
+        referenceLocal: referenceLocal,
+        fromUtc: from,
+        rules: rules,
+      ),
+    );
+    final told = <ChartMomentEvent>[];
+    final withheld = <ChartMomentEvent>[];
+    for (final event in events) {
+      final verdict = verdicts[event.deduplicationKey];
+      switch (verdict?.decision) {
+        case ProvenanceDecision.tell:
+          told.add(event);
+        case ProvenanceDecision.tellReearned:
+          told.add(event.withIdentity(verdict!.momentId!));
+        case ProvenanceDecision.correctedHistory:
+          withheld.add(event);
+        case ProvenanceDecision.alreadyTold || null:
+          break;
+      }
+    }
+    _onProvenance?.call(
+      ProvenanceReport(told: told, withheld: withheld, verdicts: verdicts),
+    );
+    if (withheld.isNotEmpty && _onProvenance == null) {
+      developer.log(
+        'Corrected history: ${withheld.length} achievement(s) implied before '
+        'a correction arrived were recognised, not told as stories',
+        name: 'sonus.charts',
+      );
+    }
+    return told;
   }
 
   Future<CorrectionMomentGuard> _guard() async {
@@ -287,6 +460,45 @@ class AllTimeMomentService {
   static MomentFact _factOf(ChartMomentEvent event) =>
       MomentFact.ofEvent(event);
 
+  /// The counted plays had only [under] of the device's [ledger] applied:
+  /// plays [ledger] removes that [under] does not are read back, and
+  /// plays [under] removes that [ledger] no longer does are left out.
+  Future<List<QualifiedPlay>> _playsUnder(
+    CorrectionLedger under,
+    CorrectionLedger ledger,
+  ) async {
+    final current = await _qualifiedPlays.getAll();
+    final removedNow = ledger.removedPlayIds;
+    final removedThen = under.removedPlayIds;
+    final readBack = removedNow.difference(removedThen);
+    final leaveOut = removedThen.difference(removedNow);
+    if (readBack.isEmpty && leaveOut.isEmpty) return current;
+    final plays = [
+      for (final play in current)
+        if (!leaveOut.contains(play.id)) play,
+    ];
+    for (final id in readBack) {
+      final play = await _qualifiedPlays.getById(id);
+      if (play != null) plays.add(play);
+    }
+    plays.sort((a, b) {
+      final at = a.qualifiedAt.compareTo(b.qualifiedAt);
+      return at != 0 ? at : a.id.compareTo(b.id);
+    });
+    return plays;
+  }
+
+  Future<List<ChartCountCorrection>> _countCorrectionsUnder(
+    CorrectionLedger under,
+  ) async {
+    final every = await _correctionLedger?.everyCountCorrection() ?? const [];
+    final inForce = under.inForceIds;
+    return [
+      for (final correction in every)
+        if (inForce.contains(correction.id)) correction,
+    ];
+  }
+
   static DateTime? _latestOf(DateTime? a, DateTime? b) {
     if (a == null) return b;
     if (b == null) return a;
@@ -298,9 +510,15 @@ class AllTimeMomentService {
   Future<Future<List<ChartMomentEvent>> Function(DateTime from)> _replayer({
     required DateTime referenceLocal,
     required ChartMomentRules rules,
+    CorrectionLedger? under,
+    CorrectionLedger? ledger,
   }) async {
-    final plays = await _qualifiedPlays.getAll();
-    final corrections = await _corrections?.countCorrections() ?? const [];
+    final plays = under == null
+        ? await _qualifiedPlays.getAll()
+        : await _playsUnder(under, ledger!);
+    final corrections = under == null
+        ? await _corrections?.countCorrections() ?? const []
+        : await _countCorrectionsUnder(under);
     final attributor = await ArtistAttributor.of(_artistAttribution);
     final (:entities, :blockedSongIds) = await _entities(attributor);
     final singles = await excludedReleaseIds(_releaseEligibility);
@@ -997,4 +1215,23 @@ class _MilestoneRecords {
       );
     }
   }
+}
+
+/// CHART-ADMIN PHASE 2: what one all-time Moments pass told and held back.
+class ProvenanceReport {
+  const ProvenanceReport({
+    required this.told,
+    required this.withheld,
+    required this.verdicts,
+  });
+
+  /// Told now (re-earned ones under their own identity).
+  final List<ChartMomentEvent> told;
+
+  /// Implied only by corrected history before a correction arrived:
+  /// recognised, never told.
+  final List<ChartMomentEvent> withheld;
+
+  /// By achievement key.
+  final Map<String, ProvenanceVerdict> verdicts;
 }

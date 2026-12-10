@@ -78,6 +78,63 @@ class ChartMomentEvent {
   /// 10 chart weeks.
   final int? milestoneValue;
 
+  /// CHART-ADMIN PHASE 2: the same achievement under its own identity (a
+  /// re-earned Moment, `<key>|reearned|<correction id>`).
+  ChartMomentEvent withIdentity(String identity) => ChartMomentEvent(
+    id: identity,
+    deduplicationKey: identity,
+    chartType: chartType,
+    scope: scope,
+    eventType: eventType,
+    entity: entity,
+    weekStartUtc: weekStartUtc,
+    weekEndUtc: weekEndUtc,
+    occurredAt: occurredAt,
+    createdAt: createdAt,
+    userId: userId,
+    sourceId: sourceId,
+    previousRank: previousRank,
+    currentRank: currentRank,
+    threshold: threshold,
+    previousPeakRank: previousPeakRank,
+    currentPeakRank: currentPeakRank,
+    qualifiedStreamCount: qualifiedStreamCount,
+    milestoneValue: milestoneValue,
+    relatedEntity: relatedEntity,
+  );
+
+  /// CHART-ADMIN PHASE 2: as corrected history has it (a revised Moment):
+  /// same achievement and identity, corrected instant, play and figures.
+  ChartMomentEvent withCorrectedFacts({
+    required DateTime occurredAt,
+    String? sourceId,
+    int? currentRank,
+    int? previousRank,
+    int? qualifiedStreamCount,
+    int? milestoneValue,
+  }) => ChartMomentEvent(
+    id: id,
+    deduplicationKey: deduplicationKey,
+    chartType: chartType,
+    scope: scope,
+    eventType: eventType,
+    entity: entity,
+    weekStartUtc: weekStartUtc,
+    weekEndUtc: weekEndUtc,
+    occurredAt: occurredAt,
+    createdAt: createdAt,
+    userId: userId,
+    sourceId: sourceId ?? this.sourceId,
+    previousRank: previousRank ?? this.previousRank,
+    currentRank: currentRank ?? this.currentRank,
+    threshold: threshold,
+    previousPeakRank: previousPeakRank,
+    currentPeakRank: currentPeakRank,
+    qualifiedStreamCount: qualifiedStreamCount ?? this.qualifiedStreamCount,
+    milestoneValue: milestoneValue ?? this.milestoneValue,
+    relatedEntity: relatedEntity,
+  );
+
   int? get movementDistance {
     final previous = previousRank;
     final current = currentRank;

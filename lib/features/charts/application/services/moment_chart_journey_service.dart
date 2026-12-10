@@ -2,6 +2,7 @@
 
 import '../../../analytics/domain/entities/qualified_play.dart';
 import '../../../analytics/domain/repositories/qualified_play_repository.dart';
+import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_type.dart';
 import '../../domain/services/all_time_chart_ranking_engine.dart';
 import '../../domain/services/all_time_history_replay.dart';
@@ -101,7 +102,9 @@ class MomentChartJourneyService {
     AllTimeChartRankingEngine rankingEngine = const AllTimeChartRankingEngine(),
     BlockedSongIds? blockedSongIds,
     MomentJourneyNow? now,
+    ChartCorrectionReader? corrections,
   }) : _qualifiedPlays = qualifiedPlays,
+       _corrections = corrections,
        _releaseEligibility = releaseEligibility,
        _replay = replay,
        _rankingEngine = rankingEngine,
@@ -114,6 +117,12 @@ class MomentChartJourneyService {
   final AllTimeChartRankingEngine _rankingEngine;
   final BlockedSongIds? _blockedSongIds;
   final MomentJourneyNow _now;
+
+  /// CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): Chart
+  /// Administration's adjustments and resets, applied to the song journey
+  /// exactly as the Sonus 100 applies them (removals are already left out
+  /// of the plays). Before, the journey ignored count corrections.
+  final ChartCorrectionReader? _corrections;
 
   Future<MomentChartJourney?> load({
     required ChartType chartType,
@@ -130,6 +139,14 @@ class MomentChartJourneyService {
             entityId: chartType == ChartType.songs ? play.songId : play.albumId,
             qualifiedAt: play.qualifiedAt,
             sourceEventId: play.id,
+          ),
+      if (chartType == ChartType.songs && _corrections != null)
+        for (final correction in await _corrections.countCorrections())
+          ChartRankingEvent.correction(
+            entityId: correction.songId,
+            at: correction.atUtc,
+            countDelta: correction.countDelta,
+            correctionId: correction.id,
           ),
     ];
     final now = _now();

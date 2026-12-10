@@ -26,6 +26,8 @@ import '../../application/services/moment_rules_activation.dart';
 import '../../application/services/this_week_chart_service.dart';
 import '../../application/services/moments_last_seen_store.dart';
 import '../../data/repositories/sqlite_chart_moment_repository.dart';
+import '../../data/repositories/official_chart_moment_repository.dart';
+import '../../domain/corrections/correction_effect_store.dart';
 import '../../data/repositories/sqlite_chart_repository.dart';
 import '../../data/repositories/sqlite_new_release_publication_repository.dart';
 import '../../data/services/shared_preferences_moment_rules_activation_store.dart';
@@ -117,6 +119,8 @@ MomentRulesActivation deviceMomentRulesActivation(
 
 class _ChartsScopeState extends State<ChartsScope> {
   AppDatabase? _database;
+  AppDatabase? _correctionEffectsDatabase;
+  CorrectionEffectStore? _correctionEffects;
   LibraryQueryRepository? _library;
   QualifiedPlayRepository? _qualifiedPlays;
   PlaybackSessionRepository? _playbackSessions;
@@ -230,7 +234,21 @@ class _ChartsScopeState extends State<ChartsScope> {
 
     final charts = SqliteChartRepository(database);
 
-    final moments = SqliteChartMomentRepository(database);
+    final storedMoments = SqliteChartMomentRepository(database);
+    // CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): corrected history
+    // is authoritative. Effects are held for the app session until local
+    // schema v53 (pending approval) makes them durable; they are derived
+    // again, the same, from the ledger and the published Moments.
+    if (!identical(_correctionEffectsDatabase, database)) {
+      _correctionEffectsDatabase = database;
+      _correctionEffects = InMemoryCorrectionEffectStore();
+    }
+    final correctionEffects = _correctionEffects!;
+    final officialState = OfficialMomentStateCache(correctionEffects);
+    final moments = OfficialChartMomentRepository(
+      storedMoments,
+      state: officialState.read,
+    );
     final organization = _organizationOf(context);
     final attribution = listeningArtistAttributionOf(context);
     final releaseEligibility = organization == null
@@ -310,7 +328,7 @@ class _ChartsScopeState extends State<ChartsScope> {
     final allTimeMoments = AllTimeMomentService(
       qualifiedPlays: qualifiedPlays,
       library: library,
-      moments: moments,
+      moments: storedMoments,
       playbackSessions: playbackSessions,
       // SN-45 release week: earlier achievements are never told as news.
       activationUtc: DateTime(2026, 10, 25).toUtc(),
@@ -319,10 +337,14 @@ class _ChartsScopeState extends State<ChartsScope> {
       artistAttribution: attribution,
       momentsCutoff: deletionJournal.momentsCutoff,
       corrections: corrections,
-      // CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): no story from
-      // before the latest correction; what it newly implies about the past
-      // is corrected history, never a back-dated story or cloud Moment.
-      correctionStamps: corrections.stamps,
+      // CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): a story is told
+      // only if this device could have observed it live, on the ledger it
+      // had received by then; what a correction newly implies about the
+      // past is recognised in corrected history, never a back-dated story
+      // or cloud Moment. Replaces Phase 1's global cutoff.
+      correctionLedger: corrections,
+      correctionEffects: correctionEffects,
+      publishedMoments: SqlitePublishedAllTimeMoments(database),
     );
 
     // App Update 1.5 Expression (B7): each closed week's lifetime Sonus 100
@@ -367,7 +389,7 @@ class _ChartsScopeState extends State<ChartsScope> {
       newReleaseClassifications: organization == null
           ? null
           : () => _newReleaseClassifications(organization),
-      newReleaseDebutHistory: moments.getSongDebutHistorySince,
+      newReleaseDebutHistory: storedMoments.getSongDebutHistorySince,
       // Published once, then told from the record (user decision
       // 2026-11-16).
       newReleasePublications: SqliteNewReleasePublicationRepository(database),
@@ -385,6 +407,8 @@ class _ChartsScopeState extends State<ChartsScope> {
     // same qualified plays as the all-time chart.
     final journeys = MomentChartJourneyService(
       qualifiedPlays: qualifiedPlays,
+      // CHART-ADMIN PHASE 2: count corrections apply to the journey too.
+      corrections: corrections,
       releaseEligibility: releaseEligibility,
       // App Update 1.3 (REF-1.3-02): the live rank follows the all-time
       // chart's eligibility (blocked songs take no place).

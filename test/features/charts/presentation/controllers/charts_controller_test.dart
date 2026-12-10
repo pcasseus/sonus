@@ -13,6 +13,8 @@ import 'package:sonus_next/features/charts/application/services/all_time_chart_s
 import 'package:sonus_next/features/charts/application/services/all_time_moment_service.dart';
 import 'package:sonus_next/features/charts/application/services/chart_moment_feed_pager.dart';
 import 'package:sonus_next/features/charts/application/services/this_week_chart_service.dart';
+import 'package:sonus_next/features/charts/domain/corrections/correction_ledger.dart';
+import 'package:sonus_next/features/charts/domain/moments/correction_moment_guard.dart';
 import 'package:sonus_next/features/charts/domain/entities/all_time_chart.dart';
 import 'package:sonus_next/features/charts/domain/entities/chart_entry.dart';
 import 'package:sonus_next/features/charts/domain/entities/chart_snapshot.dart';
@@ -1430,6 +1432,16 @@ class _FakeAllTimeMomentService implements AllTimeMomentService {
     required DateTime fromUtc,
     ChartMomentRules rules = ChartMomentRules.legacy,
   }) async => const [];
+
+  // CHART-ADMIN PHASE 2: replays under a ledger prefix; never used here.
+  @override
+  Future<Map<String, MomentFact>> achievementsUnder({
+    required CorrectionLedger prefix,
+    required CorrectionLedger ledger,
+    required DateTime referenceLocal,
+    required DateTime fromUtc,
+    ChartMomentRules rules = ChartMomentRules.legacy,
+  }) async => const {};
 }
 
 class _FakeChartRepository implements ChartRepository {

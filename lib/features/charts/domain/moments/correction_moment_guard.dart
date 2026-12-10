@@ -60,6 +60,11 @@ class MomentFact {
     required this.occurredAtUtc,
     this.sourceId,
     this.details,
+    this.currentRank,
+    this.previousRank,
+    this.streams,
+    this.milestone,
+    this.relatedEntityId,
   });
 
   MomentFact.ofEvent(ChartMomentEvent event)
@@ -74,7 +79,20 @@ class MomentFact {
           milestone: event.milestoneValue,
           relatedEntityId: event.relatedEntity?.entityId,
         ),
+        currentRank: event.currentRank,
+        previousRank: event.previousRank,
+        streams: event.qualifiedStreamCount,
+        milestone: event.milestoneValue,
+        relatedEntityId: event.relatedEntity?.entityId,
       );
+
+  /// CHART-ADMIN PHASE 2: the figures, when known (a revised Moment is
+  /// shown with them).
+  final int? currentRank;
+  final int? previousRank;
+  final int? streams;
+  final int? milestone;
+  final String? relatedEntityId;
 
   /// The figures a Moment tells (its rank, the rank before, its streams,
   /// its milestone, whom it passed), as one comparable signature.
@@ -96,6 +114,12 @@ class MomentFact {
 
   /// [detailsOf], when known; compared only when both sides know it.
   final String? details;
+
+  /// Same achievement, same play, same instant (figures aside).
+  bool sameOccurrence(MomentFact other) =>
+      key == other.key &&
+      sourceId == other.sourceId &&
+      occurredAtUtc.isAtSameMomentAs(other.occurredAtUtc);
 
   /// Same achievement, same play, same instant, same figures.
   bool sameAs(MomentFact other) =>

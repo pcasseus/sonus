@@ -4,6 +4,8 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_tables.dart';
 import '../../../../core/database/schema/sonus100_schema.dart';
 import '../../../library/data/repositories/merge_history_remap.dart';
+import '../../domain/corrections/correction_effect_store.dart';
+import '../../domain/corrections/correction_ledger.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_correction_request.dart';
 import '../../domain/moments/correction_moment_guard.dart';
@@ -22,7 +24,8 @@ import '../../domain/services/lifetime_total.dart';
 ///
 /// Every request is validated and written in one transaction; a repeated
 /// request id is answered with the correction it already made.
-class SqliteChartCorrectionStore implements ChartCorrectionReader {
+class SqliteChartCorrectionStore
+    implements ChartCorrectionReader, CorrectionLedgerSource {
   SqliteChartCorrectionStore(this._database, {DateTime Function()? nowUtc})
     : _nowUtc = nowUtc ?? (() => DateTime.now().toUtc());
 
@@ -56,6 +59,61 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
         ),
     ];
   }
+
+  /// CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): the ledger with
+  /// each entry's arrival on this device. The arrival is read from
+  /// `received_at_utc` when the table has it (local schema v53, pending
+  /// approval); before that, every entry counts as arriving when it was
+  /// made, which is exact for corrections made here.
+  @override
+  Future<CorrectionLedger> ledger() async {
+    final db = await _database.database;
+    final columns = await db.rawQuery('PRAGMA table_info($_corrections)');
+    final hasArrival = columns.any((c) => c['name'] == receivedAtColumn);
+    final rows = await db.rawQuery(
+      'SELECT id, kind, song_id, created_at_utc, reverses_id, count_delta, '
+      'song_title, artist_name, previous_total, resulting_total, reason'
+      '${hasArrival ? ', $receivedAtColumn' : ''} FROM $_corrections',
+    );
+    if (rows.isEmpty) return CorrectionLedger.empty;
+    final plays = <String, List<String>>{};
+    for (final row in await db.rawQuery(
+      'SELECT correction_id, play_id FROM $_correctionPlays',
+    )) {
+      (plays[row['correction_id']! as String] ??= []).add(
+        row['play_id']! as String,
+      );
+    }
+    final remap = await MergeHistoryRemap.load(db);
+    return CorrectionLedger([
+      for (final row in rows)
+        CorrectionLedgerEntry(
+          id: row['id']! as String,
+          kind: ChartCorrectionKind.fromWire(row['kind']! as String),
+          songId: _resolve(remap, row['song_id']! as String),
+          createdAtUtc: DateTime.parse(row['created_at_utc']! as String),
+          receivedAtUtc: switch (row[receivedAtColumn]) {
+            final String at => DateTime.parse(at),
+            _ => null,
+          },
+          reversesId: row['reverses_id'] as String?,
+          countDelta: row['count_delta']! as int,
+          removedPlayIds: plays[row['id']] ?? const [],
+          songTitle: row['song_title'] as String?,
+          artistName: row['artist_name'] as String?,
+          previousTotal: row['previous_total'] as int?,
+          resultingTotal: row['resulting_total'] as int?,
+          reason: row['reason'] as String?,
+        ),
+    ]);
+  }
+
+  /// The v53 column that records when an entry reached this device.
+  static const receivedAtColumn = 'received_at_utc';
+
+  @override
+  Future<List<ChartCountCorrection>> everyCountCorrection() async =>
+      _countCorrections(await _database.database, includeUndone: true);
 
   /// The song's lifetime total, as the Sonus 100 counts it.
   Future<int> effectiveTotal(String songId) async =>
@@ -461,13 +519,13 @@ class SqliteChartCorrectionStore implements ChartCorrectionReader {
   static Future<List<ChartCountCorrection>> _countCorrections(
     DatabaseExecutor db, {
     String? songId,
+    bool includeUndone = false,
   }) async {
     final rows = await db.rawQuery(
       'SELECT c.id, c.song_id, c.created_at_utc, c.count_delta, c.kind '
       'FROM $_corrections c '
       "WHERE c.kind IN ('adjust', 'reset') "
-      'AND NOT EXISTS (SELECT 1 FROM $_corrections u '
-      'WHERE u.reverses_id = c.id) '
+      '${includeUndone ? '' : 'AND NOT EXISTS (SELECT 1 FROM $_corrections u WHERE u.reverses_id = c.id) '}'
       'ORDER BY c.created_at_utc, c.id',
     );
     if (rows.isEmpty) return const [];
