@@ -1,4 +1,6 @@
 import '../../application/services/chart_correction_service.dart';
+import '../../application/services/correction_impact/chart_correction_impact_previewer.dart';
+import '../../data/services/sqlite_correction_preview_copies.dart';
 import '../../data/services/chart_journey_jump_threshold.dart';
 import '../../data/repositories/sqlite_chart_correction_store.dart';
 import '../../../library/data/repositories/sqlite_deletion_journal_reader.dart';
@@ -266,6 +268,13 @@ class _ChartsScopeState extends State<ChartsScope> {
         for (final track in await library.getTracks())
           track.songId: track.artworkPath,
       },
+      // CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): the review's full
+      // impact, on a disposable copy (VACUUM INTO); never this database.
+      impact: ChartCorrectionImpactPreviewer(
+        copies: SqliteCorrectionPreviewCopies(database),
+        rules: (widget.momentRulesActivation ?? _deviceRulesActivation).rules,
+        nowLocal: widget.now,
+      ),
     );
     final deletionJournal = SqliteDeletionJournalReader(
       () async => database.database,

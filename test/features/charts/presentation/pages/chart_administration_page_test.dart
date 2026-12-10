@@ -274,9 +274,8 @@ void main() {
       ),
       ('no sync composed yet', null),
     ]) {
-      testWidgets('$name: changes are paused, viewing still works', (
-        tester,
-      ) async {
+      testWidgets('$name: changes are paused, viewing and the review still '
+          'work, confirming does not', (tester) async {
         await seed(tester);
         // An earlier correction, made while signed out.
         await tester.runAsync(
@@ -304,10 +303,17 @@ void main() {
         );
         await tester.enterText(_key('chart-admin-amount'), '1');
         await settle(tester);
+        // CHART-ADMIN PHASE 1: the review opens (it changes nothing), and
+        // Confirm stays disabled without a cloud that carries corrections.
+        await tap(tester, 'chart-admin-review');
+        expect(_text('chart-admin-preview'), 'Lifetime streams: 9 → 8');
+        expect(_key('chart-admin-confirm-paused'), findsOneWidget);
         expect(
-          tester.widget<FilledButton>(_key('chart-admin-review')).onPressed,
+          tester.widget<FilledButton>(_key('chart-admin-confirm')).onPressed,
           isNull,
         );
+        await tester.tap(find.text('Cancel'));
+        await settle(tester);
         expect(_key('chart-admin-undo-earlier'), findsNothing);
         expect(_key('chart-admin-sync-unavailable'), findsOneWidget);
         expect(

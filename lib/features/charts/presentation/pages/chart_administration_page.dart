@@ -10,10 +10,12 @@ import '../../../../core/identity/entity_id.dart';
 import '../../../account/application/controllers/account_controller.dart';
 import '../../../sync/application/services/cloud_correction_readiness.dart';
 import '../../application/services/chart_correction_service.dart';
+import '../../application/services/correction_impact/chart_correction_impact.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_correction_request.dart';
 import '../../domain/services/chart_correction_play_window.dart';
 import '../models/chart_week_label.dart';
+import '../widgets/chart_correction_impact_view.dart';
 
 /// Settings → Advanced → Chart Administration (App Update 1.5 Expression,
 /// B7): correct accidental streams on the Sonus 100.
@@ -380,7 +382,11 @@ class _ChartAdministrationSongPageState
   }
 
   Future<void> _confirmAndApply(ChartCorrectionRequest request) async {
-    if (!_canChange) return;
+    // CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): the review, with
+    // its full impact, opens wherever totals can be viewed; confirming
+    // still needs a cloud that carries corrections (or no account).
+    if (_access == _Access.checking) return;
+    final canConfirm = _canChange;
     final ChartCorrectionPreview preview;
     try {
       preview = await _service.preview(request);
@@ -397,9 +403,13 @@ class _ChartAdministrationSongPageState
         preview: preview,
         songTitle: widget.song.title,
         synced: _access == _Access.synced,
+        canConfirm: canConfirm,
+        impact: _service.previewsImpact
+            ? () => _service.impact(request)
+            : null,
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || !_canChange) return;
     setState(() => _busy = true);
     try {
       final outcome = await _service.apply(request);
@@ -627,7 +637,7 @@ class _ChartAdministrationSongPageState
           const SizedBox(height: 8),
           FilledButton(
             key: const ValueKey<String>('chart-admin-review'),
-            onPressed: _canReview && !_busy && _canChange
+            onPressed: _canReview && !_busy && _access != _Access.checking
                 ? () => unawaited(_review())
                 : null,
             child: const Text('Review correction'),
@@ -793,6 +803,8 @@ class _ConfirmDialog extends StatefulWidget {
     required this.preview,
     required this.songTitle,
     required this.synced,
+    this.canConfirm = true,
+    this.impact,
   });
 
   final ChartCorrectionRequest request;
@@ -801,6 +813,13 @@ class _ConfirmDialog extends StatefulWidget {
 
   /// Signed in, with a cloud that carries corrections.
   final bool synced;
+
+  /// CHART-ADMIN PHASE 1: false while corrections are paused on a
+  /// signed-in device; the review still shows what would change.
+  final bool canConfirm;
+
+  /// Works out the full impact on a copy of the listening database.
+  final Future<ChartCorrectionImpact> Function()? impact;
 
   @override
   State<_ConfirmDialog> createState() => _ConfirmDialogState();
@@ -811,7 +830,9 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
 
   bool get _isReset => widget.request is ResetSongRequest;
 
-  bool get _ready => !_isReset || _typed.text.trim() == widget.songTitle.trim();
+  bool get _ready =>
+      widget.canConfirm &&
+      (!_isReset || _typed.text.trim() == widget.songTitle.trim());
 
   @override
   void dispose() {
@@ -857,7 +878,20 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
                 'No listening is deleted, and you can undo this from the '
                     'history.',
             }),
-            if (_isReset) ...[
+            if (widget.impact case final impact?) ...[
+              const SizedBox(height: 4),
+              ChartCorrectionImpactLoader(load: impact),
+            ],
+            if (!widget.canConfirm) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Confirming is paused while you are signed in: Sonus could '
+                'not confirm that your cloud can carry corrections to your '
+                'other devices. Nothing has been changed.',
+                key: ValueKey<String>('chart-admin-confirm-paused'),
+              ),
+            ],
+            if (_isReset && widget.canConfirm) ...[
               const SizedBox(height: 12),
               Text('Type the song title to confirm: ${widget.songTitle}'),
               TextField(

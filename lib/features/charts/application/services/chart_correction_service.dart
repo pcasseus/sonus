@@ -2,6 +2,8 @@ import '../../../../core/events/library_change_signal.dart';
 import '../../data/repositories/sqlite_chart_correction_store.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_correction_request.dart';
+import 'correction_impact/chart_correction_impact.dart';
+import 'correction_impact/chart_correction_impact_previewer.dart';
 
 /// Chart Administration (App Update 1.5 Expression, B7): previews and makes
 /// corrections, then tells every screen that counts streams to reload
@@ -13,12 +15,32 @@ class ChartCorrectionService {
     LibraryChangeSignal? changes,
     this._positions,
     this._artwork,
+    this._impact,
   }) : _changes = changes ?? LibraryChangeSignal.shared;
 
   final SqliteChartCorrectionStore _store;
   final LibraryChangeSignal _changes;
   final Future<Map<String, int>> Function()? _positions;
   final Future<Map<String, String?>> Function()? _artwork;
+
+  /// CHART-ADMIN PHASE 1 (owner-approved 2026-12-10): the full impact of a
+  /// correction, computed on a disposable copy before it is confirmed.
+  final ChartCorrectionImpactPreviewer? _impact;
+
+  /// Whether the review can show the full impact.
+  bool get previewsImpact => _impact != null;
+
+  /// What [request] would change on every surface, computed on a copy of
+  /// the listening database (never the database itself). Throws
+  /// [ChartCorrectionRejected] when it cannot be made, and [StateError]
+  /// when no previewer is set ([previewsImpact]).
+  Future<ChartCorrectionImpact> impact(ChartCorrectionRequest request) {
+    final previewer = _impact;
+    if (previewer == null) {
+      throw StateError('No correction impact previewer.');
+    }
+    return previewer.preview(request);
+  }
 
   /// Each song's cover artwork path (the library's own resolution), by
   /// song id; empty when unknown (EXPR-1.5-FINAL-POLISH).
