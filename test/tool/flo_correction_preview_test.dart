@@ -81,6 +81,8 @@ import 'package:sonus_next/features/charts/domain/moments/correction_moment_guar
 import 'package:sonus_next/features/charts/domain/moments/correction_effects.dart';
 import 'package:sonus_next/features/charts/domain/corrections/correction_effect_store.dart';
 import 'package:sonus_next/features/charts/data/repositories/official_chart_moment_repository.dart';
+import 'package:sonus_next/features/charts/data/repositories/sqlite_correction_effect_store.dart';
+import 'package:sonus_next/features/charts/application/services/chart_audit_service.dart';
 import 'package:sonus_next/features/charts/domain/services/all_time_history_replay.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_correction_play_window.dart';
 import 'package:sonus_next/features/charts/domain/services/chart_ranking_engine.dart';
@@ -1509,6 +1511,287 @@ void main() {
         ],
         'weekly_moments_kept': inAppImpact.weeklyMomentsKept,
       };
+      // ---- THE PATH, END TO END (Chart Administration steps 1-7) -------
+      // On its own fresh copy of the input, as the app runs it: review the
+      // exact impact (timed), confirm, let the Moments pass record what
+      // the correction did, read the Receipts, Undo, and check that every
+      // official result is back exactly as it started.
+      final pathFile = source.copySync('${work.path}/path.db');
+      final path = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: pathFile.path,
+      );
+      final pathEffects = SqliteCorrectionEffectStore(
+        path,
+        nowUtc: () => asOf.toUtc(),
+      );
+      final pathStandings = SqliteChartAuditStandingStore(
+        path,
+        nowUtc: () => asOf.toUtc(),
+      );
+      final pathStore = SqliteChartCorrectionStore(
+        path,
+        nowUtc: () => asOf.toUtc(),
+      );
+      final pathService = ChartCorrectionService(
+        store: pathStore,
+        changes: LibraryChangeSignal(),
+        impact: ChartCorrectionImpactPreviewer(
+          copies: _FileCopies(pathFile, '${work.path}/path_review.db'),
+          rules: () async => rules,
+          nowLocal: () => asOf,
+          momentsActivationUtc: _momentsActivationUtc,
+        ),
+        standings: pathStandings,
+      );
+      final timings = <String, int>{};
+      Future<T> timed<T>(String stage, Future<T> Function() run) async {
+        final watch = Stopwatch()..start();
+        final result = await run();
+        timings[stage] = watch.elapsedMilliseconds;
+        return result;
+      }
+
+      Future<void> momentsPass() async {
+        final db = await path.database;
+        final library = SqliteLibraryQueryRepository(LibraryQueryDao(db));
+        final organization = LibraryOrganizationService(
+          library: library,
+          collaborators: library,
+          organization: SqliteLibraryOrganizationRepository(
+            path,
+            changes: LibraryChangeSignal(),
+          ),
+        );
+        // As ChartsScope builds it.
+        await AllTimeMomentService(
+          qualifiedPlays: SqliteQualifiedPlayRepository(QualifiedPlayDao(db)),
+          library: library,
+          moments: SqliteChartMomentRepository(path),
+          playbackSessions: SqlitePlaybackSessionRepository(
+            PlaybackSessionDao(db),
+            appDatabase: path,
+          ),
+          activationUtc: _momentsActivationUtc,
+          now: () => asOf,
+          restoreGeneration: () => path.mutationCoordinator.restoreGeneration,
+          releaseEligibility: LibraryReleaseChartEligibility(organization),
+          artistAttribution: OrganizationArtistAttribution(organization),
+          momentsCutoff: SqliteDeletionJournalReader(
+            () async => db,
+          ).momentsCutoff,
+          corrections: pathStore,
+          correctionLedger: pathStore,
+          correctionEffects: pathEffects,
+          publishedMoments: SqlitePublishedAllTimeMoments(path),
+        ).record(referenceLocal: asOf, rules: rules);
+      }
+
+      Future<Map<String, String>> officialMoments() async {
+        final view = OfficialChartMomentRepository(
+          SqliteChartMomentRepository(path),
+          state: OfficialMomentStateCache(pathEffects).read,
+        );
+        return {
+          for (final e in await view.getPage(limit: 100000))
+            e.id:
+                '${_utcIso(e.occurredAt)} ${e.sourceId} '
+                '${e.currentRank} ${e.qualifiedStreamCount} '
+                '${e.milestoneValue}',
+        };
+      }
+
+      Future<int> storedMomentCount() async =>
+          ((await (await path.database).rawQuery(
+                    'SELECT COUNT(*) AS n FROM chart_moment_events',
+                  )).single['n']!
+                  as num)
+              .toInt();
+
+      Map<String, Object?> officialResults(_Measure m) => {
+        'songs': [
+          for (final e in m.songs)
+            '${e.entity.entityId} #${e.rank} peak ${e.peakRank} '
+                '${e.qualifiedStreamCount}',
+        ],
+        'albums': [
+          for (final e in m.albums)
+            '${e.entity.entityId} #${e.rank} peak ${e.peakRank} '
+                '${e.qualifiedStreamCount}',
+        ],
+        'song_lifetime': m.songLifetime,
+        'artists_lifetime': [
+          for (final e in m.artistsLifetime)
+            '${e.entityId} ${e.qualifiedStreamCount}',
+        ],
+        'albums_lifetime_insights': [
+          for (final e in m.albumsLifetimeInsights)
+            '${e.entityId} ${e.qualifiedStreamCount}',
+        ],
+        'song_journey':
+            '${m.songJourney?.currentRank} ${m.songJourney?.peakRank}',
+        'album_journey':
+            '${m.albumJourney?.currentRank} ${m.albumJourney?.peakRank}',
+        'sonus100_weeks': m.sonus100Weeks.toString(),
+        'album_weeks': m.albumWeeks.toString(),
+        'weekly_songs': m.weeklySongs.toString(),
+        'weekly_albums': m.weeklyAlbums.toString(),
+      };
+
+      Future<_Measure> measurePath(String label) async {
+        final m = _Measure(label, path);
+        await m.run(
+          songId: _song,
+          albumId: albumId,
+          artistId: artistId,
+          asOfLocal: asOf,
+          correctionDayLocal: dayStart.add(const Duration(hours: 12)),
+          rules: rules,
+        );
+        return m;
+      }
+
+      // Steps 1-2: Chart Administration open on the song, these streams
+      // selected (the same selection as above).
+      await timed('moments_pass_start', momentsPass);
+      final start = await timed('measure_start', () => measurePath('start'));
+      final startResults = officialResults(start);
+      final startMoments = await officialMoments();
+      final startStored = await storedMomentCount();
+
+      // Step 3: the exact effects before confirming (the review's impact,
+      // computed on its own copy).
+      final pathRequest = RemoveSessionsRequest(
+        id: 'chart-admin-path-copy-only',
+        song: ChartCorrectionSong(
+          songId: _song,
+          title: song['title']! as String,
+          artistName: song['artist']! as String,
+        ),
+        playIds: chosenIds,
+        reason: 'CHART-ADMIN end-to-end path on a copy',
+      );
+      final review = await timed(
+        'review_impact',
+        () => pathService.impact(pathRequest),
+      );
+
+      // Step 4: confirm.
+      final confirmed = await timed(
+        'confirm',
+        () => pathService.apply(pathRequest),
+      );
+      // Step 5: every surface updates (the Moments pass records what the
+      // correction did; every other surface reads the ledger).
+      await timed('moments_pass_after_confirm', momentsPass);
+      final corrected = await timed(
+        'measure_after_confirm',
+        () => measurePath('corrected'),
+      );
+      final correctedResults = officialResults(corrected);
+      final correctedMoments = await officialMoments();
+
+      // Step 6: the Receipts (Chart Audit).
+      ChartAuditService audit() => ChartAuditService(
+        history: pathStore.history,
+        ledger: pathStore.ledger,
+        effects: pathEffects,
+        standings: pathStandings,
+        storedMoment: SqliteChartMomentRepository(path).getById,
+      );
+      final receipts = await audit().records();
+      final receipt = receipts.singleWhere(
+        (r) => r.correction.id == confirmed.correction.id,
+      );
+
+      // Step 7: Undo; everything official back exactly as it was.
+      final undo = await timed(
+        'undo',
+        () => pathService.apply(
+          const UndoCorrectionRequest(
+            id: 'chart-admin-path-undo-copy-only',
+            correctionId: 'chart-admin-path-copy-only',
+          ),
+        ),
+      );
+      await timed('moments_pass_after_undo', momentsPass);
+      final undone = await timed(
+        'measure_after_undo',
+        () => measurePath('undone'),
+      );
+      final undoneResults = officialResults(undone);
+      final undoneMoments = await officialMoments();
+      final undoneStored = await storedMomentCount();
+      final receiptsAfterUndo = await audit().records();
+
+      final identicalAfterUndo = <String, bool>{
+        for (final key in startResults.keys)
+          key: '${startResults[key]}' == '${undoneResults[key]}',
+        'official_moments': '$startMoments' == '$undoneMoments',
+      };
+      report['end_to_end_path'] = {
+        'copy': 'path.db (a fresh copy of the input; input never written)',
+        'correction_id': confirmed.correction.id,
+        'undo_id': undo.correction.id,
+        'timings_ms': timings,
+        'review': {
+          'sonus100_rank_before': review.sonus100.rank.before,
+          'sonus100_rank_after': review.sonus100.rank.after,
+          'sonus100_peak_before': review.sonus100.peak.before,
+          'sonus100_peak_after': review.sonus100.peak.after,
+        },
+        'changed_by_confirm': {
+          for (final key in startResults.keys)
+            key: '${startResults[key]}' != '${correctedResults[key]}',
+          'official_moments': '$startMoments' != '$correctedMoments',
+        },
+        'song_lifetime': {
+          'start': start.songLifetime,
+          'corrected': corrected.songLifetime,
+          'undone': undone.songLifetime,
+        },
+        'receipt': {
+          'kind': receipt.correction.kind.name,
+          'standing_rank':
+              '${receipt.standing?.rankBefore} -> '
+              '${receipt.standing?.rankAfter}',
+          'standing_peak':
+              '${receipt.standing?.peakBefore} -> '
+              '${receipt.standing?.peakAfter}',
+          'effects': [
+            for (final e in receipt.effects) '${e.kind.name} ${e.key}',
+          ],
+        },
+        'receipts_after_undo': [
+          for (final r in receiptsAfterUndo)
+            {
+              'id': r.correction.id,
+              'kind': r.correction.kind.name,
+              'undone_by': r.undoneBy?.id,
+              'effects': [for (final e in r.effects) '${e.kind.name} ${e.key}'],
+            },
+        ],
+        'moments': {
+          'official_start': startMoments.length,
+          'official_corrected': correctedMoments.length,
+          'official_undone': undoneMoments.length,
+          'stored_start': startStored,
+          'stored_undone': undoneStored,
+          'retracted_by_correction': [
+            for (final id in startMoments.keys)
+              if (!correctedMoments.containsKey(id)) id,
+          ],
+          'revised_by_correction': [
+            for (final id in startMoments.keys)
+              if (correctedMoments.containsKey(id) &&
+                  correctedMoments[id] != startMoments[id])
+                id,
+          ],
+        },
+        'identical_after_undo': identicalAfterUndo,
+      };
+      await path.close();
+
       report['selection'] = _selection;
       report['boundary_sessions'] = boundary;
 
@@ -1529,6 +1812,17 @@ void main() {
       expect(again.alreadyMade, isTrue);
       expect(a.songLifetime, preview.resultingTotal);
       expect(b.songLifetime, preview.previousTotal);
+
+      // The path, end to end: every official result back exactly after
+      // Undo, nothing stored deleted.
+      final endToEnd = report['end_to_end_path']! as Map<String, Object?>;
+      final identical = endToEnd['identical_after_undo']! as Map<String, bool>;
+      expect(
+        identical.entries.where((e) => !e.value).map((e) => e.key),
+        isEmpty,
+      );
+      final moments = endToEnd['moments']! as Map<String, Object?>;
+      expect(moments['stored_undone'], moments['stored_start']);
     },
     timeout: const Timeout(Duration(minutes: 20)),
     skip: _source.isEmpty ? 'set --dart-define=SONUS_PREVIEW_DB' : false,
