@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app/sonus_app.dart';
@@ -7,6 +8,7 @@ import 'features/account/application/config/account_environment_config.dart';
 import 'features/homecoming/presentation/typography/homecoming_font_licenses.dart';
 import 'features/player/application/services/media_session/media_session_bootstrap.dart';
 import 'features/settings/application/controllers/appearance_controller.dart';
+import 'features/settings/application/launcher_icon/launcher_icon_sync.dart';
 import 'features/settings/data/appearance_install_marker.dart';
 import 'features/settings/data/appearance_preferences_store.dart';
 
@@ -28,6 +30,15 @@ Future<void> main() async {
   final appearance = await AppearanceController.preload(
     store: AppearancePreferencesStore(),
   );
+
+  // App Update 1.5: the launcher icon follows the theme, switched only
+  // while Sonus is in the background. For the life of the process.
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    LauncherIconSync(
+      appearance: appearance,
+      platform: const MethodChannelLauncherIconPlatform(),
+    ).start();
+  }
 
   final config = AccountEnvironmentConfig.fromEnvironment();
 
