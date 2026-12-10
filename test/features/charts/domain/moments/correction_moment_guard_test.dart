@@ -113,6 +113,53 @@ void main() {
     expect(later.publishable, isFalse, reason: 'its key is told already');
   });
 
+  test('same play and instant, other figures (rank, streams): revised '
+      'details, class 2', () {
+    MomentFact told(String details) => MomentFact(
+      key: 'peak',
+      occurredAtUtc: before,
+      sourceId: 'p1',
+      details: details,
+    );
+    final out = guard.classify(
+      published: [told(MomentFact.detailsOf(currentRank: 5, streams: 120))],
+      recalculated: [told(MomentFact.detailsOf(currentRank: 5, streams: 118))],
+    ).single;
+    expect(out.momentClass, CorrectionMomentClass.invalid);
+    expect(out.revised, isTrue);
+    expect(out.correctionId, 'flo');
+
+    // Figures unknown on one side are not compared.
+    final unknown = guard.classify(
+      published: [MomentFact(key: 'peak', occurredAtUtc: before, sourceId: 'p1')],
+      recalculated: [told(MomentFact.detailsOf(currentRank: 5))],
+    ).single;
+    expect(unknown.momentClass, CorrectionMomentClass.observedKept);
+  });
+
+  test('with a baseline, figures told under earlier rules that the '
+      'uncorrected history already differs from are not caused by the '
+      'correction: kept', () {
+    final told = MomentFact(
+      key: 'peak',
+      occurredAtUtc: before,
+      sourceId: 'p1',
+      details: MomentFact.detailsOf(currentRank: 4),
+    );
+    final now = MomentFact(
+      key: 'peak',
+      occurredAtUtc: before,
+      sourceId: 'p1',
+      details: MomentFact.detailsOf(currentRank: 5),
+    );
+    final out = guard.classify(
+      published: [told],
+      baseline: [now],
+      recalculated: [now],
+    ).single;
+    expect(out.momentClass, CorrectionMomentClass.observedKept);
+  });
+
   test('only class 4 never told is publishable', () {
     final out = guard.classify(
       published: [_fact('told', before)],

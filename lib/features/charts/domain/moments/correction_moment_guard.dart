@@ -9,6 +9,7 @@
 // provenance and retractions.
 
 import '../models/chart_correction.dart';
+import 'chart_moment_event.dart';
 
 /// One Chart Administration ledger entry, as the Moments guard sees it:
 /// any kind (an undo recalculates history too), at the instant it was
@@ -58,7 +59,33 @@ class MomentFact {
     required this.key,
     required this.occurredAtUtc,
     this.sourceId,
+    this.details,
   });
+
+  MomentFact.ofEvent(ChartMomentEvent event)
+    : this(
+        key: event.deduplicationKey,
+        occurredAtUtc: event.occurredAt.toUtc(),
+        sourceId: event.sourceId,
+        details: detailsOf(
+          currentRank: event.currentRank,
+          previousRank: event.previousRank,
+          streams: event.qualifiedStreamCount,
+          milestone: event.milestoneValue,
+          relatedEntityId: event.relatedEntity?.entityId,
+        ),
+      );
+
+  /// The figures a Moment tells (its rank, the rank before, its streams,
+  /// its milestone, whom it passed), as one comparable signature.
+  static String detailsOf({
+    int? currentRank,
+    int? previousRank,
+    int? streams,
+    int? milestone,
+    String? relatedEntityId,
+  }) =>
+      '$currentRank|$previousRank|$streams|$milestone|${relatedEntityId ?? ''}';
 
   /// The deduplication key (an all-time Moment's id).
   final String key;
@@ -67,11 +94,15 @@ class MomentFact {
   /// The qualified play (or other source) it was told from.
   final String? sourceId;
 
-  /// Same achievement, same play, same instant.
+  /// [detailsOf], when known; compared only when both sides know it.
+  final String? details;
+
+  /// Same achievement, same play, same instant, same figures.
   bool sameAs(MomentFact other) =>
       key == other.key &&
       sourceId == other.sourceId &&
-      occurredAtUtc.isAtSameMomentAs(other.occurredAtUtc);
+      occurredAtUtc.isAtSameMomentAs(other.occurredAtUtc) &&
+      (details == null || other.details == null || details == other.details);
 }
 
 /// One classified Moment.
@@ -101,7 +132,7 @@ class ClassifiedMoment {
   final DateTime? correctionAppliedAtUtc;
 
   /// A published Moment the corrected history still has, with different
-  /// details (another play, another instant).
+  /// details (another play, another instant, other figures).
   bool get revised =>
       momentClass == CorrectionMomentClass.invalid && recalculated != null;
 
@@ -230,7 +261,9 @@ class CorrectionMomentGuard {
             published: p,
           ),
         );
-      } else if (p.sameAs(r)) {
+      } else if (p.sameAs(r) || (before?[key]?.sameAs(r) ?? false)) {
+        // As told, or as the uncorrected history already had it (a figure
+        // told under earlier rules is not this correction's doing).
         out.add(
           ClassifiedMoment(
             key: key,

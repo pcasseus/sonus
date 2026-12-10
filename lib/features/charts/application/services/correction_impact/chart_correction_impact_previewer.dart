@@ -253,13 +253,21 @@ class ChartCorrectionImpactPreviewer {
     final db = await app.database;
     return {
       for (final row in await db.rawQuery(
-        'SELECT deduplication_key, occurred_at, source_id '
-        "FROM chart_moment_events WHERE scope = 'allTime'",
+        'SELECT deduplication_key, occurred_at, source_id, current_rank, '
+        'previous_rank, qualified_stream_count, milestone_value, '
+        "related_entity_id FROM chart_moment_events WHERE scope = 'allTime'",
       ))
         row['deduplication_key']! as String: MomentFact(
           key: row['deduplication_key']! as String,
           occurredAtUtc: DateTime.parse(row['occurred_at']! as String).toUtc(),
           sourceId: row['source_id'] as String?,
+          details: MomentFact.detailsOf(
+            currentRank: row['current_rank'] as int?,
+            previousRank: row['previous_rank'] as int?,
+            streams: row['qualified_stream_count'] as int?,
+            milestone: row['milestone_value'] as int?,
+            relatedEntityId: row['related_entity_id'] as String?,
+          ),
         ),
     };
   }
@@ -279,11 +287,7 @@ class ChartCorrectionImpactPreviewer {
     return (rows.single['n'] as int?) ?? 0;
   }
 
-  static MomentFact _fact(ChartMomentEvent event) => MomentFact(
-    key: event.deduplicationKey,
-    occurredAtUtc: event.occurredAt.toUtc(),
-    sourceId: event.sourceId,
-  );
+  static MomentFact _fact(ChartMomentEvent event) => MomentFact.ofEvent(event);
 
   static ChartEntry? _find(List<ChartEntry> list, String id) {
     for (final entry in list) {

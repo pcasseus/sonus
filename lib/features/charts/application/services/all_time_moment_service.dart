@@ -284,11 +284,8 @@ class AllTimeMomentService {
     );
   }
 
-  static MomentFact _factOf(ChartMomentEvent event) => MomentFact(
-    key: event.deduplicationKey,
-    occurredAtUtc: event.occurredAt.toUtc(),
-    sourceId: event.sourceId,
-  );
+  static MomentFact _factOf(ChartMomentEvent event) =>
+      MomentFact.ofEvent(event);
 
   static DateTime? _latestOf(DateTime? a, DateTime? b) {
     if (a == null) return b;
