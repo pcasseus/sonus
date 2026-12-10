@@ -23,6 +23,9 @@ import 'package:sonus_next/features/analytics/data/repositories/sqlite_playback_
 import 'package:sonus_next/features/analytics/data/repositories/sqlite_qualified_play_repository.dart';
 import 'package:sonus_next/features/charts/application/services/all_time_moment_service.dart';
 import 'package:sonus_next/features/charts/application/services/chart_correction_service.dart';
+import 'package:sonus_next/features/charts/domain/corrections/chart_audit.dart';
+import 'package:sonus_next/features/charts/application/services/chart_audit_service.dart';
+import 'package:sonus_next/features/charts/domain/corrections/correction_effect_store.dart';
 import 'package:sonus_next/features/charts/application/services/correction_impact/chart_correction_impact_previewer.dart';
 import 'package:sonus_next/features/charts/data/repositories/sqlite_chart_correction_store.dart';
 import 'package:sonus_next/features/charts/data/repositories/sqlite_chart_moment_repository.dart';
@@ -39,15 +42,18 @@ final _now = DateTime(2026, 11, 10, 12);
 Finder _key(String key) => find.byKey(ValueKey<String>(key));
 
 /// The text of the keyed widget (a Text, or the one Text inside it).
-String _text(String key) => (find
-    .descendant(
-      of: find.byKey(ValueKey<String>(key)),
-      matching: find.byType(Text),
-      matchRoot: true,
-    )
-    .evaluate()
-    .first
-    .widget as Text).data!;
+String _text(String key) =>
+    (find
+                .descendant(
+                  of: find.byKey(ValueKey<String>(key)),
+                  matching: find.byType(Text),
+                  matchRoot: true,
+                )
+                .evaluate()
+                .first
+                .widget
+            as Text)
+        .data!;
 
 class _Account implements AccountRepository {
   _Account(this.currentUser);
@@ -72,6 +78,7 @@ void main() {
   late AppDatabase database;
   late SqliteChartCorrectionStore store;
   late ChartCorrectionService service;
+  late InMemoryChartAuditStandingStore standings;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -82,9 +89,11 @@ void main() {
       databasePath: inMemoryDatabasePath,
     );
     store = SqliteChartCorrectionStore(database, nowUtc: () => _now.toUtc());
+    standings = InMemoryChartAuditStandingStore();
     service = ChartCorrectionService(
       store: store,
       changes: LibraryChangeSignal(),
+      standings: standings,
       impact: ChartCorrectionImpactPreviewer(
         copies: SqliteCorrectionPreviewCopies(
           database,
@@ -169,6 +178,7 @@ void main() {
     bool signedIn = false,
     CloudCorrectionReadiness? readiness,
     double textScale = 1,
+    ChartAuditService? audit,
   }) async {
     await tester.binding.setSurfaceSize(const Size(420, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -183,6 +193,7 @@ void main() {
         providers: [
           ChangeNotifierProvider<AccountController?>.value(value: account),
           Provider<CloudCorrectionReadiness?>.value(value: readiness),
+          Provider<ChartAuditService?>.value(value: audit),
         ],
         child: MaterialApp(
           theme: SonusThemeFactory.build(const SonusAppearanceSpec()),
@@ -238,6 +249,25 @@ void main() {
     await awaitImpact(tester);
   }
 
+  /// CHART-ADMIN PHASE 2: the review's details are grouped, closed until
+  /// asked for; this opens every group.
+  Future<void> openGroups(WidgetTester tester) async {
+    for (final group in [
+      'chart-admin-impact-group-charts',
+      'chart-admin-impact-group-history',
+      'chart-admin-impact-group-moments',
+      'chart-admin-impact-group-not-worked-out',
+    ]) {
+      if (_key(group).evaluate().isEmpty) continue;
+      await tester.ensureVisible(_key(group));
+      await tester.pump();
+      await tester.tap(
+        find.descendant(of: _key(group), matching: find.byType(ListTile)),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+  }
+
   testWidgets('the review shows the full impact before Confirm, and the '
       'live totals do not change until then', (tester) async {
     await seed(tester);
@@ -245,8 +275,15 @@ void main() {
     await reviewRemovingLastFourOfA(tester);
 
     expect(_text('chart-admin-preview'), 'Lifetime streams: 12 → 8');
+    // The headline first; the details closed until asked for.
     expect(_text('chart-admin-impact-sonus100'), 'Sonus 100: #1 → #3');
     expect(find.text('Peak: #1 → #2'), findsOneWidget);
+    expect(
+      _text('chart-admin-impact-summary'),
+      '5 Moments superseded · 2 recognised',
+    );
+    expect(_key('chart-admin-impact-albums'), findsNothing);
+    await openGroups(tester);
     expect(find.text('2 other songs move.'), findsOneWidget);
     expect(
       _text('chart-admin-impact-albums'),
@@ -280,6 +317,50 @@ void main() {
 
     await tap(tester, 'chart-admin-confirm');
     expect(await tester.runAsync(() => store.effectiveTotal('song-a')), 8);
+
+    // CHART-ADMIN PHASE 2: Chart Audit keeps the standing the review showed.
+    final made = (await tester.runAsync(() => store.history()))!.single;
+    final standing = (await tester.runAsync(
+      () => standings.standing(made.id),
+    ))!;
+    expect(
+      (
+        standing.rankBefore,
+        standing.rankAfter,
+        standing.peakBefore,
+        standing.peakAfter,
+      ),
+      (1, 3, 1, 2),
+    );
+  });
+
+  testWidgets('CHART-ADMIN PHASE 2: after Confirm, Chart Audit (from Chart '
+      'Administration) lists the correction with the standing the review '
+      'showed', (tester) async {
+    await seed(tester);
+    final audit = ChartAuditService(
+      history: store.history,
+      ledger: store.ledger,
+      effects: InMemoryCorrectionEffectStore(),
+      standings: standings,
+    );
+    await pump(tester, audit: audit);
+    expect(_key('chart-admin-open-audit'), findsOneWidget);
+    await reviewRemovingLastFourOfA(tester);
+    await tap(tester, 'chart-admin-confirm');
+    await tester.pageBack();
+    await settle(tester);
+    await tap(tester, 'chart-admin-open-audit');
+    expect(find.text('Chart Audit'), findsWidgets);
+    expect(
+      find.text('−4 streams · Previously #1 → Corrected #3'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('without Chart Audit there is no entry point', (tester) async {
+    await pump(tester);
+    expect(_key('chart-admin-open-audit'), findsNothing);
   });
 
   testWidgets('signed in, a cloud that cannot carry corrections: the review '
@@ -305,8 +386,9 @@ void main() {
     expect(await tester.runAsync(() => store.history()), isEmpty);
   });
 
-  testWidgets('2x text: the review with its impact renders without overflow',
-      (tester) async {
+  testWidgets('2x text: the review with its impact renders without overflow', (
+    tester,
+  ) async {
     await seed(tester);
     await pump(tester, textScale: 2);
     await reviewRemovingLastFourOfA(tester);

@@ -4,6 +4,7 @@ import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_correction_request.dart';
 import 'correction_impact/chart_correction_impact.dart';
 import 'correction_impact/chart_correction_impact_previewer.dart';
+import '../../domain/corrections/chart_audit.dart';
 
 /// Chart Administration (App Update 1.5 Expression, B7): previews and makes
 /// corrections, then tells every screen that counts streams to reload
@@ -16,7 +17,14 @@ class ChartCorrectionService {
     this._positions,
     this._artwork,
     this._impact,
+    this._standings,
   }) : _changes = changes ?? LibraryChangeSignal.shared;
+
+  /// CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): the song's
+  /// standing before and after, kept for Chart Audit from the review's own
+  /// impact when the correction is confirmed (never estimated afterwards).
+  final ChartAuditStandingStore? _standings;
+  final Map<String, ChartCorrectionImpact> _reviewed = {};
 
   final SqliteChartCorrectionStore _store;
   final LibraryChangeSignal _changes;
@@ -39,7 +47,10 @@ class ChartCorrectionService {
     if (previewer == null) {
       throw StateError('No correction impact previewer.');
     }
-    return previewer.preview(request);
+    return previewer.preview(request).then((impact) {
+      _reviewed[request.id] = impact;
+      return impact;
+    });
   }
 
   /// Each song's cover artwork path (the library's own resolution), by
@@ -89,6 +100,19 @@ class ChartCorrectionService {
   Future<ChartCorrectionOutcome> apply(ChartCorrectionRequest request) async {
     final outcome = await _store.apply(request);
     if (!outcome.alreadyMade) {
+      final reviewed = _reviewed.remove(request.id);
+      final standings = _standings;
+      if (reviewed != null && standings != null) {
+        await standings.record(
+          outcome.correction.id,
+          ChartAuditStanding(
+            rankBefore: reviewed.sonus100.rank.before,
+            rankAfter: reviewed.sonus100.rank.after,
+            peakBefore: reviewed.sonus100.peak.before,
+            peakAfter: reviewed.sonus100.peak.after,
+          ),
+        );
+      }
       _changes.notify(LibraryChangeKind.listeningRecorded);
     }
     return outcome;

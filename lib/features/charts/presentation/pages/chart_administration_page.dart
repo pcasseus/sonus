@@ -16,6 +16,8 @@ import '../../domain/models/chart_correction_request.dart';
 import '../../domain/services/chart_correction_play_window.dart';
 import '../models/chart_week_label.dart';
 import '../widgets/chart_correction_impact_view.dart';
+import '../../application/services/chart_audit_service.dart';
+import 'chart_audit_page.dart';
 
 /// Settings → Advanced → Chart Administration (App Update 1.5 Expression,
 /// B7): correct accidental streams on the Sonus 100.
@@ -116,7 +118,20 @@ class _ChartAdministrationPageState extends State<ChartAdministrationPage> {
         : matches;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Chart Administration')),
+      appBar: AppBar(
+        title: const Text('Chart Administration'),
+        actions: [
+          // CHART-ADMIN PHASE 2: the formal correction history.
+          if (context.read<ChartAuditService?>() != null)
+            TextButton(
+              key: const ValueKey<String>('chart-admin-open-audit'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const ChartAuditPage()),
+              ),
+              child: const Text('Chart Audit'),
+            ),
+        ],
+      ),
       body: service == null
           ? const _Notice(
               key: ValueKey<String>('chart-admin-unavailable'),
@@ -404,9 +419,7 @@ class _ChartAdministrationSongPageState
         songTitle: widget.song.title,
         synced: _access == _Access.synced,
         canConfirm: canConfirm,
-        impact: _service.previewsImpact
-            ? () => _service.impact(request)
-            : null,
+        impact: _service.previewsImpact ? () => _service.impact(request) : null,
       ),
     );
     if (confirmed != true || !mounted || !_canChange) return;

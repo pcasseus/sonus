@@ -38,6 +38,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../features/charts/support/qualified_play_fixtures.dart';
 import '../features/charts/support/synthetic_listening_fixtures.dart';
+import '../support/bundled_fonts.dart';
+import '../support/device_layout.dart';
 import '../visual_baselines/support/baseline_app.dart';
 import '../visual_baselines/support/baseline_fonts.dart';
 
@@ -77,7 +79,15 @@ Future<void> _shot(WidgetTester tester, String name) async {
 
 void main() {
   sqfliteFfiInit();
-  setUpAll(loadBaselineFonts);
+  setUpAll(() async {
+    await loadBaselineFonts();
+    // CHART-ADMIN PHASE 2: real Roboto as a fallback, so arrows and the
+    // minus sign render as the device draws them (not as test boxes).
+    await loadRealRoboto();
+    // The SDK's Roboto has no arrow (U+2192); a device's system fallback
+    // draws it. Inter (bundled) stands in for that here.
+    await loadBundledSonusFonts();
+  });
 
   late Directory dir;
   late AppDatabase database;
@@ -117,35 +127,38 @@ void main() {
 
   /// Scene 3: B (10 plays, Mon 16 Nov), A (12, Tue 17 Nov 09:00, #1 from
   /// its 11th) and C (9, Tue 10:00), with the Moments Sonus told then.
-  Future<void> seedWithMoments(WidgetTester tester) => tester.runAsync(() async {
-    final db = await database.database;
-    final listening = SyntheticListening(db);
-    for (final (song, artist, album, from, count) in [
-      ('b', 'y', 'q', DateTime(2026, 11, 9, 9), 10),
-      ('a', 'x', 'p', DateTime(2026, 11, 10, 9), 12),
-      ('c', 'z', 'r', DateTime(2026, 11, 10, 10), 9),
-    ]) {
-      await listening.listen(
-        song: song,
-        artist: artist,
-        album: album,
-        fromLocal: from,
-        count: count,
-        songTitle: 'Synthetic Song ${song.toUpperCase()}',
-        artistName: 'Synthetic Artist ${artist.toUpperCase()}',
-        albumTitle: 'Synthetic Album ${album.toUpperCase()}',
-      );
-    }
-    final told = DateTime(2026, 11, 10, 11);
-    await AllTimeMomentService(
-      qualifiedPlays: SqliteQualifiedPlayRepository(QualifiedPlayDao(db)),
-      library: SqliteLibraryQueryRepository(LibraryQueryDao(db)),
-      moments: SqliteChartMomentRepository(database),
-      playbackSessions: SqlitePlaybackSessionRepository(PlaybackSessionDao(db)),
-      activationUtc: DateTime.utc(2026, 10, 1),
-      now: () => told,
-    ).record(referenceLocal: told);
-  });
+  Future<void> seedWithMoments(WidgetTester tester) =>
+      tester.runAsync(() async {
+        final db = await database.database;
+        final listening = SyntheticListening(db);
+        for (final (song, artist, album, from, count) in [
+          ('b', 'y', 'q', DateTime(2026, 11, 9, 9), 10),
+          ('a', 'x', 'p', DateTime(2026, 11, 10, 9), 12),
+          ('c', 'z', 'r', DateTime(2026, 11, 10, 10), 9),
+        ]) {
+          await listening.listen(
+            song: song,
+            artist: artist,
+            album: album,
+            fromLocal: from,
+            count: count,
+            songTitle: 'Synthetic Song ${song.toUpperCase()}',
+            artistName: 'Synthetic Artist ${artist.toUpperCase()}',
+            albumTitle: 'Synthetic Album ${album.toUpperCase()}',
+          );
+        }
+        final told = DateTime(2026, 11, 10, 11);
+        await AllTimeMomentService(
+          qualifiedPlays: SqliteQualifiedPlayRepository(QualifiedPlayDao(db)),
+          library: SqliteLibraryQueryRepository(LibraryQueryDao(db)),
+          moments: SqliteChartMomentRepository(database),
+          playbackSessions: SqlitePlaybackSessionRepository(
+            PlaybackSessionDao(db),
+          ),
+          activationUtc: DateTime.utc(2026, 10, 1),
+          now: () => told,
+        ).record(referenceLocal: told);
+      });
 
   /// Until the impact is worked out (real database work on the copy).
   Future<void> awaitImpact(WidgetTester tester) async {
@@ -209,6 +222,8 @@ void main() {
     WidgetTester tester, {
     required bool signedIn,
     CloudCorrectionReadiness? readiness,
+    double textScale = 1,
+    SonusAppearanceSpec spec = const SonusAppearanceSpec(),
   }) async {
     tester.view.physicalSize = const Size(384, 832) * 2.8125;
     tester.view.devicePixelRatio = 2.8125;
@@ -227,12 +242,30 @@ void main() {
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: baselineTheme(const SonusAppearanceSpec()),
+          theme: _withRealFallback(baselineTheme(spec)),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
           home: ChartAdministrationPage(service: service),
         ),
       ),
     );
     await settle(tester);
+  }
+
+  /// Opens one of the review's groups (CHART-ADMIN PHASE 2).
+  Future<void> openGroup(WidgetTester tester, String key) async {
+    await tester.ensureVisible(_key(key));
+    await tester.pump();
+    await tester.tap(
+      find.descendant(of: _key(key), matching: find.byType(ListTile)),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.ensureVisible(_key(key));
+    await tester.pump(const Duration(milliseconds: 200));
   }
 
   Future<void> tap(WidgetTester tester, String key) async {
@@ -299,6 +332,11 @@ void main() {
     await tap(tester, 'chart-admin-review');
     await awaitImpact(tester);
     await _shot(tester, 'review_flow_moments_2_review');
+    // CHART-ADMIN PHASE 2: the details, grouped, opened one by one.
+    await openGroup(tester, 'chart-admin-impact-group-moments');
+    await _shot(tester, 'review_flow_moments_2b_moments_open');
+    await openGroup(tester, 'chart-admin-impact-group-charts');
+    await _shot(tester, 'review_flow_moments_2c_charts_open');
     final scroll = find.descendant(
       of: _key('chart-admin-confirm-dialog'),
       matching: find.byType(Scrollable),
@@ -309,4 +347,45 @@ void main() {
     await scrollReview(tester);
     await _shot(tester, 'review_flow_moments_4_review_end');
   });
+
+  for (final (name, scale, spec) in [
+    ('text_1_3x', 1.3, const SonusAppearanceSpec()),
+    ('text_2x', 2.0, const SonusAppearanceSpec()),
+    ('high_contrast', 1.0, const SonusAppearanceSpec(highContrast: true)),
+  ]) {
+    testWidgets('CHART-ADMIN PHASE 2: the revised review, $name', (
+      tester,
+    ) async {
+      await seedWithMoments(tester);
+      await pump(tester, signedIn: false, textScale: scale, spec: spec);
+      await tap(tester, 'chart-admin-song-song-a');
+      await tester.tap(find.text('Remove sessions'));
+      await settle(tester);
+      for (final n in [22, 21, 20, 19]) {
+        await tap(tester, 'chart-admin-play-play-$n');
+      }
+      await tester.scrollUntilVisible(
+        _key('chart-admin-review'),
+        120,
+        scrollable: find
+            .descendant(
+              of: _key('chart-admin-song'),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await settle(tester);
+      await tap(tester, 'chart-admin-review');
+      await awaitImpact(tester);
+      await _shot(tester, 'review_revised_${name}_1_headline');
+      await openGroup(tester, 'chart-admin-impact-group-moments');
+      await _shot(tester, 'review_revised_${name}_2_moments_open');
+    });
+  }
 }
+
+/// [theme] with real Roboto behind every style, for glyphs the bundled
+/// fonts lack (arrows, the minus sign).
+ThemeData _withRealFallback(ThemeData theme) => theme.copyWith(
+  textTheme: theme.textTheme.apply(fontFamilyFallback: [realRobotoFamily, 'Inter']),
+);

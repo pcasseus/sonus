@@ -28,6 +28,8 @@ import '../../application/services/moments_last_seen_store.dart';
 import '../../data/repositories/sqlite_chart_moment_repository.dart';
 import '../../data/repositories/official_chart_moment_repository.dart';
 import '../../domain/corrections/correction_effect_store.dart';
+import '../../domain/corrections/chart_audit.dart';
+import '../../application/services/chart_audit_service.dart';
 import '../../data/repositories/sqlite_chart_repository.dart';
 import '../../data/repositories/sqlite_new_release_publication_repository.dart';
 import '../../data/services/shared_preferences_moment_rules_activation_store.dart';
@@ -121,6 +123,8 @@ class _ChartsScopeState extends State<ChartsScope> {
   AppDatabase? _database;
   AppDatabase? _correctionEffectsDatabase;
   CorrectionEffectStore? _correctionEffects;
+  ChartAuditStandingStore? _auditStandings;
+  ChartAuditService? _audit;
   LibraryQueryRepository? _library;
   QualifiedPlayRepository? _qualifiedPlays;
   PlaybackSessionRepository? _playbackSessions;
@@ -242,6 +246,7 @@ class _ChartsScopeState extends State<ChartsScope> {
     if (!identical(_correctionEffectsDatabase, database)) {
       _correctionEffectsDatabase = database;
       _correctionEffects = InMemoryCorrectionEffectStore();
+      _auditStandings = InMemoryChartAuditStandingStore();
     }
     final correctionEffects = _correctionEffects!;
     final officialState = OfficialMomentStateCache(correctionEffects);
@@ -274,6 +279,9 @@ class _ChartsScopeState extends State<ChartsScope> {
     _corrections = ChartCorrectionService(
       store: corrections,
       changes: widget.changes,
+      // CHART-ADMIN PHASE 2: the review's standing before and after, kept
+      // for Chart Audit when a correction is confirmed.
+      standings: _auditStandings,
       positions: () async => {
         for (final entry in (await allTimeCharts.load(
           chartType: ChartType.songs,
@@ -345,6 +353,21 @@ class _ChartsScopeState extends State<ChartsScope> {
       correctionLedger: corrections,
       correctionEffects: correctionEffects,
       publishedMoments: SqlitePublishedAllTimeMoments(database),
+    );
+    _audit = ChartAuditService(
+      history: corrections.history,
+      ledger: corrections.ledger,
+      effects: correctionEffects,
+      standings: _auditStandings,
+      storedMoment: storedMoments.getById,
+      entityTitle: (id) async {
+        for (final track in await library.getTracks()) {
+          if (track.songId == id) return track.title;
+          if (track.albumId == id) return track.albumTitle;
+          if (track.artistId == id) return track.artistName;
+        }
+        return null;
+      },
     );
 
     // App Update 1.5 Expression (B7): each closed week's lifetime Sonus 100
@@ -471,7 +494,11 @@ class _ChartsScopeState extends State<ChartsScope> {
     // Administration reads it.
     return Provider<ChartCorrectionService?>.value(
       value: _corrections,
-      child: _providers(),
+      // CHART-ADMIN PHASE 2: Chart Audit, reached from Chart Administration.
+      child: Provider<ChartAuditService?>.value(
+        value: _audit,
+        child: _providers(),
+      ),
     );
   }
 

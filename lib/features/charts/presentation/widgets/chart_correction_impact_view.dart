@@ -65,15 +65,9 @@ class ChartCorrectionImpactView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final i = impact;
+    // CHART-ADMIN PHASE 2: the headline first; the details grouped and
+    // expandable, closed until asked for.
     final rows = <Widget>[
-      _Change(
-        'Sonus 100',
-        i.sonus100.rank,
-        format: _chartPlace,
-        key: const ValueKey<String>('chart-admin-impact-sonus100'),
-      ),
-      if (i.sonus100.peak.changes)
-        _Change('Peak', i.sonus100.peak, format: _rank),
       if (i.otherSongsMoved > 0)
         _Line(
           i.otherSongsMoved == 1
@@ -108,6 +102,9 @@ class ChartCorrectionImpactView extends StatelessWidget {
               ? '1 other artist moves.'
               : '${i.otherArtistsMoved} other artists move.',
         ),
+    ];
+
+    final history = <Widget>[
       if (i.journeyPeak.changes)
         _Change('Chart Journey peak', i.journeyPeak, format: _rank),
       if (i.journeyNumberOneDays.changes)
@@ -126,9 +123,6 @@ class ChartCorrectionImpactView extends StatelessWidget {
           '${_plural(i.songMonthsChanged, 'month')} change.',
           key: const ValueKey<String>('chart-admin-impact-song-stats'),
         ),
-    ];
-
-    final weeks = <Widget>[
       for (final week in i.weeks.take(_listed)) _WeekChange(week),
       if (i.weeks.length > _listed)
         _Line('And ${i.weeks.length - _listed} more weeks.'),
@@ -138,82 +132,126 @@ class ChartCorrectionImpactView extends StatelessWidget {
         ),
       if (i.weeklyMomentsKept > 0)
         const _Line('Weekly chart Moments in these weeks stay as published.'),
+      if (i.weeks.isEmpty)
+        const _Line(
+          'No completed chart week changes.',
+          key: ValueKey<String>('chart-admin-impact-no-weeks'),
+        ),
     ];
 
     final retracted = i.retracted.toList();
     final revised = i.revised.toList();
     final implied = i.implied.toList();
+    final momentsChange =
+        retracted.isNotEmpty || revised.isNotEmpty || implied.isNotEmpty;
 
     return Column(
       key: const ValueKey<String>('chart-admin-impact'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _Heading('What changes'),
-        ...rows,
-        if (weeks.isNotEmpty) ...[
-          const _Heading('Weekly history'),
-          ...weeks,
-        ] else
-          const _Line(
-            'No completed chart week changes.',
-            key: ValueKey<String>('chart-admin-impact-no-weeks'),
+        _Change(
+          'Sonus 100',
+          i.sonus100.rank,
+          format: _chartPlace,
+          key: const ValueKey<String>('chart-admin-impact-sonus100'),
+        ),
+        if (i.sonus100.peak.changes)
+          _Change('Peak', i.sonus100.peak, format: _rank),
+        _Line(
+          momentsChange
+              ? _momentSummary(retracted.length, revised.length, implied.length)
+              : 'No Moment changes.',
+          key: const ValueKey<String>('chart-admin-impact-summary'),
+        ),
+        if (rows.isNotEmpty)
+          _Group(
+            'Charts and rankings',
+            key: const ValueKey<String>('chart-admin-impact-group-charts'),
+            children: rows,
           ),
-        const _Heading('Moments'),
-        if (retracted.isEmpty && revised.isEmpty && implied.isEmpty)
-          const _Line(
-            'No Moment changes.',
-            key: ValueKey<String>('chart-admin-impact-moments-none'),
+        _Group(
+          'History',
+          key: const ValueKey<String>('chart-admin-impact-group-history'),
+          children: history,
+        ),
+        _Group(
+          'Moments',
+          key: const ValueKey<String>('chart-admin-impact-group-moments'),
+          children: [
+            if (!momentsChange)
+              const _Line(
+                'No Moment changes.',
+                key: ValueKey<String>('chart-admin-impact-moments-none'),
+              ),
+            if (retracted.isNotEmpty) ...[
+              _Line(
+                'No longer supported by the corrected history '
+                '(${retracted.length}):',
+                key: const ValueKey<String>('chart-admin-impact-retracted'),
+              ),
+              ..._moments(retracted, told: true),
+              const _Line(
+                'They stop being official results. Chart Audit keeps them, '
+                'marked superseded.',
+              ),
+            ],
+            if (revised.isNotEmpty) ...[
+              _Line(
+                'Details change (${revised.length}):',
+                key: const ValueKey<String>('chart-admin-impact-revised'),
+              ),
+              ..._moments(revised, told: true),
+              const _Line('They show the corrected details.'),
+            ],
+            if (implied.isNotEmpty) ...[
+              _Line(
+                'Newly implied by the corrected history (${implied.length}):',
+                key: const ValueKey<String>('chart-admin-impact-implied'),
+              ),
+              ..._moments(implied, told: false),
+              const _Line(
+                'They are recognised in the corrected history, not told as '
+                'new stories or dated as if they had happened live.',
+              ),
+            ],
+            if (i.momentsKept > 0)
+              _Line(
+                i.momentsKept == 1
+                    ? '1 Moment stays as it is.'
+                    : '${i.momentsKept} Moments stay as they are.',
+              ),
+          ],
+        ),
+        _Group(
+          'Not worked out here',
+          key: const ValueKey<String>(
+            'chart-admin-impact-group-not-worked-out',
           ),
-        if (retracted.isNotEmpty) ...[
-          _Line(
-            'No longer supported by the corrected history '
-            '(${retracted.length}):',
-            key: const ValueKey<String>('chart-admin-impact-retracted'),
-          ),
-          ..._moments(retracted, told: true),
-        ],
-        if (revised.isNotEmpty) ...[
-          _Line(
-            'Details change (${revised.length}):',
-            key: const ValueKey<String>('chart-admin-impact-revised'),
-          ),
-          ..._moments(revised, told: true),
-        ],
-        if (retracted.isNotEmpty || revised.isNotEmpty)
-          const _Line('For now they stay as published.'),
-        if (implied.isNotEmpty) ...[
-          _Line(
-            'Newly implied by the corrected history (${implied.length}):',
-            key: const ValueKey<String>('chart-admin-impact-implied'),
-          ),
-          ..._moments(implied, told: false),
-          const _Line(
-            'They are not told as new stories or dated as if they had '
-            'happened live.',
-          ),
-        ],
-        if (i.momentsKept > 0)
-          _Line(
-            i.momentsKept == 1
-                ? '1 Moment stays as it is.'
-                : '${i.momentsKept} Moments stay as they are.',
-          ),
-        const _Heading('Not worked out here'),
-        const _Line(
-          'Homecoming covers and headlines already published stay as they '
-          'are; later ones use the corrected figures.',
-          key: ValueKey<String>('chart-admin-impact-not-reconstructed'),
+          children: const [
+            _Line(
+              'Homecoming covers and headlines already published stay as they '
+              'are; later ones use the corrected figures.',
+              key: ValueKey<String>('chart-admin-impact-not-reconstructed'),
+            ),
+          ],
         ),
       ],
     );
   }
+
+  static String _momentSummary(int retracted, int revised, int implied) => [
+    if (retracted > 0) '${_plural(retracted, 'Moment')} superseded',
+    if (revised > 0) '$revised revised',
+    if (implied > 0) '$implied recognised',
+  ].join(' · ');
 
   List<Widget> _moments(List<ImpactMoment> moments, {required bool told}) => [
     for (final moment in moments.take(_listed))
       _Line(
         '· ${_momentLine(told ? moment.told ?? moment.corrected : moment.corrected)}',
       ),
-    if (moments.length > _listed) _Line('· And ${moments.length - _listed} more.'),
+    if (moments.length > _listed)
+      _Line('· And ${moments.length - _listed} more.'),
   ];
 
   static String _momentLine(ChartMomentEvent? event) {
@@ -269,28 +307,6 @@ class ChartCorrectionImpactView extends StatelessWidget {
       : '#$rank, Bubbling Under';
 
   static String _count(int? count) => '${count ?? 0}';
-}
-
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 4),
-      child: Semantics(
-        header: true,
-        child: Text(
-          text,
-          style: Theme.of(
-            context,
-          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-        ),
-      ),
-    );
-  }
 }
 
 class _Line extends StatelessWidget {
@@ -388,6 +404,36 @@ class _WeekChange extends StatelessWidget {
           color: colors.textPrimary,
           fontWeight: FontWeight.w700,
         ),
+      ),
+    );
+  }
+}
+
+/// CHART-ADMIN PHASE 2: one expandable group of the review, closed until
+/// asked for.
+class _Group extends StatelessWidget {
+  const _Group(this.title, {super.key, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        expandedAlignment: Alignment.centerLeft,
+        title: Text(
+          title,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        children: children,
       ),
     );
   }
