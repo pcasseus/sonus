@@ -1,7 +1,6 @@
 import '../../../charts/application/services/chart_correction_service.dart';
 import '../../application/services/song_single_presentation_service.dart';
 import '../../../artwork/application/services/artwork_crop_service.dart';
-import '../../../song_stats/presentation/song_stats_navigation.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -565,11 +564,18 @@ class _ArtistProfilePageState extends State<ArtistProfilePage> {
                                                   .singlePresentations,
                                             )
                                           : cards,
+                                      // An album track that is also a
+                                      // Single opens as its own Single
+                                      // release; Song Stats is on the
+                                      // song's actions there.
                                       onSingleSongTap: (track) => unawaited(
-                                        openSongStats(
-                                          context,
-                                          songId: track.songId,
-                                          initialTitle: track.displayTitle,
+                                        _pushAndRefresh(
+                                          AlbumProfilePage.single(
+                                            songId: track.songId,
+                                            albumId: track.albumId,
+                                            editionId: track.albumEditionId,
+                                            initialTitle: track.displayTitle,
+                                          ),
                                         ),
                                       ),
                                       onAlbumTap: (album) {

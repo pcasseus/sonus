@@ -65,6 +65,11 @@ import '../../../shell/presentation/widgets/sonus_system_bars.dart';
 import '../../domain/entities/library_organization.dart';
 import 'artist_profile_page.dart';
 import 'release_studio_page.dart';
+import 'single_presentation_editor_page.dart';
+import '../../application/models/single_cover_policy.dart';
+import '../../application/services/song_single_presentation_service.dart';
+import '../../domain/entities/song_single_presentation.dart';
+import '../../domain/entities/release_date.dart';
 import 'track_studio_page.dart';
 import '../../../song_stats/presentation/song_stats_navigation.dart';
 
@@ -76,9 +81,31 @@ class AlbumProfilePage extends StatefulWidget {
     this.initialEditionId,
     this.artworkPalette,
     this.changes,
+    this.singleSongId,
   });
 
+  /// A Single release of an album track (owner direction 2026-12-10): the
+  /// song [songId] on [albumId]'s edition [editionId], presented as its
+  /// own release: the Single's cover and date, the one song, and a link
+  /// to the album it is on. The song, its album placement and its streams
+  /// stay as they are; no release record is created.
+  const AlbumProfilePage.single({
+    super.key,
+    required String songId,
+    required this.albumId,
+    String? editionId,
+    String? initialTitle,
+    this.artworkPalette,
+    this.changes,
+  }) : singleSongId = songId,
+       initialEditionId = editionId,
+       initialAlbumTitle = initialTitle;
+
   final String albumId;
+
+  /// Set for a Single release of an album track; see
+  /// [AlbumProfilePage.single].
+  final String? singleSongId;
   final String? initialAlbumTitle;
 
   /// Opens on this edition when it belongs to the album, for example the
@@ -165,7 +192,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
   void _onControllerChanged() {
     final controller = _controller;
     if (controller == null || !mounted) return;
-    _atmosphereArtwork.value = _presentationArtworkPath(controller);
+    _atmosphereArtwork.value = _artworkOf(controller);
   }
 
   @override
@@ -198,6 +225,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       artworkFilePicker: context.read<ArtworkFilePicker?>(),
       artworkCropService: context.read<ArtworkCropService?>(),
       discLabelRepository: _optionalDiscLabels(context),
+      singleSongId: widget.singleSongId,
     );
 
     // The artwork can change without this State rebuilding: when the album
@@ -210,10 +238,97 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
       onChange: () {
         unawaited(controller.refresh());
         unawaited(_loadReleaseKind());
+        unawaited(_loadSingle());
       },
     );
     unawaited(controller.load());
     unawaited(_loadReleaseKind());
+    unawaited(_loadSingle());
+  }
+
+  /// The Single's own presentation (its cover and date), for a Single
+  /// release; read only. Without it the song's usual artwork shows and no
+  /// date is given (the album's date is not the Single's).
+  SongSinglePresentation? _single;
+
+  Future<void> _loadSingle() async {
+    final songId = widget.singleSongId;
+    final service = context.read<SongSinglePresentationService?>();
+    if (songId == null || service == null) return;
+    SongSinglePresentation? single;
+    try {
+      single = await service.load(songId);
+    } catch (error) {
+      developer.log(
+        'The Single presentation could not be read (${error.runtimeType})',
+        name: 'sonus.library.album_profile',
+        level: 900,
+      );
+    }
+    if (!mounted) return;
+    setState(() => _single = single);
+    final controller = _controller;
+    if (controller != null) _atmosphereArtwork.value = _artworkOf(controller);
+  }
+
+  /// The single song, once loaded; null on an album page.
+  LibraryTrack? _singleTrack(AlbumProfileController controller) =>
+      widget.singleSongId == null || controller.tracks.isEmpty
+      ? null
+      : controller.tracks.first;
+
+  /// The cover shown: a Single's own cover, otherwise the song's usual
+  /// artwork (as its card on the Artist Profile shows); an album's edition
+  /// or album cover.
+  String? _artworkOf(AlbumProfileController controller) {
+    if (widget.singleSongId == null) {
+      return _presentationArtworkPath(controller);
+    }
+    final track = _singleTrack(controller);
+    return SingleCoverPolicy.profileCover(
+          single: _single,
+          existing: track?.artworkPath,
+        ) ??
+        _presentationArtworkPath(controller);
+  }
+
+  /// What the hero and toolbar name: the song for a Single release.
+  String _titleOf(AlbumProfileController controller, LibraryAlbum album) {
+    if (widget.singleSongId == null) {
+      return _presentationAlbumTitle(album, controller.selectedEdition);
+    }
+    return _singleTrack(controller)?.displayTitle ??
+        widget.initialAlbumTitle ??
+        album.displayTitle;
+  }
+
+  /// The Single view of the hero, for a Single release.
+  _SingleView? _singleView(
+    AlbumProfileController controller,
+    LibraryAlbum album,
+  ) {
+    final songId = widget.singleSongId;
+    if (songId == null) return null;
+    final track = _singleTrack(controller);
+    final edition = controller.selectedEdition;
+    return _SingleView(
+      songId: songId,
+      title: _titleOf(controller, album),
+      artistName: track?.artistName ?? album.artistName,
+      releaseDate: _single?.releaseDate,
+      albumTitle: _presentationAlbumTitle(album, edition),
+      onOpenAlbum: () => unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AlbumProfilePage(
+              albumId: album.albumId,
+              initialEditionId: edition?.editionId,
+              initialAlbumTitle: album.displayTitle,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// Reads the release's stated kind. Read only; a failure, or no
@@ -411,7 +526,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
   ) {
     final tokens = SonusTheme.of(context);
     final wide = constraints.maxWidth >= _AlbumHero.wideLayoutWidth;
-    final artworkPath = _presentationArtworkPath(controller);
+    final artworkPath = _artworkOf(controller);
     final padding = MediaQuery.paddingOf(context);
     // The body extends behind the toolbar, so its top inset already runs
     // to the toolbar's lower edge (the status bar plus the toolbar).
@@ -500,8 +615,11 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
                     tone: tone,
                     immersive: immersive,
                     wide: wide,
-                    releaseFormat: _releaseFormat,
+                    releaseFormat: widget.singleSongId == null
+                        ? _releaseFormat
+                        : ReleaseFormat.single,
                     titleKey: _heroTitleKey,
+                    single: _singleView(controller, album),
                   ),
                 ),
                 SliverPadding(
@@ -592,10 +710,7 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
                 final album = controller.album;
                 if (album == null) return const SizedBox.shrink();
                 return AlbumToolbarTitle(
-                  title: _presentationAlbumTitle(
-                    album,
-                    controller.selectedEdition,
-                  ),
+                  title: _titleOf(controller, album),
                   collapsed: _collapsed,
                 );
               },
@@ -635,37 +750,69 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
                 onSelected: (action) {
                   unawaited(_handleAlbumAction(controller, action, userId));
                 },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: _AlbumMenuAction.studio,
-                    enabled:
-                        controller.canEditAlbumStudio(userId) ||
-                        controller.canEditAlbumProfile(userId) ||
-                        controller.canEditArtwork,
-                    child: const ListTile(
-                      leading: Icon(Icons.tune_rounded),
-                      title: Text('Edit Release'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                  // App Update 1.2: deletes the release and its history.
-                  const PopupMenuDivider(),
-                  PopupMenuItem(
-                    key: const ValueKey<String>(
-                      'album-profile-delete-permanently-menu-item',
-                    ),
-                    value: _AlbumMenuAction.deletePermanently,
-                    enabled: controller.album != null,
-                    child: ListTile(
-                      leading: Icon(
-                        Icons.delete_forever_outlined,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                      title: const Text('Delete release permanently…'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                ],
+                // A Single release edits the Single, never the album, and
+                // offers no release deletion (that would be the album's).
+                itemBuilder: (context) => widget.singleSongId != null
+                    ? const [
+                        PopupMenuItem(
+                          key: ValueKey<String>('album-profile-edit-single'),
+                          value: _AlbumMenuAction.editSingle,
+                          child: ListTile(
+                            leading: Icon(Icons.tune_rounded),
+                            title: Text('Edit Single'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          key: ValueKey<String>('album-profile-song-stats'),
+                          value: _AlbumMenuAction.songStats,
+                          child: ListTile(
+                            leading: Icon(Icons.insights_rounded),
+                            title: Text('Song Stats'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          key: ValueKey<String>('album-profile-open-album'),
+                          value: _AlbumMenuAction.openAlbum,
+                          child: ListTile(
+                            leading: Icon(Icons.album_outlined),
+                            title: Text('Go to Album'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ]
+                    : [
+                        PopupMenuItem(
+                          value: _AlbumMenuAction.studio,
+                          enabled:
+                              controller.canEditAlbumStudio(userId) ||
+                              controller.canEditAlbumProfile(userId) ||
+                              controller.canEditArtwork,
+                          child: const ListTile(
+                            leading: Icon(Icons.tune_rounded),
+                            title: Text('Edit Release'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        // App Update 1.2: deletes the release and its history.
+                        const PopupMenuDivider(),
+                        PopupMenuItem(
+                          key: const ValueKey<String>(
+                            'album-profile-delete-permanently-menu-item',
+                          ),
+                          value: _AlbumMenuAction.deletePermanently,
+                          enabled: controller.album != null,
+                          child: ListTile(
+                            leading: Icon(
+                              Icons.delete_forever_outlined,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                            title: const Text('Delete release permanently…'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ],
               ),
             ),
           ),
@@ -693,6 +840,30 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
     if (action == _AlbumMenuAction.studio) {
       await _openAlbumStudio(controller, userId);
       return;
+    }
+
+    final songId = widget.singleSongId;
+    final album = controller.album;
+    if (songId != null && album != null) {
+      final title = _titleOf(controller, album);
+      switch (action) {
+        case _AlbumMenuAction.editSingle:
+          await SinglePresentationEditorPage.open(
+            context,
+            songId: songId,
+            songTitle: title,
+          );
+          if (mounted) await _loadSingle();
+          return;
+        case _AlbumMenuAction.songStats:
+          await openSongStats(context, songId: songId, initialTitle: title);
+          return;
+        case _AlbumMenuAction.openAlbum:
+          _singleView(controller, album)?.onOpenAlbum();
+          return;
+        default:
+          break;
+      }
     }
 
     if (action == _AlbumMenuAction.deletePermanently) {
@@ -792,7 +963,11 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
   ) async {
     try {
       final changed = switch (action) {
-        _AlbumMenuAction.studio || _AlbumMenuAction.deletePermanently => false,
+        _AlbumMenuAction.studio ||
+        _AlbumMenuAction.deletePermanently ||
+        _AlbumMenuAction.editSingle ||
+        _AlbumMenuAction.songStats ||
+        _AlbumMenuAction.openAlbum => false,
         _AlbumMenuAction.changeArtwork =>
           controller.canCropArtwork
               ? await _pickAndCropArtwork(controller)
@@ -809,7 +984,11 @@ class _AlbumProfilePageState extends State<AlbumProfilePage> {
           ? controller.selectedEdition?.title
           : null;
       final message = switch (action) {
-        _AlbumMenuAction.studio || _AlbumMenuAction.deletePermanently => '',
+        _AlbumMenuAction.studio ||
+        _AlbumMenuAction.deletePermanently ||
+        _AlbumMenuAction.editSingle ||
+        _AlbumMenuAction.songStats ||
+        _AlbumMenuAction.openAlbum => '',
         _AlbumMenuAction.changeArtwork =>
           edition == null
               ? 'Album artwork updated.'
@@ -1178,7 +1357,11 @@ class _AlbumHero extends StatelessWidget {
     this.releaseFormat,
     this.fade,
     this.tone,
+    this.single,
   });
+
+  /// Set for a Single release of an album track.
+  final _SingleView? single;
 
   /// Where an immersive cover dissolves into the page and the text starts
   /// (null for framed and wide layouts).
@@ -1353,12 +1536,16 @@ class _AlbumHero extends StatelessWidget {
         KeyedSubtree(
           key: titleKey,
           child: SonusStyledProfileTitle(
-            _presentationAlbumTitle(album, controller.selectedEdition),
+            single?.title ??
+                _presentationAlbumTitle(album, controller.selectedEdition),
             // Edition first, then the release: switching edition redraws.
-            target: ProfileTitleTarget.release(
-              album.albumId,
-              editionId: controller.selectedEdition?.editionId,
-            ),
+            // A Single takes its song's title style.
+            target: single != null
+                ? ProfileTitleTarget.song(single!.songId)
+                : ProfileTitleTarget.release(
+                    album.albumId,
+                    editionId: controller.selectedEdition?.editionId,
+                  ),
             surface: ProfileTitleSurface.releaseHero,
             textKey: ValueKey<String>('album-profile-title-${album.albumId}'),
             textAlign: align,
@@ -1369,7 +1556,7 @@ class _AlbumHero extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          album.artistName,
+          single?.artistName ?? album.artistName,
           key: ValueKey<String>('album-profile-artist-${album.artistId}'),
           textAlign: align,
           style: theme.textTheme.titleMedium?.copyWith(
@@ -1378,7 +1565,7 @@ class _AlbumHero extends StatelessWidget {
             letterSpacing: 1.1,
           ),
         ),
-        if (_hasSelector) ...[
+        if (_hasSelector && single == null) ...[
           const SizedBox(height: 16),
           _EditionSelector(
             controller: controller,
@@ -1410,6 +1597,23 @@ class _AlbumHero extends StatelessWidget {
             fontWeight: FontWeight.w500,
           ),
         ),
+        if (single != null) ...[
+          const SizedBox(height: 10),
+          // Its album placement, one tap away.
+          TextButton.icon(
+            key: const ValueKey<String>('album-profile-single-from-album'),
+            onPressed: single!.onOpenAlbum,
+            style: TextButton.styleFrom(
+              foregroundColor: colors.textPrimary,
+              minimumSize: const Size(48, 48),
+            ),
+            icon: const Icon(Icons.album_outlined, size: 20),
+            label: Text(
+              'From the album ${single!.albumTitle}',
+              textAlign: align,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1421,6 +1625,7 @@ class _AlbumHero extends StatelessWidget {
   /// "[format] · [edition] · 11 tracks · 33 min": the songs this edition
   /// shows, after the release's stated format ("EP · 6 tracks · 20 min").
   List<String?> _summaryItems() {
+    final single = this.single;
     final visible = controller.tracks
         .where(_hasAvailableMedia)
         .toList(growable: false);
@@ -1435,7 +1640,7 @@ class _AlbumHero extends StatelessWidget {
     );
     return [
       releaseFormat?.label,
-      _editionItem(),
+      if (single == null) _editionItem(),
       count == 1 ? '1 track' : '$count tracks',
       runtime,
     ];
@@ -1465,6 +1670,11 @@ class _AlbumHero extends StatelessWidget {
   /// is shared by the release (SN-50 A1), under its canonical name when it
   /// is an exact alias (REF-14); the stored genre is not changed.
   List<String?> _detailItems() {
+    final single = this.single;
+    if (single != null) {
+      // Only the Single's own date: the album's date is not the Single's.
+      return [GenreCatalog.display(album.genre), single.releaseDate?.label];
+    }
     final selected = controller.selectedEdition;
     final releaseDate = selected != null
         ? selected.releaseDateValue
@@ -1492,6 +1702,30 @@ class _AlbumHero extends StatelessWidget {
 
     return '$hours hr $minutes min';
   }
+}
+
+/// How the hero presents a Single release of an album track.
+@immutable
+class _SingleView {
+  const _SingleView({
+    required this.songId,
+    required this.title,
+    required this.artistName,
+    required this.albumTitle,
+    required this.onOpenAlbum,
+    this.releaseDate,
+  });
+
+  final String songId;
+  final String title;
+  final String artistName;
+
+  /// The album (and edition) the song is on.
+  final String albumTitle;
+  final VoidCallback onOpenAlbum;
+
+  /// The Single's own date; null when none is set.
+  final ReleaseDate? releaseDate;
 }
 
 class _ArtworkFallback extends StatelessWidget {
@@ -2102,6 +2336,7 @@ class _TracksList extends StatelessWidget {
               color: profile.edge.withValues(alpha: 0.28),
             ),
           _TrackTile(
+            numberOverride: controller.singleSongId != null ? 1 : null,
             track: track,
             profile: profile,
             compactCredits: compactCredits,
@@ -2178,6 +2413,7 @@ class _TrackTile extends StatelessWidget {
     this.isCurrent = false,
     this.isNowPlaying = false,
     this.selectedEditionTitle,
+    this.numberOverride,
     required this.isPlayable,
     required this.canEditArtwork,
     required this.canEditTrack,
@@ -2209,6 +2445,10 @@ class _TrackTile extends StatelessWidget {
 
   /// The edition on screen; a row names its edition only when it differs.
   final String? selectedEditionTitle;
+
+  /// The number shown in place of the track number: 1 on a Single
+  /// release, whatever the song's place on the album.
+  final int? numberOverride;
   final bool isPlayable;
   final bool canEditArtwork;
   final bool canEditTrack;
@@ -2307,7 +2547,9 @@ class _TrackTile extends StatelessWidget {
                 ),
               )
             : Text(
-                '${track.trackNumber}',
+                // A Single release has the one song: track 1 of the
+                // Single, whatever its place on the album.
+                '${numberOverride ?? track.trackNumber}',
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 softWrap: false,
@@ -2642,7 +2884,21 @@ class _CollapsibleCreditsState extends State<_CollapsibleCredits> {
   }
 }
 
-enum _AlbumMenuAction { studio, changeArtwork, clearArtwork, deletePermanently }
+enum _AlbumMenuAction {
+  studio,
+  changeArtwork,
+  clearArtwork,
+  deletePermanently,
+
+  /// A Single release: its presentation (cover and date).
+  editSingle,
+
+  /// A Single release: the song's Song Stats.
+  songStats,
+
+  /// A Single release: the album it is on.
+  openAlbum,
+}
 
 enum _TrackMenuAction {
   playNext,
