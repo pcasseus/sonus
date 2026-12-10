@@ -80,7 +80,7 @@ void main() {
 
   /// The account's correction records in the cloud, by key.
   Future<Map<String, Object?>> cloudCorrections() async => {
-    for (final row in await admin.archive(user, kind: 'chart_correction'))
+    for (final row in await admin.archive(user, kind: 'chart_correction_v2'))
       row['record_key'] as String: {
         'is_deleted': row['is_deleted'],
         'server_revision': row['server_revision'],

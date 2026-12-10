@@ -597,17 +597,23 @@ class _ChartAdministrationSongPageState
           const SizedBox(height: 12),
           Text(
             switch (_method) {
+              // EXPR-1.5-FINAL (owner-approved integration 2026-12-10):
+              // Adjust and Reset say they are lifetime-only (wording
+              // PENDING owner review).
               _Method.adjust =>
-                'Removes a number of streams from the lifetime total, from '
-                    'now on. Which plays they were is not known, so no week '
-                    'or month changes.',
+                'Removes a number of streams from the lifetime total only, '
+                    'from now on. Weekly and monthly charts, week and month '
+                    'Insights and listening history are not corrected: '
+                    'which plays they were is not known.',
               _Method.sessions =>
                 'Choose accidental sessions. They stop counting everywhere '
                     'streams are counted, in the weeks they were heard; '
                     'listening history keeps them.',
               _Method.reset =>
-                'Brings the lifetime total to zero now. The song, its '
-                    'history and its listening stay; new streams count '
+                'Brings the lifetime total to zero now. Lifetime totals '
+                    'only: weekly and monthly charts, week and month '
+                    'Insights and listening history are not corrected. The '
+                    'song and its listening stay; new streams count '
                     'normally.',
             },
             key: const ValueKey<String>('chart-admin-method-help'),
@@ -891,6 +897,19 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
                 'No listening is deleted, and you can undo this from the '
                     'history.',
             }),
+            // EXPR-1.5-FINAL (owner-approved integration 2026-12-10): the
+            // review says what Adjust and Reset do not correct (wording
+            // PENDING owner review).
+            if (widget.request is AdjustStreamsRequest ||
+                widget.request is ResetSongRequest) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'This changes lifetime totals only. Weekly and monthly '
+                'charts, week and month Insights and listening history are '
+                'not corrected.',
+                key: ValueKey<String>('chart-admin-lifetime-only'),
+              ),
+            ],
             if (widget.impact case final impact?) ...[
               const SizedBox(height: 4),
               ChartCorrectionImpactLoader(load: impact),

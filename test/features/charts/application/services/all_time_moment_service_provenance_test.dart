@@ -318,6 +318,44 @@ void main() {
       expect(await view.getById(_aNumberOne), isNull);
     });
 
+    test('a re-earned Moment stays official when its original row no '
+        'longer exists, or this device never had it (EXPR-1.5-FINAL, '
+        'owner-approved integration 2026-12-10)', () async {
+      await toldNumberOne();
+      ledger.add(
+        id: 'c1',
+        kind: ChartCorrectionKind.removeSessions,
+        created: _wednesday,
+        plays: [for (var i = 5; i < 12; i++) plays.idOf('a', i)],
+      );
+      await recordAt(_wednesdayLater);
+      plays.many('a', _thursday, 6);
+      await recordAt(_thursdayLater);
+      final reearnedId = reearnedMomentId(_aNumberOne, 'c1');
+
+      // The original row is gone (for example permanently deleted).
+      final db = await database.database;
+      expect(
+        await db.delete(
+          'chart_moment_events',
+          where: 'id = ?',
+          whereArgs: [_aNumberOne],
+        ),
+        1,
+      );
+      final view = await official();
+      expect(await view.getById(reearnedId), isNotNull);
+      expect((await view.getRecent()).map((e) => e.id), contains(reearnedId));
+
+      // A device that only ever had the re-earned row (no effect about the
+      // original at all) shows it as official too.
+      final bare = OfficialChartMomentRepository(
+        moments,
+        state: () async => OfficialMomentState.none,
+      );
+      expect(await bare.getById(reearnedId), isNotNull);
+    });
+
     test('Undo reinstates the original, supersedes the re-earned one and '
         'withdraws what it implied, with no duplicate rows', () async {
       await toldNumberOne();

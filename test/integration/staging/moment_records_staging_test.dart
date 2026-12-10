@@ -79,6 +79,10 @@ const _olderKinds = {
   'project_assignment',
   'all_time_moment',
   'library_deletion',
+  // What 1.5 reads. Corrections are now sent as chart_correction_v2
+  // (EXPR-1.5-FINAL, owner-approved integration 2026-12-10), which no
+  // older version reads; the server gate refuses new chart_correction
+  // records.
   'chart_correction',
 };
 

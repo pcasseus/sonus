@@ -146,12 +146,18 @@ class CorrectionEffect {
 /// The official standing of every all-time Moment, from the effects in the
 /// order they were recorded.
 class OfficialMomentState {
-  OfficialMomentState._(this._retractedBy, this._revised, this._recognised);
+  OfficialMomentState._(
+    this._retractedBy,
+    this._revised,
+    this._recognised,
+    this._reinstated,
+  );
 
   factory OfficialMomentState.of(Iterable<CorrectionEffect> effects) {
     final retractedBy = <String, CorrectionEffect>{};
     final revised = <String, MomentFact>{};
     final recognised = <String, CorrectionEffect>{};
+    final reinstated = <String>{};
     for (final effect in effects) {
       final row = effect.momentId;
       switch (effect.kind) {
@@ -159,6 +165,7 @@ class OfficialMomentState {
           if (row != null) {
             retractedBy[row] = effect;
             revised.remove(row);
+            reinstated.remove(row);
           }
         case CorrectionEffectKind.revised:
           if (row != null && effect.corrected != null) {
@@ -167,6 +174,7 @@ class OfficialMomentState {
         case CorrectionEffectKind.reinstated:
           if (row != null) {
             retractedBy.remove(row);
+            reinstated.add(row);
             if (effect.corrected != null) revised[row] = effect.corrected!;
           }
         case CorrectionEffectKind.recognised:
@@ -177,7 +185,7 @@ class OfficialMomentState {
           break;
       }
     }
-    return OfficialMomentState._(retractedBy, revised, recognised);
+    return OfficialMomentState._(retractedBy, revised, recognised, reinstated);
   }
 
   static final OfficialMomentState none = OfficialMomentState.of(const []);
@@ -185,6 +193,11 @@ class OfficialMomentState {
   final Map<String, CorrectionEffect> _retractedBy;
   final Map<String, MomentFact> _revised;
   final Map<String, CorrectionEffect> _recognised;
+  final Set<String> _reinstated;
+
+  /// EXPR-1.5-FINAL (owner-approved integration 2026-12-10): the published
+  /// row was retracted and then reinstated (official again).
+  bool isReinstated(String momentId) => _reinstated.contains(momentId);
 
   /// The published row is superseded (not an official result).
   bool isRetracted(String momentId) => _retractedBy.containsKey(momentId);

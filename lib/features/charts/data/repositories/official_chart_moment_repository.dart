@@ -70,19 +70,24 @@ class OfficialChartMomentRepository implements ChartMomentRepository {
   final Future<OfficialMomentState> Function() _state;
 
   /// The official version of [event], or null when it is superseded.
-  static ChartMomentEvent? official(
+  Future<ChartMomentEvent?> official(
     ChartMomentEvent event,
     OfficialMomentState state,
-  ) {
+  ) async {
     if (event.scope != ChartMomentScope.allTime) return event;
     if (state.isRetracted(event.id)) return null;
     // CHART-ADMIN PHASE 3: an achievement is official once. A re-earned
-    // row stands only while its original is retracted; when the original
-    // is official again (revised or reinstated, here or by an effect
-    // adopted from another device) the re-earned row stays stored, as
-    // superseded.
+    // row is superseded while its original is official: reinstated (here
+    // or by an effect adopted from another device), or stored here and
+    // never retracted. EXPR-1.5-FINAL (owner-approved integration
+    // 2026-12-10): when the original row no longer exists (or this device
+    // never had it) the genuinely re-earned Moment stays official.
     final key = achievementKeyOf(event.id);
-    if (key != event.id && !state.isRetracted(key)) return null;
+    if (key != event.id &&
+        (state.isReinstated(key) ||
+            (!state.isRetracted(key) && await _stored.getById(key) != null))) {
+      return null;
+    }
     final revised = state.revisedFact(event.id);
     if (revised == null) return event;
     return event.withCorrectedFacts(
@@ -113,14 +118,16 @@ class OfficialChartMomentRepository implements ChartMomentRepository {
   @override
   Future<ChartMomentEvent?> getById(String id) async {
     final event = await _stored.getById(id);
-    return event == null ? null : official(event, await _state());
+    return event == null ? null : await official(event, await _state());
   }
 
   @override
   Future<List<ChartMomentEvent>> getRecent({int? limit}) async {
     final state = await _state();
     final all = await _stored.getRecent();
-    final out = [for (final event in all) ?official(event, state)];
+    final out = <ChartMomentEvent>[
+      for (final event in all) ?await official(event, state),
+    ];
     return List.unmodifiable(limit == null ? out : out.take(limit));
   }
 
@@ -144,7 +151,7 @@ class OfficialChartMomentRepository implements ChartMomentRepository {
     while (out.length < limit) {
       final page = await _stored.getPage(before: cursor, limit: limit);
       for (final event in page) {
-        if (official(event, state) case final kept?) out.add(kept);
+        if (await official(event, state) case final kept?) out.add(kept);
         if (out.length == limit) break;
       }
       if (page.length < limit) break;

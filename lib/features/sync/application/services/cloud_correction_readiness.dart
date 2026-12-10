@@ -17,7 +17,10 @@ class CloudCorrectionReadiness {
     Future<SharedPreferences> Function()? preferences,
   }) : _preferences = preferences ?? SharedPreferences.getInstance;
 
-  static const preferenceKey = 'sync.cloud_chart_corrections_v1';
+  /// EXPR-1.5-FINAL (owner-approved integration 2026-12-10): the last
+  /// answer about chart_corrections_v2. A new key, so a readiness cached
+  /// against chart_corrections_v1 is never trusted.
+  static const preferenceKey = 'sync.cloud_chart_corrections_v2';
 
   final Future<bool> Function() _probe;
   final Future<SharedPreferences> Function() _preferences;

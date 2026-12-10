@@ -179,8 +179,19 @@ void main() {
     await tester.enterText(_key('chart-admin-amount'), '3');
     await tester.enterText(_key('chart-admin-reason'), 'Left on repeat');
     await settle(tester);
+    // EXPR-1.5-FINAL (owner-approved integration 2026-12-10): the method
+    // and the review say Adjust is lifetime-only.
+    expect(
+      _text('chart-admin-method-help'),
+      contains('from the lifetime total only'),
+    );
     await tap(tester, 'chart-admin-review');
     expect(_text('chart-admin-preview'), 'Lifetime streams: 10 → 7');
+    expect(
+      _text('chart-admin-lifetime-only'),
+      'This changes lifetime totals only. Weekly and monthly charts, week '
+      'and month Insights and listening history are not corrected.',
+    );
     await tap(tester, 'chart-admin-confirm');
 
     expect(await tester.runAsync(() => service.effectiveTotal('song-a')), 7);
@@ -206,9 +217,11 @@ void main() {
     await tap(tester, 'chart-admin-song-song-b');
     await tester.tap(find.text('Reset'));
     await settle(tester);
+    expect(_text('chart-admin-method-help'), contains('Lifetime totals only'));
     await tap(tester, 'chart-admin-review');
 
     expect(_text('chart-admin-preview'), 'Lifetime streams: 3 → 0');
+    expect(_key('chart-admin-lifetime-only'), findsOneWidget);
     FilledButton confirm() =>
         tester.widget<FilledButton>(_key('chart-admin-confirm'));
     expect(confirm().onPressed, isNull);
@@ -236,6 +249,9 @@ void main() {
     await tap(tester, 'chart-admin-review');
     expect(_text('chart-admin-preview'), 'Lifetime streams: 3 → 1');
     expect(find.text('Remove 2 sessions?'), findsOneWidget);
+    // Session removals correct the weeks they were heard in: no
+    // lifetime-only line.
+    expect(_key('chart-admin-lifetime-only'), findsNothing);
     await tap(tester, 'chart-admin-confirm');
     expect(await tester.runAsync(() => service.effectiveTotal('song-b')), 1);
     expect(find.text('Removed'), findsNWidgets(2));

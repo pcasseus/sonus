@@ -202,15 +202,27 @@ void main() {
       final restarted = SqliteCorrectionEffectStore(app);
       expect(await restarted.processedEntryIds(), {'c1'});
       final read = await restarted.effects();
-      expect(read.map((e) => e.id), effects.map((e) => e.id));
-      final revised = read[1];
+      // Within one correction, effects read back in id order: the same
+      // order on every device, whatever order they were adopted in.
+      expect(
+        read.map((e) => e.id),
+        (effects.map((e) => e.id).toList()..sort()),
+      );
+      final revised = read.singleWhere(
+        (e) => e.kind == CorrectionEffectKind.revised,
+      );
       expect(revised.previous!.occurredAtUtc, DateTime.utc(2026, 11, 15, 15));
       expect(revised.previous!.sourceId, 'play-21');
       expect(revised.corrected!.occurredAtUtc, DateTime.utc(2026, 11, 16, 9));
       expect(revised.corrected!.sourceId, 'play-25');
       expect(revised.corrected!.previousRank, 2);
       expect(revised.causeReceivedAtUtc, DateTime.utc(2026, 12, 9, 7));
-      expect(read[2].momentId, isNull);
+      expect(
+        read
+            .singleWhere((e) => e.kind == CorrectionEffectKind.recognised)
+            .momentId,
+        isNull,
+      );
       expect(
         OfficialMomentState.of(
           read,

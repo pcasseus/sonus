@@ -8,7 +8,12 @@
 //     --dart-define=SONUS_STAGING_URL=http://127.0.0.1:55721 \
 //     --dart-define=SONUS_STAGING_ANON_KEY=<local demo anon key> \
 //     --dart-define=SONUS_STAGING_SERVICE_KEY=<local demo service key>
-// and, against the same stack with 20261208000001 rolled back,
+// The stack must carry the whole chain 20261208000001 -> 20261210000001 ->
+// 20261210000002 -> 20261210000003 (EXPR-1.5-FINAL, owner-approved
+// integration 2026-12-10): the app sends and reads corrections as
+// chart_correction_v2 and is ready only when the probe announces
+// chart_corrections_v2.
+// And, against the same stack with the chain rolled back,
 //     --dart-define=SONUS_STAGING_PHASE=no-corrections
 // The guard (support/staging_guard.dart) refuses every other target, and
 // the server must carry its stack's marker.
@@ -81,7 +86,7 @@ Future<String> _cloudState(StagingAdmin admin, String user) async {
 Future<List<Map<String, dynamic>>> _cloudCorrections(
   StagingAdmin admin,
   String user,
-) => admin.archive(user, kind: 'chart_correction');
+) => admin.archive(user, kind: 'chart_correction_v2');
 
 /// A small library on [device]: one artist, one album, two songs.
 Future<void> _seedLibrary(
@@ -318,7 +323,7 @@ void main() {
     );
     final before = (await admin.archive(
       user,
-      kind: 'chart_correction',
+      kind: 'chart_correction_v2',
       key: removalId,
     )).single;
     expect(((before['payload'] as Map)['plays'] as List), hasLength(2));
@@ -460,8 +465,8 @@ void main() {
   });
 }
 
-/// Against the same stack with 20261208000001 rolled back (its probe no
-/// longer returns chart_corrections_v1): a signed-in device pauses Chart
+/// Against the same stack with the chain rolled back (its probe no
+/// longer returns chart_corrections_v2): a signed-in device pauses Chart
 /// Administration (the page asks this readiness) and sends nothing, and
 /// every sync still succeeds.
 void _withoutCorrections(StagingConfig config) {
