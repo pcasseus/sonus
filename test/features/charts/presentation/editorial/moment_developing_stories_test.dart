@@ -305,7 +305,7 @@ void main() {
         publishers.add(story.publisher);
         expect(story.headline, contains('#30'));
       }
-      expect(publishers, MomentPublisher.values.toSet());
+      expect(publishers, MomentPublisher.chartDesks.toSet());
     });
 
     test('before the start, climbs keep their first telling', () {

@@ -44,6 +44,7 @@ import '../editorial/moment_category.dart';
 import '../models/chart_rank_trend.dart';
 import '../models/chart_entry_movement.dart';
 import '../editorial/moment_editorial_desk.dart';
+import '../editorial/sonus_base_stories.dart';
 import '../editorial/moment_facts.dart';
 import '../editorial/moment_family.dart';
 import '../editorial/moment_publisher.dart';
@@ -292,6 +293,27 @@ class ChartsController extends ChangeNotifier {
   /// The published stories for the current feed, composed once per load.
   List<MomentStory>? _momentStories;
 
+  /// App Update 1.6: Sonus Base's published stories, told in the same feed.
+  MomentStorySupplement? _storySupplement;
+
+  /// Tells [supplement]'s stories in the Moments feed, merged by time, and
+  /// follows its changes. Null stops telling them.
+  void attachStorySupplement(MomentStorySupplement? supplement) {
+    if (identical(_storySupplement, supplement)) return;
+    _storySupplement?.removeListener(_onSupplementChanged);
+    _storySupplement = supplement;
+    supplement?.addListener(_onSupplementChanged);
+    // Attached while the tree builds: the feed is told after this frame.
+    _momentStories = null;
+    scheduleMicrotask(_onSupplementChanged);
+  }
+
+  void _onSupplementChanged() {
+    if (_isDisposed) return;
+    _momentStories = null;
+    _notify();
+  }
+
   /// Reads the feed a bounded page at a time (SN-50 F-Q25).
   final int _momentPageSize;
   ChartMomentFeedPager? _momentPager;
@@ -480,7 +502,7 @@ class ChartsController extends ChangeNotifier {
         ]);
     // Stage 2: a story already published keeps its first words.
     final kept = _keptWordings;
-    final stories = kept.isEmpty
+    final told = kept.isEmpty
         ? composed
         : List<MomentStory>.unmodifiable([
             for (final story in composed)
@@ -489,9 +511,29 @@ class ChartsController extends ChangeNotifier {
                 kept[MomentStoryWording.keyFor(story.id)],
               ),
           ]);
-    _newestMomentStory = _newestOf(stories);
     final pager = _momentPager;
     final contextDay = pager != null && pager.hasMore ? pager.oldestDay : null;
+    // App Update 1.6: Sonus Base's stories join by time, only within the
+    // days already loaded, so paging further back never reorders them.
+    final extra = _storySupplement?.stories ?? const <MomentStory>[];
+    final stories = extra.isEmpty
+        ? told
+        : List<MomentStory>.unmodifiable(
+            [
+              ...told,
+              for (final story in extra)
+                if (contextDay == null ||
+                    ChartMomentFeedPager.localDay(
+                          story.occurredAt,
+                        ).compareTo(contextDay) >
+                        0)
+                  story,
+            ]..sort((a, b) {
+              final byTime = b.occurredAt.compareTo(a.occurredAt);
+              return byTime != 0 ? byTime : a.id.compareTo(b.id);
+            }),
+          );
+    _newestMomentStory = _newestOf(stories);
 
     final shown = contextDay == null
         ? stories
@@ -1656,6 +1698,8 @@ class ChartsController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _storySupplement?.removeListener(_onSupplementChanged);
+    _storySupplement = null;
     _isDisposed = true;
     // Makes every in-flight request stale, so none of them writes state or
     // notifies after this point.

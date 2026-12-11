@@ -82,6 +82,9 @@ class MusicHeadlinesSection extends StatelessWidget {
               pulsePop: headlines.any(
                 (h) => h.publisher == MomentPublisher.pulsePop,
               ),
+              sonusBase: headlines.any(
+                (h) => h.publisher == MomentPublisher.sonusBase,
+              ),
             )
           : HomecomingSectionCopy.headlinesCaption,
       child: !ready
@@ -148,6 +151,8 @@ Color _publisherColor(BuildContext context, MomentPublisher publisher) {
   return switch (publisher) {
     MomentPublisher.sonusDaily => colors.accentPrimary,
     MomentPublisher.pulsePop => colors.accentSecondary,
+    // App Update 1.6: Sonus Base reads in the text colour, apart from both.
+    MomentPublisher.sonusBase => colors.textPrimary,
   };
 }
 

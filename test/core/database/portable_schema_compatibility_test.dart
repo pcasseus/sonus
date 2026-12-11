@@ -95,8 +95,11 @@ void main() {
       52,
       // Chart Administration Phase 3: correction effects.
       53,
+      // App Update 1.6: six optional tables (Living Playlists, sleeves,
+      // exclusions, forecasts, Sonus Base posts), proven below.
+      54,
     });
-    expect(AppDatabase.databaseVersion, 53);
+    expect(AppDatabase.databaseVersion, 54);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -159,7 +162,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 53);
+      expect(await userVersion(await v48.database), 54);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -243,7 +246,7 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 53);
+      expect(await userVersion(db), 54);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);
@@ -271,6 +274,13 @@ void main() {
         DatabaseTables.chartCorrectionEffects,
         DatabaseTables.chartCorrectionEffectMarks,
         DatabaseTables.chartAuditStandings,
+        // Migration 54 (App Update 1.6) adds intelligence, empty.
+        DatabaseTables.livingPlaylists,
+        DatabaseTables.playlistExclusions,
+        DatabaseTables.playlistPresentations,
+        DatabaseTables.chartForecastSnapshots,
+        DatabaseTables.chartForecastEntries,
+        DatabaseTables.editorialPosts,
       ]) {
         expect(rowsAfter[table], isEmpty, reason: table);
       }
@@ -345,6 +355,12 @@ void main() {
         ..remove(DatabaseTables.chartCorrectionEffects)
         ..remove(DatabaseTables.chartCorrectionEffectMarks)
         ..remove(DatabaseTables.chartAuditStandings)
+        ..remove(DatabaseTables.livingPlaylists)
+        ..remove(DatabaseTables.playlistExclusions)
+        ..remove(DatabaseTables.playlistPresentations)
+        ..remove(DatabaseTables.chartForecastSnapshots)
+        ..remove(DatabaseTables.chartForecastEntries)
+        ..remove(DatabaseTables.editorialPosts)
         ..remove(DatabaseTables.chartHistoryOrigin)
         ..remove(DatabaseTables.libraryDeletionLedger)
         ..remove(DatabaseTables.libraryDeletionJournal)

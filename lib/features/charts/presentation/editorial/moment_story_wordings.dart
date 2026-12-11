@@ -1,5 +1,6 @@
 import '../../application/services/moment_wording_store.dart';
 import 'moment_editorial_desk.dart';
+import 'moment_family.dart';
 import 'moment_publisher.dart';
 
 /// Stage 2: keeping a published story's words, and telling it with them.
@@ -8,6 +9,8 @@ abstract final class MomentStoryWordings {
   /// updated as its day goes on, and a new-release story's words are kept
   /// by its own publication once recorded.
   static bool keepable(MomentStory story) =>
+      // App Update 1.6: Sonus Base keeps its own words (editorial_posts).
+      story.family != MomentFamily.sonusBase &&
       !story.isDeveloping &&
       story.updates.isEmpty &&
       !story.id.startsWith('moment-developing:') &&

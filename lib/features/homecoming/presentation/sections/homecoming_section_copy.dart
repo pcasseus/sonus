@@ -191,14 +191,19 @@ abstract final class HomecomingSectionCopy {
   static const String headlinesCaptionSonusDaily = 'From Sonus Daily';
   static const String headlinesCaptionPulsePop = 'From PulsePop';
 
+  /// App Update 1.6: the deck when only Sonus Base's stories are shown.
+  static const String headlinesCaptionSonusBase = 'From Sonus Base';
+
   /// The deck for the stories shown: [headlinesCaption] for both
   /// publishers (and when none is shown yet).
   static String headlinesCaptionFor({
     required bool sonusDaily,
     required bool pulsePop,
-  }) => switch ((sonusDaily, pulsePop)) {
-    (true, false) => headlinesCaptionSonusDaily,
-    (false, true) => headlinesCaptionPulsePop,
+    bool sonusBase = false,
+  }) => switch ((sonusDaily, pulsePop, sonusBase)) {
+    (true, false, false) => headlinesCaptionSonusDaily,
+    (false, true, false) => headlinesCaptionPulsePop,
+    (false, false, true) => headlinesCaptionSonusBase,
     _ => headlinesCaption,
   };
 

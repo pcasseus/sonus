@@ -228,6 +228,9 @@ LibraryTrack _track(BaselineLibrary library, BaselineArtworkFiles art, int i) =>
     );
 
 class _History implements Sonus100HistoryService {
+  @override
+  Future<List<Sonus100Week>> weeks(ChartType chartType) async => const [];
+
   _History(this.library);
 
   final BaselineLibrary library;

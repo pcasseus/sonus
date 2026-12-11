@@ -17,6 +17,8 @@
 // machine's, so this test passes on any day (EXPR-1.5-FINAL).
 // The text-1.0 Home-scrolled, Library and Tracks pins were re-measured when
 // the navigation row regained its 52 dp floor, 2 dp taller (EXPR-1.5-FINAL).
+// The Playlists pins were re-measured for App Update 1.6's playlist rows:
+// the header is unchanged; each row's text now starts beside its sleeve.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -217,16 +219,16 @@ const Map<String, List<String>> _pinned = {
     'New@297.70,151.52,42.30x20.00',
     '@271.70,152.52,18.00x18.00',
     '12 playlists@20.00,165.52,171.00x20.00',
-    'Car@108.00,221.52,48.45x24.00',
-    '󰃐@47.92,231.52,28.16x28.00',
+    'Car@106.80,216.52,49.50x24.00',
+    '@328.00,225.52,24.00x24.00',
   ],
   's26_t10_playlists_scrolled': [
-    'Car@108.00,91.16,48.45x24.00',
-    '󰃐@47.92,101.16,28.16x28.00',
-    '@326.00,103.16,24.00x24.00',
-    '298 songs@108.00,119.16,128.25x20.00',
-    'Chart Filler@108.00,185.16,193.80x24.00',
-    '󰃐@47.92,195.16,28.16x28.00',
+    'Car@106.80,86.16,49.50x24.00',
+    '@328.00,95.16,24.00x24.00',
+    '󰃐@36.24,95.40,23.52x23.52',
+    '298 songs · Manual@106.80,112.16,209.20x16.00',
+    'Chart Filler@106.80,162.16,198.00x24.00',
+    '@328.00,171.16,24.00x24.00',
   ],
   's26_t10_settings_rest': [
     'Settings@20.00,112.00,235.52x39.00',
@@ -337,16 +339,16 @@ const Map<String, List<String>> _pinned = {
     '12 playlists@20.00,162.45,209.70x80.00',
     'New@267.70,198.45,84.30x40.00',
     '@245.70,209.45,18.00x18.00',
-    'Car@108.00,270.45,96.45x48.00',
-    '󰃐@47.92,322.45,28.16x28.00',
+    'Car@106.80,264.45,97.50x48.00',
+    '@328.00,309.45,24.00x24.00',
   ],
   's26_t20_playlists_scrolled': [
     'Playlists@20.00,-18.36,209.70x30.45',
     '12 playlists@20.00,32.10,209.70x80.00',
     'New@267.70,68.10,84.30x40.00',
     '@245.70,79.10,18.00x18.00',
-    'Car@108.00,140.10,96.45x48.00',
-    '298 songs@108.00,192.10,206.00x80.00',
+    'Car@106.80,134.10,97.50x48.00',
+    '@328.00,179.10,24.00x24.00',
   ],
   's26_t20_settings_rest': [
     'Settings@20.00,112.00,344.00x56.20',

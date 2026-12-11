@@ -160,6 +160,54 @@ class Sonus100HistoryService {
       ),
   ];
 
+  /// Every completed week, oldest first, as the history shows them: a
+  /// recorded week as it was stored, every other week reconstructed. One
+  /// replay for all of them (App Update 1.6: the Records Ledger, Living
+  /// Playlists and Sonus Base read the Sonus 100's weeks from here).
+  Future<List<Sonus100Week>> weeks(ChartType chartType) async {
+    final input = await _inputs(chartType);
+    final now = _nowLocal().toUtc();
+    final closes = _replay.run(
+      events: input.events,
+      throughUtc: now,
+      eligibleEntityIds: input.entities.keys.toSet(),
+    );
+    final recorded = {
+      for (final week in await _store.recordedWeeks(chartType))
+        week.weekStartUtc: week,
+    };
+    final out = <Sonus100Week>[];
+    for (final close in closes) {
+      if (close.week.endUtc.isAfter(now)) continue;
+      final stored = recorded[close.week.startUtc];
+      if (stored != null) {
+        out.add(
+          Sonus100Week(
+            chartType: chartType,
+            weekStartUtc: stored.weekStartUtc,
+            weekEndUtc: stored.weekEndUtc,
+            source: Sonus100WeekSource.recorded,
+            entries: List.unmodifiable(
+              await _store.entries(chartType, stored.weekStartUtc),
+            ),
+            recordedAtUtc: stored.recordedAtUtc,
+          ),
+        );
+      } else {
+        out.add(
+          Sonus100Week(
+            chartType: chartType,
+            weekStartUtc: close.week.startUtc,
+            weekEndUtc: close.week.endUtc,
+            source: Sonus100WeekSource.reconstructed,
+            entries: List.unmodifiable(_entries(close, input)),
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
   /// The latest completed week, as recorded (or reconstructed when it was
   /// not), or null before any week has closed with listening.
   Future<Sonus100Week?> latestWeek(ChartType chartType) async {

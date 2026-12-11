@@ -47,6 +47,14 @@ const _added = {
     DatabaseTables.chartCorrectionEffectMarks,
     DatabaseTables.chartAuditStandings,
   ],
+  54: [
+    DatabaseTables.livingPlaylists,
+    DatabaseTables.playlistExclusions,
+    DatabaseTables.playlistPresentations,
+    DatabaseTables.chartForecastSnapshots,
+    DatabaseTables.chartForecastEntries,
+    DatabaseTables.editorialPosts,
+  ],
 };
 final _allAdded = [for (final tables in _added.values) ...tables];
 
@@ -184,8 +192,8 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 53);
-      expect(await _userVersion(db), 53);
+      expect(AppDatabase.databaseVersion, 54);
+      expect(await _userVersion(db), 54);
       expect(await _checksums(db), before);
       for (final table in _allAdded) {
         expect(await db.query(table), isEmpty, reason: table);
@@ -245,7 +253,7 @@ void main() {
       );
       try {
         final db = await app.database;
-        expect(await _userVersion(db), 53);
+        expect(await _userVersion(db), 54);
         for (final table in _allAdded) {
           expect(await db.query(table), isEmpty, reason: table);
         }

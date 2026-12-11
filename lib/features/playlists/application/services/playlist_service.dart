@@ -47,18 +47,35 @@ class PlaylistService {
     for (final playlist in playlists) {
       final items = await repository.getItems(playlist.id);
 
-      final visibleTrackCount = items.where((item) {
-        final track = tracksById[item.songId];
-
-        return track != null && _hasAvailableMedia(track);
-      }).length;
+      final visible = [
+        for (final item in items)
+          if (tracksById[item.songId] case final track?
+              when _hasAvailableMedia(track))
+            track,
+      ];
 
       summaries.add(
-        PlaylistSummary(playlist: playlist, trackCount: visibleTrackCount),
+        PlaylistSummary(
+          playlist: playlist,
+          trackCount: visible.length,
+          artworkPaths: sleeveArtwork(visible.map((t) => t.artworkPath)),
+        ),
       );
     }
 
     return List<PlaylistSummary>.unmodifiable(summaries);
+  }
+
+  /// The distinct covers a sleeve shows, in order (App Update 1.6).
+  static List<String> sleeveArtwork(Iterable<String?> paths) {
+    final seen = <String>{};
+    for (final path in paths) {
+      final trimmed = path?.trim();
+      if (trimmed == null || trimmed.isEmpty) continue;
+      seen.add(trimmed);
+      if (seen.length == PlaylistSummary.artworkLimit) break;
+    }
+    return List.unmodifiable(seen);
   }
 
   Future<PlaylistDetail> getPlaylist(String playlistId) async {

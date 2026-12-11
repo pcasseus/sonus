@@ -258,11 +258,13 @@ void main() {
       for (final family in MomentFamily.values) {
         // App Update 1.1: MomentChronicle writes the chronicle families;
         // App Update 1.5: MilestoneRecordStories the milestone records
-        // (their approved lines: milestone_record_stories_test).
+        // (their approved lines: milestone_record_stories_test);
+        // App Update 1.6: Sonus Base its own published posts.
         if (refinedOnlyFamilies.contains(family) ||
             devicePolishFamilies.contains(family) ||
             family.isChronicle ||
-            family.isMilestoneRecord) {
+            family.isMilestoneRecord ||
+            family == MomentFamily.sonusBase) {
           expect(MomentHeadlines.of(family), isEmpty);
           continue;
         }
@@ -274,7 +276,7 @@ void main() {
           greaterThanOrEqualTo(drafted ? 2 : 12),
           reason: '$family',
         );
-        for (final publisher in MomentPublisher.values) {
+        for (final publisher in MomentPublisher.chartDesks) {
           expect(
             variants.where((v) => v.publisher == publisher).length,
             greaterThanOrEqualTo(drafted ? 1 : 6),
@@ -379,7 +381,7 @@ void main() {
       for (final family in chartJumpFamilies) {
         expect(MomentHeadlines.approvedFamilies, contains(family));
         final variants = MomentHeadlines.of(family);
-        for (final publisher in MomentPublisher.values) {
+        for (final publisher in MomentPublisher.chartDesks) {
           final lines = {
             for (final v in variants)
               if (v.publisher == publisher) v.build(facts),
@@ -462,8 +464,13 @@ void main() {
         MomentHeadlines.approvedFamilies,
         // App Update 1.1 chronicle families are written by MomentChronicle,
         // never from the catalog, and are approved with the update.
+        // App Update 1.6: Sonus Base tells its own published posts, never
+        // from the catalog.
         MomentFamily.values
-            .where((family) => !family.isChronicle)
+            .where(
+              (family) =>
+                  !family.isChronicle && family != MomentFamily.sonusBase,
+            )
             .toSet()
             .difference(stillDraftFamilies),
       );
@@ -608,7 +615,7 @@ void main() {
       }
       expect(
         {for (final s in stories) s.publisher},
-        MomentPublisher.values.toSet(),
+        MomentPublisher.chartDesks.toSet(),
         reason: 'both publishers write',
       );
     });

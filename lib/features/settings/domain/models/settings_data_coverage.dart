@@ -113,6 +113,13 @@ abstract final class SettingsDataCoverage {
     DatabaseTables.momentStoryWordings: 'Personal charts and chart moments',
     DatabaseTables.playlists: 'Playlists',
     DatabaseTables.playlistItems: 'Playlists',
+    // Sonus App Update 1.6 (database version 54).
+    DatabaseTables.livingPlaylists: 'Playlists',
+    DatabaseTables.playlistExclusions: 'Playlists',
+    DatabaseTables.playlistPresentations: 'Playlists',
+    DatabaseTables.chartForecastSnapshots: 'Personal charts and chart moments',
+    DatabaseTables.chartForecastEntries: 'Personal charts and chart moments',
+    DatabaseTables.editorialPosts: 'Personal charts and chart moments',
     DatabaseTables.mediaFileBindings:
         'Locations of your audio files on this device',
     DatabaseTables.importBatches: 'Import history and music folders',
@@ -182,6 +189,11 @@ abstract final class SettingsDataCoverage {
     CloudArchiveKind.chartCorrection ||
     CloudArchiveKind.chartCorrectionEffect ||
     CloudArchiveKind.chartAuditStanding => 'Chart corrections',
+    // App Update 1.6.
+    CloudArchiveKind.livingPlaylist ||
+    CloudArchiveKind.playlistPresentation ||
+    CloudArchiveKind.playlistExclusions => 'Playlists',
+    CloudArchiveKind.editorialPost => 'Sonus 100 Moments',
   };
 
   static String _deviceLocalLabel(DeviceLocalDataEntity entity) =>

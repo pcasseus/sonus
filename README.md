@@ -22,17 +22,25 @@ Sonus does not treat your music as a collection of files. It turns it into a per
 - Play your local music with queue management and shuffle.
 - Use the mini-player and the full-screen player.
 - Control playback from Android's media notification and lock screen.
-- Build and play your own playlists.
+- Build and play your own playlists, each shown as a record sleeve with an album-art collage you can design.
+- Living Playlists fill themselves from rules (streams, chart peaks, recency and more), each song with the reason it is there; Made by Sonus collections such as Former Number Ones, Forgotten Favorites and Deep Cuts update as you listen.
 
 ### Sonus Hot 100
 
 - Personal music charts built from your own listening, for songs and for albums and EPs.
 - Weekly and all-time standings, chart movement, peaks and chart history.
+- Chart Forecasting: Monday Early, Wednesday Midweek and Saturday Final projections of the week's Top 100 and album chart, published once each and kept apart from the official chart.
+- The Records Ledger: artist, song and album records reconstructed from finalized weeks, with ties, reigns and a record watch.
 
 ### Sonus Moments
 
 - Follow your chart history as music-news-style stories: debuts, new peaks, number ones, milestones, comebacks and chart exits.
 - Open any story for the full account, with its chart journey and related releases.
+- Sonus Base (@sonusbase) reports records, chart battles, career comparisons and your listening trends; every prediction is labelled as a projection.
+
+### Discovery
+
+- Rediscover music already in your library: forgotten tracks, songs back in rotation, deep cuts and albums you have barely played, each with the reason it was suggested. Worked out on your device.
 
 ### Listening insights
 

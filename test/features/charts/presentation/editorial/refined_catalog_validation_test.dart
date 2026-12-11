@@ -129,7 +129,7 @@ void main() {
             for (final v in catalog.of(family, facts))
               if (v.fits(facts)) v,
           ];
-          for (final publisher in MomentPublisher.values) {
+          for (final publisher in MomentPublisher.chartDesks) {
             final texts = {
               for (final v in lines)
                 if (v.publisher == publisher) v.build(facts),

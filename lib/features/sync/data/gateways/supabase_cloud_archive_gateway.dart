@@ -70,6 +70,10 @@ class SupabaseCloudArchiveGateway implements CloudArchiveGateway {
       (await _capabilityList()).contains('moment_records_v1');
 
   @override
+  Future<bool> supportsIntelligence() async =>
+      (await _capabilityList()).contains('intelligence_v1');
+
+  @override
   Future<List<CloudArchiveRecord>> readKind({
     required String userId,
     required CloudArchiveKind kind,

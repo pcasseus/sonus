@@ -398,8 +398,13 @@ class MomentEditorialPalette {
   final bool glow;
   final bool gradients;
 
-  Color publisherColor(MomentPublisher publisher) =>
-      publisher == MomentPublisher.pulsePop ? purpleText : pinkText;
+  Color publisherColor(MomentPublisher publisher) => switch (publisher) {
+    MomentPublisher.sonusDaily => pinkText,
+    MomentPublisher.pulsePop => purpleText,
+    // App Update 1.6: Sonus Base takes the analytical blue (4.5:1, like
+    // the Chart Journey's live label), apart from both other accounts.
+    MomentPublisher.sonusBase => liveText,
+  };
 
   Color kindColor(MomentKind kind) => switch (kind) {
     MomentKind.feature || MomentKind.breakthrough => pinkText,

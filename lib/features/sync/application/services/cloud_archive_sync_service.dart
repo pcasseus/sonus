@@ -184,13 +184,17 @@ class CloudArchiveSyncService {
   /// Whether this pass's server carries Stage 2 moment records.
   bool _momentsSupported = false;
 
+  /// App Update 1.6: whether this pass's server carries intelligence_v1.
+  bool _intelligenceSupported = false;
+
   final MomentRecordsHold? _momentRecordsHold;
 
   /// Whether [kind] may be sent or applied on this pass.
   bool _kindSupported(CloudArchiveKind kind) =>
       (!CloudArchiveKind.momentRecords.contains(kind) || _momentsSupported) &&
       (!CloudArchiveKind.chartCorrections.contains(kind) ||
-          _correctionsSupported);
+          _correctionsSupported) &&
+      (!CloudArchiveKind.intelligence.contains(kind) || _intelligenceSupported);
 
   /// CHART-ADMIN PHASE 3: the kinds whose first cloud copy every device
   /// adopts in place of its own (another device may have worked out the
@@ -218,6 +222,15 @@ class CloudArchiveSyncService {
     _deletionSupported = deletionSupported;
     _correctionsSupported = await _gateway.supportsChartCorrections();
     _momentsSupported = await _gateway.supportsMomentRecords();
+    _intelligenceSupported = await _gateway.supportsIntelligence();
+    if (!_intelligenceSupported) {
+      // App Update 1.6: read them all again once the server carries them.
+      for (final kind in CloudArchiveKind.intelligence) {
+        if (await _store.caughtUp(userId, kind)) {
+          await _store.forgetCaughtUp(userId, kind);
+        }
+      }
+    }
     if (!_momentsSupported) {
       // Read them all again once the server carries them.
       for (final kind in CloudArchiveKind.momentRecords) {

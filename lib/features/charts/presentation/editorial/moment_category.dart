@@ -7,7 +7,10 @@ enum MomentCategory {
   entries('Debuts and re-entries'),
   peaks('Peaks and climbs'),
   milestones('Milestones'),
-  artists('Artist records');
+  artists('Artist records'),
+
+  /// App Update 1.6: Sonus Base's statistics, records and forecasts.
+  sonusBase('Sonus Base');
 
   const MomentCategory(this.label);
 
@@ -79,5 +82,6 @@ enum MomentCategory {
     MomentFamily.artistJointControl ||
     // App Update 1.5: a speed record is the artist's record.
     MomentFamily.artistSpeedRecord => artists,
+    MomentFamily.sonusBase => sonusBase,
   };
 }

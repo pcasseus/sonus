@@ -104,6 +104,54 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
           updatedColumn: 'created_at',
         ),
       ...await _momentRecords(db),
+      ...await _intelligenceRecords(db),
+    ];
+  }
+
+  /// App Update 1.6 (intelligence_v1 only; the sync service sends none
+  /// without it): Living Playlists, sleeve designs, hand exclusions and
+  /// Sonus Base's published posts. Chart forecasts stay on the device
+  /// (they are backed up, never synced): each device publishes its own
+  /// editions from its own week.
+  ///
+  /// Exclusions travel as one list per playlist. When the last left-out
+  /// song is brought back, the list is gone here and the cloud marks it
+  /// removed; like every removal, that never removes anything on another
+  /// device, where the songs stay left out until brought back there too.
+  Future<List<CloudArchiveRecord>> _intelligenceRecords(Database db) async {
+    final exclusions = <String, List<String>>{};
+    final excludedAt = <String, List<Object?>>{};
+    for (final row in await db.query(
+      DatabaseTables.playlistExclusions,
+      orderBy: 'playlist_key, song_id',
+    )) {
+      final key = row['playlist_key']! as String;
+      (exclusions[key] ??= []).add(row['song_id']! as String);
+      (excludedAt[key] ??= []).add(row['created_at']);
+    }
+    return [
+      for (final row in await db.query(DatabaseTables.livingPlaylists))
+        _record(CloudArchiveKind.livingPlaylist, row['id']! as String, row),
+      for (final row in await db.query(DatabaseTables.playlistPresentations))
+        _record(
+          CloudArchiveKind.playlistPresentation,
+          row['playlist_key']! as String,
+          row,
+        ),
+      for (final MapEntry(key: key, value: songs) in exclusions.entries)
+        CloudArchiveRecord(
+          kind: CloudArchiveKind.playlistExclusions,
+          key: key,
+          payload: {'playlist_key': key, 'song_ids': songs},
+          clientUpdatedAt: _latest(excludedAt[key]!),
+        ),
+      for (final row in await db.query(DatabaseTables.editorialPosts))
+        _record(
+          CloudArchiveKind.editorialPost,
+          row['post_id']! as String,
+          row,
+          updatedColumn: 'created_at_utc',
+        ),
     ];
   }
 
@@ -558,7 +606,163 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
 
       case CloudArchiveKind.chartAuditStanding:
         return _applyStanding(txn, record);
+
+      case CloudArchiveKind.livingPlaylist:
+        return _applyLivingPlaylist(txn, record);
+
+      case CloudArchiveKind.playlistPresentation:
+        return _applyPresentation(txn, record);
+
+      case CloudArchiveKind.playlistExclusions:
+        return _applyExclusions(txn, record, _now().toUtc());
+
+      case CloudArchiveKind.editorialPost:
+        return _applyEditorialPost(txn, record);
     }
+    return CloudArchiveApplyOutcome.applied;
+  }
+
+  // App Update 1.6. Content this version cannot read is left alone, never
+  // guessed at: the record is agreed and nothing here changes.
+
+  static bool _text(Object? value, {int max = 100000}) =>
+      value is String && value.trim().isNotEmpty && value.length <= max;
+
+  static Future<CloudArchiveApplyOutcome> _applyLivingPlaylist(
+    Transaction txn,
+    CloudArchiveRecord record,
+  ) async {
+    final p = record.payload;
+    if (p['id'] != record.key ||
+        !record.key.startsWith('living_') ||
+        !_text(p['name'], max: 120) ||
+        !_text(p['rules_json']) ||
+        !_text(p['created_at']) ||
+        !_text(p['updated_at'])) {
+      return CloudArchiveApplyOutcome.applied;
+    }
+    await _upsert(
+      txn,
+      DatabaseTables.livingPlaylists,
+      {
+        for (final c in const [
+          'id',
+          'name',
+          'rules_json',
+          'created_at',
+          'updated_at',
+        ])
+          c: p[c],
+      },
+      ['id'],
+    );
+    return CloudArchiveApplyOutcome.applied;
+  }
+
+  static Future<CloudArchiveApplyOutcome> _applyPresentation(
+    Transaction txn,
+    CloudArchiveRecord record,
+  ) async {
+    final p = record.payload;
+    if (p['playlist_key'] != record.key ||
+        !_text(p['style_json'], max: 4000) ||
+        !_text(p['updated_at'])) {
+      return CloudArchiveApplyOutcome.applied;
+    }
+    await _upsert(
+      txn,
+      DatabaseTables.playlistPresentations,
+      {
+        'playlist_key': record.key,
+        'style_json': p['style_json'],
+        'updated_at': p['updated_at'],
+      },
+      ['playlist_key'],
+    );
+    return CloudArchiveApplyOutcome.applied;
+  }
+
+  /// The cloud's list replaces this device's. Songs deleted here are left
+  /// out; a merged duplicate's entry follows its merge.
+  static Future<CloudArchiveApplyOutcome> _applyExclusions(
+    Transaction txn,
+    CloudArchiveRecord record,
+    DateTime nowUtc,
+  ) async {
+    final p = record.payload;
+    final songs = p['song_ids'];
+    if (p['playlist_key'] != record.key ||
+        songs is! List ||
+        songs.any((id) => id is! String)) {
+      return CloudArchiveApplyOutcome.applied;
+    }
+    final ledger = SqliteLibraryDeletionLedger(txn);
+    final merges = (await MergeHistoryRemap.load(txn)).chains;
+    final kept = <String>{};
+    for (final id in songs.cast<String>()) {
+      final List<String> chain;
+      try {
+        chain = merges.path('songs', id);
+      } on MergeChainException {
+        return CloudArchiveApplyOutcome.missingDependencies;
+      }
+      if (await ledger.anyDeletedByUser(DeletionLedgerEntity.song, chain)) {
+        continue;
+      }
+      if (!await _exists(txn, DatabaseTables.songs, 'id', chain.last)) {
+        continue;
+      }
+      kept.add(chain.last);
+    }
+    await txn.delete(
+      DatabaseTables.playlistExclusions,
+      where: 'playlist_key = ?',
+      whereArgs: [record.key],
+    );
+    final at = nowUtc.toIso8601String();
+    for (final song in kept) {
+      await txn.insert(DatabaseTables.playlistExclusions, {
+        'playlist_key': record.key,
+        'song_id': song,
+        'created_at': at,
+      });
+    }
+    return CloudArchiveApplyOutcome.applied;
+  }
+
+  static Future<CloudArchiveApplyOutcome> _applyEditorialPost(
+    Transaction txn,
+    CloudArchiveRecord record,
+  ) async {
+    final p = record.payload;
+    if (p['post_id'] != record.key ||
+        p['publisher'] != 'sonusBase' ||
+        (p['speculative'] != 0 && p['speculative'] != 1) ||
+        !const [null, 'songs', 'albums'].contains(p['chart_type']) ||
+        !_text(p['kind'], max: 64) ||
+        !_text(p['headline'], max: 400) ||
+        !_text(p['occurred_at_utc']) ||
+        !_text(p['created_at_utc'])) {
+      return CloudArchiveApplyOutcome.applied;
+    }
+    await _insert(txn, DatabaseTables.editorialPosts, {
+      for (final c in const [
+        'post_id',
+        'publisher',
+        'kind',
+        'chart_type',
+        'occurred_at_utc',
+        'speculative',
+        'headline',
+        'body',
+        'kicker',
+        'status',
+        'subject_json',
+        'facts_json',
+        'created_at_utc',
+      ])
+        c: p[c],
+    }, ConflictAlgorithm.ignore);
     return CloudArchiveApplyOutcome.applied;
   }
 

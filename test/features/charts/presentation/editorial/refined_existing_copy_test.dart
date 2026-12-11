@@ -328,7 +328,7 @@ void main() {
         for (final MapEntry(key: name, value: build) in profiles.entries) {
           for (final guest in [null, 'Guest Voice']) {
             final facts = build(family, guest);
-            for (final publisher in MomentPublisher.values) {
+            for (final publisher in MomentPublisher.chartDesks) {
               bool fits(Iterable<HeadlineVariant> variants) => variants.any(
                 (v) => v.publisher == publisher && v.fits(facts),
               );

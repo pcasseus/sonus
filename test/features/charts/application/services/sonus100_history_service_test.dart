@@ -249,4 +249,41 @@ void main() {
     expect(await service().recordDueWeeks(), 26);
     expect(await service().recordDueWeeks(), greaterThan(0));
   });
+
+  // App Update 1.6 device QA: Intelligence (Former Number Ones, Records,
+  // Sonus Base) reads these weeks. They are the lifetime Sonus 100 at each
+  // close, never that week's streams: a song with few plays in a week
+  // keeps its lifetime place.
+  test('weeks(): every completed week, oldest first, with lifetime places '
+      'and recorded weeks as stored', () async {
+    // Week of Nov 1: a 3, b 1. Week of Nov 8: b 2 more (b 3 total, a 3).
+    events = [
+      ...events,
+      play('b', day(9)),
+      play('b', day(10)),
+      play('c', day(11)),
+    ];
+    now = day(10);
+    await service().recordDueWeeks();
+    now = day(17);
+    await service().recordDueWeeks();
+
+    final weeks = await service().weeks(ChartType.songs);
+    expect(weeks.map((w) => w.weekStartUtc), [
+      DateTime(2026, 11, 1).toUtc(),
+      DateTime(2026, 11, 8).toUtc(),
+    ]);
+    // In the second week `a` had no plays, yet is still No. 1 for life
+    // (it reached 3 first); `c`, one play, is No. 3.
+    final second = weeks.last;
+    expect(second.entries.map((e) => e.entity.entityId), ['a', 'b', 'c']);
+    expect(second.entries.first.lifetimeStreams, 3);
+    expect(second.source, Sonus100WeekSource.recorded);
+    expect(weeks.first.source, Sonus100WeekSource.reconstructed);
+    // The week in progress is not a completed week.
+    expect(
+      weeks.any((w) => w.weekStartUtc == DateTime(2026, 11, 15).toUtc()),
+      isFalse,
+    );
+  });
 }

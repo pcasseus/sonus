@@ -66,6 +66,10 @@ abstract final class BackupCompatibility {
     // null). A build of version 52 or earlier refuses a version 53 backup
     // cleanly.
     53,
+    // Sonus App Update 1.6: adds Living Playlists, hand exclusions, vinyl
+    // sleeve presentations and chart forecast editions (optional tables).
+    // A build of version 53 or earlier refuses a version 54 backup cleanly.
+    54,
   };
 
   static bool canRestore(BackupManifest manifest) =>

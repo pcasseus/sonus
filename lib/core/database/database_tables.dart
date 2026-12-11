@@ -61,6 +61,16 @@ abstract final class DatabaseTables {
   static const String momentRuleStarts = 'moment_rule_starts';
   static const String momentStoryWordings = 'moment_story_wordings';
 
+  // Sonus App Update 1.6 (Intelligence, Playlists & Records, database
+  // version 54): Living Playlists, hand exclusions, vinyl sleeve
+  // presentations and the published chart forecast editions.
+  static const String livingPlaylists = 'living_playlists';
+  static const String playlistExclusions = 'playlist_exclusions';
+  static const String playlistPresentations = 'playlist_presentations';
+  static const String chartForecastSnapshots = 'chart_forecast_snapshots';
+  static const String chartForecastEntries = 'chart_forecast_entries';
+  static const String editorialPosts = 'editorial_posts';
+
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';
 
