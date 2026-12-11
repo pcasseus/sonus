@@ -123,6 +123,36 @@ void main() {
     expect(_ids(shelves[DiscoveryShelf.forgottenTracks]!), ['kept']);
   });
 
+  // Device QA: a song first played at 3 PM yesterday, 17 hours before,
+  // read "First played today".
+  test('days are calendar days: an hour before midnight was yesterday', () {
+    final local = _now.toLocal();
+    final lateYesterday = DateTime(
+      local.year,
+      local.month,
+      local.day,
+    ).subtract(const Duration(hours: 1));
+    expect(_now.difference(lateYesterday).inHours, lessThan(24));
+    final shelves = LibraryDiscovery.build(
+      _snapshot(
+        [_track('late')],
+        [
+          SongListeningFacts(
+            songId: 'late',
+            lifetimeStreams: 5,
+            firstQualifiedAt: lateYesterday.toUtc(),
+            lastQualifiedAt: _now.subtract(const Duration(hours: 1)),
+            windowStreams: const {},
+          ),
+        ],
+      ),
+    );
+    expect(
+      shelves[DiscoveryShelf.recentlyDiscovered]!.single.reason,
+      'First played yesterday · 5 plays since',
+    );
+  });
+
   test('recently discovered and back in rotation read the play dates', () {
     final shelves = LibraryDiscovery.build(
       _snapshot(

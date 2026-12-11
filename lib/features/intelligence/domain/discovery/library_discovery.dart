@@ -1,5 +1,6 @@
 import '../../../library/application/models/library_track.dart';
 import '../../application/library_intelligence_service.dart';
+import '../calendar_days.dart';
 
 /// The shelves of Personal Music Discovery (App Update 1.6). Everything
 /// comes from the user's own library and counted listening, on device.
@@ -96,8 +97,7 @@ abstract final class LibraryDiscovery {
     tracks: [t],
   );
 
-  static int _daysBetween(DateTime a, DateTime b) =>
-      b.toUtc().difference(a.toUtc()).inDays;
+  static int _daysBetween(DateTime a, DateTime b) => calendarDaysBetween(a, b);
 
   static String _ago(int days) {
     if (days < 60) return '$days days ago';
@@ -183,12 +183,7 @@ abstract final class LibraryDiscovery {
       for (final (t, since, streams) in picks.take(shelfSize))
         _song(
           t,
-          'First played ${since == 0
-              ? 'today'
-              : since == 1
-              ? 'yesterday'
-              : '$since days ago'} '
-          '· ${_plays(streams)} since',
+          'First played ${daysAgoPhrase(since)} · ${_plays(streams)} since',
         ),
     ];
   }

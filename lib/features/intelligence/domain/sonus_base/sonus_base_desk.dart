@@ -1,5 +1,6 @@
 import '../../../charts/domain/forecast/chart_forecast.dart';
 import '../../application/library_intelligence_service.dart';
+import '../calendar_days.dart';
 import '../listening_facts.dart';
 import '../records/records_ledger.dart';
 import 'sonus_base_post.dart';
@@ -878,7 +879,7 @@ abstract final class ListeningIntelligence {
     for (final (i, (t, streams)) in month.take(5).indexed) {
       final f = snapshot.factsFor(t.songId);
       final first = f.firstQualifiedAt;
-      if (first == null || now.difference(first).inDays > 30) continue;
+      if (first == null || calendarDaysBetween(first, now) > 30) continue;
       if (streams < newFavoriteStreams) continue;
       yield SonusBasePost(
         id: id('newFavorite', t.songId),
@@ -886,7 +887,7 @@ abstract final class ListeningIntelligence {
         occurredAt: now,
         headline:
             '${t.displayTitle} is a new favorite: $streams streams since '
-            'you first played it ${now.difference(first).inDays} days ago',
+            'you first played it ${daysAgoPhrase(calendarDaysBetween(first, now))}',
         body: 'Your No. ${i + 1} song of the last 30 days.',
         subjects: [_song(t.songId, t.displayTitle, t.artistName, t.artistId)],
         facts: [
