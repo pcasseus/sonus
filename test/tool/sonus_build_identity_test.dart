@@ -1,6 +1,11 @@
 // DEV-20: every Sonus build gets a versionCode above all earlier ones
 // (tool/sonus-build-identity.ps1). Codes are whole minutes since
 // 2026-01-01 UTC, reserved in a ledger so they can never repeat or go down.
+//
+// Each call below starts a fresh powershell.exe (about 2.5 s each on the
+// release PC when idle, several times that under the full suite's load), and
+// some tests make five calls: 16 s alone, over the default 30 s in the suite.
+@Timeout(Duration(minutes: 2))
 @TestOn('windows')
 library;
 

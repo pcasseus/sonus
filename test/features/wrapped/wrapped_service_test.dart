@@ -654,5 +654,8 @@ void main() {
     );
     expect(year.topSongs, hasLength(10));
     expect(watch.elapsed, lessThan(const Duration(seconds: 30)));
-  });
+    // The budget above is the check. The test's own timeout also covers
+    // writing 60,000 rows first, so it must be longer than the budget, or it
+    // fires before the budget can be judged.
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
