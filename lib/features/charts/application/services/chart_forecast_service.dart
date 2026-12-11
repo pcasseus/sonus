@@ -59,7 +59,12 @@ class ChartForecastService extends ChangeNotifier {
     var published = 0;
     for (final type in ChartType.values) {
       final existing = await _store.read(type, week.startUtc, edition);
-      if (existing != null) continue;
+      // An edition with positions stands. One published without enough
+      // listening (a first launch before music or a restore) holds none,
+      // so the first real projection takes its place.
+      if (existing != null && existing.status == ForecastStatus.ready) {
+        continue;
+      }
       final inputs = await _inputs(type);
       final forecast = _engine.project(
         chartType: type,
@@ -69,6 +74,9 @@ class ChartForecastService extends ChangeNotifier {
         events: inputs.events,
         entities: inputs.entities,
       );
+      if (existing != null && forecast.status != ForecastStatus.ready) {
+        continue;
+      }
       if (await _store.publish(forecast)) published++;
     }
     if (published > 0) notifyListeners();

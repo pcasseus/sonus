@@ -138,4 +138,61 @@ void main() {
     expect(latest!.edition, ForecastEdition.midweek);
     expect(latest.entries.first.entityId, 's11');
   });
+
+  // Device QA (App Update 1.6): a first launch before any listening (a new
+  // install, or before a restore) published this week's edition as "not
+  // enough listening", and that empty edition then stood for the whole
+  // week. An empty edition holds no positions, so it gives way to the
+  // first projection; an edition with positions is never replaced.
+  test('an edition published without enough listening gives way to the '
+      'first real projection, then stands', () async {
+    var songs = 0;
+    LifetimeChartInputs inputs(ChartType type) => LifetimeChartInputs(
+      events: [
+        for (var s = 0; s < songs; s++)
+          for (var i = 0; i < 3 + s; i++)
+            ChartRankingEvent(
+              entityId: 's$s',
+              qualifiedAt: DateTime.utc(2026, 12, 7, 12, i),
+            ),
+      ],
+      entities: {
+        for (var s = 0; s < songs; s++)
+          's$s': ChartEntitySnapshot(
+            entityId: 's$s',
+            title: 'Song $s',
+            artistName: 'Artist',
+          ),
+      },
+      playCount: 0,
+    );
+    final service = ChartForecastService(
+      store: store,
+      now: () => DateTime(2026, 12, 9, 12),
+      inputs: (type) async => inputs(type),
+    );
+
+    expect(await service.captureDue(), 2);
+    expect(
+      (await service.latest(ChartType.songs))!.status,
+      ForecastStatus.insufficientData,
+    );
+    // Still not enough: nothing is written again.
+    expect(await service.captureDue(), 0);
+
+    songs = 12;
+    expect(await service.captureDue(), 2);
+    final ready = await service.latest(ChartType.songs);
+    expect(ready!.status, ForecastStatus.ready);
+    expect(ready.entries.first.entityId, 's11');
+    expect(await store.editions(ChartType.songs), hasLength(1));
+
+    songs = 0;
+    expect(await service.captureDue(), 0);
+    expect(
+      (await service.latest(ChartType.songs))!.entries.first.entityId,
+      's11',
+      reason: 'an edition with positions is never replaced',
+    );
+  });
 }

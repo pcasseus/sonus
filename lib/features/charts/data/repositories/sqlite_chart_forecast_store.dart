@@ -26,8 +26,10 @@ class ForecastEditionSummary {
 
 abstract interface class ChartForecastStore {
   /// Publishes [forecast] once. Returns false, changing nothing, when that
-  /// edition of that week was already published: an edition is never
-  /// overwritten.
+  /// edition of that week was already published with positions: such an
+  /// edition is never overwritten. An edition published without enough
+  /// listening holds no positions and gives way to a [ForecastStatus.ready]
+  /// one.
   Future<bool> publish(ChartForecast forecast);
 
   /// Every published edition of [chartType], newest week first, editions
@@ -59,13 +61,20 @@ class SqliteChartForecastStore implements ChartForecastStore {
           _iso(forecast.weekStartUtc),
           forecast.edition.storageName,
         ];
+        const match = 'chart_type = ? AND week_start_utc = ? AND edition = ?';
         final existing = await txn.query(
           _snapshots,
-          columns: ['1'],
-          where: 'chart_type = ? AND week_start_utc = ? AND edition = ?',
+          columns: ['status'],
+          where: match,
           whereArgs: key,
         );
-        if (existing.isNotEmpty) return false;
+        if (existing.isNotEmpty) {
+          final empty =
+              existing.single['status'] == ForecastStatus.insufficientData.name;
+          if (!empty || forecast.status != ForecastStatus.ready) return false;
+          // Deleting is allowed; only changing a published row is not.
+          await txn.delete(_snapshots, where: match, whereArgs: key);
+        }
         await txn.insert(_snapshots, {
           'chart_type': key[0],
           'week_start_utc': key[1],
