@@ -26,6 +26,7 @@ import 'package:sonus_next/features/playlists/data/daos/playlist_dao.dart';
 import 'package:sonus_next/features/playlists/data/repositories/sqlite_playlist_repository.dart';
 import 'package:sonus_next/features/playlists/presentation/pages/playlist_detail_page.dart';
 import 'package:sonus_next/features/playlists/presentation/pages/playlists_page.dart';
+import 'package:sonus_next/features/playlists/presentation/widgets/playlist_sleeve.dart';
 import 'package:sonus_next/features/sync/data/repositories/sync_mutation_transaction_runner.dart';
 
 // SN-48K2: Playlists and Playlist Detail presentation. Fictional data in an
@@ -154,7 +155,7 @@ void main() {
 
       final yours = find.byKey(const ValueKey('playlists-section-yours'));
       expect(yours, findsOneWidget);
-      expect(find.text('2 songs'), findsOneWidget);
+      expect(find.text('2 songs · Manual'), findsOneWidget);
       final first = find.byKey(
         ValueKey('living-card-${SonusCollection.values.first.key}'),
       );
@@ -177,6 +178,67 @@ void main() {
         expect(card, findsOneWidget, reason: collection.key);
       }
       expect(tester.takeException(), isNull);
+    });
+
+    // Device QA: rows in the Tracks list's language, not cards.
+    testWidgets('each playlist is a flat row: sleeve, name, count and kind; '
+        'rules stay on the playlist\'s page', (tester) async {
+      await tester.runAsync(() => playlistWithSongs(['song_a', 'song_b']));
+      await pump(tester, const Scaffold(body: PlaylistsPage()), living: living);
+
+      final manual = find.byWidgetPredicate(
+        (w) =>
+            w is InkWell &&
+            (w.key as ValueKey<String>?)?.value.startsWith('playlist-card-') ==
+                true,
+      );
+      expect(manual, findsOneWidget);
+      // No card: the row draws no border or fill of its own.
+      expect(
+        find.ancestor(of: manual, matching: find.byType(Card)),
+        findsNothing,
+      );
+      final ink = tester.widget<InkWell>(manual);
+      expect(ink.hoverColor, isNotNull);
+      expect(ink.highlightColor, isNotNull);
+      expect(find.byType(PlaylistSleeve), findsWidgets);
+
+      final first = SonusCollection.values.first;
+      final row = find.byKey(ValueKey('living-card-${first.key}'));
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.textContaining('Made by Sonus'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(first.description), findsNothing);
+
+      // The overflow menu still opens on its own, without opening the row.
+      await tester.scrollUntilVisible(
+        manual,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) =>
+              w is PopupMenuButton &&
+              (w.key as ValueKey<String>?)?.value.startsWith(
+                    'playlist-menu-',
+                  ) ==
+                  true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Rename'), findsOneWidget);
+      expect(find.text('Design the sleeve'), findsOneWidget);
+      expect(find.byType(PlaylistDetailPage), findsNothing);
     });
 
     testWidgets('New asks: a playlist you fill, or a Living Playlist', (
@@ -238,7 +300,7 @@ void main() {
           find.byKey(const ValueKey<String>('playlists-create-button')),
           findsOneWidget,
         );
-        expect(find.text('2 songs'), findsOneWidget);
+        expect(find.text('2 songs · Manual'), findsOneWidget);
       });
     }
 
