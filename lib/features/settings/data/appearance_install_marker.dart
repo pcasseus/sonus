@@ -170,9 +170,10 @@ class AppearanceInstallEvidence {
     databaseExists: () async => File(
       path.join(await sqflite.getDatabasesPath(), AppDatabase.databaseName),
     ).exists(),
-    lastRestoreAt: () async => (await RecoveryStatusStore(
-      directory: applicationRecoveryDirectory,
-    ).read()).lastRestore?.restoredAtUtc,
+    lastRestoreAt: () async =>
+        (await RecoveryStatusStore(
+          directory: applicationRecoveryDirectory,
+        ).read()).lastRestore?.restoredAtUtc,
   );
 
   final Future<Set<String>> Function() asyncPreferenceKeys;
@@ -250,8 +251,7 @@ class AppearanceInstallClassifier {
     if (stored != null) {
       if (stored.kind == AppearanceInstallKind.fresh) {
         final restoredAt = await evidence.lastRestoreAt();
-        if (restoredAt != null &&
-            restoredAt.toUtc().isAfter(stored.decidedAt)) {
+        if (restoredAt != null && restoredAt.toUtc().isAfter(stored.decidedAt)) {
           final moved = AppearanceInstallMarker(
             kind: AppearanceInstallKind.existing,
             reason: AppearanceInstallReason.restored,
@@ -299,8 +299,7 @@ class AppearanceInstallClassifier {
     }
     final legacyKeys = await evidence.legacyPreferenceKeys();
     if (legacyKeys.isNotEmpty) return AppearanceInstallReason.settings;
-    if (await evidence.databaseExists())
-      return AppearanceInstallReason.database;
+    if (await evidence.databaseExists()) return AppearanceInstallReason.database;
     if (await evidence.lastRestoreAt() != null) {
       return AppearanceInstallReason.restored;
     }
