@@ -9,7 +9,7 @@ void main() {
     final tables = BackupCoverageContract.tables;
     final names = tables.map((entry) => entry.table).toSet();
 
-    expect(tables.length, 54);
+    expect(tables.length, 60);
     expect(names.length, tables.length);
     expect(names.every((name) => name.trim().isNotEmpty), isTrue);
   });
@@ -19,7 +19,7 @@ void main() {
         .map((entry) => entry.table)
         .toSet();
 
-    expect(names.length, 35);
+    expect(names.length, 41);
 
     expect(
       names,
@@ -67,6 +67,14 @@ void main() {
         DatabaseTables.chartCorrectionEffects,
         DatabaseTables.chartCorrectionEffectMarks,
         DatabaseTables.chartAuditStandings,
+        // App Update 1.6 (version 54): Living Playlists, sleeves,
+        // exclusions, chart forecasts and Sonus Base posts.
+        DatabaseTables.livingPlaylists,
+        DatabaseTables.playlistExclusions,
+        DatabaseTables.playlistPresentations,
+        DatabaseTables.chartForecastSnapshots,
+        DatabaseTables.chartForecastEntries,
+        DatabaseTables.editorialPosts,
       ]),
     );
   });
@@ -100,6 +108,14 @@ void main() {
         DatabaseTables.chartCorrectionEffects,
         DatabaseTables.chartCorrectionEffectMarks,
         DatabaseTables.chartAuditStandings,
+        // App Update 1.6 (version 54): Living Playlists, sleeves,
+        // exclusions, chart forecasts and Sonus Base posts.
+        DatabaseTables.livingPlaylists,
+        DatabaseTables.playlistExclusions,
+        DatabaseTables.playlistPresentations,
+        DatabaseTables.chartForecastSnapshots,
+        DatabaseTables.chartForecastEntries,
+        DatabaseTables.editorialPosts,
       },
     );
     expect(

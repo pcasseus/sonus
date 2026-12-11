@@ -236,7 +236,7 @@ void main() {
             isEmpty,
             reason: family.name,
           );
-          for (final publisher in MomentPublisher.values) {
+          for (final publisher in MomentPublisher.chartDesks) {
             expect(lines.where((v) => v.publisher == publisher), isNotEmpty);
           }
         }

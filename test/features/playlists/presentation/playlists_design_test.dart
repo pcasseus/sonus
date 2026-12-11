@@ -16,7 +16,12 @@ import 'package:sonus_next/features/player/application/controllers/playback_coor
 import 'package:sonus_next/features/player/domain/models/playback_state.dart';
 import 'package:sonus_next/features/player/domain/services/playback_engine.dart';
 import 'package:sonus_next/features/player/presentation/controllers/playback_state_controller.dart';
+import 'package:sonus_next/features/intelligence/application/library_intelligence_service.dart';
+import 'package:sonus_next/features/intelligence/data/sqlite_listening_facts_reader.dart';
+import 'package:sonus_next/features/playlists/application/services/living_playlist_service.dart';
 import 'package:sonus_next/features/playlists/application/services/playlist_service.dart';
+import 'package:sonus_next/features/playlists/data/living/sqlite_playlist_intelligence_store.dart';
+import 'package:sonus_next/features/playlists/domain/living/sonus_collections.dart';
 import 'package:sonus_next/features/playlists/data/daos/playlist_dao.dart';
 import 'package:sonus_next/features/playlists/data/repositories/sqlite_playlist_repository.dart';
 import 'package:sonus_next/features/playlists/presentation/pages/playlist_detail_page.dart';
@@ -73,6 +78,7 @@ void main() {
     SonusAppearanceSpec spec = const SonusAppearanceSpec(),
     Size size = const Size(411, 900),
     double textScale = 1,
+    LivingPlaylistService? living,
   }) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -80,6 +86,7 @@ void main() {
       MultiProvider(
         providers: [
           Provider<PlaylistService?>.value(value: service),
+          ChangeNotifierProvider<LivingPlaylistService?>.value(value: living),
           Provider<PlaybackCoordinator>.value(value: playbackCoordinator),
           Provider<PlaybackCoordinator?>.value(value: playbackCoordinator),
           ChangeNotifierProvider<PlaybackStateController>.value(
@@ -117,6 +124,102 @@ void main() {
     }
     return playlist.id;
   }
+
+  // App Update 1.6: Your Playlists, Made by Sonus and the creation chooser.
+  group('Playlists with Living Playlists', () {
+    late LivingPlaylistService living;
+
+    setUp(() async {
+      final db = await appDatabase.database;
+      final intelligence = LibraryIntelligenceService(
+        reader: SqliteListeningFactsReader(db),
+        library: SqliteLibraryQueryRepository(LibraryQueryDao(db)),
+        now: () => now,
+      );
+      living = LivingPlaylistService(
+        store: SqlitePlaylistIntelligenceStore(appDatabase),
+        intelligence: intelligence,
+        now: () => now,
+      );
+      await living.load();
+    });
+
+    tearDown(() => living.dispose());
+
+    testWidgets('your playlists come first, then every Sonus collection', (
+      tester,
+    ) async {
+      await tester.runAsync(() => playlistWithSongs(['song_a', 'song_b']));
+      await pump(tester, const Scaffold(body: PlaylistsPage()), living: living);
+
+      final yours = find.byKey(const ValueKey('playlists-section-yours'));
+      expect(yours, findsOneWidget);
+      expect(find.text('2 songs'), findsOneWidget);
+      final first = find.byKey(
+        ValueKey('living-card-${SonusCollection.values.first.key}'),
+      );
+      await tester.scrollUntilVisible(
+        first,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        tester.getTopLeft(find.text('Made by Sonus')).dy,
+        lessThan(tester.getTopLeft(first).dy),
+      );
+      for (final collection in SonusCollection.values) {
+        final card = find.byKey(ValueKey('living-card-${collection.key}'));
+        await tester.scrollUntilVisible(
+          card,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(card, findsOneWidget, reason: collection.key);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('New asks: a playlist you fill, or a Living Playlist', (
+      tester,
+    ) async {
+      await pump(tester, const Scaffold(body: PlaylistsPage()), living: living);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('playlists-create-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('playlist-create-manual')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('playlist-create-living')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey('playlist-create-living')))
+            .height,
+        greaterThanOrEqualTo(44),
+      );
+    });
+
+    testWidgets('fits 320dp at 2x text', (tester) async {
+      await tester.runAsync(() => playlistWithSongs(['song_a']));
+      await pump(
+        tester,
+        const Scaffold(body: PlaylistsPage()),
+        size: const Size(320, 900),
+        textScale: 2,
+        living: living,
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('playlists-section-sonus')),
+        findsOneWidget,
+      );
+    });
+  });
 
   group('Playlists', () {
     for (final id in SonusThemeId.values) {

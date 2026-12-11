@@ -155,8 +155,8 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 53);
-      expect(await _userVersion(db), 53);
+      expect(AppDatabase.databaseVersion, 54);
+      expect(await _userVersion(db), 54);
       for (final table in _newTables) {
         expect(await db.query(table), isEmpty, reason: table);
       }
@@ -194,7 +194,7 @@ void main() {
     );
     try {
       final db = await upgraded.database;
-      expect(await _userVersion(db), 53);
+      expect(await _userVersion(db), 54);
       final after = await _checksums(db);
       for (final table in [
         ..._newTables,
@@ -205,6 +205,13 @@ void main() {
         DatabaseTables.chartCorrectionEffects,
         DatabaseTables.chartCorrectionEffectMarks,
         DatabaseTables.chartAuditStandings,
+        // Version 54 (App Update 1.6): intelligence, empty.
+        DatabaseTables.livingPlaylists,
+        DatabaseTables.playlistExclusions,
+        DatabaseTables.playlistPresentations,
+        DatabaseTables.chartForecastSnapshots,
+        DatabaseTables.chartForecastEntries,
+        DatabaseTables.editorialPosts,
       ]) {
         expect(after.remove(table)!.$1, 0, reason: table);
       }
@@ -229,7 +236,7 @@ void main() {
           databasePath: file,
         );
         final reopened = await upgraded.database;
-        expect(await _userVersion(reopened), 53);
+        expect(await _userVersion(reopened), 54);
         expect(await _checksums(reopened), withStyles);
         await upgraded.close();
       }

@@ -132,7 +132,7 @@ void main() {
             if (v.fits(facts)) v,
         ];
         expect([for (final v in lines) v.id], isNot(contains(moving)));
-        for (final publisher in MomentPublisher.values) {
+        for (final publisher in MomentPublisher.chartDesks) {
           expect(lines.where((v) => v.publisher == publisher), isNotEmpty);
         }
         for (final v in lines) {

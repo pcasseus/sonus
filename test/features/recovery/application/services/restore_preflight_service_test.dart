@@ -152,6 +152,8 @@ void main() {
       52,
       // Chart Administration Phase 3: correction effects.
       53,
+      // App Update 1.6: Living Playlists, forecasts and Sonus Base.
+      54,
     });
     expect(
       BackupCompatibility.restorableDatabaseVersions,

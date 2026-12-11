@@ -41,21 +41,24 @@ Future<List<String>> _schema(DatabaseExecutor db) async => [
 void main() {
   sqfliteFfiInit();
 
-  test('a fresh database is at least version 52 with both tables empty', () async {
-    final app = AppDatabase(
-      databaseFactory: databaseFactoryFfi,
-      databasePath: inMemoryDatabasePath,
-    );
-    try {
-      final db = await app.database;
-      expect(AppDatabase.databaseVersion, greaterThanOrEqualTo(52));
-      for (final table in _tables) {
-        expect(await db.query(table), isEmpty, reason: table);
+  test(
+    'a fresh database is at least version 52 with both tables empty',
+    () async {
+      final app = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final db = await app.database;
+        expect(AppDatabase.databaseVersion, greaterThanOrEqualTo(52));
+        for (final table in _tables) {
+          expect(await db.query(table), isEmpty, reason: table);
+        }
+      } finally {
+        await app.close();
       }
-    } finally {
-      await app.close();
-    }
-  });
+    },
+  );
 
   test('51 to 52 adds exactly what a fresh install has, touches no other '
       'row, and running it again changes nothing', () async {

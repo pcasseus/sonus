@@ -539,6 +539,73 @@ void main() {
       'recorded_at_utc': '2026-12-07T10:00:00.000Z',
     });
 
+    // App Update 1.6: a Living Playlist, a sleeve, a hand exclusion, a
+    // published forecast edition and a Sonus Base post.
+    final excludedSong = (await db.query(
+      DatabaseTables.songs,
+      limit: 1,
+    )).single['id']!;
+    await db.insert(DatabaseTables.livingPlaylists, {
+      'id': 'living_1',
+      'name': 'On repeat',
+      'rules_json': '{"version":1,"conditions":[],"sort":"lifetimeStreams"}',
+      'created_at': '2026-12-08T10:00:00.000Z',
+      'updated_at': '2026-12-08T10:00:00.000Z',
+    });
+    await db.insert(DatabaseTables.playlistExclusions, {
+      'playlist_key': 'living_1',
+      'song_id': excludedSong,
+      'created_at': '2026-12-08T10:01:00.000Z',
+    });
+    await db.insert(DatabaseTables.playlistPresentations, {
+      'playlist_key': 'living_1',
+      'style_json': '{"version":1,"finish":"retro"}',
+      'updated_at': '2026-12-08T10:02:00.000Z',
+    });
+    await db.insert(DatabaseTables.chartForecastSnapshots, {
+      'chart_type': 'songs',
+      'week_start_utc': '2026-12-06T05:00:00.000Z',
+      'edition': 'midweek',
+      'week_end_utc': '2026-12-13T05:00:00.000Z',
+      'generated_at_utc': '2026-12-09T12:00:00.000Z',
+      'rules_version': 1,
+      'chart_size': 100,
+      'status': 'ready',
+      'week_play_count': 30,
+      'entry_count': 1,
+    });
+    await db.insert(DatabaseTables.chartForecastEntries, {
+      'chart_type': 'songs',
+      'week_start_utc': '2026-12-06T05:00:00.000Z',
+      'edition': 'midweek',
+      'rank': 1,
+      'entity_id': excludedSong,
+      'title': 'A song',
+      'current_total': 40,
+      'projected_total': 50,
+      'low_total': 45,
+      'high_total': 55,
+      'best_rank': 1,
+      'worst_rank': 2,
+      'week_streams': 10,
+      'weeks_on_chart': 0,
+      'movement': 'newEntry',
+    });
+    await db.insert(DatabaseTables.editorialPosts, {
+      'post_id': 'base:week:1:byTheNumbers',
+      'publisher': 'sonusBase',
+      'kind': 'byTheNumbers',
+      'chart_type': 'songs',
+      'occurred_at_utc': '2026-12-06T05:00:00.000Z',
+      'speculative': 0,
+      'headline': 'By the numbers',
+      'status': 'BY THE NUMBERS',
+      'kicker': 'SONUS 100',
+      'subject_json': '[]',
+      'facts_json': '[]',
+      'created_at_utc': '2026-12-07T05:00:00.000Z',
+    });
+
     // Profile Title Typography: a release title in an imported font.
     final typographyFont = await _seedTypographyFont(device);
     await db.insert(DatabaseTables.typographyAssets, typographyFont);
@@ -897,6 +964,13 @@ void main() {
         DatabaseTables.chartCorrectionEffects,
         DatabaseTables.chartCorrectionEffectMarks,
         DatabaseTables.chartAuditStandings,
+        // App Update 1.6.
+        DatabaseTables.livingPlaylists,
+        DatabaseTables.playlistExclusions,
+        DatabaseTables.playlistPresentations,
+        DatabaseTables.chartForecastSnapshots,
+        DatabaseTables.chartForecastEntries,
+        DatabaseTables.editorialPosts,
       ]) {
         final restored = await dbB.query(table);
         expect(restored, await dbA.query(table), reason: table);

@@ -308,7 +308,7 @@ void main() {
         ];
         expect(lines, hasLength(12), reason: '$family');
         expect(lines.every((a) => a.approved), isTrue);
-        for (final publisher in MomentPublisher.values) {
+        for (final publisher in MomentPublisher.chartDesks) {
           expect(
             lines.where((a) => a.variant.publisher == publisher),
             hasLength(6),
