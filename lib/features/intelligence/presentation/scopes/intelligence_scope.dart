@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
+import '../../../charts/application/services/sonus100_history_service.dart';
+import '../../../charts/data/repositories/sqlite_sonus100_history_store.dart';
+import '../../../library/data/repositories/merge_history_remap.dart';
+import '../../data/sonus100_chart_weeks.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/events/library_change_signal.dart';
 import '../../../analytics/domain/repositories/playback_session_repository.dart';
@@ -128,12 +132,6 @@ class _IntelligenceScopeState extends State<IntelligenceScope> {
     final attribution = listeningArtistAttributionOf(context);
     final organization = _organizationOf(context);
 
-    final intelligence = LibraryIntelligenceService(
-      reader: _LazyFactsReader(database),
-      library: library,
-      lifetimeAdjustments: corrections?.lifetimeAdjustments,
-      attribution: attribution,
-    );
     // The same inputs the visible Sonus 100 ranks, with Chart
     // Administration's corrections applied.
     final charts = AllTimeChartService(
@@ -144,6 +142,23 @@ class _IntelligenceScopeState extends State<IntelligenceScope> {
           ? null
           : LibraryReleaseChartEligibility(organization),
       corrections: SqliteChartCorrectionStore(database),
+    );
+    // The Sonus 100's week history, read only here (the charts record it):
+    // every chart fact in 1.6 is the lifetime Sonus 100 at a week's close.
+    final history = Sonus100HistoryService(
+      inputs: charts.inputs,
+      store: SqliteSonus100HistoryStore(database),
+    );
+    final intelligence = LibraryIntelligenceService(
+      reader: _LazyFactsReader(database),
+      library: library,
+      chartWeeks: (type) async => Sonus100ChartWeeks.read(
+        history,
+        type,
+        remap: await MergeHistoryRemap.load(await database.database),
+      ),
+      lifetimeAdjustments: corrections?.lifetimeAdjustments,
+      attribution: attribution,
     );
     final forecasts = ChartForecastService(
       store: SqliteChartForecastStore(database),
@@ -273,10 +288,6 @@ class _LazyFactsReader implements ListeningFactsReader {
   Future<Map<String, SongListeningFacts>> songFacts({
     required DateTime nowUtc,
   }) async => (await _reader).songFacts(nowUtc: nowUtc);
-
-  @override
-  Future<List<FinalizedChartWeek>> finalizedWeeks(String chartType) async =>
-      (await _reader).finalizedWeeks(chartType);
 
   @override
   Future<Map<String, Set<String>>> mainArtistCredits() async =>

@@ -121,6 +121,7 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
                             playlistKey: p.id,
                             title: p.name,
                             kind: _PlaylistKind.living,
+                            onOpen: () => _openLiving(controller, p.id),
                           );
                         },
                       ),
@@ -191,6 +192,7 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
                           playlistKey: c.key,
                           title: c.title,
                           kind: _PlaylistKind.madeBySonus,
+                          onOpen: () => _openLiving(controller, c.key),
                         );
                       },
                     ),
@@ -242,7 +244,7 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
       case _Creation.living:
         final id = await LivingRuleBuilderPage.open(context);
         if (mounted && id != null) {
-          await LivingPlaylistPage.open(context, id);
+          await _openLiving(controller, id);
         }
     }
   }
@@ -382,6 +384,15 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
       ),
     );
 
+    if (mounted) {
+      await controller.refresh();
+    }
+  }
+
+  /// Like [_openPlaylist]: what was done there (a playlist saved from it,
+  /// a song left out) shows here on return.
+  Future<void> _openLiving(PlaylistsController controller, String key) async {
+    await LivingPlaylistPage.open(context, key);
     if (mounted) {
       await controller.refresh();
     }
@@ -798,22 +809,23 @@ class _YoursEmpty extends StatelessWidget {
   }
 }
 
-/// A Living Playlist or Made by Sonus collection: its sleeve shows the
-/// songs it chooses right now.
-/// A Living Playlist or a Sonus collection. Its rules are explained on its
-/// page; the row keeps to the name, the count and the kind.
+/// A Living Playlist or a Sonus collection: its sleeve shows the songs it
+/// chooses right now. Its rules are explained on its page; the row keeps to
+/// the name, the count and the kind.
 class _LivingRow extends StatelessWidget {
   const _LivingRow({
     required this.service,
     required this.playlistKey,
     required this.title,
     required this.kind,
+    required this.onOpen,
   });
 
   final LivingPlaylistService service;
   final String playlistKey;
   final String title;
   final _PlaylistKind kind;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -830,8 +842,7 @@ class _LivingRow extends StatelessWidget {
           title: title,
           count: e?.members.length,
           kind: kind,
-          onOpen: () =>
-              unawaited(LivingPlaylistPage.open(context, playlistKey)),
+          onOpen: onOpen,
           sleeve: PlaylistSleeve(
             artworkPaths: sleevePaths(
               [for (final c in covers.take(4)) c.path],
@@ -840,7 +851,6 @@ class _LivingRow extends StatelessWidget {
             ),
             size: _PlaylistRow.sleeveSize,
             style: style,
-            living: true,
             typeLabel: kind.sleeveLabel,
           ),
         );

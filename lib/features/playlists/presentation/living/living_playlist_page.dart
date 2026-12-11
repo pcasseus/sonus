@@ -63,7 +63,10 @@ class _LivingPlaylistPageState extends State<LivingPlaylistPage> {
   void _reload() {
     final service = _service;
     if (service == null || !mounted) return;
-    setState(() => _evaluation = service.evaluate(widget.playlistKey));
+    // A block: an arrow would hand setState the Future (a debug assert).
+    setState(() {
+      _evaluation = service.evaluate(widget.playlistKey);
+    });
   }
 
   @override
@@ -194,7 +197,6 @@ class _LivingPlaylistPageState extends State<LivingPlaylistPage> {
                 artworkPaths: paths,
                 size: size,
                 style: style,
-                living: true,
                 typeLabel: _collection == null ? 'LIVING' : 'MADE BY SONUS',
               ),
               const SizedBox(height: 14),

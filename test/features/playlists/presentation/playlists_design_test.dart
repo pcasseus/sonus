@@ -135,6 +135,7 @@ void main() {
       final intelligence = LibraryIntelligenceService(
         reader: SqliteListeningFactsReader(db),
         library: SqliteLibraryQueryRepository(LibraryQueryDao(db)),
+        chartWeeks: (_) async => const [],
         now: () => now,
       );
       living = LivingPlaylistService(
@@ -239,6 +240,42 @@ void main() {
       expect(find.text('Rename'), findsOneWidget);
       expect(find.text('Design the sleeve'), findsOneWidget);
       expect(find.byType(PlaylistDetailPage), findsNothing);
+    });
+
+    // Device QA: "Save as a playlist" on a collection's page made a
+    // playlist the overview did not show until the app restarted.
+    testWidgets('a playlist saved from a collection shows on return', (
+      tester,
+    ) async {
+      await pump(tester, const Scaffold(body: PlaylistsPage()), living: living);
+      final first = SonusCollection.values.first;
+      final row = find.byKey(ValueKey('living-card-${first.key}'));
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+
+      // What the page's "Save as a playlist" does.
+      await tester.runAsync(
+        () => service.createPlaylist(name: 'Saved From Sonus'),
+      );
+      await tester.pageBack();
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      await tester.scrollUntilVisible(
+        find.textContaining('Saved From Sonus'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('Saved From Sonus'), findsOneWidget);
     });
 
     testWidgets('New asks: a playlist you fill, or a Living Playlist', (

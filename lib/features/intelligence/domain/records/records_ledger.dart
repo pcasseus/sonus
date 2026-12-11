@@ -387,7 +387,6 @@ class RecordsLedger {
     required this.albumWeeks,
     this.firstWeekUtc,
     this.lastWeekUtc,
-    this.allWeeksVerified = true,
   });
 
   static const empty = RecordsLedger(
@@ -405,9 +404,6 @@ class RecordsLedger {
   final int albumWeeks;
   final DateTime? firstWeekUtc;
   final DateTime? lastWeekUtc;
-
-  /// False when a week was recalculated after a deletion or merge.
-  final bool allWeeksVerified;
 
   bool get isEmpty => songWeeks == 0 && albumWeeks == 0;
 
@@ -509,7 +505,6 @@ class RecordsLedgerBuilder {
           : all
                 .map((w) => w.weekStartUtc)
                 .reduce((a, b) => a.isAfter(b) ? a : b),
-      allWeeksVerified: all.every((w) => w.verified),
     );
   }
 

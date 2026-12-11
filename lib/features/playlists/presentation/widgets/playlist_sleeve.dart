@@ -20,7 +20,6 @@ class PlaylistSleeve extends StatelessWidget {
     required this.size,
     this.style = PlaylistSleeveStyle.standard,
     this.typeLabel,
-    this.living = false,
   });
 
   /// Distinct album covers, in order (a chosen cover first); up to four
@@ -34,9 +33,6 @@ class PlaylistSleeve extends StatelessWidget {
 
   /// A short word on the sleeve ("LIVING", "SONUS"), when the style shows it.
   final String? typeLabel;
-
-  /// A Living Playlist's sleeve carries a small live mark.
-  final bool living;
 
   /// The full width for [size] and [style].
   static double widthFor(double size, PlaylistSleeveStyle style) =>
@@ -97,7 +93,6 @@ class PlaylistSleeve extends StatelessWidget {
                     style: style,
                     look: look,
                     typeLabel: style.showTypeLabel ? typeLabel : null,
-                    living: living,
                   ),
                 ),
               ],
@@ -240,7 +235,6 @@ class _Sleeve extends StatelessWidget {
     required this.style,
     required this.look,
     required this.typeLabel,
-    required this.living,
   });
 
   final List<String> paths;
@@ -248,7 +242,6 @@ class _Sleeve extends StatelessWidget {
   final PlaylistSleeveStyle style;
   final _SleeveLook look;
   final String? typeLabel;
-  final bool living;
 
   @override
   Widget build(BuildContext context) {
@@ -304,23 +297,6 @@ class _Sleeve extends StatelessWidget {
                         fontSize: math.max(8, size * 0.075),
                       ),
                     ),
-                  ),
-                ),
-              ),
-            if (living && size >= 48)
-              Positioned(
-                top: size * 0.06,
-                right: size * 0.06,
-                child: Container(
-                  padding: EdgeInsets.all(size * 0.025),
-                  decoration: BoxDecoration(
-                    color: look.inkGround,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.auto_awesome_rounded,
-                    size: math.max(10, size * 0.1),
-                    color: look.ink,
                   ),
                 ),
               ),

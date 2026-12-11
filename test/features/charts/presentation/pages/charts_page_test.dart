@@ -3548,6 +3548,9 @@ Future<ChartsController> _controller({
 /// Sep 20 was recorded at its close; the week of Sep 13 can only be
 /// reconstructed.
 class _FakeLifetimeHistory implements Sonus100HistoryService {
+  @override
+  Future<List<Sonus100Week>> weeks(ChartType chartType) async => const [];
+
   _FakeLifetimeHistory({
     this.correctedSinceRecorded = false,
     this.revisedSinceRecorded = false,

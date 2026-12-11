@@ -9,7 +9,7 @@ import '../../domain/records/records_ledger.dart';
 
 /// The Sonus Records Ledger (App Update 1.6), opened from the Sonus 100:
 /// every record, who holds it (ties included), since when, and how it was
-/// won, reconstructed from finalized weekly charts.
+/// won, from the lifetime Sonus 100 at each week's close.
 class RecordsLedgerPage extends StatefulWidget {
   const RecordsLedgerPage({super.key});
 
@@ -89,8 +89,8 @@ class _RecordsLedgerPageState extends State<RecordsLedgerPage> {
               icon: Icons.emoji_events_outlined,
               title: 'No records yet',
               message:
-                  'Records are set by finalized chart weeks. Keep listening: '
-                  'the first week to close starts the book.',
+                  'Records are set by the Sonus 100 at each week\'s close. '
+                  'Keep listening: the first week to close starts the book.',
             );
           }
           return _LedgerView(
@@ -169,14 +169,10 @@ class _LedgerView extends StatelessWidget {
   static String _coverage(RecordsLedger ledger) {
     final first = ledger.firstWeekUtc;
     final since = first == null ? '' : ' since ${_date(first)}';
-    final verified = ledger.allWeeksVerified
-        ? ''
-        : ' Some weeks were recalculated after a deletion or merge.';
-    return 'Reconstructed from ${ledger.songWeeks} finalized song chart '
-        '${ledger.songWeeks == 1 ? 'week' : 'weeks'} and '
-        '${ledger.albumWeeks} album chart '
-        '${ledger.albumWeeks == 1 ? 'week' : 'weeks'}$since. Official '
-        'positions (1–100) only.$verified';
+    return 'From the Sonus 100 at the close of ${ledger.songWeeks} '
+        '${ledger.songWeeks == 1 ? 'week' : 'weeks'} for songs and '
+        '${ledger.albumWeeks} for albums$since. Lifetime positions '
+        '(1–100) only.';
   }
 }
 

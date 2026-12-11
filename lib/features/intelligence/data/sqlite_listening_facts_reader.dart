@@ -2,7 +2,6 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../core/database/database_tables.dart';
 import '../../../core/database/schema/sonus100_schema.dart';
-import '../../library/data/repositories/merge_history_remap.dart';
 import '../domain/listening_facts.dart';
 
 /// The two ways the facts are read, so services can be tested without
@@ -12,18 +11,14 @@ abstract interface class ListeningFactsReader {
   /// Lifetime totals do not yet include adjustments ([withAdjustments]).
   Future<Map<String, SongListeningFacts>> songFacts({required DateTime nowUtc});
 
-  /// Every finalized week of [chartType] (`songs` or `albums`), official
-  /// positions only, oldest first, with merged ids following their merge.
-  Future<List<FinalizedChartWeek>> finalizedWeeks(String chartType);
-
   /// Each song's primary and co-primary artists (never featured or guest
   /// artists), for songs whose credits name them.
   Future<Map<String, Set<String>>> mainArtistCredits();
 }
 
-/// Sonus App Update 1.6: one grouped query for every song's plays, and one
-/// joined query for the whole finalized chart history (never one query per
-/// week or per song).
+/// Sonus App Update 1.6: one grouped query for every song's plays (never
+/// one query per song). Chart weeks come from the Sonus 100's history
+/// ([Sonus100ChartWeeks]), not from here.
 class SqliteListeningFactsReader implements ListeningFactsReader {
   SqliteListeningFactsReader(this._db);
 
@@ -69,71 +64,6 @@ class SqliteListeningFactsReader implements ListeningFactsReader {
           firstRecentAt: _time(row['first_recent']),
         ),
     };
-  }
-
-  @override
-  Future<List<FinalizedChartWeek>> finalizedWeeks(String chartType) async {
-    final rows = await _db.rawQuery(
-      '''
-      SELECT s.week_start_utc, s.week_end_utc, s.provenance,
-        e.entity_id, e.rank, e.title, e.artist_id, e.artist_name,
-        e.album_title
-      FROM ${DatabaseTables.chartSnapshots} s
-      JOIN ${DatabaseTables.chartEntries} e ON e.chart_snapshot_id = s.id
-      WHERE s.chart_type = ? AND s.finalized_at IS NOT NULL AND e.rank <= 100
-      ORDER BY s.week_start_utc ASC, e.rank ASC
-      ''',
-      [chartType],
-    );
-    final remap = await MergeHistoryRemap.load(_db);
-    final chainKey = chartType == 'albums' ? 'albums' : 'songs';
-    final weeks = <FinalizedChartWeek>[];
-    String? currentStart;
-    var entries = <FinalizedChartEntry>[];
-    var seen = <String>{};
-    Map<String, Object?>? head;
-
-    void close() {
-      final h = head;
-      if (h == null) return;
-      weeks.add(
-        FinalizedChartWeek(
-          weekStartUtc: DateTime.parse(h['week_start_utc']! as String).toUtc(),
-          weekEndUtc: DateTime.parse(h['week_end_utc']! as String).toUtc(),
-          entries: entries,
-          verified: h['provenance'] != 'unverified',
-        ),
-      );
-    }
-
-    for (final row in rows) {
-      final start = row['week_start_utc']! as String;
-      if (start != currentStart) {
-        close();
-        currentStart = start;
-        head = row;
-        entries = [];
-        seen = {};
-      }
-      final id =
-          remap.chains.resolveValue(chainKey, row['entity_id']) ??
-          row['entity_id']! as String;
-      // Two merged duplicates on one week count once, at the better rank
-      // (rows arrive rank ascending).
-      if (!seen.add(id)) continue;
-      entries.add(
-        FinalizedChartEntry(
-          entityId: id,
-          rank: (row['rank']! as num).toInt(),
-          title: row['title'] as String? ?? '',
-          artistId: row['artist_id'] as String?,
-          artistName: row['artist_name'] as String?,
-          albumTitle: row['album_title'] as String?,
-        ),
-      );
-    }
-    close();
-    return weeks;
   }
 
   @override

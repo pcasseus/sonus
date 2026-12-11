@@ -1,7 +1,7 @@
 /// Sonus App Update 1.6: the facts Living Playlists, Discovery and Listening
 /// Intelligence are decided from. Every value is read from qualified plays
 /// (session removals left out, adjustments applied to lifetime totals only)
-/// and from finalized weekly charts; nothing here is estimated.
+/// and from the Sonus 100 at each week's close; nothing here is estimated.
 library;
 
 /// The windows (in days, ending now) whose stream counts are kept per song.
@@ -80,13 +80,13 @@ class FinalizedChartEntry {
   final String? albumTitle;
 }
 
-/// One finalized week of a chart, official positions (1-100) only, ranked.
+/// The lifetime Sonus 100 at one completed week's close, positions 1-100,
+/// ranked (App Update 1.6 device QA: never the weekly-streams chart).
 class FinalizedChartWeek {
   const FinalizedChartWeek({
     required this.weekStartUtc,
     required this.weekEndUtc,
     required this.entries,
-    this.verified = true,
   });
 
   final DateTime weekStartUtc;
@@ -94,10 +94,6 @@ class FinalizedChartWeek {
 
   /// Rank ascending; one entry per entity.
   final List<FinalizedChartEntry> entries;
-
-  /// False when the week was recalculated after a deletion or merge
-  /// (provenance `unverified`): still finalized, but not original.
-  final bool verified;
 }
 
 /// A song's or album's career on the finalized weekly chart.

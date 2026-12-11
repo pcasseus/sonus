@@ -174,8 +174,8 @@ class SonusBaseStoryPage extends StatelessWidget {
       return 'From your counted listening on this device: qualified plays '
           'only, with plays removed by chart administration left out.';
     }
-    return 'From finalized Sonus charts. Records count official positions '
-        '(1–100) from the first finalized week onward.';
+    return 'From the Sonus 100 at each week\'s close. Records count '
+        'lifetime positions (1–100) from the first week onward.';
   }
 }
 

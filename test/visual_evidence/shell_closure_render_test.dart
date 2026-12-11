@@ -190,6 +190,9 @@ LibraryTrack _chartTrack(BaselineLibrary library, int i) => LibraryTrack(
 
 /// Two closed weeks, both recorded at their close.
 class _History implements Sonus100HistoryService {
+  @override
+  Future<List<Sonus100Week>> weeks(ChartType chartType) async => const [];
+
   _History(this.library);
 
   final BaselineLibrary library;

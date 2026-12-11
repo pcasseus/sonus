@@ -223,6 +223,9 @@ LibraryAlbum _album(String title) => LibraryAlbum(
 /// weeks are reconstructions; the week of Nov 1 was corrected since it was
 /// recorded. The fixture's own numbers, not real chart data.
 class LabSonus100History implements Sonus100HistoryService {
+  @override
+  Future<List<Sonus100Week>> weeks(ChartType chartType) async => const [];
+
   static final firstWeek = DateTime(2026, 10, 4).toUtc();
   static final historyStart = DateTime(2026, 10, 25).toUtc();
 

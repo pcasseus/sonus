@@ -3,12 +3,18 @@
 import 'package:flutter/foundation.dart';
 
 import '../../analytics/application/services/listening_artist_attribution.dart';
+import '../../charts/domain/models/chart_type.dart';
 import '../../library/application/models/library_track.dart';
 import '../../library/application/repositories/library_query_repository.dart';
 import '../data/sqlite_listening_facts_reader.dart';
 import '../domain/listening_facts.dart';
 
 typedef IntelligenceClock = DateTime Function();
+
+/// The Sonus 100's completed weeks of a chart, oldest first: the lifetime
+/// standings at each week's close, as its chart history shows them.
+typedef IntelligenceChartWeeks =
+    Future<List<FinalizedChartWeek>> Function(ChartType chartType);
 
 /// Everything Living Playlists, Discovery, Listening Intelligence and the
 /// Records Ledger read, worked out once per change of library or listening.
@@ -55,7 +61,7 @@ class LibraryIntelligenceSnapshot {
   final Map<String, LibraryTrack> tracksById;
   final Map<String, SongListeningFacts> songFacts;
 
-  /// Finalized weekly charts, oldest first, official positions only.
+  /// The Sonus 100 at each completed week's close, oldest first.
   final List<FinalizedChartWeek> songWeeks;
   final List<FinalizedChartWeek> albumWeeks;
   final Map<String, ChartCareerFacts> songCareers;
@@ -73,7 +79,7 @@ class LibraryIntelligenceSnapshot {
   /// not ranked.
   late final Map<String, int> artistLifetimeRank;
 
-  /// How many of each artist's songs have charted (finalized weekly chart).
+  /// How many of each artist's songs have charted (the Sonus 100).
   late final Map<String, int> artistChartingSongs;
 
   SongListeningFacts factsFor(String songId) =>
@@ -121,18 +127,21 @@ class LibraryIntelligenceService extends ChangeNotifier {
   LibraryIntelligenceService({
     required ListeningFactsReader reader,
     required LibraryQueryRepository library,
+    required IntelligenceChartWeeks chartWeeks,
     Future<Map<String, int>> Function()? lifetimeAdjustments,
     ListeningArtistAttribution? attribution,
     IntelligenceClock? now,
     this.maxAge = const Duration(minutes: 30),
   }) : _reader = reader,
        _library = library,
+       _chartWeeks = chartWeeks,
        _adjustments = lifetimeAdjustments,
        _attribution = attribution,
        _now = now ?? DateTime.now;
 
   final ListeningFactsReader _reader;
   final LibraryQueryRepository _library;
+  final IntelligenceChartWeeks _chartWeeks;
   final Future<Map<String, int>> Function()? _adjustments;
   final ListeningArtistAttribution? _attribution;
   final IntelligenceClock _now;
@@ -186,8 +195,8 @@ class LibraryIntelligenceService extends ChangeNotifier {
       );
     }
     final attributor = await ArtistAttributor.of(_attribution);
-    final songWeeks = await _reader.finalizedWeeks('songs');
-    final albumWeeks = await _reader.finalizedWeeks('albums');
+    final songWeeks = await _chartWeeks(ChartType.songs);
+    final albumWeeks = await _chartWeeks(ChartType.albums);
     final credits = await _reader.mainArtistCredits();
     final snapshot = LibraryIntelligenceSnapshot(
       generatedAtUtc: nowUtc,

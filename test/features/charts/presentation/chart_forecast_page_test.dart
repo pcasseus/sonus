@@ -174,7 +174,6 @@ void main() {
                       showTypeLabel: true,
                     ),
                     typeLabel: 'LIVING',
-                    living: true,
                   ),
               ],
             ),
