@@ -704,6 +704,10 @@ abstract final class ListeningIntelligence {
   static const int surgeMinimum = 10;
   static const double surgeFactor = 3;
 
+  /// The share of a surging artist's 7-day streams that makes one of their
+  /// albums the same story, told once (for the artist).
+  static const double sameStoryShare = 0.8;
+
   /// A rediscovery: back after [rediscoveryGapDays] days or more, with at
   /// least [rediscoveryLifetime] lifetime streams and 3 in the last 14 days.
   static const int rediscoveryGapDays = 90;
@@ -732,6 +736,7 @@ abstract final class ListeningIntelligence {
     final albumW7 = <String, int>{};
     final albumW30 = <String, int>{};
     final albumName = <String, (String, String)>{};
+    final albumArtist = <String, String>{};
     for (final t in playable) {
       final f = snapshot.factsFor(t.songId);
       final artist = snapshot.artistOf(t);
@@ -739,6 +744,7 @@ abstract final class ListeningIntelligence {
       artistW7[artist] = (artistW7[artist] ?? 0) + f.streamsInLast(7);
       artistW30[artist] = (artistW30[artist] ?? 0) + f.streamsInLast(30);
       albumName[t.albumId] ??= (t.albumTitle, t.artistName);
+      albumArtist[t.albumId] ??= artist;
       albumW7[t.albumId] = (albumW7[t.albumId] ?? 0) + f.streamsInLast(7);
       albumW30[t.albumId] = (albumW30[t.albumId] ?? 0) + f.streamsInLast(30);
     }
@@ -782,21 +788,31 @@ abstract final class ListeningIntelligence {
       );
     }
 
-    // Album surge.
+    // Album surge. Not told again when it is the artist's surge above: an
+    // album with [sameStoryShare] of that artist's streams is that story.
+    bool sameStory(MapEntry<String, int> album) {
+      final surge = artistSurge;
+      return surge != null &&
+          albumArtist[album.key] == surge.key &&
+          album.value >= sameStoryShare * surge.value;
+    }
+
     final albumSurge = _best(
-      albumW7.entries.where((e) => surging(e.value, albumW30[e.key] ?? 0)),
+      albumW7.entries.where(
+        (e) => surging(e.value, albumW30[e.key] ?? 0) && !sameStory(e),
+      ),
     );
     if (albumSurge != null) {
       final (title, artist) = albumName[albumSurge.key]!;
+      final prior = (albumW30[albumSurge.key] ?? 0) - albumSurge.value;
       yield SonusBasePost(
         id: id('albumSurge', albumSurge.key),
         kind: SonusBaseKind.listeningSurge,
         occurredAt: now,
-        headline: '$title is surging: ${albumSurge.value} streams this week',
-        body:
-            '$artist’s album had '
-            '${(albumW30[albumSurge.key] ?? 0) - albumSurge.value} streams in '
-            'the 23 days before.',
+        headline:
+            '$artist’s album $title is surging: ${albumSurge.value} '
+            'streams in the last 7 days',
+        body: 'Against $prior in the 23 days before them.',
         subjects: [
           SonusBaseSubject(
             kind: SonusBaseSubjectKind.album,
@@ -805,7 +821,10 @@ abstract final class ListeningIntelligence {
             artistName: artist,
           ),
         ],
-        facts: [SonusBaseFact('Last 7 days', '${albumSurge.value} streams')],
+        facts: [
+          SonusBaseFact('Last 7 days', '${albumSurge.value} streams'),
+          SonusBaseFact('The 23 days before', '$prior streams'),
+        ],
       );
     }
 
