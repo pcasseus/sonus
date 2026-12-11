@@ -82,10 +82,10 @@ void main() {
   });
 
   test('a song never on the chart before is a possible debut', () {
-    final forecast = project([
-      ...baseline(),
-      ...plays('new', 30, thisWeek),
-    ], [...ids, 'new']);
+    final forecast = project(
+      [...baseline(), ...plays('new', 30, thisWeek)],
+      [...ids, 'new'],
+    );
     final debut = forecast.entries.firstWhere((e) => e.entityId == 'new');
     expect(debut.isPossibleDebut, isTrue);
     expect(debut.previousRank, isNull);
@@ -128,8 +128,10 @@ void main() {
     });
 
     test('only the edition due now is published; none before Monday', () {
-      expect(ForecastSchedule.dueEdition(_week, DateTime(2026, 12, 6, 20)),
-          isNull);
+      expect(
+        ForecastSchedule.dueEdition(_week, DateTime(2026, 12, 6, 20)),
+        isNull,
+      );
       expect(
         ForecastSchedule.dueEdition(_week, DateTime(2026, 12, 8, 8)),
         ForecastEdition.early,

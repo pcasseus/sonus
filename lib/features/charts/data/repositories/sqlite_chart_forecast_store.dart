@@ -196,9 +196,8 @@ class SqliteChartForecastStore implements ChartForecastStore {
     );
   }
 
-  static ForecastStatus _status(Object? name) => name == 'ready'
-      ? ForecastStatus.ready
-      : ForecastStatus.insufficientData;
+  static ForecastStatus _status(Object? name) =>
+      name == 'ready' ? ForecastStatus.ready : ForecastStatus.insufficientData;
 
   static String _iso(DateTime t) => t.toUtc().toIso8601String();
   static DateTime _time(Object? v) => DateTime.parse(v! as String).toUtc();

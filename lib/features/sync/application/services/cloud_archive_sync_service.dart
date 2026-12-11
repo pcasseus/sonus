@@ -194,8 +194,7 @@ class CloudArchiveSyncService {
       (!CloudArchiveKind.momentRecords.contains(kind) || _momentsSupported) &&
       (!CloudArchiveKind.chartCorrections.contains(kind) ||
           _correctionsSupported) &&
-      (!CloudArchiveKind.intelligence.contains(kind) ||
-          _intelligenceSupported);
+      (!CloudArchiveKind.intelligence.contains(kind) || _intelligenceSupported);
 
   /// CHART-ADMIN PHASE 3: the kinds whose first cloud copy every device
   /// adopts in place of its own (another device may have worked out the

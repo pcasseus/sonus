@@ -641,16 +641,21 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
         !_text(p['updated_at'])) {
       return CloudArchiveApplyOutcome.applied;
     }
-    await _upsert(txn, DatabaseTables.livingPlaylists, {
-      for (final c in const [
-        'id',
-        'name',
-        'rules_json',
-        'created_at',
-        'updated_at',
-      ])
-        c: p[c],
-    }, ['id']);
+    await _upsert(
+      txn,
+      DatabaseTables.livingPlaylists,
+      {
+        for (final c in const [
+          'id',
+          'name',
+          'rules_json',
+          'created_at',
+          'updated_at',
+        ])
+          c: p[c],
+      },
+      ['id'],
+    );
     return CloudArchiveApplyOutcome.applied;
   }
 
@@ -664,11 +669,16 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
         !_text(p['updated_at'])) {
       return CloudArchiveApplyOutcome.applied;
     }
-    await _upsert(txn, DatabaseTables.playlistPresentations, {
-      'playlist_key': record.key,
-      'style_json': p['style_json'],
-      'updated_at': p['updated_at'],
-    }, ['playlist_key']);
+    await _upsert(
+      txn,
+      DatabaseTables.playlistPresentations,
+      {
+        'playlist_key': record.key,
+        'style_json': p['style_json'],
+        'updated_at': p['updated_at'],
+      },
+      ['playlist_key'],
+    );
     return CloudArchiveApplyOutcome.applied;
   }
 

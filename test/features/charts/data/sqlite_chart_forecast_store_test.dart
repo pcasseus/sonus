@@ -74,28 +74,33 @@ void main() {
     expect(read.entries.single.previousRank, 3);
   });
 
-  test('later editions sit beside earlier ones as separate snapshots', () async {
-    await store.publish(forecast(ForecastEdition.early));
-    await store.publish(forecast(ForecastEdition.midweek, projected: 60));
-    final editions = await store.editions(ChartType.songs);
-    expect(editions.map((e) => e.edition), [
-      ForecastEdition.early,
-      ForecastEdition.midweek,
-    ]);
-    expect(await store.editions(ChartType.albums), isEmpty);
-  });
+  test(
+    'later editions sit beside earlier ones as separate snapshots',
+    () async {
+      await store.publish(forecast(ForecastEdition.early));
+      await store.publish(forecast(ForecastEdition.midweek, projected: 60));
+      final editions = await store.editions(ChartType.songs);
+      expect(editions.map((e) => e.edition), [
+        ForecastEdition.early,
+        ForecastEdition.midweek,
+      ]);
+      expect(await store.editions(ChartType.albums), isEmpty);
+    },
+  );
 
-  test('a published edition cannot be changed, and charts are untouched',
-      () async {
-    await store.publish(forecast(ForecastEdition.early));
-    final db = await app.database;
-    await expectLater(
-      db.update(DatabaseTables.chartForecastEntries, {'projected_total': 1}),
-      throwsA(isA<DatabaseException>()),
-    );
-    expect(await db.query(DatabaseTables.chartSnapshots), isEmpty);
-    expect(await db.query(DatabaseTables.chartEntries), isEmpty);
-  });
+  test(
+    'a published edition cannot be changed, and charts are untouched',
+    () async {
+      await store.publish(forecast(ForecastEdition.early));
+      final db = await app.database;
+      await expectLater(
+        db.update(DatabaseTables.chartForecastEntries, {'projected_total': 1}),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(await db.query(DatabaseTables.chartSnapshots), isEmpty);
+      expect(await db.query(DatabaseTables.chartEntries), isEmpty);
+    },
+  );
 
   test('the service publishes only the edition due, once', () async {
     var reads = 0;

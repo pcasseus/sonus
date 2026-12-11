@@ -118,7 +118,8 @@ class ForecastEntry {
   final int weeksOnChart;
   final ForecastMovement movement;
 
-  ForecastConfidence get confidence => ForecastConfidence.of(bestRank, worstRank);
+  ForecastConfidence get confidence =>
+      ForecastConfidence.of(bestRank, worstRank);
 
   /// Places up (positive) or down from the previous close.
   int? get placesMoved => previousRank == null ? null : previousRank! - rank;

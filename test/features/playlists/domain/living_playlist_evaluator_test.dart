@@ -68,15 +68,14 @@ LibraryIntelligenceSnapshot snapshot(
   artistOfSong: {for (final t in tracks) t.songId: t.artistId},
 );
 
-FinalizedChartWeek week(DateTime start, List<String> ids) =>
-    FinalizedChartWeek(
-      weekStartUtc: start,
-      weekEndUtc: start.add(const Duration(days: 7)),
-      entries: [
-        for (final (i, id) in ids.indexed)
-          FinalizedChartEntry(entityId: id, rank: i + 1, title: id),
-      ],
-    );
+FinalizedChartWeek week(DateTime start, List<String> ids) => FinalizedChartWeek(
+  weekStartUtc: start,
+  weekEndUtc: start.add(const Duration(days: 7)),
+  entries: [
+    for (final (i, id) in ids.indexed)
+      FinalizedChartEntry(entityId: id, rank: i + 1, title: id),
+  ],
+);
 
 void main() {
   test('forgotten favorites: played a lot, not lately, with reasons', () {
@@ -101,11 +100,7 @@ void main() {
 
   test('blacklisted and unavailable songs never qualify', () {
     final snap = snapshot(
-      [
-        track('a', blocked: true),
-        track('b', available: false),
-        track('c'),
-      ],
+      [track('a', blocked: true), track('b', available: false), track('c')],
       [
         facts('a', lifetime: 9),
         facts('b', lifetime: 9),
@@ -180,7 +175,9 @@ void main() {
   });
 
   test('the same inputs always give the same order (ties on song id)', () {
-    final tracks = [for (final id in ['d', 'b', 'c', 'a']) track(id)];
+    final tracks = [
+      for (final id in ['d', 'b', 'c', 'a']) track(id),
+    ];
     final snap = snapshot(tracks, [
       for (final t in tracks) facts(t.songId, lifetime: 3),
     ]);
@@ -221,9 +218,6 @@ void main() {
     final keys = SonusCollection.values.map((c) => c.key).toSet();
     expect(keys, hasLength(SonusCollection.values.length));
     expect(keys.every((k) => k.startsWith('sonus:')), isTrue);
-    expect(
-      SonusCollection.byKey('sonus:deep_cuts'),
-      SonusCollection.deepCuts,
-    );
+    expect(SonusCollection.byKey('sonus:deep_cuts'), SonusCollection.deepCuts);
   });
 }
