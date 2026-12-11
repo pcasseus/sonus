@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:provider/provider.dart';
 
+import '../../../../intelligence/application/library_intelligence_service.dart';
+import '../../../../intelligence/presentation/pages/discovery_page.dart';
 import '../../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../../core/design/sonus_cinematic_colors.dart';
 import '../../../../../core/design/sonus_count_label.dart';
@@ -1307,6 +1309,15 @@ class _Controls extends StatelessWidget {
             icon: Icons.search_rounded,
             onPressed: onFind,
           );
+    // App Update 1.6: Personal Music Discovery, from the library's roster.
+    final discover = context.read<LibraryIntelligenceService?>() == null
+        ? null
+        : squareButton(
+            key: const ValueKey<String>('roster-discover'),
+            tooltip: 'Discover your library',
+            icon: Icons.explore_outlined,
+            onPressed: () => unawaited(DiscoveryPage.open(context)),
+          );
     final sortMenu = PopupMenuButton<ArtistStatisticsSort>(
       key: const ValueKey<String>('roster-sort'),
       tooltip: 'Sort artists',
@@ -1380,6 +1391,7 @@ class _Controls extends StatelessWidget {
         child: Row(
           children: [
             if (find != null) ...[find, const SizedBox(width: 8)],
+            if (discover != null) ...[discover, const SizedBox(width: 8)],
             Expanded(child: sortMenu),
             const SizedBox(width: 8),
             letters,
@@ -1395,6 +1407,7 @@ class _Controls extends StatelessWidget {
           Row(
             children: [
               if (find != null) ...[find, const SizedBox(width: 8)],
+              if (discover != null) ...[discover, const SizedBox(width: 8)],
               Expanded(child: letters),
             ],
           ),

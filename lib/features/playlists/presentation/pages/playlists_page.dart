@@ -7,9 +7,15 @@ import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_page_header.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
 import '../../application/models/playlist_summary.dart';
+import '../../application/services/living_playlist_service.dart';
 import '../../application/services/playlist_service.dart';
+import '../../domain/living/sonus_collections.dart';
+import '../../domain/presentation/playlist_sleeve_style.dart';
 import '../controllers/playlists_controller.dart';
-import '../widgets/playlist_cover.dart';
+import '../living/living_playlist_page.dart';
+import '../living/living_rule_builder_page.dart';
+import '../widgets/playlist_sleeve.dart';
+import '../widgets/sleeve_customizer.dart';
 import 'playlist_detail_page.dart';
 
 class PlaylistsPage extends StatefulWidget {
@@ -51,6 +57,8 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
+    // App Update 1.6: Living Playlists and Made by Sonus, when provided.
+    final living = context.watch<LivingPlaylistService?>();
 
     if (controller == null) {
       return const SizedBox(
@@ -84,25 +92,56 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
                   child: _PlaylistsHeader(
                     playlistCount: controller.playlists.length,
                     isBusy: controller.isMutating,
-                    onCreate: () => _createPlaylist(controller),
+                    onCreate: () => living == null
+                        ? _createPlaylist(controller)
+                        : _chooseCreation(controller),
                   ),
                 ),
                 if (controller.hasError)
                   SliverToBoxAdapter(
                     child: _RefreshErrorBanner(onRetry: controller.refresh),
                   ),
-                if (controller.isEmpty)
+                if (living != null) ...[
+                  _SectionTitle(
+                    key: const ValueKey<String>('playlists-section-yours'),
+                    title: 'Your Playlists',
+                  ),
+                  if (controller.isEmpty && living.livingPlaylists.isEmpty)
+                    const SliverToBoxAdapter(child: _YoursEmpty()),
+                  if (living.livingPlaylists.isNotEmpty)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
+                      sliver: SliverList.builder(
+                        itemCount: living.livingPlaylists.length,
+                        itemBuilder: (context, i) {
+                          final p = living.livingPlaylists[i];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: _LivingCard(
+                              service: living,
+                              playlistKey: p.id,
+                              title: p.name,
+                              typeLabel: 'LIVING',
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+                if (controller.isEmpty && living == null)
                   const SliverFillRemaining(
                     hasScrollBody: false,
                     child: _EmptyPlaylistsState(),
                   )
-                else
+                else if (!controller.isEmpty)
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
                       gutter,
                       4,
                       gutter,
-                      120 + MediaQuery.paddingOf(context).bottom,
+                      living == null
+                          ? 120 + MediaQuery.paddingOf(context).bottom
+                          : 8,
                     ),
                     sliver: SliverLayoutBuilder(
                       builder: (context, constraints) {
@@ -121,6 +160,18 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
 
                           return _PlaylistCard(
                             summary: summary,
+                            style:
+                                living?.styleFor(summary.playlist.id) ??
+                                PlaylistSleeveStyle.standard,
+                            artworkPaths: sleevePaths(
+                              summary.artworkPaths,
+                              living?.styleFor(summary.playlist.id) ??
+                                  PlaylistSleeveStyle.standard,
+                              living?.intelligence.latest,
+                            ),
+                            onCustomize: living == null
+                                ? null
+                                : () => _customize(living, summary),
                             isBusy: controller.isMutating,
                             onOpen: () => _openPlaylist(controller, summary),
                             onRename: () =>
@@ -163,12 +214,107 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
                       },
                     ),
                   ),
+                if (living != null) ...[
+                  _SectionTitle(
+                    key: const ValueKey<String>('playlists-section-sonus'),
+                    title: 'Made by Sonus',
+                    subtitle:
+                        'Collections that update themselves from your '
+                        'listening and your charts.',
+                  ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      gutter,
+                      4,
+                      gutter,
+                      120 + MediaQuery.paddingOf(context).bottom,
+                    ),
+                    sliver: SliverList.builder(
+                      itemCount: SonusCollection.values.length,
+                      itemBuilder: (context, i) {
+                        final c = SonusCollection.values[i];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _LivingCard(
+                            service: living,
+                            playlistKey: c.key,
+                            title: c.title,
+                            description: c.description,
+                            typeLabel: 'MADE BY SONUS',
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ],
             ),
           );
         },
       ),
     );
+  }
+
+  /// App Update 1.6: a playlist you fill yourself, or one that fills
+  /// itself from rules.
+  Future<void> _chooseCreation(PlaylistsController controller) async {
+    final choice = await showModalBottomSheet<_Creation>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const ValueKey<String>('playlist-create-manual'),
+              leading: const Icon(Icons.queue_music_rounded),
+              title: const Text('Playlist'),
+              subtitle: const Text('Choose the songs and their order.'),
+              onTap: () => Navigator.of(sheetContext).pop(_Creation.manual),
+            ),
+            ListTile(
+              key: const ValueKey<String>('playlist-create-living'),
+              leading: const Icon(Icons.auto_awesome_rounded),
+              title: const Text('Living Playlist'),
+              subtitle: const Text(
+                'Set rules; the songs update as you listen.',
+              ),
+              onTap: () => Navigator.of(sheetContext).pop(_Creation.living),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case _Creation.manual:
+        await _createPlaylist(controller);
+      case _Creation.living:
+        final id = await LivingRuleBuilderPage.open(context);
+        if (mounted && id != null) {
+          await LivingPlaylistPage.open(context, id);
+        }
+    }
+  }
+
+  Future<void> _customize(
+    LivingPlaylistService living,
+    PlaylistSummary summary,
+  ) async {
+    final service = _service;
+    if (service == null) return;
+    final detail = await service.getPlaylist(summary.playlist.id);
+    if (!mounted) return;
+    final style = await showSleeveCustomizer(
+      context,
+      playlistName: summary.playlist.name,
+      initial: living.styleFor(summary.playlist.id),
+      covers: sleeveCoversOf(detail.tracks.map((t) => t.track)),
+      typeLabel: 'PLAYLIST',
+    );
+    if (style == null) return;
+    await living.saveStyle(summary.playlist.id, style);
   }
 
   Future<void> _createPlaylist(PlaylistsController controller) async {
@@ -258,7 +404,12 @@ class _PlaylistsPageState extends State<PlaylistsPage> {
       return;
     }
 
+    final living = context.read<LivingPlaylistService?>();
     final deleted = await controller.deletePlaylist(summary.playlist.id);
+    if (deleted && living != null) {
+      // Its sleeve design goes with it.
+      await living.forgetPlaylist(summary.playlist.id);
+    }
 
     if (!mounted) {
       return;
@@ -341,6 +492,9 @@ class _PlaylistsHeader extends StatelessWidget {
 class _PlaylistCard extends StatelessWidget {
   const _PlaylistCard({
     required this.summary,
+    required this.style,
+    required this.artworkPaths,
+    required this.onCustomize,
     required this.isBusy,
     required this.onOpen,
     required this.onRename,
@@ -348,6 +502,11 @@ class _PlaylistCard extends StatelessWidget {
   });
 
   final PlaylistSummary summary;
+  final PlaylistSleeveStyle style;
+  final List<String> artworkPaths;
+
+  /// Opens the sleeve designer; null when it is not available.
+  final VoidCallback? onCustomize;
   final bool isBusy;
   final VoidCallback onOpen;
   final VoidCallback onRename;
@@ -374,7 +533,12 @@ class _PlaylistCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(10, 10, 2, 10),
           child: Row(
             children: [
-              const PlaylistCover(size: 64),
+              PlaylistSleeve(
+                artworkPaths: artworkPaths,
+                size: 64,
+                style: style,
+                typeLabel: 'PLAYLIST',
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -410,12 +574,14 @@ class _PlaylistCard extends StatelessWidget {
                   switch (action) {
                     case _PlaylistAction.rename:
                       onRename();
+                    case _PlaylistAction.customize:
+                      onCustomize?.call();
                     case _PlaylistAction.delete:
                       onDelete();
                   }
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
                     value: _PlaylistAction.rename,
                     child: ListTile(
                       leading: Icon(Icons.edit_outlined),
@@ -423,7 +589,16 @@ class _PlaylistCard extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                     ),
                   ),
-                  PopupMenuItem(
+                  if (onCustomize != null)
+                    const PopupMenuItem(
+                      value: _PlaylistAction.customize,
+                      child: ListTile(
+                        leading: Icon(Icons.palette_outlined),
+                        title: Text('Design the sleeve'),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                  const PopupMenuItem(
                     value: _PlaylistAction.delete,
                     child: ListTile(
                       leading: Icon(Icons.delete_outline_rounded),
@@ -528,7 +703,174 @@ class _RefreshErrorBanner extends StatelessWidget {
   }
 }
 
-enum _PlaylistAction { rename, delete }
+enum _PlaylistAction { rename, customize, delete }
+
+enum _Creation { manual, living }
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({super.key, required this.title, this.subtitle});
+
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final theme = Theme.of(context);
+    final gutter = tokens.metrics.pageGutter;
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 6),
+      sliver: SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: tokens.colors.textPrimary,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            if (subtitle case final subtitle?)
+              Text(
+                subtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.colors.textSecondary,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _YoursEmpty extends StatelessWidget {
+  const _YoursEmpty();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: tokens.metrics.pageGutter),
+      child: Text(
+        'No playlists yet. Create one to organize songs your way, or a '
+        'Living Playlist that fills itself.',
+        key: const ValueKey<String>('playlists-yours-empty'),
+        style: Theme.of(
+          context,
+        ).textTheme.bodyMedium?.copyWith(color: tokens.colors.textSecondary),
+      ),
+    );
+  }
+}
+
+/// A Living Playlist or Made by Sonus collection: its sleeve shows the
+/// songs it chooses right now.
+class _LivingCard extends StatelessWidget {
+  const _LivingCard({
+    required this.service,
+    required this.playlistKey,
+    required this.title,
+    required this.typeLabel,
+    this.description,
+  });
+
+  final LivingPlaylistService service;
+  final String playlistKey;
+  final String title;
+  final String? description;
+  final String typeLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final colors = tokens.colors;
+    final theme = Theme.of(context);
+    final style = service.styleFor(playlistKey);
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
+        side: BorderSide(color: colors.divider),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey<String>('living-card-$playlistKey'),
+        onTap: () => unawaited(LivingPlaylistPage.open(context, playlistKey)),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: FutureBuilder(
+            future: service.evaluate(playlistKey),
+            builder: (context, snapshot) {
+              final e = snapshot.data;
+              final covers = e == null
+                  ? const <SleeveCover>[]
+                  : sleeveCoversOf(e.members.map((m) => m.track));
+              final count = e?.members.length;
+              return Row(
+                children: [
+                  PlaylistSleeve(
+                    artworkPaths: sleevePaths(
+                      [for (final c in covers.take(4)) c.path],
+                      style,
+                      service.intelligence.latest,
+                    ),
+                    size: 64,
+                    style: style,
+                    living: true,
+                    typeLabel: typeLabel,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if (count != null)
+                              count == 1 ? '1 song' : '$count songs',
+                            'Living',
+                          ].join(' · '),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.textSecondary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        if (description case final description?)
+                          Text(
+                            description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 Future<String?> _showPlaylistNameDialog(
   BuildContext context, {

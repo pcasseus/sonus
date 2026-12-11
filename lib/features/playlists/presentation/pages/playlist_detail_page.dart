@@ -20,12 +20,17 @@ import '../../../account/application/controllers/account_controller.dart';
 import '../../../library/presentation/widgets/track_selection_bar.dart';
 import '../../../library/presentation/widgets/track_studio_launcher.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
+import '../../application/models/playlist_summary.dart';
 import '../../application/models/playlist_track.dart';
 import '../../application/services/playlist_service.dart';
 import '../controllers/playlist_detail_controller.dart';
 import 'playlist_song_picker_page.dart';
 import '../widgets/add_to_playlist_sheet.dart';
-import '../widgets/playlist_cover.dart';
+import '../widgets/playlist_sleeve.dart';
+import '../widgets/sleeve_customizer.dart';
+import '../../application/services/living_playlist_service.dart';
+import '../../domain/presentation/playlist_sleeve_style.dart';
+import '../../../player/presentation/models/now_playing_mark.dart';
 import '../../../song_stats/presentation/song_stats_navigation.dart';
 
 class PlaylistDetailPage extends StatefulWidget {
@@ -76,6 +81,23 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   }
 
   /// The first visible song's artwork, used as the playlist's cover.
+  PlaylistSleeveStyle get _sleeveStyle =>
+      context.read<LivingPlaylistService?>()?.styleFor(widget.playlistId) ??
+      PlaylistSleeveStyle.standard;
+
+  List<String> _sleevePaths(PlaylistDetailController controller) {
+    final covers = sleeveCoversOf(
+      controller.tracks
+          .where((entry) => controller.isTrackVisible(entry.track))
+          .map((entry) => entry.track),
+    );
+    return sleevePaths(
+      [for (final c in covers.take(PlaylistSummary.artworkLimit)) c.path],
+      _sleeveStyle,
+      context.read<LivingPlaylistService?>()?.intelligence.latest,
+    );
+  }
+
   String? _coverPath(PlaylistDetailController controller) {
     for (final entry in controller.tracks) {
       if (!controller.isTrackVisible(entry.track)) continue;
@@ -325,8 +347,6 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     final visibleTracks = controller.tracks
         .where((entry) => controller.isTrackVisible(entry.track))
         .toList(growable: false);
-    final gutter = SonusTheme.of(context).metrics.pageGutter;
-    final bottomInset = 120 + MediaQuery.paddingOf(context).bottom;
 
     // The header scrolls with the songs, so small screens keep the list in
     // view.
@@ -337,6 +357,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           playlistName: detail.playlist.name,
           trackCount: visibleTracks.length,
           coverPath: _coverPath(controller),
+          // App Update 1.6: the playlist's record sleeve.
+          sleevePaths: _sleevePaths(controller),
+          sleeveStyle: _sleeveStyle,
           atmosphere: atmosphere,
           hasPlayableTracks: controller.hasPlayableTracks,
           isShuffleEnabled: controller.isShuffleEnabled,
@@ -371,6 +394,36 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
     final selecting = _selection.isActive;
     final canEditTrack = canOpenTrackStudio(context);
+    final coordinator = context.read<PlaybackCoordinator?>();
+
+    return StreamBuilder<NowPlayingMark>(
+      stream: coordinator == null ? null : NowPlayingMark.changes(coordinator),
+      initialData: coordinator == null
+          ? const NowPlayingMark()
+          : NowPlayingMark.of(coordinator.currentState),
+      builder: (context, snapshot) => _trackList(
+        controller,
+        atmosphere,
+        visibleTracks,
+        header,
+        selecting,
+        canEditTrack,
+        snapshot.data ?? const NowPlayingMark(),
+      ),
+    );
+  }
+
+  Widget _trackList(
+    PlaylistDetailController controller,
+    SonusAtmosphereColors atmosphere,
+    List<PlaylistTrack> visibleTracks,
+    Widget header,
+    bool selecting,
+    bool canEditTrack,
+    NowPlayingMark mark,
+  ) {
+    final gutter = SonusTheme.of(context).metrics.pageGutter;
+    final bottomInset = 120 + MediaQuery.paddingOf(context).bottom;
 
     return TrackSelectionScope(
       controller: _selection,
@@ -400,6 +453,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
               index: index,
               count: visibleTracks.length,
               isPlayable: controller.isTrackPlayable(entry.track),
+              isCurrent: mark.songId == entry.track.songId,
+              isPlaying: mark.isPlaying,
               tileColor: atmosphere.surface,
               selected: selecting
                   ? _selection.isSelected(entry.track.songId)
@@ -568,6 +623,8 @@ class _PlaylistDetailHeader extends StatelessWidget {
     required this.playlistName,
     required this.trackCount,
     required this.coverPath,
+    required this.sleevePaths,
+    required this.sleeveStyle,
     required this.atmosphere,
     required this.hasPlayableTracks,
     required this.isShuffleEnabled,
@@ -579,6 +636,8 @@ class _PlaylistDetailHeader extends StatelessWidget {
   final String playlistName;
   final int trackCount;
   final String? coverPath;
+  final List<String> sleevePaths;
+  final PlaylistSleeveStyle sleeveStyle;
   final SonusAtmosphereColors atmosphere;
   final bool hasPlayableTracks;
   final bool isShuffleEnabled;
@@ -617,7 +676,7 @@ class _PlaylistDetailHeader extends StatelessWidget {
               final size = (constraints.maxWidth * 0.26).clamp(120.0, 200.0);
               return Row(
                 children: [
-                  PlaylistCover(size: size, artworkPath: coverPath),
+                  _sleeve(size),
                   const SizedBox(width: 24),
                   Expanded(child: _details(context, centered: false)),
                 ],
@@ -627,7 +686,7 @@ class _PlaylistDetailHeader extends StatelessWidget {
             final size = (constraints.maxWidth * 0.5).clamp(120.0, 220.0);
             return Column(
               children: [
-                PlaylistCover(size: size, artworkPath: coverPath),
+                _sleeve(size),
                 const SizedBox(height: 16),
                 _details(context, centered: true),
               ],
@@ -637,6 +696,16 @@ class _PlaylistDetailHeader extends StatelessWidget {
       ),
     );
   }
+
+  Widget _sleeve(double size) => PlaylistSleeve(
+    key: const ValueKey<String>('playlist-detail-sleeve'),
+    artworkPaths: sleevePaths.isEmpty && coverPath != null
+        ? [coverPath!]
+        : sleevePaths,
+    size: size / (1 + sleeveStyle.reveal * 0.5),
+    style: sleeveStyle,
+    typeLabel: 'PLAYLIST',
+  );
 
   Widget _details(BuildContext context, {required bool centered}) {
     final tokens = SonusTheme.of(context);
@@ -730,6 +799,8 @@ class _PlaylistTrackTile extends StatelessWidget {
     required this.index,
     required this.count,
     required this.isPlayable,
+    this.isCurrent = false,
+    this.isPlaying = false,
     required this.tileColor,
     required this.selected,
     required this.onSelect,
@@ -749,6 +820,10 @@ class _PlaylistTrackTile extends StatelessWidget {
   final int index;
   final int count;
   final bool isPlayable;
+
+  /// App Update 1.6: the song now playing.
+  final bool isCurrent;
+  final bool isPlaying;
   final Color tileColor;
 
   /// Null outside selection mode.
@@ -785,6 +860,8 @@ class _PlaylistTrackTile extends StatelessWidget {
       artworkPath: track.artworkPath,
       duration: sonusFormatDuration(track.durationSeconds),
       enabled: isPlayable,
+      isCurrent: isCurrent,
+      isPlaying: isPlaying,
       tileColor: tileColor,
       selected: selected,
       onLongPress: selected == null ? onSelect : onToggleSelected,
