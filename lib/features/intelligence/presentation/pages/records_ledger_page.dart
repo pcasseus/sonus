@@ -6,6 +6,7 @@ import '../../../../core/design/widgets/sonus_state_view.dart';
 import '../../application/sonus_base_service.dart';
 import '../../domain/records/records_ledger.dart';
 import '../records/record_detail_page.dart';
+import '../records/record_holders_page.dart';
 import '../records/trophy_case.dart';
 import '../records/trophy_catalog.dart';
 import '../records/trophy_widgets.dart';
@@ -128,47 +129,68 @@ class _TrophyGallery extends StatelessWidget {
       ledger: ledger,
       artwork: artwork,
     );
+    void viewAll(LedgerRecord record) =>
+        RecordHoldersPage.open(context, record: record, artwork: artwork);
+    // The cabinet runs nearly edge to edge, so three awards sharing a
+    // record have room on a phone; the text keeps the page's gutter.
+    final edge = EdgeInsets.symmetric(horizontal: gutter);
+    final cabinetEdge = EdgeInsets.symmetric(
+      horizontal: gutter > 8 ? 8 : gutter,
+    );
     return ListView(
-      padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 32),
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
       children: [
-        Text(
-          _coverage(ledger),
-          key: const ValueKey<String>('records-ledger-coverage'),
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: colors.textSecondary),
+        Padding(
+          padding: edge,
+          child: Text(
+            _coverage(ledger),
+            key: const ValueKey<String>('records-ledger-coverage'),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: colors.textSecondary),
+          ),
         ),
         const SizedBox(height: 12),
-        SegmentedButton<TrophyCollection>(
-          key: const ValueKey<String>('records-ledger-shelf'),
-          segments: [
-            for (final c in TrophyCollection.values)
-              ButtonSegment(value: c, label: Text(c.label)),
-          ],
-          selected: {collection},
-          showSelectedIcon: false,
-          onSelectionChanged: (v) => onCollection(v.single),
+        Padding(
+          padding: edge,
+          child: SegmentedButton<TrophyCollection>(
+            key: const ValueKey<String>('records-ledger-shelf'),
+            segments: [
+              for (final c in TrophyCollection.values)
+                ButtonSegment(value: c, label: Text(c.label)),
+            ],
+            selected: {collection},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) => onCollection(v.single),
+          ),
         ),
         const SizedBox(height: 16),
-        AnimatedSwitcher(
-          duration: tokens.motion.medium,
-          switchInCurve: tokens.motion.curve,
-          child: TrophyCabinet(
-            key: ValueKey<TrophyCollection>(collection),
-            collection: collection,
-            ledger: ledger,
-            artwork: artwork,
-            onOpen: open,
+        Padding(
+          padding: cabinetEdge,
+          child: AnimatedSwitcher(
+            duration: tokens.motion.medium,
+            switchInCurve: tokens.motion.curve,
+            child: TrophyCabinet(
+              key: ValueKey<TrophyCollection>(collection),
+              collection: collection,
+              ledger: ledger,
+              artwork: artwork,
+              onOpen: open,
+              onViewAll: viewAll,
+            ),
           ),
         ),
         if (watch.isNotEmpty) ...[
           const SizedBox(height: 24),
-          RecordWatchSection(
-            key: ValueKey<String>('record-watch-${collection.name}'),
-            groups: watch,
-            ledger: ledger,
-            artwork: artwork,
-            onOpen: open,
+          Padding(
+            padding: edge,
+            child: RecordWatchSection(
+              key: ValueKey<String>('record-watch-${collection.name}'),
+              groups: watch,
+              ledger: ledger,
+              artwork: artwork,
+              onOpen: open,
+            ),
           ),
         ],
       ],

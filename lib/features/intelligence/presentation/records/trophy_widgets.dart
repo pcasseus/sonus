@@ -133,30 +133,34 @@ String initialsOf(String name) {
   return letters.toUpperCase();
 }
 
-/// One award object of [width], with the record holder's artwork set
-/// into it. [ghost] draws an award no one holds yet: dim and colourless.
+/// One award object of [width], with one holder's artwork set into it.
+/// [ghost] draws an award no one holds yet: dim and colourless.
 class TrophyObject extends StatelessWidget {
   const TrophyObject({
     super.key,
-    required this.record,
+    required this.form,
+    required this.subject,
     required this.artwork,
     required this.width,
+    this.holder,
     this.ghost = false,
   });
 
-  final LedgerRecord record;
+  final TrophyForm form;
+  final RecordSubject subject;
   final RecordArtworkLookup artwork;
   final double width;
+
+  /// Whose award this is; null for one no one holds yet.
+  final TrophyHolder? holder;
   final bool ghost;
 
   @override
   Widget build(BuildContext context) {
-    final type = record.type;
-    final form = type.form;
     final size = Size(width, width * TrophyGeometry.aspect);
     final geometry = TrophyGeometry.of(form);
     final art = geometry.artworkRect(size);
-    final holder = record.holders.isEmpty ? null : record.holders.first;
+    final holder = this.holder;
     final colors = SonusTheme.of(context).colors;
     Widget object = SizedBox.fromSize(
       size: size,
@@ -172,18 +176,13 @@ class TrophyObject extends StatelessWidget {
               Positioned.fromRect(
                 rect: art,
                 child: RecordArtwork(
-                  path: artwork(type.subject, holder.id),
-                  subject: type.subject,
+                  key: ValueKey<String>('trophy-art-${holder.id}'),
+                  path: artwork(subject, holder.id),
+                  subject: subject,
                   name: holder.name,
                   size: art.width,
                   circular: geometry.circular,
                 ),
-              ),
-            if (record.holders.length > 1 && !ghost)
-              Positioned(
-                left: art.right - art.width * 0.30,
-                top: art.bottom - art.width * 0.30,
-                child: _TieBadge(count: record.holders.length, size: art.width),
               ),
           ],
         ),
@@ -207,39 +206,39 @@ class TrophyObject extends StatelessWidget {
   }
 }
 
-/// "+3": more holders share this award than its picture shows.
-class _TieBadge extends StatelessWidget {
-  const _TieBadge({required this.count, required this.size});
+/// Who an award belongs to.
+class TrophyHolder {
+  const TrophyHolder({required this.id, required this.name, this.subtitle});
 
-  final int count;
-  final double size;
+  factory TrophyHolder.of(LedgerHolder holder) =>
+      TrophyHolder(id: holder.id, name: holder.name, subtitle: holder.subtitle);
 
-  @override
-  Widget build(BuildContext context) {
-    final extent = size * 0.42;
-    return Container(
-      constraints: BoxConstraints(minWidth: extent, minHeight: extent),
-      padding: EdgeInsets.symmetric(horizontal: extent * 0.14),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: TrophyMetals.plateInk,
-        borderRadius: BorderRadius.circular(extent),
-        border: Border.all(color: const Color(0xFFE2B84E), width: 1.2),
-      ),
-      child: Text(
-        '+${count - 1}',
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(
-          color: const Color(0xFFFFE9A0),
-          fontWeight: FontWeight.w900,
-          fontSize: extent * 0.42,
-        ),
-      ),
-    );
-  }
+  final String id;
+  final String name;
+
+  /// A song's or album's artist.
+  final String? subtitle;
 }
 
-/// The engraved brass nameplate on the shelf's front, under an award.
+BoxDecoration _brass({double radius = 3}) => BoxDecoration(
+  gradient: const LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: TrophyMetals.plate,
+  ),
+  borderRadius: BorderRadius.circular(radius),
+  border: Border.all(color: TrophyMetals.plateEdge, width: 0.8),
+  boxShadow: const [
+    BoxShadow(
+      color: Color(0x73000000),
+      blurRadius: 2.5,
+      offset: Offset(0, 1.5),
+    ),
+  ],
+);
+
+/// The engraved brass plaque on the shelf's apron: the record, who holds
+/// it, its value, in that order of weight.
 class TrophyNameplate extends StatelessWidget {
   const TrophyNameplate({super.key, required this.record});
 
@@ -248,71 +247,58 @@ class TrophyNameplate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final line = TrophyHolderLine.of(record);
+    final plaque = PlaqueText.of(record);
     final unset = record.value == null;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: TrophyMetals.plate,
-        ),
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(color: const Color(0xFF8E6E2E)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 3,
-            offset: Offset(0, 1.5),
-          ),
-        ],
-      ),
+      decoration: _brass(),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 7),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              engravedTitle(record.type).toUpperCase(),
+              plaque.category.toUpperCase(),
               textAlign: TextAlign.center,
-              maxLines: 3,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: text.labelSmall?.copyWith(
                 color: TrophyMetals.plateInkSoft,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w800,
+                fontSize: 10.5,
                 letterSpacing: 0.9,
                 height: 1.15,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
-              line.primary,
+              plaque.holders,
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: text.bodyMedium?.copyWith(
+              style: text.bodySmall?.copyWith(
                 color: TrophyMetals.plateInk,
                 fontWeight: FontWeight.w800,
+                fontSize: 13,
                 height: 1.15,
               ),
             ),
-            if (line.secondary case final secondary?)
+            if (plaque.byline case final byline?)
               Text(
-                secondary,
+                byline,
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: text.bodySmall?.copyWith(
+                style: text.labelSmall?.copyWith(
                   color: TrophyMetals.plateInkSoft,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
-              trophyValueLine(record).toUpperCase(),
+              plaque.value.toUpperCase(),
               textAlign: TextAlign.center,
               maxLines: 2,
-              style: text.labelLarge?.copyWith(
+              style: text.labelMedium?.copyWith(
                 color: unset
                     ? TrophyMetals.plateInkSoft
                     : TrophyMetals.plateInk,
@@ -328,45 +314,91 @@ class TrophyNameplate extends StatelessWidget {
   }
 }
 
-/// What a screen reader hears for an award.
-String trophySemantics(LedgerRecord record) {
-  final line = TrophyHolderLine.of(record);
-  if (record.value == null) return '${record.type.title}. Not set yet.';
-  final holder = line.secondary == null
-      ? line.primary
-      : '${line.primary}, by ${line.secondary}';
-  return '${record.type.title}. $holder. ${trophyValueLine(record)}.';
-}
+/// The small brass tag under one award of a shared record: whose it is.
+class TrophyHolderTag extends StatelessWidget {
+  const TrophyHolderTag({super.key, required this.holder});
 
-/// One exhibit: the award on the shelf and its nameplate, selectable as
-/// one. The case lamp brightens over it when pointed at, focused or
-/// pressed; the award settles a little when pressed (not with reduced
-/// motion). An award no one holds yet is shown but cannot be opened.
-class TrophyExhibit extends StatefulWidget {
-  const TrophyExhibit({
-    super.key,
-    required this.record,
-    required this.artwork,
-    required this.objectWidth,
-    required this.onOpen,
-  });
-
-  final LedgerRecord record;
-  final RecordArtworkLookup artwork;
-  final double objectWidth;
-  final VoidCallback onOpen;
-
-  /// Space above each award for the lamp's light.
-  static const double headroom = 14;
-
-  /// Between the shelf's front edge and the nameplate.
-  static const double plateGap = 10;
+  final TrophyHolder holder;
 
   @override
-  State<TrophyExhibit> createState() => _TrophyExhibitState();
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return DecoratedBox(
+      decoration: _brass(radius: 2),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              holder.name,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: text.labelMedium?.copyWith(
+                color: TrophyMetals.plateInk,
+                fontWeight: FontWeight.w800,
+                height: 1.15,
+              ),
+            ),
+            if (holder.subtitle case final subtitle?)
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.labelSmall?.copyWith(
+                  color: TrophyMetals.plateInkSoft,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _TrophyExhibitState extends State<TrophyExhibit> {
+/// What a screen reader hears for a record's display.
+String trophySemantics(LedgerRecord record) {
+  final plaque = PlaqueText.of(record);
+  if (record.value == null) return '${record.type.title}. Not set yet.';
+  final holder = plaque.byline == null
+      ? plaque.holders
+      : '${plaque.holders}, by ${plaque.byline}';
+  return '${record.type.title}. $holder. ${plaque.value}.';
+}
+
+/// What a screen reader hears for one holder's award on a shared record.
+String sharedAwardSemantics(LedgerRecord record, TrophyHolder holder) {
+  final by = holder.subtitle == null ? '' : ', by ${holder.subtitle}';
+  return '${record.type.title}, shared. ${holder.name}$by. '
+      '${PlaqueText.of(record).value}. Opens the record.';
+}
+
+/// Something in the case that can be selected: the lamp over it brightens
+/// when it is pointed at, focused or pressed, and it settles a little when
+/// pressed (not with reduced motion). Without [onTap] it is only read.
+class TrophyPressable extends StatefulWidget {
+  const TrophyPressable({
+    super.key,
+    required this.label,
+    required this.onTap,
+    required this.builder,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+
+  /// Builds the content for how lit it is (0 to 1) and whether pressed.
+  final Widget Function(BuildContext context, double lit, bool pressed) builder;
+
+  @override
+  State<TrophyPressable> createState() => _TrophyPressableState();
+}
+
+class _TrophyPressableState extends State<TrophyPressable> {
   bool _hovered = false;
   bool _pressed = false;
   bool _focused = false;
@@ -375,81 +407,31 @@ class _TrophyExhibitState extends State<TrophyExhibit> {
   Widget build(BuildContext context) {
     final tokens = SonusTheme.of(context);
     final colors = tokens.colors;
-    final motion = tokens.motion;
-    final record = widget.record;
-    final unset = record.value == null;
-    final width = widget.objectWidth;
     final lit = _pressed ? 1.0 : (_hovered || _focused ? 0.7 : 0.0);
-
-    final content = Column(
-      children: [
-        SizedBox(
-          height: TrophyExhibit.headroom + width * TrophyGeometry.aspect,
-          child: Stack(
-            alignment: Alignment.bottomCenter,
-            children: [
-              Positioned.fill(
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(end: lit),
-                  duration: motion.short,
-                  builder: (_, value, _) => CustomPaint(
-                    painter: TrophySpotlightPainter(intensity: value),
-                  ),
-                ),
-              ),
-              AnimatedScale(
-                scale: _pressed && !motion.reduced ? 0.965 : 1,
-                duration: motion.short,
-                curve: motion.curve,
-                alignment: Alignment.bottomCenter,
-                child: TrophyObject(
-                  record: record,
-                  artwork: widget.artwork,
-                  width: width,
-                  ghost: unset,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(
-          height: TrophyShelfPainter.topDepth * 0.65 + TrophyExhibit.plateGap,
-        ),
-        Expanded(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: TrophyNameplate(record: record),
-          ),
-        ),
-        const SizedBox(height: 10),
-      ],
-    );
-
-    if (unset) {
+    final onTap = widget.onTap;
+    if (onTap == null) {
       return Semantics(
-        key: ValueKey<String>('trophy-${record.type.name}'),
-        label: trophySemantics(record),
+        label: widget.label,
         excludeSemantics: true,
-        child: content,
+        child: widget.builder(context, 0, false),
       );
     }
     final radius = BorderRadius.circular(tokens.metrics.cardRadius * 0.6);
     return Semantics(
       button: true,
-      label: '${trophySemantics(record)} Opens the record.',
+      label: widget.label,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          key: ValueKey<String>('trophy-${record.type.name}'),
-          onTap: widget.onOpen,
+          onTap: onTap,
           onHover: (v) => setState(() => _hovered = v),
           onHighlightChanged: (v) => setState(() => _pressed = v),
           onFocusChange: (v) => setState(() => _focused = v),
           borderRadius: radius,
-          hoverColor: Colors.white.withValues(alpha: 0.04),
-          highlightColor: Colors.white.withValues(alpha: 0.06),
-          splashColor: colors.accentPrimary.withValues(alpha: 0.16),
-          focusColor: colors.focus.withValues(alpha: 0.12),
+          hoverColor: Colors.white.withValues(alpha: 0.03),
+          highlightColor: Colors.white.withValues(alpha: 0.05),
+          splashColor: const Color(0xFFFFE2B0).withValues(alpha: 0.14),
+          focusColor: colors.focus.withValues(alpha: 0.10),
           child: DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(
@@ -458,9 +440,59 @@ class _TrophyExhibitState extends State<TrophyExhibit> {
                   ? Border.all(color: colors.focus, width: 2)
                   : null,
             ),
-            child: ExcludeSemantics(child: content),
+            child: ExcludeSemantics(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: lit),
+                duration: tokens.motion.short,
+                builder: (context, value, _) =>
+                    widget.builder(context, value, _pressed),
+              ),
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// An award standing in its lamp's light: the light, then the object,
+/// settling when pressed.
+class LitTrophy extends StatelessWidget {
+  const LitTrophy({
+    super.key,
+    required this.lit,
+    required this.pressed,
+    required this.child,
+    required this.height,
+  });
+
+  final double lit;
+  final bool pressed;
+  final double height;
+  final Widget child;
+
+  /// Space above each award for the lamp's light.
+  static const double headroom = 14;
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = SonusTheme.of(context).motion;
+    return SizedBox(
+      height: headroom + height,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          Positioned.fill(
+            child: CustomPaint(painter: TrophySpotlightPainter(intensity: lit)),
+          ),
+          AnimatedScale(
+            scale: pressed && !motion.reduced ? 0.965 : 1,
+            duration: motion.short,
+            curve: motion.curve,
+            alignment: Alignment.bottomCenter,
+            child: child,
+          ),
+        ],
       ),
     );
   }

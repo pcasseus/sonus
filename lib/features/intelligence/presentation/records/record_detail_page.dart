@@ -5,6 +5,8 @@ import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
 import '../../application/sonus_base_service.dart';
 import '../../domain/records/records_ledger.dart';
+import 'record_holders_page.dart';
+import 'trophy_case.dart';
 import 'trophy_catalog.dart';
 import 'trophy_painters.dart';
 import 'trophy_widgets.dart';
@@ -121,6 +123,10 @@ class _RecordBook extends StatelessWidget {
     final gutter = tokens.metrics.pageGutter;
     final history = RecordHistoryRow.of(record);
     final holderIds = {for (final h in record.holders) h.id};
+    final watch = WatchGroup.group([
+      for (final w in ledger.watch)
+        if (w.type == type) w,
+    ]);
     return ListView(
       padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 40),
       children: [
@@ -132,7 +138,7 @@ class _RecordBook extends StatelessWidget {
               ? 'Held by ${holderCount(type.subject, record.holders.length)}'
               : 'Held by',
           children: [
-            for (final h in record.holders)
+            for (final h in record.holders.take(_holdersListed))
               _HolderRow(
                 subject: type.subject,
                 id: h.id,
@@ -142,8 +148,43 @@ class _RecordBook extends StatelessWidget {
                 note: 'Since ${recordDate(h.sinceUtc)}',
                 artwork: artwork,
               ),
+            if (record.holders.length > _holdersListed)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey<String>('record-holders-all'),
+                  onPressed: () => RecordHoldersPage.open(
+                    context,
+                    record: record,
+                    artwork: artwork,
+                  ),
+                  icon: const Icon(Icons.grid_view_rounded, size: 18),
+                  label: Text('View all ${record.holders.length} holders'),
+                ),
+              ),
           ],
         ),
+        if (watch.isNotEmpty)
+          _Section(
+            key: const ValueKey<String>('record-detail-watch'),
+            title: 'Record watch',
+            children: [
+              Text(
+                'Projections, not records. Nothing here is official until '
+                'a week’s chart closes.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: tokens.colors.textSecondary,
+                ),
+              ),
+              for (final group in watch)
+                WatchRow(
+                  key: ValueKey<String>('record-detail-watch-${group.key}'),
+                  group: group,
+                  artwork: artwork,
+                  onOpen: () => _showContenders(context, group),
+                ),
+            ],
+          ),
         // When every name in the standings holds the record (a wide
         // tie), the holder list above already says it all.
         if (record.standings.any((s) => !holderIds.contains(s.id)))
@@ -165,6 +206,44 @@ class _RecordBook extends StatelessWidget {
           children: [_Method(ledger: ledger, type: type)],
         ),
       ],
+    );
+  }
+
+  /// Holders listed on the page before the rest move to the gallery.
+  static const int _holdersListed = 6;
+
+  /// Every contender in a grouped watch, each with its current value.
+  void _showContenders(BuildContext context, WatchGroup group) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.5,
+        maxChildSize: 0.9,
+        builder: (context, controller) => ListView(
+          key: const ValueKey<String>('record-watch-contenders'),
+          controller: controller,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          children: [
+            Text(
+              '${group.status.label}: ${type.title}',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            for (final c in group.contenders)
+              _HolderRow(
+                subject: type.subject,
+                id: c.id,
+                name: c.name,
+                subtitle: c.subtitle,
+                trailing: recordValueLabel(type, c.value),
+                artwork: artwork,
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -204,49 +283,10 @@ class _Hero extends StatelessWidget {
     final type = record.type;
     final line = TrophyHolderLine.of(record);
     final events = record.events;
-    final width = MediaQuery.sizeOf(context).width;
-    final objectWidth = (width * 0.46).clamp(140.0, 220.0);
-    final wall = colors.background;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color.lerp(wall, Colors.black, 0.55)!,
-                  Color.lerp(wall, Colors.black, 0.25)!,
-                ],
-              ),
-            ),
-            child: Stack(
-              alignment: Alignment.bottomCenter,
-              children: [
-                const Positioned.fill(
-                  child: CustomPaint(
-                    painter: TrophySpotlightPainter(intensity: 0.8),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 22, 0, 10),
-                  child: Semantics(
-                    image: true,
-                    label: 'The ${type.title} award',
-                    child: TrophyObject(
-                      record: record,
-                      artwork: artwork,
-                      width: objectWidth,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        _HeroStage(record: record, artwork: artwork),
         const SizedBox(height: 16),
         Text(
           '${type.chart == RecordChart.songs ? 'SONGS' : 'ALBUMS'} CHART · '
@@ -449,7 +489,7 @@ class _HistoryRow extends StatelessWidget {
     final names = row.holderNames;
     final who = names.length > 3
         ? '${holderCount(type.subject, names.length)}: ${names.join(', ')}'
-        : names.join(' & ');
+        : names.join(' · ');
     return MergeSemantics(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -539,6 +579,125 @@ class _Method extends StatelessWidget {
         const SizedBox(height: 4),
         Text(type.attribution, style: muted),
       ],
+    );
+  }
+}
+
+/// The awards lit in their own niche: every holder's, side by side, up to
+/// three; a wider tie shows three and counts the rest.
+class _HeroStage extends StatelessWidget {
+  const _HeroStage({required this.record, required this.artwork});
+
+  final LedgerRecord record;
+  final RecordArtworkLookup artwork;
+
+  static const Color _caption = Color(0xFFF4EADB);
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = SonusTheme.of(context);
+    final wall = tokens.colors.background;
+    final text = Theme.of(context).textTheme;
+    final type = record.type;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(tokens.metrics.cardRadius),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color.lerp(wall, Colors.black, 0.62)!,
+              Color.lerp(wall, Colors.black, 0.35)!,
+            ],
+          ),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final inner = constraints.maxWidth - 24;
+            final shared = record.holders.length > 1;
+            final shown = shared
+                ? awardsShown(record.holders.length, inner)
+                : 1;
+            final slot = (inner - 12 * (shown - 1)) / shown;
+            final objectWidth = shown == 1
+                ? (inner * 0.5).clamp(140.0, 220.0)
+                : (slot * 0.9).clamp(84.0, 180.0);
+            final more = record.holders.length - shown;
+            return Stack(
+              children: [
+                const Positioned.fill(
+                  child: CustomPaint(
+                    painter: TrophySpotlightPainter(intensity: 0.8),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 22, 12, 14),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final (i, h)
+                              in record.holders.take(shown).indexed) ...[
+                            if (i > 0) const SizedBox(width: 12),
+                            SizedBox(
+                              width: shown == 1 ? null : slot,
+                              child: Column(
+                                key: ValueKey<String>('record-hero-${h.id}'),
+                                children: [
+                                  Semantics(
+                                    image: true,
+                                    label:
+                                        'The ${type.title} award of '
+                                        '${h.name}',
+                                    child: TrophyObject(
+                                      form: type.form,
+                                      subject: type.subject,
+                                      holder: TrophyHolder.of(h),
+                                      artwork: artwork,
+                                      width: objectWidth,
+                                    ),
+                                  ),
+                                  if (shared) ...[
+                                    const SizedBox(height: 8),
+                                    ExcludeSemantics(
+                                      child: Text(
+                                        h.name,
+                                        textAlign: TextAlign.center,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: text.labelLarge?.copyWith(
+                                          color: _caption,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (more > 0) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'and $more more',
+                          style: text.bodyMedium?.copyWith(
+                            color: _caption.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }

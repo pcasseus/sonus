@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../domain/records/records_ledger.dart';
 
 /// The Trophy Case (App Update 1.6): how each Sonus record is presented.
@@ -152,35 +154,44 @@ class TrophyHolderLine {
   final String? secondary;
 }
 
-/// "A", "A & B", or "38 songs tied" (or "3 artists" when [tied] is false).
+/// "A", "A · B", or "38 songs tied" (or "3 artists" when [tied] is false).
 String compactNames(
   List<String> names,
   RecordSubject subject, {
   bool tied = false,
 }) {
-  if (names.length <= compactNameLimit) return names.join(' & ');
+  if (names.length <= compactNameLimit) return names.join(' · ');
   final count = holderCount(subject, names.length);
   return tied ? '$count tied' : count;
 }
 
-/// Where a contender stands. Every status is a possibility, never a
-/// result: records change only when a week's chart closes.
+/// Where a contender stands, in words the ledger can back. None is a
+/// prediction: records change only when a week's chart closes, and the
+/// ledger's watch has no forecast in it, so nothing here says "likely".
 enum WatchStatus {
-  /// Shares the record and can take it outright.
-  breakTie('Could break the tie'),
+  /// Shares the record and is still charting.
+  tied('Tied for the record'),
 
-  /// Holds it alone and is still on the chart.
-  extend('Could extend the record'),
+  /// Holds it alone with a run still going.
+  extending('Still extending'),
 
-  /// Close to the record without holding it.
-  approach('Within reach');
+  /// One short of tying it.
+  oneAway('One away from tying'),
+
+  /// Further off, but close.
+  withinReach('Within reach');
 
   const WatchStatus(this.label);
   final String label;
 
-  static WatchStatus of(RecordWatch watch) => watch.canExtend
-      ? (watch.holders.length > 1 ? WatchStatus.breakTie : WatchStatus.extend)
-      : WatchStatus.approach;
+  static WatchStatus of(RecordWatch watch) {
+    if (watch.canExtend) {
+      return watch.holders.length > 1
+          ? WatchStatus.tied
+          : WatchStatus.extending;
+    }
+    return watch.gap == 1 ? WatchStatus.oneAway : WatchStatus.withinReach;
+  }
 }
 
 /// Equivalent watches shown once: the same record, status and numbers,
@@ -208,29 +219,28 @@ class WatchGroup {
 
   String get key => '${type.name}|${status.name}|$value|$record';
 
-  /// "Tate McRae & Madison Beer", "5 songs".
-  String get who =>
-      compactNames(contenders.map((c) => c.name).toList(), type.subject);
+  /// "Madison Beer · Tate McRae", "3 artists in contention".
+  String get who {
+    if (contenders.length <= compactNameLimit) {
+      return contenders.map((c) => c.name).join(' · ');
+    }
+    final count = holderCount(type.subject, contenders.length);
+    return status == WatchStatus.tied ? '$count tied' : '$count in contention';
+  }
 
-  /// "1 week away from tying", "Shares the record at 1 No. 1".
-  String get detail => switch (status) {
-    WatchStatus.breakTie =>
-      'Shares the record at ${recordValueLabel(type, record)}',
-    WatchStatus.extend => 'Holds it at ${recordValueLabel(type, record)}',
-    WatchStatus.approach =>
+  /// A lone song's or album's artist.
+  String? get byline =>
+      contenders.length == 1 ? contenders.single.subtitle : null;
+
+  /// "1 No. 1 each", "9 of 10 songs", "5 weeks and counting".
+  String get standing => switch (status) {
+    WatchStatus.tied => '${recordValueLabel(type, record)} each',
+    WatchStatus.extending => '${recordValueLabel(type, record)} and counting',
+    WatchStatus.oneAway || WatchStatus.withinReach =>
       type.direction == RecordDirection.higher
-          ? '${_gapLabel(type, gap)} from tying '
-                '${recordValueLabel(type, record)}'
+          ? '$value of ${recordValueLabel(type, record)}'
           : 'Within $gap of ${recordValueLabel(type, record)}',
   };
-
-  static String _gapLabel(LedgerRecordType type, int gap) {
-    if (type == LedgerRecordType.songHighestDebut ||
-        type == LedgerRecordType.albumHighestDebut) {
-      return '$gap ${gap == 1 ? 'place' : 'places'}';
-    }
-    return recordValueLabel(type, gap);
-  }
 
   /// Groups [watch] (closest first, as the ledger orders it), keeping that
   /// order by each group's first member.
@@ -258,6 +268,98 @@ class WatchGroup {
     }
     return groups.values.toList();
   }
+}
+
+/// What a record's plaque says: the category, who holds it (named up to
+/// two, then counted) and the value.
+class PlaqueText {
+  const PlaqueText({
+    required this.category,
+    required this.holders,
+    required this.value,
+    this.byline,
+  });
+
+  factory PlaqueText.of(LedgerRecord record) {
+    final category = engravedTitle(record.type);
+    final value = record.value;
+    final holders = record.holders;
+    if (value == null || holders.isEmpty) {
+      return PlaqueText(
+        category: category,
+        holders: 'Awaiting its first holder',
+        value: 'Not set yet',
+      );
+    }
+    final label = recordValueLabel(record.type, value);
+    if (holders.length == 1) {
+      return PlaqueText(
+        category: category,
+        holders: holders.single.name,
+        byline: holders.single.subtitle,
+        value: label,
+      );
+    }
+    if (holders.length <= compactNameLimit) {
+      return PlaqueText(
+        category: category,
+        holders: holders.map((h) => h.name).join(' · '),
+        value: '$label each — tied',
+      );
+    }
+    return PlaqueText(
+      category: category,
+      holders: '${holderCount(record.type.subject, holders.length)} tied',
+      value: '$label each',
+    );
+  }
+
+  final String category;
+  final String holders;
+
+  /// A lone song's or album's artist.
+  final String? byline;
+  final String value;
+}
+
+/// A record shared by more than one holder: its awards stand together on
+/// a full-width platform.
+bool isShared(LedgerRecord record) =>
+    record.value != null && record.holders.length > 1;
+
+/// How many of a shared record's holders stand on its platform: up to
+/// three, two where the platform is very narrow. The rest are a tap away.
+int awardsShown(int holders, double platformWidth) =>
+    math.min(holders, platformWidth >= 300 ? 3 : 2);
+
+/// One shelf: up to [columns] sole-holder records side by side, or one
+/// shared record across the whole shelf.
+class ShelfRow {
+  const ShelfRow(this.records, {this.shared = false});
+
+  final List<LedgerRecord> records;
+  final bool shared;
+}
+
+/// Lays records out on shelves in ledger order. A shared record takes a
+/// shelf of its own; a sole-holder record waiting for a partner moves on to
+/// share the next free shelf rather than stand beside an empty slot.
+List<ShelfRow> arrangeShelves(List<LedgerRecord> records, int columns) {
+  final rows = <ShelfRow>[];
+  var pending = <LedgerRecord>[];
+  for (final record in records) {
+    if (isShared(record)) {
+      rows.add(ShelfRow([record], shared: true));
+      continue;
+    }
+    pending.add(record);
+    if (pending.length == columns) {
+      rows.add(ShelfRow(pending));
+      pending = [];
+    }
+  }
+  if (pending.isNotEmpty) rows.add(ShelfRow(pending));
+  return rows;
 }
 
 /// A record's history, grouped: one row per week, kind and value, with
