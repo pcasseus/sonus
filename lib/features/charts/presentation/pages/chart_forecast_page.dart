@@ -145,10 +145,11 @@ class _ChartForecastPageState extends State<ChartForecastPage> {
       appBar: AppBar(
         title: const Text('Chart Forecasting'),
         actions: [
-          TextButton(
+          IconButton(
             key: const ValueKey<String>('chart-forecast-official'),
+            tooltip: 'Back to the official chart',
             onPressed: () => Navigator.of(context).maybePop(),
-            child: const Text('Official chart'),
+            icon: const Icon(Icons.leaderboard_rounded),
           ),
         ],
       ),
@@ -397,16 +398,15 @@ class _EditionPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final edition in ForecastEdition.values) _chip(context, edition),
+        for (final edition in ForecastEdition.values) _option(context, edition),
       ],
     );
   }
 
-  Widget _chip(BuildContext context, ForecastEdition edition) {
+  Widget _option(BuildContext context, ForecastEdition edition) {
     final summary = published[edition];
     final publishAt = ForecastSchedule.publishAtLocal(week, edition);
     final String note;
@@ -417,20 +417,30 @@ class _EditionPicker extends StatelessWidget {
     } else {
       note = 'Not published';
     }
-    return ChoiceChip(
-      key: ValueKey<String>('forecast-edition-${edition.storageName}'),
-      selected: selected == edition,
-      onSelected: summary == null ? null : (_) => onSelected(edition),
-      label: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            edition.title,
-            style: const TextStyle(fontWeight: FontWeight.w800),
-          ),
-          Text(note, style: Theme.of(context).textTheme.bodySmall),
-        ],
+    final selected = this.selected == edition;
+    final colors = SonusTheme.of(context).colors;
+    return Semantics(
+      selected: selected,
+      child: ListTile(
+        key: ValueKey<String>('forecast-edition-${edition.storageName}'),
+        enabled: summary != null,
+        selected: selected,
+        dense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        selectedColor: colors.textPrimary,
+        selectedTileColor: colors.accentPrimary.withValues(alpha: 0.14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        leading: Icon(
+          selected
+              ? Icons.radio_button_checked_rounded
+              : Icons.radio_button_unchecked_rounded,
+        ),
+        title: Text(
+          edition.title,
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        subtitle: Text(note),
+        onTap: summary == null ? null : () => onSelected(edition),
       ),
     );
   }
@@ -545,9 +555,6 @@ class _ForecastRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = SonusTheme.of(context);
-    final colors = tokens.colors;
-    final theme = Theme.of(context);
     final movement = _movementLabel(entry);
     return Semantics(
       button: true,
@@ -559,80 +566,99 @@ class _ForecastRow extends StatelessWidget {
       excludeSemantics: true,
       child: InkWell(
         onTap: () => _showDetails(context),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 44,
-              child: Text(
-                '${entry.rank}',
-                textAlign: TextAlign.center,
-                style: tokens.text.chartRank.copyWith(
-                  color: colors.textPrimary,
-                  fontSize: entry.rank <= 10 ? 24 : 18,
-                ),
-              ),
-            ),
-            SizedBox(
-              width: 40,
-              child: Text(
-                movement.short,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.textSecondary,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            _Thumb(path: artworkPath),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    entry.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text(
-                    entry.artistName ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  '≈${_count(entry.projectedTotal)}',
-                  style: tokens.text.numeric.copyWith(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  entry.confidence.label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) => _row(context, constraints),
         ),
       ),
+    );
+  }
+
+  Widget _row(BuildContext context, BoxConstraints constraints) {
+    final tokens = SonusTheme.of(context);
+    final colors = tokens.colors;
+    final theme = Theme.of(context);
+    final movement = _movementLabel(entry);
+    return Row(
+      children: [
+        SizedBox(
+          width: 44,
+          child: Text(
+            '${entry.rank}',
+            textAlign: TextAlign.center,
+            style: tokens.text.chartRank.copyWith(
+              color: colors.textPrimary,
+              fontSize: entry.rank <= 10 ? 24 : 18,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 40,
+          child: Text(
+            movement.short,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.textSecondary,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        _Thumb(path: artworkPath),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                entry.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                entry.artistName ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        // Large text: the trailing figures ellipsize; the row's spoken
+        // label and the details sheet keep them whole.
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.28),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '≈${_count(entry.projectedTotal)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.text.numeric.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                entry.confidence.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

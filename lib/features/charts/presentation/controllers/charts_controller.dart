@@ -303,7 +303,9 @@ class ChartsController extends ChangeNotifier {
     _storySupplement?.removeListener(_onSupplementChanged);
     _storySupplement = supplement;
     supplement?.addListener(_onSupplementChanged);
-    _onSupplementChanged();
+    // Attached while the tree builds: the feed is told after this frame.
+    _momentStories = null;
+    scheduleMicrotask(_onSupplementChanged);
   }
 
   void _onSupplementChanged() {

@@ -114,6 +114,8 @@ void main() {
   testWidgets('jump to a position reaches rows not yet built', (tester) async {
     await pump(tester, now: DateTime(2026, 12, 9, 12));
     expect(find.byKey(const ValueKey('forecast-row-25')), findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('forecast-jump-25')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('forecast-jump-25')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('forecast-row-25')), findsOneWidget);
@@ -139,6 +141,13 @@ void main() {
       now: DateTime(2026, 12, 9, 12),
       size: const Size(320, 640),
       textScale: 1.6,
+    );
+    expect(tester.takeException(), isNull);
+    // The rows sit below the header at this size; they lay out cleanly too.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('forecast-row-1')),
+      300,
+      scrollable: find.byType(Scrollable).first,
     );
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('forecast-row-1')), findsOneWidget);

@@ -16,6 +16,10 @@ enum MomentPublisher {
 
   const MomentPublisher(this.label, this.handle);
 
+  /// The publishers that tell recorded chart events, from the approved
+  /// headline catalog. Sonus Base writes its own posts instead.
+  static const List<MomentPublisher> chartDesks = [sonusDaily, pulsePop];
+
   final String label;
   final String handle;
 }

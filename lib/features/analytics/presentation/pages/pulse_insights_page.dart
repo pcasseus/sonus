@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../intelligence/application/library_intelligence_service.dart';
+import '../../../intelligence/presentation/pages/discovery_page.dart';
 import '../../../../core/design/sonus_artwork_palette.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_segmented_selector.dart';
@@ -488,9 +490,27 @@ class _Header extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: SonusDisplayText('Sonus Pulse', style: theme.text.pageTitle),
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: SonusDisplayText(
+                  'Sonus Pulse',
+                  style: theme.text.pageTitle,
+                ),
+              ),
+            ),
+            // App Update 1.6: Personal Music Discovery, from your listening.
+            if (context.read<LibraryIntelligenceService?>() != null)
+              IconButton(
+                key: const ValueKey('pulse-discover'),
+                tooltip: 'Discover your library',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: () => unawaited(DiscoveryPage.open(context)),
+                icon: const Icon(Icons.explore_outlined),
+              ),
+          ],
         ),
         const SizedBox(height: 10),
         SonusSegmentedSelector<PulsePeriodKind>(

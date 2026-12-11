@@ -271,7 +271,7 @@
     }
   },
   "hashes": {
-    "lib/app/sonus_app.dart": "a69cc0e9db6e7b39f775ec8c5711bbf634b64f549053e1a65a7c48e703bd381d",
+    "lib/app/sonus_app.dart": "ec1a8d8001cd57c01d2209b5aa5f5f5833586b6ebf6b5ac4507d0b0112fc5830",
     "lib/core/design/artwork/sonus_artwork_tint.dart": "4337fded6fe7b67fc361e961dc194965aba4cfe2b5f8d7a610e7635d83937756",
     "lib/core/design/sonus_artwork_palette.dart": "fdc8b433a6ee8036e7765d7a3ea8e468e4f462bbb50ca4e171229e9a94742a63",
     "lib/core/design/sonus_atmosphere_colors.dart": "f5d6386a6564800bf5c3d22f4dab18ef70c743a41de7a291429d01e05daaa510",
@@ -1161,6 +1161,26 @@
         "home: shared now includes lib/features/shell/presentation/widgets/shell_page_background.dart",
         "navigation: shared now includes lib/features/shell/presentation/widgets/shell_page_background.dart"
       ]
+    },
+    {
+      "date": "2026-12-11",
+      "approval": "App Update 1.6 directive: IntelligenceScope wired at the app root (sonus_app.dart, shared, non-visual); all 13 protected suites and goldens pass unchanged",
+      "protectedChanges": {},
+      "sharedChanges": {
+        "roster": [
+          "lib/app/sonus_app.dart"
+        ],
+        "home": [
+          "lib/app/sonus_app.dart"
+        ],
+        "navigation": [
+          "lib/app/sonus_app.dart"
+        ],
+        "now_playing": [
+          "lib/app/sonus_app.dart"
+        ]
+      },
+      "dependencyListChanges": []
     }
   ]
 }

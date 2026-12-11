@@ -38,6 +38,7 @@ class IntelligenceScope extends StatefulWidget {
     required this.child,
     this.changes,
     this.autoRefresh = true,
+    this.startDelay = const Duration(seconds: 4),
   });
 
   final Widget child;
@@ -49,6 +50,10 @@ class IntelligenceScope extends StatefulWidget {
   /// Publishes due forecast editions and Sonus Base stories on start and
   /// after changes. Off in tests that drive the services themselves.
   final bool autoRefresh;
+
+  /// How long after start the first publish waits, so it never competes
+  /// with the app's first frames.
+  final Duration startDelay;
 
   @override
   State<IntelligenceScope> createState() => _IntelligenceScopeState();
@@ -68,6 +73,7 @@ class _IntelligenceScopeState extends State<IntelligenceScope> {
   SonusBaseService? _sonusBase;
   SonusBaseFeed? _feed;
   LibraryChangeRefresher? _refresher;
+  Timer? _startTimer;
 
   @override
   void didChangeDependencies() {
@@ -165,7 +171,8 @@ class _IntelligenceScopeState extends State<IntelligenceScope> {
     unawaited(_guard('reading Living Playlists', living.load));
     unawaited(_guard('reading Sonus Base', sonusBase.loadPublished));
     if (widget.autoRefresh) {
-      unawaited(_publish());
+      _startTimer?.cancel();
+      _startTimer = Timer(widget.startDelay, () => unawaited(_publish()));
       _refresher = LibraryChangeRefresher(
         signal: widget.changes ?? LibraryChangeSignal.shared,
         kinds: LibraryChangeKind.values.toSet(),
@@ -209,6 +216,8 @@ class _IntelligenceScopeState extends State<IntelligenceScope> {
   }
 
   void _disposeServices() {
+    _startTimer?.cancel();
+    _startTimer = null;
     _refresher?.dispose();
     _refresher = null;
     _charts?.attachStorySupplement(null);
