@@ -637,10 +637,11 @@ abstract final class DatabaseMigrations {
 
       case 54:
         // Sonus App Update 1.6 (Intelligence, Playlists & Records): Living
-        // Playlist definitions, hand exclusions, vinyl sleeve presentations
-        // and the published chart forecast editions. Five new, empty
-        // tables; every existing row and table is untouched (playlists
-        // keeps its columns so older clients' playlist sync is unaffected).
+        // Playlist definitions, hand exclusions, vinyl sleeve presentations,
+        // the published chart forecast editions and Sonus Base's published
+        // Moments. Six new, empty tables; every existing row and table is
+        // untouched (playlists keeps its columns, so older clients'
+        // playlist sync is unaffected).
         // No downgrade handler: a version 54 database opened by an older
         // build is unsupported (install-device.ps1 refuses downgrades).
         await IntelligenceSchema.create(db);

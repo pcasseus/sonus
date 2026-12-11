@@ -69,6 +69,7 @@ abstract final class DatabaseTables {
   static const String playlistPresentations = 'playlist_presentations';
   static const String chartForecastSnapshots = 'chart_forecast_snapshots';
   static const String chartForecastEntries = 'chart_forecast_entries';
+  static const String editorialPosts = 'editorial_posts';
 
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';

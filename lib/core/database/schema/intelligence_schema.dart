@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../database_tables.dart';
 
 /// Sonus App Update 1.6 (Intelligence, Playlists & Records), local schema
-/// v54. Five new, empty tables; no existing row or table is changed.
+/// v54. Six new, empty tables; no existing row or table is changed.
 ///
 /// - `living_playlists`: the listener's own rule-driven playlists. Only the
 ///   definition is stored; membership is always worked out from listening
@@ -20,12 +20,20 @@ import '../database_tables.dart';
 ///   Wednesday and final forecast editions of a Sonus 100 week. Read-only
 ///   once written (triggers), and never mixed with the official chart
 ///   tables, which stay the historical authority.
+/// - `editorial_posts`: Sonus Base's published Moments, each written once
+///   under a stable id (its deduplication key) with the words and numbers
+///   it was published with, so a restart, restore or sync never tells a
+///   story twice or tells it differently. Predictions are marked
+///   `speculative` and never confirm a record.
 abstract final class IntelligenceSchema {
   static const String livingPlaylists = DatabaseTables.livingPlaylists;
   static const String exclusions = DatabaseTables.playlistExclusions;
   static const String presentations = DatabaseTables.playlistPresentations;
   static const String forecastSnapshots = DatabaseTables.chartForecastSnapshots;
   static const String forecastEntries = DatabaseTables.chartForecastEntries;
+  static const String editorialPosts = DatabaseTables.editorialPosts;
+  static const String editorialPostsImmutableTrigger =
+      'editorial_posts_immutable';
 
   static const String forecastSnapshotsImmutableTrigger =
       'chart_forecast_snapshots_immutable';
@@ -102,15 +110,50 @@ abstract final class IntelligenceSchema {
           ON DELETE CASCADE
       )
     ''');
-    for (final (trigger, table) in [
-      (forecastSnapshotsImmutableTrigger, forecastSnapshots),
-      (forecastEntriesImmutableTrigger, forecastEntries),
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $editorialPosts (
+        post_id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(post_id)) > 0),
+        publisher TEXT NOT NULL CHECK (length(trim(publisher)) > 0),
+        kind TEXT NOT NULL CHECK (length(trim(kind)) > 0),
+        chart_type TEXT CHECK (chart_type IS NULL OR
+          chart_type IN ('songs', 'albums')),
+        occurred_at_utc TEXT NOT NULL,
+        speculative INTEGER NOT NULL CHECK (speculative IN (0, 1)),
+        headline TEXT NOT NULL CHECK (length(trim(headline)) > 0),
+        body TEXT,
+        kicker TEXT NOT NULL,
+        status TEXT NOT NULL,
+        subject_json TEXT NOT NULL,
+        facts_json TEXT NOT NULL,
+        created_at_utc TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_editorial_posts_occurred
+      ON $editorialPosts (occurred_at_utc)
+    ''');
+    for (final (trigger, table, message) in [
+      (
+        forecastSnapshotsImmutableTrigger,
+        forecastSnapshots,
+        'A published chart forecast is never changed.',
+      ),
+      (
+        forecastEntriesImmutableTrigger,
+        forecastEntries,
+        'A published chart forecast is never changed.',
+      ),
+      (
+        editorialPostsImmutableTrigger,
+        editorialPosts,
+        'A published Moment is never changed.',
+      ),
     ]) {
       await db.execute('''
         CREATE TRIGGER IF NOT EXISTS $trigger
         BEFORE UPDATE ON $table
         BEGIN
-          SELECT RAISE(ABORT, 'A published chart forecast is never changed.');
+          SELECT RAISE(ABORT, '$message');
         END
       ''');
     }
