@@ -619,6 +619,9 @@ class _CancelAfterFirstWrite implements CloudArchiveGateway {
   Future<bool> supportsMomentRecords() => _inner.supportsMomentRecords();
 
   @override
+  Future<bool> supportsIntelligence() => _inner.supportsIntelligence();
+
+  @override
   Future<List<CloudArchiveRecord>> readKind({
     required String userId,
     required CloudArchiveKind kind,

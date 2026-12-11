@@ -71,6 +71,13 @@ class InMemoryCloudArchive implements CloudArchiveGateway {
   @override
   Future<bool> supportsMomentRecords() async => supportsMoments;
 
+  /// App Update 1.6: whether this fake server carries intelligence_v1
+  /// (20261211000001); without it, those writes are refused.
+  bool supportsIntelligenceRecords = false;
+
+  @override
+  Future<bool> supportsIntelligence() async => supportsIntelligenceRecords;
+
   void _checkKind(CloudArchiveRecord record) {
     if (CloudArchiveKind.chartCorrections.contains(record.kind) &&
         !supportsCorrections) {
@@ -78,6 +85,10 @@ class InMemoryCloudArchive implements CloudArchiveGateway {
     }
     if (CloudArchiveKind.momentRecords.contains(record.kind) &&
         !supportsMoments) {
+      throw StateError('kind check: ${record.kind.wireName}');
+    }
+    if (CloudArchiveKind.intelligence.contains(record.kind) &&
+        !supportsIntelligenceRecords) {
       throw StateError('kind check: ${record.kind.wireName}');
     }
   }

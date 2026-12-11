@@ -115,6 +115,7 @@ class SqliteRestoreExecutor {
     DatabaseTables.playlistPresentations,
     DatabaseTables.chartForecastSnapshots,
     DatabaseTables.chartForecastEntries,
+    DatabaseTables.editorialPosts,
   ];
 
   /// Profile Title Typography (database version 51), optional and merged

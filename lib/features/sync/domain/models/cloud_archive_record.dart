@@ -53,7 +53,31 @@ enum CloudArchiveKind {
 
   /// CHART-ADMIN PHASE 3: the Sonus 100 standing a correction's review
   /// showed (key: the correction id). The first copy stands.
-  chartAuditStanding('chart_audit_standing', mutable: false);
+  chartAuditStanding('chart_audit_standing', mutable: false),
+
+  /// App Update 1.6: one Living Playlist's name and rules (key: its id).
+  livingPlaylist('living_playlist', mutable: true),
+
+  /// App Update 1.6: one playlist's sleeve design (key: the playlist's id,
+  /// a Living Playlist's id or a Made by Sonus collection's key).
+  playlistPresentation('playlist_presentation', mutable: true),
+
+  /// App Update 1.6: the songs left out of one Living Playlist or
+  /// collection by hand, as one list (key: its playlist key).
+  playlistExclusions('playlist_exclusions', mutable: true),
+
+  /// App Update 1.6: one published Sonus Base post (key: its id). Written
+  /// once; the first copy stands, so every device tells it the same way.
+  editorialPost('editorial_post', mutable: false);
+
+  /// App Update 1.6: the kinds sent and read only with intelligence_v1
+  /// (migration 20261211000001). No earlier version reads them.
+  static const Set<CloudArchiveKind> intelligence = {
+    livingPlaylist,
+    playlistPresentation,
+    playlistExclusions,
+    editorialPost,
+  };
 
   /// CHART-ADMIN PHASE 3: the correction kinds, sent and read only with
   /// chart_corrections_v2.

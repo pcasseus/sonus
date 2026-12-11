@@ -277,6 +277,11 @@ abstract final class BackupCoverageContract {
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
     ),
+    BackupTableCoverage(
+      table: DatabaseTables.editorialPosts,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
     // Profile Title Typography (database version 51): hero title styles and
     // the fonts and wordmarks the listener imported (their files travel in
     // the backup's typography/ folder). Local only, never synced. Backups

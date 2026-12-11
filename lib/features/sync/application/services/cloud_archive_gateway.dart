@@ -41,6 +41,10 @@ abstract interface class CloudArchiveGateway {
   /// kinds). Until then none of them is sent or read, exactly as before.
   Future<bool> supportsMomentRecords();
 
+  /// App Update 1.6: whether the server carries Living Playlists, sleeve
+  /// designs, exclusions and Sonus Base posts (intelligence_v1).
+  Future<bool> supportsIntelligence();
+
   /// Every record of one kind, by key after [afterKey]. For a device that
   /// learned the kind after its pull cursor had already passed such
   /// records (an app update).
