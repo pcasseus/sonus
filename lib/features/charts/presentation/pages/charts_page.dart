@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../intelligence/application/sonus_base_service.dart';
+import '../../../intelligence/presentation/pages/records_ledger_page.dart';
+import '../../application/services/chart_forecast_service.dart';
+import 'chart_forecast_page.dart';
 import '../../../../core/design/sonus_count_label.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/sonus_text_scale.dart';
@@ -361,9 +365,47 @@ class _ChartsHeader extends StatelessWidget {
               SizedBox(height: tokens.metrics.spaceSm),
               const SonusMotifMark(),
             ],
+            const _ChartToolsRow(),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// App Update 1.6: the way into Chart Forecasting and the Records Ledger,
+/// one compact row under the masthead. The forecast is a page of its own:
+/// the official chart below is never mixed with projections.
+class _ChartToolsRow extends StatelessWidget {
+  const _ChartToolsRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final forecasts = context.read<ChartForecastService?>();
+    final records = context.read<SonusBaseService?>();
+    if (forecasts == null && records == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          if (forecasts != null)
+            OutlinedButton.icon(
+              key: const ValueKey<String>('charts-forecast-button'),
+              onPressed: () => unawaited(ChartForecastPage.open(context)),
+              icon: const Icon(Icons.query_stats_rounded, size: 18),
+              label: const Text('Chart Forecasting'),
+            ),
+          if (records != null)
+            TextButton.icon(
+              key: const ValueKey<String>('charts-records-button'),
+              onPressed: () => unawaited(RecordsLedgerPage.open(context)),
+              icon: const Icon(Icons.emoji_events_outlined, size: 18),
+              label: const Text('Records'),
+            ),
+        ],
+      ),
     );
   }
 }

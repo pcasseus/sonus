@@ -20,6 +20,7 @@ class LibraryIntelligenceSnapshot {
     required this.songWeeks,
     required this.albumWeeks,
     required this.artistOfSong,
+    this.mainArtistsBySong = const {},
   }) : tracks = List.unmodifiable(tracks),
        tracksById = {for (final t in tracks) t.songId: t},
        songCareers = chartCareersOf(songWeeks),
@@ -63,6 +64,9 @@ class LibraryIntelligenceSnapshot {
   /// The artist each song's plays count for (listening attribution).
   final Map<String, String> artistOfSong;
 
+  /// Each song's primary and co-primary artists from its credits.
+  final Map<String, Set<String>> mainArtistsBySong;
+
   late final Map<String, int> artistLifetimeStreams;
 
   /// 1 = the artist with the most lifetime streams. Artists with none are
@@ -77,6 +81,36 @@ class LibraryIntelligenceSnapshot {
 
   String artistOf(LibraryTrack track) =>
       artistOfSong[track.songId] ?? track.artistId;
+
+  /// Records Ledger attribution for the song chart: the song's attributed
+  /// primary artist plus any co-primary artists; never featured or guest
+  /// artists. Songs no longer in the library keep their recorded artist.
+  Set<String> songChartCredits(FinalizedChartEntry entry) {
+    final track = tracksById[entry.entityId];
+    if (track == null) {
+      final recorded = entry.artistId;
+      return recorded == null || recorded.isEmpty ? const {} : {recorded};
+    }
+    return {
+      artistOf(track),
+      for (final artist
+          in mainArtistsBySong[entry.entityId] ?? const <String>{})
+        if (artist != track.artistId) artist,
+    };
+  }
+
+  /// Album chart attribution: the album's owner as recorded.
+  Set<String> albumChartCredits(FinalizedChartEntry entry) {
+    final recorded = entry.artistId;
+    return recorded == null || recorded.isEmpty ? const {} : {recorded};
+  }
+
+  /// The current library name of an artist, if it is in the library.
+  String? artistName(String artistId) => _artistNames[artistId];
+
+  late final Map<String, String> _artistNames = {
+    for (final t in tracks) t.artistId: t.artistName,
+  };
 }
 
 /// Builds and caches the [LibraryIntelligenceSnapshot]. Reads are grouped
@@ -154,6 +188,7 @@ class LibraryIntelligenceService extends ChangeNotifier {
     final attributor = await ArtistAttributor.of(_attribution);
     final songWeeks = await _reader.finalizedWeeks('songs');
     final albumWeeks = await _reader.finalizedWeeks('albums');
+    final credits = await _reader.mainArtistCredits();
     final snapshot = LibraryIntelligenceSnapshot(
       generatedAtUtc: nowUtc,
       tracks: tracks,
@@ -167,6 +202,7 @@ class LibraryIntelligenceService extends ChangeNotifier {
             albumId: t.albumId,
           ),
       },
+      mainArtistsBySong: credits,
     );
     if (generation == _generation) _latest = snapshot;
     return snapshot;

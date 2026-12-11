@@ -326,6 +326,7 @@ class _Byline extends StatelessWidget {
           child: Icon(switch (publisher) {
             MomentPublisher.sonusDaily => Icons.newspaper_rounded,
             MomentPublisher.pulsePop => Icons.bolt_rounded,
+            MomentPublisher.sonusBase => Icons.insights_rounded,
           }, color: colors.accentPrimary),
         ),
         const SizedBox(width: 12),

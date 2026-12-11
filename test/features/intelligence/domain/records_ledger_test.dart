@@ -85,10 +85,7 @@ void main() {
       _chart(0, [('a', 'x')]),
       _chart(2, [('a', 'x')]),
     ]);
-    expect(
-      ledger.records[LedgerRecordType.songLongestNumberOneRun]!.value,
-      1,
-    );
+    expect(ledger.records[LedgerRecordType.songLongestNumberOneRun]!.value, 1);
     expect(ledger.records[LedgerRecordType.songWeeksAtNumberOne]!.value, 2);
     expect(ledger.records[LedgerRecordType.songMostReentries]!.value, 1);
   });
@@ -111,23 +108,20 @@ void main() {
   test('a collaboration counts once for each main artist, never twice', () {
     Set<String> credits(FinalizedChartEntry e) =>
         e.entityId == 'duet' ? {'x', 'y'} : {e.artistId!};
-    final ledger = _build(
-      [
-        _chart(0, [('duet', 'x'), ('solo', 'x')]),
-        _chart(1, [('duet', 'x'), ('solo', 'x')]),
-      ],
-      credits: credits,
-    );
+    final ledger = _build([
+      _chart(0, [('duet', 'x'), ('solo', 'x')]),
+      _chart(1, [('duet', 'x'), ('solo', 'x')]),
+    ], credits: credits);
     final charting = ledger.records[LedgerRecordType.artistChartingSongs]!;
     expect(charting.value, 2);
     expect(charting.holders.single.id, 'x');
     final standings = {for (final s in charting.standings) s.id: s.value};
     expect(standings, {'x': 2, 'y': 1});
     final weeksAtOne = ledger.records[LedgerRecordType.artistWeeksAtNumberOne]!;
-    expect({for (final s in weeksAtOne.standings) s.id: s.value}, {
-      'x': 2,
-      'y': 2,
-    });
+    expect(
+      {for (final s in weeksAtOne.standings) s.id: s.value},
+      {'x': 2, 'y': 2},
+    );
   });
 
   test('simultaneous entries count the best single week', () {
@@ -135,8 +129,7 @@ void main() {
       _chart(0, [('a', 'x'), ('b', 'x'), ('c', 'y')]),
       _chart(1, [('a', 'x'), ('c', 'y')]),
     ]);
-    final record =
-        ledger.records[LedgerRecordType.artistSimultaneousEntries]!;
+    final record = ledger.records[LedgerRecordType.artistSimultaneousEntries]!;
     expect(record.value, 2);
     expect(record.holders.single.id, 'x');
   });

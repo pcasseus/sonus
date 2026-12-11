@@ -855,6 +855,8 @@ class MomentEditorialDesk {
     MomentFamily.editionComplete ||
     MomentFamily.deluxeExtras ||
     MomentFamily.artistSpeedRecord => MilestoneRecordHeadlines.status(family),
+    // App Update 1.6: Sonus Base's desk writes its stories' status.
+    MomentFamily.sonusBase => 'SONUS BASE',
   };
 
   /// Who writes a story under the SN-50 rules (F-Q28), by its character
@@ -938,6 +940,8 @@ class MomentEditorialDesk {
     MomentFamily.artistFirstNumberOneRelease ||
     MomentFamily.artistTopArtist ||
     MomentFamily.songHot100MajorJump => MomentPublisher.pulsePop,
+    // App Update 1.6: only Sonus Base tells Sonus Base's stories.
+    MomentFamily.sonusBase => MomentPublisher.sonusBase,
   };
 
   /// Per finalized week and chart, the story with the largest verified

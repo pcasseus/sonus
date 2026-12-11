@@ -15,6 +15,10 @@ abstract interface class ListeningFactsReader {
   /// Every finalized week of [chartType] (`songs` or `albums`), official
   /// positions only, oldest first, with merged ids following their merge.
   Future<List<FinalizedChartWeek>> finalizedWeeks(String chartType);
+
+  /// Each song's primary and co-primary artists (never featured or guest
+  /// artists), for songs whose credits name them.
+  Future<Map<String, Set<String>>> mainArtistCredits();
 }
 
 /// Sonus App Update 1.6: one grouped query for every song's plays, and one
@@ -130,6 +134,22 @@ class SqliteListeningFactsReader implements ListeningFactsReader {
     }
     close();
     return weeks;
+  }
+
+  @override
+  Future<Map<String, Set<String>>> mainArtistCredits() async {
+    final rows = await _db.query(
+      DatabaseTables.songArtistCredits,
+      columns: ['song_id', 'artist_id'],
+      where: "artist_id IS NOT NULL AND role IN ('primary', 'coPrimary')",
+    );
+    final out = <String, Set<String>>{};
+    for (final row in rows) {
+      out
+          .putIfAbsent(row['song_id']! as String, () => <String>{})
+          .add(row['artist_id']! as String);
+    }
+    return out;
   }
 
   static DateTime? _time(Object? value) =>

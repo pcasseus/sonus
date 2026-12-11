@@ -141,7 +141,13 @@ enum MomentFamily {
   deluxeExtras,
 
   /// A song setting or breaking its artist's fastest-to-threshold record.
-  artistSpeedRecord;
+  artistSpeedRecord,
+
+  // App Update 1.6: Sonus Base's stories (records, chart battles, forecasts
+  // and listening intelligence). Written by Sonus Base's own desk from its
+  // published posts, never by the story planner or a headline catalog; the
+  // post says which kind of story it is.
+  sonusBase;
 
   /// The App Update 1.5 milestone record families.
   bool get isMilestoneRecord => switch (this) {

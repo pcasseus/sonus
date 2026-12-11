@@ -659,9 +659,11 @@ class MomentPublisherMark extends StatelessWidget {
         color: palette.highContrast ? null : color.withValues(alpha: 0.16),
       ),
       child: Icon(
-        publisher == MomentPublisher.pulsePop
-            ? Icons.bolt_rounded
-            : Icons.newspaper_rounded,
+        switch (publisher) {
+          MomentPublisher.sonusDaily => Icons.newspaper_rounded,
+          MomentPublisher.pulsePop => Icons.bolt_rounded,
+          MomentPublisher.sonusBase => Icons.insights_rounded,
+        },
         size: size * 0.66,
         color: color,
       ),

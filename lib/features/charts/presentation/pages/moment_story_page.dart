@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../intelligence/presentation/pages/sonus_base_story_page.dart';
+import '../../../intelligence/presentation/sonus_base_feed.dart';
+import '../editorial/sonus_base_stories.dart';
 import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/events/library_change_signal.dart';
 import '../../application/models/chart_moment_feed_item.dart';
@@ -1894,6 +1897,15 @@ Future<void> openMomentStory(
   List<MomentRelatedLink> related = const [],
   String? versionBadge,
 }) {
+  // App Update 1.6: a Sonus Base story has its own page (its numbers and
+  // where they came from); it has no chart journey of recorded events.
+  if (SonusBaseStories.isSonusBase(story)) {
+    return SonusBaseStoryPage.open(
+      context,
+      story: story,
+      post: context.read<SonusBaseFeed?>()?.postFor(story.id),
+    );
+  }
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => MomentStoryPage(
