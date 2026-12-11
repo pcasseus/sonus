@@ -109,6 +109,12 @@ class SqliteRestoreExecutor {
     DatabaseTables.chartCorrectionEffects,
     DatabaseTables.chartCorrectionEffectMarks,
     DatabaseTables.chartAuditStandings,
+    // Sonus App Update 1.6 (database version 54), parents first.
+    DatabaseTables.livingPlaylists,
+    DatabaseTables.playlistExclusions,
+    DatabaseTables.playlistPresentations,
+    DatabaseTables.chartForecastSnapshots,
+    DatabaseTables.chartForecastEntries,
   ];
 
   /// Profile Title Typography (database version 51), optional and merged

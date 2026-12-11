@@ -248,6 +248,35 @@ abstract final class BackupCoverageContract {
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
     ),
+    // Sonus App Update 1.6 (database version 54): Living Playlist
+    // definitions, hand exclusions, vinyl sleeve presentations and the
+    // published chart forecast editions. Backups made before restore
+    // without them (this device keeps its own).
+    BackupTableCoverage(
+      table: DatabaseTables.livingPlaylists,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.playlistExclusions,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.playlistPresentations,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartForecastSnapshots,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.chartForecastEntries,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
     // Profile Title Typography (database version 51): hero title styles and
     // the fonts and wordmarks the listener imported (their files travel in
     // the backup's typography/ folder). Local only, never synced. Backups

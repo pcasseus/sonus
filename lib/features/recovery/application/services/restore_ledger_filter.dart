@@ -330,6 +330,16 @@ class RestoreLedgerFilter {
       }
     }
 
+    // Sonus App Update 1.6: a hand exclusion follows its song (a deleted
+    // song leaves; a merged one points at the song it became).
+    final excluded = <(Object?, Object?)>{};
+    keep(DatabaseTables.playlistExclusions, (row) {
+      if (_deletedByUser('song', row['song_id'])) return null;
+      final song = _follow('songs', row['song_id']);
+      if (!excluded.add((row['playlist_key'], song))) return null;
+      return {...row, 'song_id': song};
+    });
+
     final classified = <Object?>{};
     keep(DatabaseTables.albumReleaseClassifications, (row) {
       final album = _follow('albums', row['album_id']);

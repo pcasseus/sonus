@@ -28,6 +28,7 @@ import 'schema/organization_schema.dart';
 import 'schema/release_date_precision_backfill.dart';
 import 'schema/media_file_signature_schema.dart';
 import 'schema/chart_correction_effects_schema.dart';
+import 'schema/intelligence_schema.dart';
 
 abstract final class DatabaseMigrations {
   static Future<void> migrate(
@@ -632,6 +633,17 @@ abstract final class DatabaseMigrations {
         // No downgrade handler: a version 53 database opened by an older
         // build is unsupported (install-device.ps1 refuses downgrades).
         await ChartCorrectionEffectsSchema.create(db);
+        return;
+
+      case 54:
+        // Sonus App Update 1.6 (Intelligence, Playlists & Records): Living
+        // Playlist definitions, hand exclusions, vinyl sleeve presentations
+        // and the published chart forecast editions. Five new, empty
+        // tables; every existing row and table is untouched (playlists
+        // keeps its columns so older clients' playlist sync is unaffected).
+        // No downgrade handler: a version 54 database opened by an older
+        // build is unsupported (install-device.ps1 refuses downgrades).
+        await IntelligenceSchema.create(db);
         return;
 
       default:
