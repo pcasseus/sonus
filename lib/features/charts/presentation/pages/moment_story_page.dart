@@ -1151,7 +1151,7 @@ class _MarkerPainter extends CustomPainter {
       old.kind != kind || old.series != series;
 }
 
-/// Draws one marker: a pink circle (close), a yellow upward triangle
+/// Draws one marker: a pink circle (close), a yellow downward triangle
 /// (observed climb) or a blue dot in a blue ring (live), whose pulse
 /// [pulse] (0-1) widens a fading halo.
 void _drawMarker(
@@ -1173,11 +1173,13 @@ void _drawMarker(
       }
       canvas.drawCircle(at, 5, Paint()..color = series.historyPoint);
     case _PointKind.jump:
+      // Points down (owner direction 2026-12-11), in the legend too; the
+      // climb itself is told by the rising line and the "+N" under it.
       const r = 7.5;
       final path = Path()
-        ..moveTo(at.dx, at.dy - r)
-        ..lineTo(at.dx + r * 0.95, at.dy + r * 0.65)
-        ..lineTo(at.dx - r * 0.95, at.dy + r * 0.65)
+        ..moveTo(at.dx, at.dy + r)
+        ..lineTo(at.dx + r * 0.95, at.dy - r * 0.65)
+        ..lineTo(at.dx - r * 0.95, at.dy - r * 0.65)
         ..close();
       canvas.drawPath(path, Paint()..color = series.climb);
     case _PointKind.live:

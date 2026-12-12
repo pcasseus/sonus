@@ -517,6 +517,22 @@ void main() {
             findsOneWidget,
           );
         }
+        // The climb triangle points down (owner direction 2026-12-11): its
+        // tip is below the marker's centre (11, 11), its base above.
+        final climbKey = find.descendant(
+          of: find.ancestor(
+            of: find.text('Climb of 10+ today'),
+            matching: find.byType(Row),
+          ),
+          matching: find.byType(CustomPaint),
+        );
+        expect(
+          tester.renderObject(climbKey.first),
+          paints..path(
+            includes: const [Offset(11, 17)],
+            excludes: const [Offset(11, 4.5)],
+          ),
+        );
         // UI polish: no climb filter; one rule for every song.
         expect(find.textContaining('Climbs '), findsNothing);
         expect(find.byType(MenuAnchor), findsNothing);
