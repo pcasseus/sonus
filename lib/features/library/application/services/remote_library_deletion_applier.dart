@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/app_database.dart';
@@ -29,6 +31,11 @@ abstract final class LibraryDeletionRecord {
         if (row['entity_type'] != 'mediaFile')
           [row['entity_type'], row['entity_id']],
     ]..sort((a, b) => '${a[0]}:${a[1]}'.compareTo('${b[0]}:${b[1]}')),
+    // 1.6 production polish: the ids each permanently deleted removed
+    // stream was counted under, so the Moments guard on every device can
+    // still replay history as it was before the removal.
+    if (journal['target_type'] == 'chartCorrection' && summary['plays'] is Map)
+      'plays': summary['plays'],
     if (journal['operation'] == 'duplicateMerge')
       'remap': {
         for (final key in ['songs', 'editions', 'albums'])
@@ -125,12 +132,26 @@ class RemoteLibraryDeletionApplier {
       'target_type': _removedStreams,
       'target_id': '${payload['targetId']}',
       'rebuilt_weeks': '[]',
-      'summary': '{}',
+      // Only well-formed play ids are kept (RemovedStreamPurge.playsIn).
+      'summary': jsonEncode({'plays': _validPlays(payload['plays'])}),
       'committed_at':
           payload['committedAt'] as String? ?? _now().toUtc().toIso8601String(),
     });
     return true;
   }
+
+  /// The well-formed `[session, artist, album, edition]` entries of a
+  /// removed-streams payload (see RemovedStreamPurge.playsSummary).
+  static Map<String, List<String?>> _validPlays(Object? plays) => {
+    if (plays is Map)
+      for (final MapEntry(:key, :value) in plays.entries)
+        if (key is String &&
+            value is List &&
+            value.length == 4 &&
+            (value[0] == null || value[0] is String) &&
+            value.skip(1).every((v) => v is String))
+          key: value.cast<String?>(),
+  };
 
   Future<bool> _delete(
     Transaction txn,

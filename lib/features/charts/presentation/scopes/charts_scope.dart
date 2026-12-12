@@ -1,6 +1,7 @@
 import '../../application/services/chart_correction_service.dart';
 import '../../application/services/correction_impact/chart_correction_impact_previewer.dart';
 import '../../data/services/sqlite_correction_preview_copies.dart';
+import '../../data/repositories/sqlite_removed_play_archive.dart';
 import '../../data/services/removed_stream_purge.dart';
 import '../../data/repositories/sqlite_correction_effect_store.dart';
 import '../../data/repositories/sqlite_chart_correction_store.dart';
@@ -370,6 +371,9 @@ class _ChartsScopeState extends State<ChartsScope> {
       // 1.6 production polish (owner-approved 2026-12-12): a stream removed
       // since permanent removal began is deleted once its effects are
       // recorded. Earlier removals wait for the owner's confirmation.
+      // ... and history before each removal is still replayed with its
+      // deleted plays, rebuilt from the audit.
+      removedPlays: SqliteRemovedPlayArchive(database),
       afterCorrectionEffects: () async {
         final purged = await RemovedStreamPurge(database).purgeAutomatic();
         if (purged.sessions > 0) {

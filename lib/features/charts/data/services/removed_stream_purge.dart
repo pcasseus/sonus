@@ -8,6 +8,10 @@
 // deleted with their segments and plays, through the same deletion ledger
 // and journal as every other permanent deletion. Their tombstones keep
 // sync, archive downloads and restored backups from bringing them back.
+// The journal also records the ids each deleted play was counted under,
+// so the Moments guard on every device can still replay history as it was
+// before the removal (RemovedPlayArchive): without them, the Dec 12
+// cleanup's recalculated past was told as 18 back-dated Moments.
 //
 // Nothing counted changes: a removed play was already excluded from every
 // stream count, chart, Moment, Record and statistic, so deleting it changes
@@ -58,6 +62,23 @@ class RemovedStream {
   /// Whether the removal's effects on published Moments are recorded, so
   /// the plays are no longer needed to work them out.
   final bool effectsRecorded;
+}
+
+/// The ids a removed play was counted under, as its purge recorded them
+/// in the journal (ids only), so the Moments guard can still replay
+/// history as it was before the removal (see RemovedPlayArchive).
+class RemovedPlayIds {
+  const RemovedPlayIds({
+    this.sessionId,
+    required this.artistId,
+    required this.albumId,
+    required this.albumEditionId,
+  });
+
+  final String? sessionId;
+  final String artistId;
+  final String albumId;
+  final String albumEditionId;
 }
 
 /// What a purge would delete now.
@@ -129,6 +150,37 @@ class RemovedStreamPurge {
       'stream_removal:$correctionId';
 
   /// Records the start if it is not recorded yet; returns it.
+  /// The journal summary of a purge: each deleted play's [RemovedPlayIds].
+  static Map<String, Object?> playsSummary(Map<String, RemovedPlayIds> plays) =>
+      {
+        'plays': {
+          for (final MapEntry(key: id, value: ids) in plays.entries)
+            id: [ids.sessionId, ids.artistId, ids.albumId, ids.albumEditionId],
+        },
+      };
+
+  /// The plays a purge's journal [summary] records; none from a summary
+  /// written before plays were recorded, or not in this form.
+  static Map<String, RemovedPlayIds> playsIn(Object? summary) {
+    final plays = summary is Map ? summary['plays'] : null;
+    if (plays is! Map) return const {};
+    final out = <String, RemovedPlayIds>{};
+    for (final MapEntry(:key, :value) in plays.entries) {
+      if (key is! String || value is! List || value.length != 4) continue;
+      final [session, artist, album, edition] = value;
+      if (artist is! String || album is! String || edition is! String) {
+        continue;
+      }
+      out[key] = RemovedPlayIds(
+        sessionId: session is String ? session : null,
+        artistId: artist,
+        albumId: album,
+        albumEditionId: edition,
+      );
+    }
+    return out;
+  }
+
   Future<DateTime> ensureStart() => _database.transaction((txn) async {
     await txn.insert(DatabaseTables.momentRuleStarts, {
       'name': startName,
@@ -183,6 +235,8 @@ class RemovedStreamPurge {
         in byCorrection.entries) {
       final operation = operationFor(correctionId);
       final sessions = [for (final s in removed) s.sessionId];
+      // What each play was counted under, read before it is deleted.
+      final plays = await _playIds(txn, [for (final s in removed) s.playId]);
       // Each session has exactly one qualified play (a unique key); the
       // play and the segments go with it (ON DELETE CASCADE).
       for (final id in sessions) {
@@ -207,7 +261,9 @@ class RemovedStreamPurge {
         operationId: operation,
         at: now,
       );
-      // The journal publishes the tombstones to other devices. Ids only;
+      // The journal publishes the tombstones to other devices, with the
+      // ids each play was counted under so every device's Moments guard
+      // can still replay history as it was before the removal. Ids only;
       // no week is rebuilt.
       await txn.insert(DatabaseTables.libraryDeletionJournal, {
         'id': operation,
@@ -215,7 +271,7 @@ class RemovedStreamPurge {
         'target_type': targetType,
         'target_id': correctionId,
         'rebuilt_weeks': '[]',
-        'summary': jsonEncode(const <String, Object?>{}),
+        'summary': jsonEncode(playsSummary(plays)),
         'committed_at': stamp,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
@@ -225,6 +281,33 @@ class RemovedStreamPurge {
       corrections: byCorrection.length,
     );
   });
+
+  static Future<Map<String, RemovedPlayIds>> _playIds(
+    DatabaseExecutor db,
+    List<String> playIds,
+  ) async {
+    final rows = await db.query(
+      DatabaseTables.qualifiedPlays,
+      columns: [
+        'id',
+        'playback_session_id',
+        'artist_id',
+        'album_id',
+        'album_edition_id',
+      ],
+      where: 'id IN (${List.filled(playIds.length, '?').join(', ')})',
+      whereArgs: playIds,
+    );
+    return {
+      for (final row in rows)
+        row['id']! as String: RemovedPlayIds(
+          sessionId: row['playback_session_id'] as String?,
+          artistId: row['artist_id']! as String,
+          albumId: row['album_id']! as String,
+          albumEditionId: row['album_edition_id']! as String,
+        ),
+    };
+  }
 
   static Future<DateTime?> _start(DatabaseExecutor db) async {
     final rows = await db.query(
