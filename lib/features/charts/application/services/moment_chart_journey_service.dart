@@ -69,6 +69,43 @@ class MomentChartJourney {
     ];
   }
 
+  /// How many places a climb must gain to be marked on the journey: one
+  /// fixed rule for every song and release (UI polish, 2026-12-11; it was a
+  /// device preference of 5, 10 or 15 until then, 10 by default).
+  static const int climbMark = 10;
+
+  /// Today's marked climbs, oldest first: each observation that stands at
+  /// least [climbMark] places above the previous position shown on the
+  /// journey, measured from that position.
+  ///
+  /// The previous position shown is the last completed day's close, then
+  /// each marked climb in turn, so a climb's "+N" is always the difference
+  /// between two neighbouring ranks on the timeline. The observations' own
+  /// `previousRank` is not used: it is the rank at the entity's own last
+  /// play and misses every fall caused by others since, so it understated
+  /// some climbs, overstated others and gave re-entries a climb.
+  ///
+  /// When the last close was off the chart (or there is none yet), today's
+  /// first observation is an entry or re-entry, never a climb; later climbs
+  /// are measured from the place it entered at.
+  List<ChartClimb> climbsToday(DateTime nowLocal) {
+    int? shown = days.isEmpty ? null : days.last.rank;
+    final climbs = <ChartClimb>[];
+    for (final observation in intraday(nowLocal)) {
+      final from = shown;
+      if (from == null) {
+        shown = observation.rank;
+        continue;
+      }
+      final gain = from - observation.rank;
+      if (gain >= climbMark) {
+        climbs.add(ChartClimb(observation: observation, gain: gain));
+        shown = observation.rank;
+      }
+    }
+    return climbs;
+  }
+
   /// The last [count] completed days.
   List<ChartDayStanding> recent(int count) =>
       days.length <= count ? days : days.sublist(days.length - count);
@@ -92,6 +129,18 @@ class ChartRankObservation {
 
   /// Positions gained (positive) since the previous observation.
   int? get gain => previousRank == null ? null : previousRank! - rank;
+}
+
+/// A climb marked on a Chart Journey: where and when it was observed, and
+/// the places gained since the previous position shown.
+class ChartClimb {
+  const ChartClimb({required this.observation, required this.gain});
+
+  final ChartRankObservation observation;
+  final int gain;
+
+  int get rank => observation.rank;
+  DateTime get at => observation.at;
 }
 
 /// Loads [MomentChartJourney]s. Read-only: nothing is written.

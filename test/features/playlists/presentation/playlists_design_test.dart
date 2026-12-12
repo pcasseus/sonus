@@ -21,9 +21,11 @@ import 'package:sonus_next/features/intelligence/data/sqlite_listening_facts_rea
 import 'package:sonus_next/features/playlists/application/services/living_playlist_service.dart';
 import 'package:sonus_next/features/playlists/application/services/playlist_service.dart';
 import 'package:sonus_next/features/playlists/data/living/sqlite_playlist_intelligence_store.dart';
+import 'package:sonus_next/features/playlists/domain/living/living_playlist_rules.dart';
 import 'package:sonus_next/features/playlists/domain/living/sonus_collections.dart';
 import 'package:sonus_next/features/playlists/data/daos/playlist_dao.dart';
 import 'package:sonus_next/features/playlists/data/repositories/sqlite_playlist_repository.dart';
+import 'package:sonus_next/features/playlists/presentation/living/living_playlist_page.dart';
 import 'package:sonus_next/features/playlists/presentation/pages/playlist_detail_page.dart';
 import 'package:sonus_next/features/playlists/presentation/pages/playlists_page.dart';
 import 'package:sonus_next/features/playlists/presentation/widgets/playlist_sleeve.dart';
@@ -179,6 +181,63 @@ void main() {
         expect(card, findsOneWidget, reason: collection.key);
       }
       expect(tester.takeException(), isNull);
+    });
+
+    // UI polish: a Made by Sonus sleeve is the artwork alone, with no
+    // printed "MADE BY SONUS" sticker, wherever the sleeve is drawn.
+    testWidgets('Made by Sonus sleeves carry no printed sticker', (
+      tester,
+    ) async {
+      await pump(tester, const Scaffold(body: PlaylistsPage()), living: living);
+      for (final collection in SonusCollection.values) {
+        final card = find.byKey(ValueKey('living-card-${collection.key}'));
+        await tester.scrollUntilVisible(
+          card,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        final sleeve = tester.widget<PlaylistSleeve>(
+          find.descendant(of: card, matching: find.byType(PlaylistSleeve)),
+        );
+        expect(sleeve.typeLabel, isNull, reason: collection.key);
+      }
+
+      // The collection's own page: the large hero sleeve, where the label
+      // used to be drawn, and the sleeve customizer.
+      final key = SonusCollection.values.first.key;
+      await pump(tester, LivingPlaylistPage(playlistKey: key), living: living);
+      final hero = tester.widget<PlaylistSleeve>(
+        find.byType(PlaylistSleeve).first,
+      );
+      expect(
+        hero.size,
+        greaterThanOrEqualTo(72),
+        reason: 'big enough to label',
+      );
+      expect(hero.typeLabel, isNull);
+      expect(find.text('MADE BY SONUS'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Living Playlist still says LIVING on its sleeve', (
+      tester,
+    ) async {
+      final playlist = await tester.runAsync(
+        () => living.create(
+          name: 'Fixture Living',
+          rules: const LivingPlaylistRules(),
+        ),
+      );
+      await pump(
+        tester,
+        LivingPlaylistPage(playlistKey: playlist!.id),
+        living: living,
+      );
+      final hero = tester.widget<PlaylistSleeve>(
+        find.byType(PlaylistSleeve).first,
+      );
+      expect(hero.typeLabel, 'LIVING');
+      expect(find.text('LIVING'), findsOneWidget);
     });
 
     // Device QA: rows in the Tracks list's language, not cards.

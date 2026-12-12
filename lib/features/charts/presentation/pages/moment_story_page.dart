@@ -11,7 +11,6 @@ import '../../../../core/events/library_change_signal.dart';
 import '../../application/models/chart_moment_feed_item.dart';
 import '../../domain/moments/chart_moment_scope.dart';
 import '../../application/services/moment_chart_journey_service.dart';
-import '../../data/services/chart_journey_jump_threshold.dart';
 import '../../domain/models/chart_type.dart';
 import '../../domain/services/all_time_history_replay.dart';
 import '../editorial/moment_editorial_desk.dart';
@@ -854,8 +853,8 @@ enum _PointKind {
   /// A completed day's close: finalized history, pink. Never provisional.
   close,
 
-  /// A climb observed today on one of its own plays, at least the chosen
-  /// threshold: yellow, with its time.
+  /// A climb observed today on one of its own plays, of at least
+  /// [MomentChartJourney.climbMark] places: yellow, with its time.
   jump,
 
   /// The position now: provisional, blue, at the live end.
@@ -892,7 +891,8 @@ class _JourneyPoint {
 /// The unified Chart Journey (owner direction 2026-12-10, replacing the
 /// separate Daily and Intraday views): one horizontally scrollable
 /// timeline of the completed days' closes (pink circles), today's observed
-/// climbs of at least the chosen threshold (yellow triangles, with their
+/// climbs of at least [MomentChartJourney.climbMark] places (yellow
+/// triangles, with their
 /// times) and the live position (a blue ringed dot at the live end,
 /// pulsing gently unless motion is reduced). It opens at the newest end;
 /// earlier days scroll in from the left. Each marker kind has its own
@@ -925,9 +925,6 @@ class _UnifiedJourney extends StatefulWidget {
 
 class _UnifiedJourneyState extends State<_UnifiedJourney>
     with SingleTickerProviderStateMixin {
-  /// Used when no shared threshold is provided (tests, previews).
-  int _localThreshold = ChartJourneyJumpThreshold.defaultValue;
-
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: _UnifiedJourney.pulse,
@@ -971,8 +968,6 @@ class _UnifiedJourneyState extends State<_UnifiedJourney>
   Widget build(BuildContext context) {
     final colors = SonusTheme.of(context).colors;
     final theme = Theme.of(context);
-    final shared = context.watch<ChartJourneyJumpThreshold?>();
-    final threshold = shared?.value ?? _localThreshold;
     final journey = widget.journey;
     final id = widget.story.id;
     final series = MomentJourneyColors.of(widget.palette);
@@ -984,9 +979,8 @@ class _UnifiedJourneyState extends State<_UnifiedJourney>
     final points = <_JourneyPoint>[
       for (final day in journey.days)
         _JourneyPoint.close(day.dayStartLocal, day.rank),
-      for (final o in journey.intraday(widget.now))
-        if ((o.gain ?? 0) >= threshold)
-          _JourneyPoint.jump(o.at.toLocal(), o.rank, o.gain!),
+      for (final climb in journey.climbsToday(widget.now))
+        _JourneyPoint.jump(climb.at.toLocal(), climb.rank, climb.gain),
       // LIVE always ends the timeline; off the chart it shows "—", no marker.
       _JourneyPoint.live(widget.now.toLocal(), live),
     ];
@@ -1056,49 +1050,23 @@ class _UnifiedJourneyState extends State<_UnifiedJourney>
           ),
         ),
         const SizedBox(height: 10),
-        // The legend and the climb filter share a row when they fit; at
-        // large text the filter moves under the legend.
-        OverflowBar(
-          spacing: 8,
-          overflowSpacing: 8,
-          alignment: MainAxisAlignment.spaceBetween,
-          overflowAlignment: OverflowBarAlignment.start,
+        Wrap(
+          key: ValueKey<String>('moment-journey-legend-$id'),
+          spacing: 14,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Wrap(
-              key: ValueKey<String>('moment-journey-legend-$id'),
-              spacing: 14,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _LegendItem(
-                  kind: _PointKind.close,
-                  series: series,
-                  label: 'Day close',
-                ),
-                _LegendItem(
-                  kind: _PointKind.jump,
-                  series: series,
-                  label: 'Climb today',
-                ),
-                _LegendItem(
-                  kind: _PointKind.live,
-                  series: series,
-                  label: 'Live',
-                ),
-              ],
+            _LegendItem(
+              kind: _PointKind.close,
+              series: series,
+              label: 'Day close',
             ),
-            _ClimbFilter(
-              key: ValueKey<String>('moment-journey-threshold-$id'),
-              threshold: threshold,
-              ring: series.climb,
-              onChosen: (choice) {
-                if (shared != null) {
-                  shared.choose(choice);
-                } else {
-                  setState(() => _localThreshold = choice);
-                }
-              },
+            _LegendItem(
+              kind: _PointKind.jump,
+              series: series,
+              label: 'Climb of ${MomentChartJourney.climbMark}+ today',
             ),
+            _LegendItem(kind: _PointKind.live, series: series, label: 'Live'),
           ],
         ),
         const SizedBox(height: 12),
@@ -1154,11 +1122,14 @@ class _LegendItem extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: Theme.of(
-            context,
-          ).textTheme.labelMedium?.copyWith(color: colors.textSecondary),
+        // Wraps rather than overflowing at large text on a narrow screen.
+        Flexible(
+          child: Text(
+            label,
+            style: Theme.of(
+              context,
+            ).textTheme.labelMedium?.copyWith(color: colors.textSecondary),
+          ),
         ),
       ],
     );
@@ -1226,111 +1197,6 @@ void _drawMarker(
           ..strokeWidth = 2,
       );
       canvas.drawCircle(at, 5, Paint()..color = series.live);
-  }
-}
-
-/// The climb filter (EXPR-1.5-ACCEPTANCE-CLOSURE item 10): one small
-/// button with the gold ring and the current threshold ("Climbs 10+"),
-/// opening a menu of the three choices. A 48 dp target, reachable by
-/// keyboard (Enter or Space opens it, the arrow keys move through it) and
-/// announced as "Mark climbs of 10 or more positions"; the choices are
-/// radio items.
-class _ClimbFilter extends StatefulWidget {
-  const _ClimbFilter({
-    super.key,
-    required this.threshold,
-    required this.ring,
-    required this.onChosen,
-  });
-
-  final int threshold;
-  final Color ring;
-  final ValueChanged<int> onChosen;
-
-  @override
-  State<_ClimbFilter> createState() => _ClimbFilterState();
-}
-
-class _ClimbFilterState extends State<_ClimbFilter> {
-  final MenuController _menu = MenuController();
-  final FocusNode _button = FocusNode(debugLabel: 'climb filter');
-
-  @override
-  void dispose() {
-    _button.dispose();
-    super.dispose();
-  }
-
-  void _toggle() => _menu.isOpen ? _menu.close() : _menu.open();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = SonusTheme.of(context).colors;
-    final theme = Theme.of(context);
-    final threshold = widget.threshold;
-    return MenuAnchor(
-      controller: _menu,
-      childFocusNode: _button,
-      onOpen: () => setState(() {}),
-      onClose: () => setState(() {}),
-      menuChildren: [
-        for (final choice in ChartJourneyJumpThreshold.choices)
-          KeyedSubtree(
-            key: ValueKey<String>('moment-journey-threshold-$choice'),
-            child: RadioMenuButton<int>(
-              value: choice,
-              groupValue: threshold,
-              style: MenuItemButton.styleFrom(minimumSize: const Size(0, 48)),
-              onChanged: (value) {
-                if (value != null) widget.onChosen(value);
-              },
-              child: Text('$choice+ positions'),
-            ),
-          ),
-      ],
-      child: Semantics(
-        container: true,
-        button: true,
-        expanded: _menu.isOpen,
-        label: 'Mark climbs of $threshold or more positions',
-        onTap: _toggle,
-        excludeSemantics: true,
-        child: OutlinedButton(
-          focusNode: _button,
-          onPressed: _toggle,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(48, 48),
-            tapTargetSize: MaterialTapTargetSize.padded,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            foregroundColor: colors.textPrimary,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: widget.ring, width: 2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'Climbs $threshold+',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 2),
-              Icon(Icons.arrow_drop_down_rounded, color: colors.textSecondary),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 

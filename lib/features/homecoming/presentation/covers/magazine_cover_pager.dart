@@ -190,7 +190,6 @@ class MagazineCoverPagerState extends State<MagazineCoverPager>
         inside: widget.inside,
         canImportMusic: widget.onImportMusic != null,
         canShuffleLibrary: widget.onShuffleLibrary != null,
-        referenceLocal: widget.issue.referenceLocal,
       ),
   ];
 
@@ -635,49 +634,72 @@ class _Controls extends StatelessWidget {
         padding: const EdgeInsets.only(left: 12, right: 8),
         child: Row(
           children: [
-            for (final (i, copy) in copies.indexed)
-              Semantics(
-                button: true,
-                selected: i == page,
-                label: 'Show ${copy.category}, ${i + 1} of $count',
-                excludeSemantics: true,
-                onTap: () => onSelect(i),
-                child: InkWell(
-                  key: ValueKey<String>('magazine-cover-dot-$i'),
-                  onTap: () => onSelect(i),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: i == page ? accent : Colors.white54,
+            // "Top Artist · Top Song · Top Album" fits the S26 at full size;
+            // on a narrower screen the labels scale down together rather
+            // than overflow (each tap target stays at least 44 dp high).
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (i, copy) in copies.indexed)
+                        Semantics(
+                          button: true,
+                          selected: i == page,
+                          label:
+                              'Show ${copy.kind.switchLabel} cover, ${i + 1} of $count',
+                          excludeSemantics: true,
+                          onTap: () => onSelect(i),
+                          child: InkWell(
+                            key: ValueKey<String>('magazine-cover-dot-$i'),
+                            onTap: () => onSelect(i),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: i == page
+                                            ? accent
+                                            : Colors.white54,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      copy.kind.switchLabel.toUpperCase(),
+                                      textScaler: TextScaler.noScaling,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        letterSpacing: 1.6,
+                                        fontWeight: FontWeight.w700,
+                                        color: i == page
+                                            ? accent
+                                            : Colors.white70,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            copy.kind.label.toUpperCase(),
-                            textScaler: TextScaler.noScaling,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              letterSpacing: 1.6,
-                              fontWeight: FontWeight.w700,
-                              color: i == page ? accent : Colors.white70,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                        ),
+                    ],
                   ),
                 ),
               ),
-            const Spacer(),
+            ),
             if (showControl)
               Semantics(
                 button: true,

@@ -184,7 +184,7 @@ void main() {
             onAction: () {},
           );
           expect(tester.takeException(), isNull, reason: where);
-          for (final fact in copy.facts) {
+          for (final fact in _shownFacts(copy)) {
             expect(find.text(fact), findsOneWidget, reason: '$where: $fact');
             // On standard phone heights every fact is on screen at rest,
             // above the indicator; shorter screens at 2x text may scroll.
@@ -196,7 +196,13 @@ void main() {
               );
             }
           }
-          expect(find.text(copy.kicker.toUpperCase()), findsOneWidget);
+          // UI polish 2026-12-11: no boxed "Top artist · December so far"
+          // on a ranked cover; its headline says what it is.
+          expect(
+            find.text(copy.kicker.toUpperCase()),
+            copy.showsKicker ? findsOneWidget : findsNothing,
+            reason: where,
+          );
           if (copy.editorial != null) {
             expect(_headline(copy), findsOneWidget);
           }
@@ -612,10 +618,7 @@ void main() {
       );
       expect((Offset.zero & s26Visible).contains(focus), isTrue);
       expect(focus.dy, greaterThan(mastheadBox(tester).bottom));
-      expect(
-        focus.dy,
-        lessThan(tester.getRect(find.text(copy.kicker.toUpperCase())).top),
-      );
+      expect(focus.dy, lessThan(tester.getRect(_textTop(copy)).top));
       expectUntouched(tester);
     });
 
@@ -1005,20 +1008,22 @@ void main() {
                 );
               }
             }
-            // The framed kicker is never cut either.
-            final kicker = tester.getRect(
-              find
-                  .ancestor(
-                    of: find.text(copy.kicker.toUpperCase()),
-                    matching: find.byType(Container),
-                  )
-                  .first,
-            );
-            expect(
-              kicker.top >= fold - 0.5 || kicker.bottom <= fold + 0.5,
-              isTrue,
-              reason: '$where: kicker',
-            );
+            // A framed kicker (fallback covers only) is never cut either.
+            if (copy.showsKicker) {
+              final kicker = tester.getRect(
+                find
+                    .ancestor(
+                      of: find.text(copy.kicker.toUpperCase()),
+                      matching: find.byType(Container),
+                    )
+                    .first,
+              );
+              expect(
+                kicker.top >= fold - 0.5 || kicker.bottom <= fold + 0.5,
+                isTrue,
+                reason: '$where: kicker',
+              );
+            }
             // Scrolled, every figure and fact is reachable above the fold.
             await tester.drag(
               find.byType(SingleChildScrollView),
@@ -1172,31 +1177,119 @@ void main() {
       );
     });
 
-    testWidgets('large text shows the compact headline from the same '
-        'verified pool, and speaks what it shows', (tester) async {
+    testWidgets('the headline stands on one line, sized to fit; at large '
+        'text it keeps its size and wraps whole words', (tester) async {
       final semantics = tester.ensureSemantics();
       for (final cover in [
-        albumCover(id: 'album-compact', artworkPath: 'Z:/b.png'),
-        songCover(id: 'song-compact'),
-        artistCover(id: 'artist-compact'),
+        albumCover(id: 'album-headline', artworkPath: 'Z:/b.png'),
+        songCover(id: 'song-headline'),
+        artistCover(id: 'artist-headline'),
       ]) {
         final copy = _copy(cover);
-        final compact = copy.forLargeText();
-        expect(
-          compact.editorial!.text.length,
-          lessThanOrEqualTo(MagazineHeadlineCatalog.compactLength),
-        );
-        await _pump(tester, copy, textScale: 2, artworkPath: 'Z:/b.png');
-        expect(find.text(compact.editorial!.displayText), findsOneWidget);
-        expect(find.semantics.byLabel(compact.spokenSummary()), findsOne);
-        if (copy.compactEditorial != null) {
-          expect(find.text(copy.editorial!.displayText), findsNothing);
+        for (final (size, scale) in [
+          (const Size(320, 640), 1.0),
+          (const Size(393, 852), 1.0),
+          (const Size(393, 852), 1.3),
+          (const Size(393, 852), 2.0),
+        ]) {
+          final where = '${copy.kind.name} ${size.width} @${scale}x';
+          await _pump(
+            tester,
+            copy,
+            size: size,
+            textScale: scale,
+            artworkPath: 'Z:/b.png',
+          );
+          expect(tester.takeException(), isNull, reason: where);
+          final headline = _headline(copy);
+          expect(headline, findsOneWidget, reason: where);
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(of: headline, matching: find.byType(RichText)),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse, reason: where);
+          final lines = paragraph
+              .getBoxesForSelection(
+                TextSelection(
+                  baseOffset: 0,
+                  extentOffset: copy.editorial!.displayText.length,
+                ),
+              )
+              .map((b) => b.top)
+              .toSet();
+          final fontSize = tester.widget<Text>(headline).style!.fontSize!;
+          final unit = (size.width / 393).clamp(0.75, 1.2);
+          if (scale <= MagazineCoverView.largeTextScale) {
+            expect(lines, hasLength(1), reason: '$where: one line');
+            expect(
+              fontSize,
+              inInclusiveRange(
+                MagazineCoverView.headlineMin * unit - 0.01,
+                MagazineCoverView.headlineMax * unit + 0.01,
+              ),
+              reason: where,
+            );
+          } else {
+            expect(
+              fontSize,
+              moreOrLessEquals(MagazineCoverView.headlineBase * unit),
+              reason: '$where: not shrunk below reading size',
+            );
+          }
+          expect(find.semantics.byLabel(copy.spokenSummary()), findsOne);
         }
-        await _pump(tester, copy, textScale: 1.3, artworkPath: 'Z:/b.png');
-        expect(find.text(copy.editorial!.displayText), findsOneWidget);
-        expect(find.semantics.byLabel(copy.spokenSummary()), findsOne);
       }
       semantics.dispose();
+    });
+
+    testWidgets('Artist: streams and listening time share one line, or '
+        'take a line each where it does not fit', (tester) async {
+      final copy = _copy(
+        artistCover(
+          id: 'artist-stats',
+          streams: 1204,
+          listening: const Duration(hours: 8, minutes: 42),
+        ),
+      );
+      final line = copy.statsLine!;
+      expect(line.joined, '1,204 streams · 8 hr 42 min listened');
+
+      // The S26 at normal text: one line, one paragraph, so the figures
+      // and the dot share a baseline.
+      await _pump(tester, copy);
+      expect(find.text(line.joined), findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.text(line.joined),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(
+        paragraph
+            .getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: line.joined.length),
+            )
+            .map((b) => b.top)
+            .toSet(),
+        hasLength(1),
+      );
+
+      // A narrow screen at large text: the two parts, a line each, never
+      // a break inside a phrase.
+      await _pump(tester, copy, size: const Size(320, 640), textScale: 2);
+      expect(tester.takeException(), isNull);
+      expect(find.text(line.joined), findsNothing);
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -2000),
+      );
+      await tester.pump();
+      for (final part in line.parts) {
+        expect(find.text(part), findsOneWidget, reason: part);
+      }
+      expect(
+        tester.getRect(find.text(line.parts[1])).top,
+        greaterThanOrEqualTo(tester.getRect(find.text(line.parts[0])).bottom),
+      );
     });
 
     testWidgets('Album: one spoken summary, unchanged; the artwork is not '
@@ -1357,7 +1450,7 @@ void main() {
         );
         // The fold at rest never cuts a line (C7, as the Song and Album).
         final fold = size.height - 56;
-        for (final fact in _copy(artistCover()).facts) {
+        for (final fact in _shownFacts(_copy(artistCover()))) {
           final rect = tester.getRect(find.text(fact));
           expect(
             rect.top >= fold || rect.bottom <= fold,
@@ -1586,11 +1679,9 @@ void main() {
             // Every line of the lower block, figures included, on screen
             // above the controls, in the Artist's order.
             final visible = size.height - 56 + 0.5;
-            final kicker = tester.getRect(find.text(copy.kicker.toUpperCase()));
             final name = tester.getRect(find.text(title));
             final byline = tester.getRect(find.text(copy.byline!));
             final headline = tester.getRect(_headline(copy));
-            expect(name.top, greaterThan(kicker.bottom), reason: where);
             expect(byline.top, greaterThanOrEqualTo(name.bottom));
             expect(headline.top, greaterThan(byline.bottom), reason: where);
             for (final stat in copy.stats) {
@@ -1599,7 +1690,7 @@ void main() {
               expect(rect.bottom, lessThanOrEqualTo(visible), reason: where);
             }
             // The text leaves the artwork's upper part clear.
-            expect(kicker.top, greaterThan(art.top + art.height * 0.3));
+            expect(name.top, greaterThan(art.top + art.height * 0.3));
             // No floating square: no halo, no blurred copy, at most a mask.
             expect(
               find.byKey(const ValueKey<String>('magazine-cover-album-halo')),
@@ -1715,8 +1806,8 @@ void main() {
             );
           }
           if (composition == SongComposition.adaptive && cropped) {
-            final kicker = tester.getRect(find.text(copy.kicker.toUpperCase()));
-            expect(focusY, lessThan(kicker.top), reason: where);
+            final top = tester.getRect(_textTop(copy));
+            expect(focusY, lessThan(top.top), reason: where);
             expect(
               focusX,
               inInclusiveRange(size.width * 0.15, size.width * 0.85),
@@ -1789,9 +1880,9 @@ void main() {
           }
           if (scale > MagazineCoverView.largeTextScale) {
             expect(layout.stacked, isTrue, reason: where);
-            final kicker = tester.getRect(find.text(copy.kicker.toUpperCase()));
+            final top = tester.getRect(_textTop(copy));
             // A recognisable part of the artwork shows above the text.
-            expect(kicker.top - art.top, greaterThan(size.height * 0.24));
+            expect(top.top - art.top, greaterThan(size.height * 0.24));
           }
         }
       }
@@ -1978,11 +2069,30 @@ void main() {
   });
 }
 
-/// The cover's headline as drawn: the editorial line, or above 1.3x text
-/// its compact line (App Update 1.4 final release).
+/// The cover's headline as drawn.
 Finder _headline(MagazineCoverCopy copy) => find.byWidgetPredicate(
-  (w) =>
-      w is Text &&
-      (w.data == copy.editorial!.displayText ||
-          w.data == copy.compactEditorial?.displayText),
+  (w) => w is Text && w.data == copy.editorial!.displayText,
+);
+
+/// The facts as drawn on the cover in the test: the Artist's streams and
+/// listening time on one line, or (when that line is not drawn because it
+/// does not fit) its two parts.
+Iterable<String> _shownFacts(MagazineCoverCopy copy) sync* {
+  for (final fact in copy.facts) {
+    final line = copy.statsLine;
+    if (line != null &&
+        fact == line.joined &&
+        find.text(fact).evaluate().isEmpty) {
+      yield* line.parts;
+    } else {
+      yield fact;
+    }
+  }
+}
+
+/// The lower block's first line: the period label, a fallback cover's
+/// kicker, or the name.
+Finder _textTop(MagazineCoverCopy copy) => find.text(
+  copy.periodLabel?.toUpperCase() ??
+      (copy.showsKicker ? copy.kicker.toUpperCase() : copy.name),
 );

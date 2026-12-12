@@ -180,15 +180,17 @@ class _SleeveCustomizerState extends State<_SleeveCustomizer> {
                   onChanged: (v) =>
                       setState(() => _style = _style.copyWith(reveal: v)),
                 ),
-                SwitchListTile(
-                  key: const ValueKey<String>('sleeve-type-label'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Show the playlist type on the sleeve'),
-                  value: _style.showTypeLabel,
-                  onChanged: (v) => setState(
-                    () => _style = _style.copyWith(showTypeLabel: v),
+                // Only a sleeve that has a type label can show or hide it.
+                if (widget.typeLabel != null)
+                  SwitchListTile(
+                    key: const ValueKey<String>('sleeve-type-label'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Show the playlist type on the sleeve'),
+                    value: _style.showTypeLabel,
+                    onChanged: (v) => setState(
+                      () => _style = _style.copyWith(showTypeLabel: v),
+                    ),
                   ),
-                ),
                 if (widget.covers.length > 1) ...[
                   const SizedBox(height: 8),
                   Text('Lead cover', style: theme.textTheme.titleSmall),

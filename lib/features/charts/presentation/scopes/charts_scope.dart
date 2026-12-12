@@ -1,7 +1,6 @@
 import '../../application/services/chart_correction_service.dart';
 import '../../application/services/correction_impact/chart_correction_impact_previewer.dart';
 import '../../data/services/sqlite_correction_preview_copies.dart';
-import '../../data/services/chart_journey_jump_threshold.dart';
 import '../../data/repositories/sqlite_correction_effect_store.dart';
 import '../../data/repositories/sqlite_chart_correction_store.dart';
 import '../../../library/data/repositories/sqlite_deletion_journal_reader.dart';
@@ -517,12 +516,7 @@ class _ChartsScopeState extends State<ChartsScope> {
     );
   }
 
-  Widget _providers() {
-    return ChangeNotifierProvider<ChartJourneyJumpThreshold?>.value(
-      value: _jumpThreshold,
-      child: _journeyProviders(),
-    );
-  }
+  Widget _providers() => _journeyProviders();
 
   Widget _journeyProviders() {
     return Provider<MomentJourneyLoader?>.value(
@@ -537,13 +531,8 @@ class _ChartsScopeState extends State<ChartsScope> {
     );
   }
 
-  /// Gold climb marks on Chart Journeys (EXPR-1.5-ACCEPTANCE item 24).
-  late final ChartJourneyJumpThreshold _jumpThreshold =
-      ChartJourneyJumpThreshold()..load();
-
   @override
   void dispose() {
-    _jumpThreshold.dispose();
     _refresher?.dispose();
     _controller?.dispose();
     super.dispose();
