@@ -131,23 +131,25 @@ Future<int> _seam(WidgetTester tester) async {
   return differences[differences.length ~/ 2];
 }
 
-/// Content positions at 20c4247, before the fix.
+/// Content positions at 20c4247, before the fix; the Home cover's
+/// re-pinned for UI polish 2026-12-11 (no boxed kicker, fixed headline,
+/// streams and listening time together).
 const Map<String, List<String>> _pinned = {
   's26_t10_home_rest': [
     'DECEMBER 2026 ISSUE@19.54,103.73,344.92x15.00',
     'SONUS@19.54,120.68,296.63x59.62',
-    'TOP ARTIST · DECEMBER SO@28.56,316.84,326.88x28.00',
-    'Mira Solenne@19.54,359.72,344.92x60.00',
-    'SETTING THE PACE THIS MO@19.54,427.54,344.92x46.00',
-    '1,204 streams@19.54,481.36,181.08x18.00',
+    'Mira Solenne@19.54,332.60,344.92x92.00',
+    'HEADLINER OF THE MONTH@19.54,432.41,344.92x34.00',
+    '1,204 streams@19.54,474.23,181.08x18.00',
+    '6 hr 12 min listened@19.54,492.23,278.59x18.00',
   ],
   's26_t10_home_scrolled': [
-    'DECEMBER 2026 ISSUE@19.54,96.60,344.92x15.00',
-    'SONUS@19.54,113.55,296.63x59.62',
-    'TOP ARTIST · DECEMBER SO@28.56,309.72,326.88x28.00',
-    'Mira Solenne@19.54,352.60,344.92x60.00',
-    'SETTING THE PACE THIS MO@19.54,420.41,344.92x46.00',
-    '1,204 streams@19.54,474.23,181.08x18.00',
+    '1,204 streams@19.54,-10.01,181.08x18.00',
+    '6 hr 12 min listened@19.54,7.99,278.59x18.00',
+    'Most played: Glass Hour@19.54,25.99,320.38x18.00',
+    '󰁓@340.00,69.76,24.00x24.00',
+    'TOP ARTIST@26.27,75.82,95.90x11.89',
+    'TOP SONG@141.19,75.82,76.72x11.89',
   ],
   's26_t10_hot100_rest': [
     'THE LIFETIME CHART@20.00,114.00,295.20x20.00',
@@ -249,18 +251,18 @@ const Map<String, List<String>> _pinned = {
   's26_t20_home_rest': [
     'DECEMBER 2026 ISSUE@19.54,103.73,344.92x31.00',
     'SONUS@19.54,136.68,296.63x59.62',
-    'TOP ARTIST · DECEMBER SO@28.56,403.59,326.88x84.00',
-    'Mira Solenne@19.54,502.47,344.92x78.00',
+    'Mira Solenne@19.54,416.93,344.92x78.00',
+    'HEADLINER OF THE MONTH@19.54,502.74,344.92x135.00',
     '󰁓@340.00,516.60,24.00x24.00',
-    'ARTIST@30.00,521.10,72.60x15.00',
+    'TOP ARTIST@26.27,522.66,95.90x11.89',
   ],
   's26_t20_home_scrolled': [
-    'TOP ARTIST · DECEMBER SO@28.56,-52.68,326.88x84.00',
     'Mira Solenne@19.54,46.20,344.92x78.00',
-    'NOBODY PLAYED MORE@19.54,132.01,344.92x135.00',
+    'HEADLINER OF THE MONTH@19.54,132.01,344.92x135.00',
     '1,204 streams@19.54,274.83,344.92x72.00',
-    '6 hours listened@19.54,346.83,344.92x72.00',
+    '6 hr 12 min listened@19.54,346.83,344.92x72.00',
     'Most played: Glass Hour@19.54,418.83,344.92x72.00',
+    '󰁓@340.00,516.60,24.00x24.00',
   ],
   's26_t20_hot100_rest': [
     'THE LIFETIME CHART@20.00,114.00,344.00x120.00',
