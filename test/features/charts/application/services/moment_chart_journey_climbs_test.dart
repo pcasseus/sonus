@@ -1,4 +1,4 @@
-// UI polish (2026-12-11): which of today's observed positions a Chart
+// UI polish (2026-12-11): which observed positions a Chart
 // Journey marks as a climb, and by how much. Root cause of the inconsistent
 // marks: each climb was measured from the observation's own previousRank,
 // the rank at the entity's own last play. That misses every fall caused by
@@ -12,7 +12,6 @@ import 'package:sonus_next/features/charts/application/services/moment_chart_jou
 import 'package:sonus_next/features/charts/domain/models/chart_type.dart';
 import 'package:sonus_next/features/charts/domain/services/all_time_history_replay.dart';
 
-final _now = DateTime(2026, 11, 6, 15);
 final _today = DateTime(2026, 11, 6);
 
 ChartRankObservation _seen(int rank, int minutes, {int? previousRank}) =>
@@ -22,22 +21,32 @@ ChartRankObservation _seen(int rank, int minutes, {int? previousRank}) =>
       previousRank: previousRank,
     );
 
+/// Completed days, one per close, ending yesterday unless [firstDay] (of
+/// November) says where they start.
 MomentChartJourney _journey({
   required List<int?> closes,
   required List<ChartRankObservation> seen,
+  int? firstDay,
 }) => MomentChartJourney(
   chartType: ChartType.songs,
   entityId: 'song-a',
   days: [
     for (final (i, rank) in closes.indexed)
-      ChartDayStanding(dayStartLocal: DateTime(2026, 11, 1 + i), rank: rank),
+      ChartDayStanding(
+        dayStartLocal: DateTime(
+          2026,
+          11,
+          (firstDay ?? _today.day - closes.length) + i,
+        ),
+        rank: rank,
+      ),
   ],
   totals: const ChartDayTotals(),
   observations: seen,
 );
 
 List<(int, int)> _marks(MomentChartJourney journey) => [
-  for (final c in journey.climbsToday(_now)) (c.rank, c.gain),
+  for (final c in journey.climbs()) (c.rank, c.gain),
 ];
 
 void main() {
@@ -122,17 +131,72 @@ void main() {
     expect(_marks(_journey(closes: [20], seen: [_seen(10, 5)])), [(10, 10)]);
   });
 
-  test('only today counts: yesterday\'s observations are history', () {
+  // 1.6 production polish (2026-12-12), the owner's real example: FTH
+  // (Thumb In Thumb Out) by RealDimez closed Dec 10 at #63, then three of
+  // its own plays on Dec 11 took it to #52, #40 and #28. While Dec 11 was
+  // today those were marked; at midnight climbsToday dropped them, and the
+  // journey went straight from the Dec 10 close to the Dec 11 close.
+  test("a completed day keeps its climbs: they don't vanish at midnight", () {
+    DateTime at(int hour, int minute) =>
+        DateTime(2026, 11, 2, hour, minute).toUtc();
     final journey = _journey(
-      closes: [40, 20],
+      closes: [63, 28], // Nov 1, Nov 2: both completed
+      firstDay: 1,
+      seen: [
+        ChartRankObservation(rank: 52, at: at(16, 24), previousRank: 63),
+        ChartRankObservation(rank: 40, at: at(17, 2), previousRank: 52),
+        ChartRankObservation(rank: 28, at: at(17, 4), previousRank: 40),
+      ],
+    );
+    expect(_marks(journey), [(52, 11), (40, 12), (28, 12)]);
+  });
+
+  test("each day's climbs count from the close of the day before", () {
+    // Nov 1 closed at #40; Nov 2: #28 (+12), close #30 (others passed it);
+    // Nov 3: #21 is +9 from Nov 2's #30 close, not +7 from the #28 seen.
+    final journey = _journey(
+      closes: [40, 30, 21],
+      firstDay: 1,
       seen: [
         ChartRankObservation(
-          rank: 20,
-          at: _today.subtract(const Duration(hours: 2)).toUtc(),
+          rank: 28,
+          at: DateTime(2026, 11, 2, 10).toUtc(),
           previousRank: 40,
+        ),
+        ChartRankObservation(
+          rank: 21,
+          at: DateTime(2026, 11, 3, 10).toUtc(),
+          previousRank: 30,
+        ),
+        ChartRankObservation(
+          rank: 11,
+          at: DateTime(2026, 11, 3, 12).toUtc(),
+          previousRank: 21,
         ),
       ],
     );
-    expect(_marks(journey), isEmpty);
+    // Nov 3: 30 -> 21 is 9 (no mark), 30 -> 11 is 19.
+    expect(_marks(journey), [(28, 12), (11, 19)]);
+  });
+
+  test('the debut day: its first observation is the entry, later climbs '
+      'that day count from it', () {
+    final journey = _journey(
+      closes: [150], // Nov 1, its debut day
+      firstDay: 1,
+      seen: [
+        ChartRankObservation(
+          rank: 194,
+          at: DateTime(2026, 11, 1, 9).toUtc(),
+          previousRank: null,
+        ),
+        ChartRankObservation(
+          rank: 150,
+          at: DateTime(2026, 11, 1, 11).toUtc(),
+          previousRank: 194,
+        ),
+      ],
+    );
+    expect(_marks(journey), [(150, 44)]);
   });
 }

@@ -452,7 +452,8 @@ void main() {
       // Each observation's own previousRank is its last own play (8, then
       // 12): stale, since it misses the fall to #16.
       final moves = [
-        // Yesterday's climb: history, never today's yellow.
+        // Yesterday's climb (20 -> 8, +12 from the Nov 4 close): it keeps
+        // its mark once the day is complete (1.6 production polish).
         ChartRankObservation(
           rank: 8,
           at: today.subtract(const Duration(hours: 3)).toUtc(),
@@ -477,8 +478,10 @@ void main() {
             ),
       );
 
-      testWidgets('one timeline: pink closes, then today\'s yellow climbs of '
-          '10+, then blue LIVE; no Daily/Intraday switch', (tester) async {
+      testWidgets('one timeline: pink closes with each day\'s yellow climbs '
+          'of 10+ before them, then blue LIVE; no Daily/Intraday switch', (
+        tester,
+      ) async {
         final semantics = tester.ensureSemantics();
         await open(tester, allTime, (_, _) async => withMoves(moves));
         expect(find.text('Daily'), findsNothing);
@@ -486,17 +489,18 @@ void main() {
         // Measured from the previous position shown, yesterday's close:
         // 16 -> 12 (4) is not a climb of 10; 16 -> 3 (13) is. (The stale
         // previousRank, 12 -> 3, said 9 and left it unmarked.) Yesterday's
-        // 20 -> 8 is not today's.
+        // 20 -> 8 stays marked, dated, before yesterday's close.
         expect(
           find.bySemanticsLabel(
             RegExp(
-              r'Nov 4: #20, Nov 5: #16, Today 1:00 AM: #3, climbed 13 '
-              r'positions, Live now, provisional: #3',
+              r'Nov 4: #20, Nov 5 9:00 PM: #8, climbed 12 positions, '
+              r'Nov 5: #16, Today 1:00 AM: #3, climbed 13 positions, '
+              r'Live now, provisional: #3',
             ),
           ),
           findsOneWidget,
         );
-        expect(jumps(), findsOneWidget);
+        expect(jumps(), findsNWidgets(2));
         expect(
           find.descendant(of: jumps(), matching: find.text('+13')),
           findsOneWidget,
@@ -505,13 +509,21 @@ void main() {
           find.descendant(of: jumps(), matching: find.text('1:00 AM')),
           findsOneWidget,
         );
+        expect(
+          find.descendant(of: jumps(), matching: find.text('+12')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: jumps(), matching: find.text('Nov 5, 9:00 PM')),
+          findsOneWidget,
+        );
         expect(inLive('LIVE'), findsOneWidget);
         expect(inLive('#3'), findsOneWidget);
         // The legend names each marker.
         final legend = find.byKey(
           ValueKey<String>('moment-journey-legend-${allTime.id}'),
         );
-        for (final name in const ['Day close', 'Climb of 10+ today', 'Live']) {
+        for (final name in const ['Day close', 'Climb of 10+', 'Live']) {
           expect(
             find.descendant(of: legend, matching: find.text(name)),
             findsOneWidget,
@@ -521,7 +533,7 @@ void main() {
         // tip is below the marker's centre (11, 11), its base above.
         final climbKey = find.descendant(
           of: find.ancestor(
-            of: find.text('Climb of 10+ today'),
+            of: find.text('Climb of 10+'),
             matching: find.byType(Row),
           ),
           matching: find.byType(CustomPaint),
@@ -697,10 +709,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(
-          find.descendant(
-            of: legend,
-            matching: find.text('Climb of 10+ today'),
-          ),
+          find.descendant(of: legend, matching: find.text('Climb of 10+')),
           findsOneWidget,
         );
       });

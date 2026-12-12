@@ -844,16 +844,17 @@ class _JourneyCard extends StatelessWidget {
 }
 
 String _dailyExplanation(String chartName) =>
-    'Rank at the close of each completed day on the $chartName, and the '
-    "climbs observed today. LIVE is today's position so far: provisional, "
-    'and never added to the finalized history.';
+    'Rank at the close of each completed day on the $chartName, and each '
+    'climb of ${MomentChartJourney.climbMark}+ places observed on its own '
+    "plays in between. LIVE is today's position so far: provisional, and "
+    'never added to the finalized history.';
 
 /// What one point on the unified Chart Journey is.
 enum _PointKind {
   /// A completed day's close: finalized history, pink. Never provisional.
   close,
 
-  /// A climb observed today on one of its own plays, of at least
+  /// A climb observed on one of its own plays, of at least
   /// [MomentChartJourney.climbMark] places: yellow, with its time.
   jump,
 
@@ -976,14 +977,41 @@ class _UnifiedJourneyState extends State<_UnifiedJourney>
         localizations.formatTimeOfDay(TimeOfDay.fromDateTime(at.toLocal()));
 
     final live = journey.currentRank;
+    // A day's climbs come before its close (the close is the day's end),
+    // today's before LIVE.
+    final climbs = journey.climbs();
+    var next = 0;
     final points = <_JourneyPoint>[
-      for (final day in journey.days)
+      for (final day in journey.days) ...[
+        for (
+          ;
+          next < climbs.length && _onOrBefore(climbs[next].at, day);
+          next++
+        )
+          _JourneyPoint.jump(
+            climbs[next].at.toLocal(),
+            climbs[next].rank,
+            climbs[next].gain,
+          ),
         _JourneyPoint.close(day.dayStartLocal, day.rank),
-      for (final climb in journey.climbsToday(widget.now))
+      ],
+      for (final climb in climbs.skip(next))
         _JourneyPoint.jump(climb.at.toLocal(), climb.rank, climb.gain),
       // LIVE always ends the timeline; off the chart it shows "—", no marker.
       _JourneyPoint.live(widget.now.toLocal(), live),
     ];
+    final now = widget.now.toLocal();
+    bool today(DateTime at) {
+      final local = at.toLocal();
+      return local.year == now.year &&
+          local.month == now.month &&
+          local.day == now.day;
+    }
+
+    String jumpCaption(DateTime at) =>
+        today(at) ? time(at) : '${_date(at.toLocal())}, ${time(at)}';
+    String jumpSpoken(DateTime at) =>
+        today(at) ? 'Today ${time(at)}' : '${_date(at.toLocal())} ${time(at)}';
 
     final rankStyle = theme.textTheme.labelLarge?.copyWith(
       color: colors.textPrimary,
@@ -1003,7 +1031,7 @@ class _UnifiedJourneyState extends State<_UnifiedJourney>
           ),
           _PointKind.jump => _ColumnLabel(
             '#${point.rank}',
-            time(point.at),
+            jumpCaption(point.at),
             rankStyle?.copyWith(color: series.climb),
             captionStyle,
             gain: '+${point.gain}',
@@ -1032,7 +1060,7 @@ class _UnifiedJourneyState extends State<_UnifiedJourney>
             '${_date(point.at)}: '
                 '${point.rank == null ? 'off the chart' : '#${point.rank}'}',
           _PointKind.jump =>
-            'Today ${time(point.at)}: #${point.rank}${_climbWords(point.gain)}',
+            '${jumpSpoken(point.at)}: #${point.rank}${_climbWords(point.gain)}',
           _PointKind.live =>
             point.rank == null
                 ? 'Live now: not on the chart'
@@ -1064,7 +1092,7 @@ class _UnifiedJourneyState extends State<_UnifiedJourney>
             _LegendItem(
               kind: _PointKind.jump,
               series: series,
-              label: 'Climb of ${MomentChartJourney.climbMark}+ today',
+              label: 'Climb of ${MomentChartJourney.climbMark}+',
             ),
             _LegendItem(kind: _PointKind.live, series: series, label: 'Live'),
           ],
@@ -1750,6 +1778,14 @@ const _months = [
   'Nov',
   'Dec',
 ];
+
+/// Whether [at] falls on or before the local day [day] closes.
+bool _onOrBefore(DateTime at, ChartDayStanding day) {
+  final start = day.dayStartLocal;
+  return at.toLocal().isBefore(
+    DateTime(start.year, start.month, start.day + 1),
+  );
+}
 
 String _date(DateTime local) => '${_months[local.month - 1]} ${local.day}';
 

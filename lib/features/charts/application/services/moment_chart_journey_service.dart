@@ -74,24 +74,41 @@ class MomentChartJourney {
   /// device preference of 5, 10 or 15 until then, 10 by default).
   static const int climbMark = 10;
 
-  /// Today's marked climbs, oldest first: each observation that stands at
+  /// Every marked climb, oldest first: each observation that stands at
   /// least [climbMark] places above the previous position shown on the
   /// journey, measured from that position.
   ///
-  /// The previous position shown is the last completed day's close, then
-  /// each marked climb in turn, so a climb's "+N" is always the difference
-  /// between two neighbouring ranks on the timeline. The observations' own
-  /// `previousRank` is not used: it is the rank at the entity's own last
-  /// play and misses every fall caused by others since, so it understated
-  /// some climbs, overstated others and gave re-entries a climb.
+  /// Within each local day, the previous position shown is the close of the
+  /// day before, then each marked climb that day in turn, so a climb's "+N"
+  /// is always the difference between two neighbouring ranks on the
+  /// timeline. The observations' own `previousRank` is not used: it is the
+  /// rank at the entity's own last play and misses every fall caused by
+  /// others since, so it understated some climbs, overstated others and
+  /// gave re-entries a climb.
   ///
-  /// When the last close was off the chart (or there is none yet), today's
-  /// first observation is an entry or re-entry, never a climb; later climbs
-  /// are measured from the place it entered at.
-  List<ChartClimb> climbsToday(DateTime nowLocal) {
-    int? shown = days.isEmpty ? null : days.last.rank;
+  /// Completed days keep their climbs (1.6 production polish, 2026-12-12):
+  /// until then only today's were marked, so a day's climbs vanished at
+  /// midnight and the journey went straight from one close to the next.
+  /// Every climb is one recorded observation, replayed from the stored
+  /// plays; nothing is inferred between them.
+  ///
+  /// When the close before a day was off the chart (or there is none),
+  /// that day's first observation is an entry or re-entry, never a climb;
+  /// later climbs that day are measured from the place it entered at.
+  List<ChartClimb> climbs() {
+    final closes = {
+      for (final day in days) _dayOf(day.dayStartLocal): day.rank,
+    };
     final climbs = <ChartClimb>[];
-    for (final observation in intraday(nowLocal)) {
+    DateTime? day;
+    int? shown;
+    for (final observation in observations) {
+      final local = observation.at.toLocal();
+      final observedDay = _dayOf(local);
+      if (observedDay != day) {
+        day = observedDay;
+        shown = closes[DateTime(local.year, local.month, local.day - 1)];
+      }
       final from = shown;
       if (from == null) {
         shown = observation.rank;
@@ -105,6 +122,9 @@ class MomentChartJourney {
     }
     return climbs;
   }
+
+  static DateTime _dayOf(DateTime local) =>
+      DateTime(local.year, local.month, local.day);
 
   /// The last [count] completed days.
   List<ChartDayStanding> recent(int count) =>
