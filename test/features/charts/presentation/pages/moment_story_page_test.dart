@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_theme.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
@@ -402,22 +401,6 @@ void main() {
 
     Finder live() => find.byKey(const ValueKey<String>('moment-journey-live'));
 
-    /// Picks [choice] in the climb filter's menu.
-    Future<void> chooseClimb(
-      WidgetTester tester,
-      MomentStory story,
-      int choice,
-    ) async {
-      await tester.tap(
-        find.byKey(ValueKey<String>('moment-journey-threshold-${story.id}')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(ValueKey<String>('moment-journey-threshold-$choice')),
-      );
-      await tester.pumpAndSettle();
-    }
-
     Finder inLive(String text) =>
         find.descendant(of: live(), matching: find.text(text));
 
@@ -456,7 +439,7 @@ void main() {
             days ??
             [
               ChartDayStanding(dayStartLocal: DateTime(2026, 11, 4), rank: 20),
-              ChartDayStanding(dayStartLocal: DateTime(2026, 11, 5), rank: 8),
+              ChartDayStanding(dayStartLocal: DateTime(2026, 11, 5), rank: 16),
             ],
         totals: const ChartDayTotals(chartDays: 2, hot100Days: 2),
         peakRank: 3,
@@ -464,22 +447,27 @@ void main() {
         observations: moves,
       );
       final today = DateTime(_at.year, _at.month, _at.day);
+      // Yesterday the song climbed to #8 on its own play, then others passed
+      // it and it closed the day at #16. Today it played to #12, then #3.
+      // Each observation's own previousRank is its last own play (8, then
+      // 12): stale, since it misses the fall to #16.
       final moves = [
-        // Yesterday's climb: history, never today's yellow.
+        // Yesterday's climb (20 -> 8, +12 from the Nov 4 close): it keeps
+        // its mark once the day is complete (1.6 production polish).
         ChartRankObservation(
           rank: 8,
           at: today.subtract(const Duration(hours: 3)).toUtc(),
           previousRank: 20,
         ),
         ChartRankObservation(
-          rank: 16,
+          rank: 12,
           at: today.add(const Duration(minutes: 30)).toUtc(),
-          previousRank: 20,
+          previousRank: 8,
         ),
         ChartRankObservation(
           rank: 3,
           at: today.add(const Duration(hours: 1)).toUtc(),
-          previousRank: 16,
+          previousRank: 12,
         ),
       ];
       Finder jumps() => find.byWidgetPredicate(
@@ -490,26 +478,29 @@ void main() {
             ),
       );
 
-      testWidgets('one timeline: pink closes, then today\'s yellow climbs at '
-          'the threshold, then blue LIVE; no Daily/Intraday switch', (
+      testWidgets('one timeline: pink closes with each day\'s yellow climbs '
+          'of 10+ before them, then blue LIVE; no Daily/Intraday switch', (
         tester,
       ) async {
         final semantics = tester.ensureSemantics();
         await open(tester, allTime, (_, _) async => withMoves(moves));
         expect(find.text('Daily'), findsNothing);
         expect(find.text('Intraday'), findsNothing);
-        // 16 -> 3 (13) is a climb at 10+; 20 -> 16 (4) is not; yesterday's
-        // 20 -> 8 is not today's.
+        // Measured from the previous position shown, yesterday's close:
+        // 16 -> 12 (4) is not a climb of 10; 16 -> 3 (13) is. (The stale
+        // previousRank, 12 -> 3, said 9 and left it unmarked.) Yesterday's
+        // 20 -> 8 stays marked, dated, before yesterday's close.
         expect(
           find.bySemanticsLabel(
             RegExp(
-              r'Nov 4: #20, Nov 5: #8, Today 1:00 AM: #3, climbed 13 '
-              r'positions, Live now, provisional: #3',
+              r'Nov 4: #20, Nov 5 9:00 PM: #8, climbed 12 positions, '
+              r'Nov 5: #16, Today 1:00 AM: #3, climbed 13 positions, '
+              r'Live now, provisional: #3',
             ),
           ),
           findsOneWidget,
         );
-        expect(jumps(), findsOneWidget);
+        expect(jumps(), findsNWidgets(2));
         expect(
           find.descendant(of: jumps(), matching: find.text('+13')),
           findsOneWidget,
@@ -518,24 +509,45 @@ void main() {
           find.descendant(of: jumps(), matching: find.text('1:00 AM')),
           findsOneWidget,
         );
+        expect(
+          find.descendant(of: jumps(), matching: find.text('+12')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: jumps(), matching: find.text('Nov 5, 9:00 PM')),
+          findsOneWidget,
+        );
         expect(inLive('LIVE'), findsOneWidget);
         expect(inLive('#3'), findsOneWidget);
         // The legend names each marker.
         final legend = find.byKey(
           ValueKey<String>('moment-journey-legend-${allTime.id}'),
         );
-        for (final name in const ['Day close', 'Climb today', 'Live']) {
+        for (final name in const ['Day close', 'Climb of 10+', 'Live']) {
           expect(
             find.descendant(of: legend, matching: find.text(name)),
             findsOneWidget,
           );
         }
-
-        await chooseClimb(tester, allTime, 15);
-        expect(jumps(), findsNothing);
-        expect(find.bySemanticsLabel(RegExp('climbed')), findsNothing);
-        await chooseClimb(tester, allTime, 5);
-        expect(jumps(), findsOneWidget, reason: 'the 4-place move stays out');
+        // The climb triangle points down (owner direction 2026-12-11): its
+        // tip is below the marker's centre (11, 11), its base above.
+        final climbKey = find.descendant(
+          of: find.ancestor(
+            of: find.text('Climb of 10+'),
+            matching: find.byType(Row),
+          ),
+          matching: find.byType(CustomPaint),
+        );
+        expect(
+          tester.renderObject(climbKey.first),
+          paints..path(
+            includes: const [Offset(11, 17)],
+            excludes: const [Offset(11, 4.5)],
+          ),
+        );
+        // UI polish: no climb filter; one rule for every song.
+        expect(find.textContaining('Climbs '), findsNothing);
+        expect(find.byType(MenuAnchor), findsNothing);
         semantics.dispose();
       });
 
@@ -553,7 +565,14 @@ void main() {
         await open(
           tester,
           allTime,
-          (_, _) async => withMoves(many, live: 18),
+          (_, _) async => withMoves(
+            many,
+            live: 18,
+            days: [
+              ChartDayStanding(dayStartLocal: DateTime(2026, 11, 4), rank: 170),
+              ChartDayStanding(dayStartLocal: DateTime(2026, 11, 5), rank: 162),
+            ],
+          ),
           size: const Size(400, 2400),
         );
         expect(jumps(), findsNWidgets(12));
@@ -595,102 +614,10 @@ void main() {
         expect(visible('LIVE'), isFalse);
       });
 
-      // EXPR-1.5-ACCEPTANCE-CLOSURE item 10: one compact climb filter.
-      testWidgets('the climb filter: one 48 dp button at 10+ by default, '
-          'a menu of 5+, 10+ and 15+ as radio items', (tester) async {
-        final semantics = tester.ensureSemantics();
-        await open(tester, allTime, (_, _) async => withMoves(const []));
-        final filter = find.byKey(
-          ValueKey<String>('moment-journey-threshold-${allTime.id}'),
-        );
-        expect(find.text('Climbs 10+'), findsOneWidget);
-        expect(find.text('Mark climbs of'), findsNothing);
-        final size = tester.getSize(
-          find.descendant(of: filter, matching: find.byType(OutlinedButton)),
-        );
-        expect(size.width, greaterThanOrEqualTo(48));
-        expect(size.height, greaterThanOrEqualTo(48));
-        expect(
-          tester.getSemantics(
-            find.bySemanticsLabel('Mark climbs of 10 or more positions'),
-          ),
-          matchesSemantics(
-            label: 'Mark climbs of 10 or more positions',
-            isButton: true,
-            hasTapAction: true,
-            hasExpandedState: true,
-          ),
-        );
-        // Closed: no choices on screen.
-        expect(
-          find.byKey(const ValueKey<String>('moment-journey-threshold-5')),
-          findsNothing,
-        );
-        await tester.tap(filter);
-        await tester.pumpAndSettle();
-        for (final choice in const [5, 10, 15]) {
-          final item = find.byKey(
-            ValueKey<String>('moment-journey-threshold-$choice'),
-          );
-          expect(item, findsOneWidget);
-          expect(
-            find.descendant(
-              of: item,
-              matching: find.text('$choice+ positions'),
-            ),
-            findsOneWidget,
-          );
-          expect(tester.getSize(item).height, greaterThanOrEqualTo(48));
-          final radio = tester.widget<RadioMenuButton<int>>(
-            find.descendant(
-              of: item,
-              matching: find.byType(RadioMenuButton<int>),
-            ),
-          );
-          expect(radio.groupValue, 10);
-        }
-        await tester.tap(
-          find.byKey(const ValueKey<String>('moment-journey-threshold-15')),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Climbs 15+'), findsOneWidget);
-        expect(
-          find.bySemanticsLabel('Mark climbs of 15 or more positions'),
-          findsOneWidget,
-        );
-        semantics.dispose();
-      });
-
-      testWidgets('the climb filter opens and chooses from the keyboard', (
-        tester,
-      ) async {
-        await open(tester, allTime, (_, _) async => withMoves(const []));
-        final button = find.descendant(
-          of: find.byKey(
-            ValueKey<String>('moment-journey-threshold-${allTime.id}'),
-          ),
-          matching: find.byType(OutlinedButton),
-        );
-        final focus = tester.widget<OutlinedButton>(button).focusNode!;
-        focus.requestFocus();
-        await tester.pumpAndSettle();
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey<String>('moment-journey-threshold-5')),
-          findsOneWidget,
-        );
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pumpAndSettle();
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pumpAndSettle();
-        expect(find.text('Climbs 5+'), findsOneWidget);
-      });
-
       final seven = withMoves(
         [moves.last],
         days: [
-          for (final (i, rank) in const [41, 37, 36, 22, 19, 18, 12].indexed)
+          for (final (i, rank) in const [41, 37, 36, 22, 19, 18, 16].indexed)
             ChartDayStanding(
               dayStartLocal: DateTime(2026, 10, 30 + i),
               rank: rank,
@@ -753,7 +680,7 @@ void main() {
             findsNothing,
           );
           for (final label in const [
-            '#41', '#37', '#36', '#22', '#19', '#18', '#12', '#3', //
+            '#41', '#37', '#36', '#22', '#19', '#18', '#16', '#3', //
             'Oct 30', 'Oct 31', 'Nov 1', 'Nov 5', '1:00 AM', '+13', 'LIVE',
           ]) {
             expect(shown, contains(label), reason: label);
@@ -761,36 +688,30 @@ void main() {
         });
       }
 
-      testWidgets('at 2x the filter moves under the legend; at 1x they share '
-          'a row', (tester) async {
-        // The test font is about twice Roboto's width.
-        Future<(Rect, Rect)> rects(double scale, double width) async {
-          await open(
-            tester,
-            allTime,
-            (_, _) async => seven,
-            textScale: scale,
-            size: Size(width, 2400),
-          );
-          return (
-            tester.getRect(
-              find.byKey(
-                ValueKey<String>('moment-journey-legend-${allTime.id}'),
-              ),
-            ),
-            tester.getRect(
-              find.byKey(
-                ValueKey<String>('moment-journey-threshold-${allTime.id}'),
-              ),
-            ),
-          );
-        }
-
-        final (legend1, filter1) = await rects(1, 900);
-        expect(filter1.left, greaterThan(legend1.right));
-        final (legend2, filter2) = await rects(2, 600);
+      // 420 dp, as the other 2x tests: at 320 dp and 2x the story page
+      // overflows elsewhere, before and after this change (a known issue).
+      testWidgets('at 2x the legend wraps and stays whole', (tester) async {
+        await open(
+          tester,
+          allTime,
+          (_, _) async => seven,
+          textScale: 2,
+          size: const Size(420, 2400),
+        );
+        final legend = find.byKey(
+          ValueKey<String>('moment-journey-legend-${allTime.id}'),
+        );
+        await tester.scrollUntilVisible(
+          legend,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(filter2.top, greaterThanOrEqualTo(legend2.bottom));
+        expect(
+          find.descendant(of: legend, matching: find.text('Climb of 10+')),
+          findsOneWidget,
+        );
       });
 
       testWidgets('High Contrast keeps pink history, blue LIVE and yellow '
@@ -868,7 +789,7 @@ void main() {
         expect(jumps(), findsNothing);
         expect(
           find.bySemanticsLabel(
-            RegExp(r'Nov 4: #20, Nov 5: #8, Live now, provisional: #3'),
+            RegExp(r'Nov 4: #20, Nov 5: #16, Live now, provisional: #3'),
           ),
           findsOneWidget,
         );

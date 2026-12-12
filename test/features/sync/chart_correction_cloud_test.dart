@@ -214,36 +214,48 @@ void main() {
     expect(await b.count(DatabaseTables.chartCorrections), 1);
   });
 
-  test(
-    'session removal and its Undo replicate; Undo keeps new plays',
-    () async {
-      await a.correct(
-        RemoveSessionsRequest(
-          id: 'r1',
-          song: _opening,
-          playIds: {'play_a0', 'play_a1'},
+  test('session removal replicates; it cannot be undone on either device, and '
+      'new plays count', () async {
+    await a.correct(
+      RemoveSessionsRequest(
+        id: 'r1',
+        song: _opening,
+        playIds: {'play_a0', 'play_a1'},
+      ),
+    );
+    await a.sync();
+    await b.sync();
+    expect(await b.total(), 8);
+    expect(await b.count(DatabaseTables.chartCorrectionPlays), 2);
+
+    // B hears two more.
+    await b.play('b1', DateTime.utc(2026, 12, 2));
+    await b.play('b2', DateTime.utc(2026, 12, 2, 1));
+    await b.sync();
+    await a.sync();
+    expect(await a.total(), 10);
+    // 1.6 production polish (owner-approved 2026-12-12): a removal is
+    // permanent; its undo is refused everywhere and nothing changes.
+    for (final device in [a, b]) {
+      await expectLater(
+        device.correct(
+          const UndoCorrectionRequest(id: 'u1', correctionId: 'r1'),
+        ),
+        throwsA(
+          isA<ChartCorrectionRejected>().having(
+            (r) => r.problem,
+            'problem',
+            ChartCorrectionProblem.removalIsPermanent,
+          ),
         ),
       );
-      await a.sync();
-      await b.sync();
-      expect(await b.total(), 8);
-      expect(await b.count(DatabaseTables.chartCorrectionPlays), 2);
-
-      // B hears two more; then A undoes the removal.
-      await b.play('b1', DateTime.utc(2026, 12, 2));
-      await b.play('b2', DateTime.utc(2026, 12, 2, 1));
-      await b.sync();
-      await a.sync();
-      expect(await a.total(), 10);
-      await a.correct(
-        const UndoCorrectionRequest(id: 'u1', correctionId: 'r1'),
-      );
-      await a.sync();
-      await b.sync();
-      expect(await a.total(), 12);
-      expect(await b.total(), 12);
-    },
-  );
+    }
+    await a.sync();
+    await b.sync();
+    expect(await a.total(), 10);
+    expect(await b.total(), 10);
+    expect(await a.count(DatabaseTables.chartCorrections), 1);
+  });
 
   test(
     'an Undo that arrives before what it reverses waits, then applies',

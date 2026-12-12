@@ -21,8 +21,12 @@ class SqliteDeletionJournalReader {
     DateTime? latest;
     for (final row in await db.query(
       DatabaseTables.libraryDeletionJournal,
-      columns: ['operation', 'summary', 'committed_at'],
+      columns: ['operation', 'target_type', 'summary', 'committed_at'],
     )) {
+      // 1.6 production polish: deleting streams Chart Administration had
+      // already removed changes no history, so it never holds back a
+      // story (the removal's own effects are already recorded).
+      if (row['target_type'] == 'chartCorrection') continue;
       if (row['operation'] == 'duplicateMerge') {
         final summary = jsonDecode(row['summary']! as String) as Map;
         if (((summary['movedPlays'] as num?) ?? 0) == 0) continue;

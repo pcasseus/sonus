@@ -1,5 +1,6 @@
 import '../../../../core/events/library_change_signal.dart';
 import '../../data/repositories/sqlite_chart_correction_store.dart';
+import '../../data/services/removed_stream_purge.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_correction_request.dart';
 import 'correction_impact/chart_correction_impact.dart';
@@ -18,7 +19,35 @@ class ChartCorrectionService {
     this._artwork,
     this._impact,
     this._standings,
+    this._purge,
   }) : _changes = changes ?? LibraryChangeSignal.shared;
+
+  /// 1.6 production polish (owner-approved 2026-12-12): removed streams
+  /// are deleted permanently. Null where nothing is deleted (tests).
+  final RemovedStreamPurge? _purge;
+
+  /// Whether this device deletes removed streams.
+  bool get deletesRemovedStreams => _purge != null;
+
+  /// The streams of removals made before permanent removal began that are
+  /// still stored: deleted only on the owner's confirmation.
+  Future<List<RemovedStream>> earlierRemovals() async =>
+      (await _purge?.plan())?.earlier ?? const [];
+
+  /// Deletes them, on the owner's confirmation of [expectedSessions]
+  /// sessions; throws [StateError] (deleting nothing) when the stored set
+  /// no longer matches.
+  Future<RemovedStreamPurgeResult> deleteEarlierRemovals({
+    required int expectedSessions,
+  }) async {
+    final purge = _purge;
+    if (purge == null) return RemovedStreamPurgeResult.none;
+    final result = await purge.purgeEarlier(expectedSessions: expectedSessions);
+    if (result.sessions > 0) {
+      _changes.notify(LibraryChangeKind.listeningRecorded);
+    }
+    return result;
+  }
 
   /// CHART-ADMIN PHASE 2 (owner-authorised 2026-12-10): the song's
   /// standing before and after, kept for Chart Audit from the review's own

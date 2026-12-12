@@ -20,6 +20,7 @@ import '../../domain/moments/artist_fastest_record_detector.dart';
 import '../../domain/moments/chart_moment_scope.dart';
 import '../../domain/corrections/correction_effect_store.dart';
 import '../../domain/corrections/correction_ledger.dart';
+import '../../domain/corrections/removed_play_archive.dart';
 import '../../domain/moments/correction_effects.dart';
 import '../../domain/moments/correction_moment_guard.dart';
 import '../../domain/moments/edition_milestone_detector.dart';
@@ -83,7 +84,11 @@ class AllTimeMomentService {
     PublishedAllTimeMoments? publishedMoments,
     void Function(ProvenanceReport report)? onProvenance,
     bool Function()? milestoneRecordsHeld,
+    Future<void> Function()? afterCorrectionEffects,
+    RemovedPlayArchive? removedPlays,
   }) : _corrections = corrections,
+       _removedPlays = removedPlays,
+       _afterCorrectionEffects = afterCorrectionEffects,
        _milestoneRecordsHeld = milestoneRecordsHeld,
        _correctionLedger = correctionLedger,
        _correctionEffects = correctionEffects,
@@ -133,6 +138,24 @@ class AllTimeMomentService {
 
   /// Where each correction's effects on Moments are recorded, once.
   final CorrectionEffectStore? _correctionEffects;
+
+  /// Run once the corrections' effects are recorded on a pass: removed
+  /// streams are deleted then, never before (1.6 production polish; the
+  /// effects replay history as it was before each removal). A failure is
+  /// logged and never stops Moments being recorded.
+  final Future<void> Function()? _afterCorrectionEffects;
+
+  /// 1.6 production polish (owner-approved 2026-12-12): the removed plays
+  /// whose streams were permanently deleted, rebuilt from the audit, so
+  /// history before a removal is still replayed as it was. Without it a
+  /// deleted play would vanish from that history, and stories the
+  /// removal's recalculation implies would pass as observed live (the
+  /// 18 back-dated Moments of the Dec 12 cleanup).
+  final RemovedPlayArchive? _removedPlays;
+
+  /// On the current [record] pass: the latest removal some of whose
+  /// deleted plays could not be rebuilt. No story from before it is told.
+  DateTime? _unresolvedBefore;
 
   /// The all-time Moments already published.
   final PublishedAllTimeMoments? _publishedMoments;
@@ -218,6 +241,7 @@ class AllTimeMomentService {
     ChartMomentRules rules = ChartMomentRules.legacy,
   }) async {
     final generation = _restoreGeneration?.call();
+    _unresolvedBefore = null;
     final ledger = await _correctionLedger?.ledger();
     if (ledger != null && !ledger.isEmpty) {
       await _deriveEffects(
@@ -225,6 +249,20 @@ class AllTimeMomentService {
         referenceLocal: referenceLocal,
         rules: rules,
       );
+      final after = _afterCorrectionEffects;
+      if (after != null) {
+        try {
+          await after();
+        } on Object catch (error, stack) {
+          developer.log(
+            'Removed streams could not be deleted on this pass; they stay '
+            'excluded and are retried on the next one',
+            name: 'sonus.charts',
+            error: error,
+            stackTrace: stack,
+          );
+        }
+      }
     }
     final eventsFrom = await _replayer(
       referenceLocal: referenceLocal,
@@ -271,6 +309,17 @@ class AllTimeMomentService {
         events,
         occurredAtUtc: (event) => event.occurredAt.toUtc(),
       );
+    }
+
+    // History before a removal whose deleted plays cannot all be rebuilt
+    // can no longer be replayed as it was: its stories are held back,
+    // never judged on a history missing those plays.
+    final unresolvedBefore = _unresolvedBefore;
+    if (unresolvedBefore != null && events.isNotEmpty) {
+      events = [
+        for (final event in events)
+          if (!event.occurredAt.toUtc().isBefore(unresolvedBefore)) event,
+      ];
     }
 
     if (events.isEmpty) return const [];
@@ -491,15 +540,41 @@ class AllTimeMomentService {
       for (final play in current)
         if (!leaveOut.contains(play.id)) play,
     ];
+    final deleted = <String>{};
     for (final id in readBack) {
       final play = await _qualifiedPlays.getById(id);
-      if (play != null) plays.add(play);
+      if (play != null) {
+        plays.add(play);
+      } else {
+        deleted.add(id);
+      }
+    }
+    // Removed streams permanently deleted since: rebuilt from the audit.
+    // Without an archive none can be: every story is held back.
+    if (deleted.isNotEmpty) {
+      final archive = _removedPlays;
+      if (archive == null) {
+        _noteUnresolved(null);
+      } else {
+        final archived = await archive.readBack(deleted);
+        plays.addAll(archived.plays);
+        final unresolved = archived.unresolvedBeforeUtc;
+        if (unresolved != null) _noteUnresolved(unresolved);
+      }
     }
     plays.sort((a, b) {
       final at = a.qualifiedAt.compareTo(b.qualifiedAt);
       return at != 0 ? at : a.id.compareTo(b.id);
     });
     return plays;
+  }
+
+  /// Holds back stories from before [before] on this pass; with none,
+  /// from before now.
+  void _noteUnresolved(DateTime? before) {
+    final at = before ?? _now().toUtc().add(const Duration(days: 1));
+    final had = _unresolvedBefore;
+    if (had == null || at.isAfter(had)) _unresolvedBefore = at;
   }
 
   Future<List<ChartCountCorrection>> _countCorrectionsUnder(

@@ -77,6 +77,10 @@ class _LivingPlaylistPageState extends State<LivingPlaylistPage> {
 
   SonusCollection? get _collection => SonusCollection.byKey(widget.playlistKey);
 
+  /// The type printed on the sleeve: Living Playlists say so; Made by Sonus
+  /// sleeves carry no printed label, like a released album's.
+  String? get _sleeveLabel => _collection == null ? 'LIVING' : null;
+
   String _name(LivingPlaylistService service) =>
       _collection?.title ??
       service.livingPlaylist(widget.playlistKey)?.name ??
@@ -197,7 +201,7 @@ class _LivingPlaylistPageState extends State<LivingPlaylistPage> {
                 artworkPaths: paths,
                 size: size,
                 style: style,
-                typeLabel: _collection == null ? 'LIVING' : 'MADE BY SONUS',
+                typeLabel: _sleeveLabel,
               ),
               const SizedBox(height: 14),
               Semantics(
@@ -483,7 +487,7 @@ class _LivingPlaylistPageState extends State<LivingPlaylistPage> {
       playlistName: _name(service),
       initial: service.styleFor(widget.playlistKey),
       covers: sleeveCoversOf(evaluation.members.map((m) => m.track)),
-      typeLabel: _collection == null ? 'LIVING' : 'MADE BY SONUS',
+      typeLabel: _sleeveLabel,
     );
     if (style == null) return;
     await service.saveStyle(widget.playlistKey, style);

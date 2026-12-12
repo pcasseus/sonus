@@ -1,5 +1,6 @@
 import '../../domain/entities/qualified_play.dart';
 import '../../domain/repositories/playback_session_repository.dart';
+import '../../domain/repositories/qualified_play_corrections.dart';
 import '../../domain/repositories/qualified_play_repository.dart';
 
 class AnalyticsAccountAttachmentResult {
@@ -30,7 +31,12 @@ class AnalyticsAccountAttachmentService {
       throw ArgumentError.value(userId, 'userId', 'User id must not be blank.');
     }
 
-    final sessions = await _playbackSessions.getAll();
+    // Every session, removed streams included: attachment changes only who
+    // owns a session, and a removed session stays until it is deleted.
+    final source = _playbackSessions;
+    final sessions = source is AllPlaybackSessions
+        ? await (source as AllPlaybackSessions).getAllIncludingRemoved()
+        : await source.getAll();
 
     final unownedSessions = sessions
         .where((session) => session.userId == null)
