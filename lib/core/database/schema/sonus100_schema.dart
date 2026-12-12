@@ -58,8 +58,8 @@ abstract final class Sonus100Schema {
   ///
   /// 1.6 production polish (owner direction 2026-12-12): a removed stream
   /// no longer influences any active listening history or statistic, its
-  /// listening time and its Listening History entry included. Nothing is
-  /// deleted: an undo brings the session back everywhere.
+  /// listening time and its Listening History entry included, from the
+  /// moment it is removed until RemovedStreamPurge deletes it.
   static String countedSession(String sessionIdColumn) =>
       'NOT EXISTS (SELECT 1 FROM ${DatabaseTables.qualifiedPlays} rq '
       'WHERE rq.playback_session_id = $sessionIdColumn AND '

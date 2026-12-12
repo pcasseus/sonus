@@ -1,6 +1,7 @@
 import '../../application/services/chart_correction_service.dart';
 import '../../application/services/correction_impact/chart_correction_impact_previewer.dart';
 import '../../data/services/sqlite_correction_preview_copies.dart';
+import '../../data/services/removed_stream_purge.dart';
 import '../../data/repositories/sqlite_correction_effect_store.dart';
 import '../../data/repositories/sqlite_chart_correction_store.dart';
 import '../../../library/data/repositories/sqlite_deletion_journal_reader.dart';
@@ -289,6 +290,7 @@ class _ChartsScopeState extends State<ChartsScope> {
     _corrections = ChartCorrectionService(
       store: corrections,
       changes: widget.changes,
+      purge: RemovedStreamPurge(database),
       // CHART-ADMIN PHASE 2: the review's standing before and after, kept
       // for Chart Audit when a correction is confirmed.
       standings: _auditStandings,
@@ -365,6 +367,17 @@ class _ChartsScopeState extends State<ChartsScope> {
       publishedMoments: SqlitePublishedAllTimeMoments(database),
       // Stage 2: none recorded during the first sync with stored Moments.
       milestoneRecordsHeld: () => MomentRecordsHold.shared.held,
+      // 1.6 production polish (owner-approved 2026-12-12): a stream removed
+      // since permanent removal began is deleted once its effects are
+      // recorded. Earlier removals wait for the owner's confirmation.
+      afterCorrectionEffects: () async {
+        final purged = await RemovedStreamPurge(database).purgeAutomatic();
+        if (purged.sessions > 0) {
+          (widget.changes ?? LibraryChangeSignal.shared).notify(
+            LibraryChangeKind.listeningRecorded,
+          );
+        }
+      },
     );
     _audit = ChartAuditService(
       history: corrections.history,

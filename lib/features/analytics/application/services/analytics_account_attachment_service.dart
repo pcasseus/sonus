@@ -32,7 +32,7 @@ class AnalyticsAccountAttachmentService {
     }
 
     // Every session, removed streams included: attachment changes only who
-    // owns a session, and a removal can be undone.
+    // owns a session, and a removed session stays until it is deleted.
     final source = _playbackSessions;
     final sessions = source is AllPlaybackSessions
         ? await (source as AllPlaybackSessions).getAllIncludingRemoved()

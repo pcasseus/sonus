@@ -83,7 +83,9 @@ class AllTimeMomentService {
     PublishedAllTimeMoments? publishedMoments,
     void Function(ProvenanceReport report)? onProvenance,
     bool Function()? milestoneRecordsHeld,
+    Future<void> Function()? afterCorrectionEffects,
   }) : _corrections = corrections,
+       _afterCorrectionEffects = afterCorrectionEffects,
        _milestoneRecordsHeld = milestoneRecordsHeld,
        _correctionLedger = correctionLedger,
        _correctionEffects = correctionEffects,
@@ -133,6 +135,12 @@ class AllTimeMomentService {
 
   /// Where each correction's effects on Moments are recorded, once.
   final CorrectionEffectStore? _correctionEffects;
+
+  /// Run once the corrections' effects are recorded on a pass: removed
+  /// streams are deleted then, never before (1.6 production polish; the
+  /// effects replay history as it was before each removal). A failure is
+  /// logged and never stops Moments being recorded.
+  final Future<void> Function()? _afterCorrectionEffects;
 
   /// The all-time Moments already published.
   final PublishedAllTimeMoments? _publishedMoments;
@@ -225,6 +233,20 @@ class AllTimeMomentService {
         referenceLocal: referenceLocal,
         rules: rules,
       );
+      final after = _afterCorrectionEffects;
+      if (after != null) {
+        try {
+          await after();
+        } on Object catch (error, stack) {
+          developer.log(
+            'Removed streams could not be deleted on this pass; they stay '
+            'excluded and are retried on the next one',
+            name: 'sonus.charts',
+            error: error,
+            stackTrace: stack,
+          );
+        }
+      }
     }
     final eventsFrom = await _replayer(
       referenceLocal: referenceLocal,

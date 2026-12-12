@@ -12,6 +12,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/database/database_tables.dart';
 import 'package:sonus_next/core/events/library_change_signal.dart';
+import 'package:sonus_next/features/charts/data/repositories/sqlite_chart_correction_store.dart';
+import 'package:sonus_next/features/charts/data/services/removed_stream_purge.dart';
+import 'package:sonus_next/features/charts/domain/models/chart_correction_request.dart';
 import 'package:sonus_next/features/library/application/services/duplicate_album_reconciliation_service.dart';
 import 'package:sonus_next/features/library/application/services/permanent_deletion_service.dart';
 import 'package:sonus_next/features/library/data/repositories/sqlite_deletion_journal_reader.dart';
@@ -892,5 +895,142 @@ void main() {
     await a.sync();
     await b.sync();
     expect(cloud.writes, writes);
+  });
+
+  // 1.6 production polish (owner-approved 2026-12-12): a stream removed
+  // through Chart Administration and then permanently deleted stays deleted
+  // on every device, and no stale copy brings it back.
+  group('a permanently deleted removed stream', () {
+    final removedAt = DateTime.utc(2026, 12, 10, 20, 4);
+    final deletedAt = DateTime.utc(2026, 12, 12, 9);
+
+    // A cloud that carries Chart Administration corrections.
+    setUp(() => cloud.supportsCorrections = true);
+
+    Future<void> removeAndDelete(_Device device) async {
+      await SqliteChartCorrectionStore(
+        device.database,
+        nowUtc: () => removedAt,
+      ).apply(
+        RemoveSessionsRequest(
+          id: 'r1',
+          song: const ChartCorrectionSong(
+            songId: 'opening',
+            title: 'opening',
+            artistName: 'nova',
+          ),
+          playIds: ['play_a1'],
+        ),
+      );
+      // Its effects on Moments are recorded (AllTimeMomentService).
+      await (await device.db).insert(
+        DatabaseTables.chartCorrectionEffectMarks,
+        {'entry_id': 'r1', 'processed_at_utc': deletedAt.toIso8601String()},
+      );
+      final result = await RemovedStreamPurge(
+        device.database,
+        nowUtc: () => deletedAt,
+      ).purgeEarlier(expectedSessions: 1);
+      expect(result.sessions, 1);
+    }
+
+    test(
+      'is deleted on the other device, with its tombstones, and only it',
+      () async {
+        await removeAndDelete(a);
+        await a.sync();
+
+        final session = rows()['listening_session:session_a1']!;
+        expect(session.isDeleted, isTrue);
+        expect(session.payload, isEmpty);
+        final deletion = rows().values.singleWhere(
+          (r) => r.kind == CloudArchiveKind.libraryDeletion,
+        );
+        expect(deletion.payload['targetType'], RemovedStreamPurge.targetType);
+        expect(deletion.payload['targetId'], 'r1');
+        expect(
+          (deletion.payload['entries']! as List).map(
+            (e) => (e as List).join(':'),
+          ),
+          unorderedEquals([
+            'playbackSession:session_a1',
+            'qualifiedPlay:play_a1',
+          ]),
+        );
+
+        await b.sync();
+
+        expect(await b.count(DatabaseTables.playbackSessions), 1);
+        expect(await b.count(DatabaseTables.qualifiedPlays), 1);
+        expect(
+          await b.count(DatabaseTables.qualifiedPlays, "id = 'play_a2'"),
+          1,
+          reason: 'the unrelated play stays',
+        );
+        expect(await b.count(DatabaseTables.songs, "id = 'opening'"), 1);
+        expect(await b.count(DatabaseTables.chartMomentEvents), 2);
+        expect(await b.count(DatabaseTables.chartCorrections), 1);
+        expect(
+          await b.count(
+            DatabaseTables.libraryDeletionLedger,
+            "entity_type = 'playbackSession' AND entity_id = 'session_a1'",
+          ),
+          1,
+        );
+        expect(
+          await SqliteDeletionJournalReader(() => b.db).momentsCutoff(),
+          isNull,
+        );
+
+        // Syncing again changes nothing anywhere: idempotent.
+        final writes = cloud.writes;
+        await a.sync();
+        await b.sync();
+        expect(cloud.writes, writes);
+      },
+    );
+
+    test('a stale copy of the session is never applied again', () async {
+      final stale = rows()['listening_session:session_a1']!;
+      expect(stale.isDeleted, isFalse);
+
+      await removeAndDelete(a);
+      await a.sync();
+      await b.sync();
+
+      for (final device in [a, b]) {
+        final outcome = await SqliteCloudArchiveStore(
+          appDatabase: device.database,
+          changes: LibraryChangeSignal(),
+        ).apply(stale);
+        expect(outcome, CloudArchiveApplyOutcome.deletedHere);
+        expect(
+          await device.count(
+            DatabaseTables.playbackSessions,
+            "id = 'session_a1'",
+          ),
+          0,
+        );
+      }
+    });
+
+    test('a device that connects later never receives it', () async {
+      await removeAndDelete(a);
+      await a.sync();
+
+      final c = _Device('c', dir, cloud);
+      try {
+        await c.seedLibrary();
+        await c.sync();
+        expect(await c.count(DatabaseTables.playbackSessions), 1);
+        expect(
+          await c.count(DatabaseTables.qualifiedPlays, "id = 'play_a1'"),
+          0,
+        );
+        expect(await c.count(DatabaseTables.chartCorrections), 1);
+      } finally {
+        await c.close();
+      }
+    });
   });
 }

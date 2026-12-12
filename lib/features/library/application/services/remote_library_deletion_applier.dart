@@ -73,9 +73,63 @@ class RemoteLibraryDeletionApplier {
       (entries['${pair[0]}'] ??= {}).add('${pair[1]}');
     }
 
+    if (payload['targetType'] == _removedStreams) {
+      return _deleteRemovedStreams(txn, operationId, payload, entries);
+    }
     return payload['operation'] == 'duplicateMerge'
         ? _merge(txn, operationId, payload)
         : _delete(txn, operationId, payload, entries);
+  }
+
+  /// RemovedStreamPurge's target type (charts may not be imported here).
+  static const _removedStreams = 'chartCorrection';
+
+  /// Streams another device removed through Chart Administration and then
+  /// deleted (1.6 production polish, owner-approved 2026-12-12): only the
+  /// named sessions go, with their segments and plays; no library record,
+  /// chart week or Moment changes. Sessions this device never had are
+  /// remembered too, so no later copy brings them back.
+  Future<bool> _deleteRemovedStreams(
+    Transaction txn,
+    String operationId,
+    Map<String, Object?> payload,
+    Map<String, Set<String>> entries,
+  ) async {
+    final sessions = entries['playbackSession'] ?? const <String>{};
+    for (final id in sessions) {
+      await txn.delete(
+        DatabaseTables.playbackSessions,
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+    final ledger = SqliteLibraryDeletionLedger(txn);
+    for (final (entity, ids) in [
+      (DeletionLedgerEntity.playbackSession, sessions),
+      (
+        DeletionLedgerEntity.qualifiedPlay,
+        entries['qualifiedPlay'] ?? const <String>{},
+      ),
+    ]) {
+      await ledger.record(
+        entity,
+        ids,
+        reason: DeletionLedgerReason.userDeletion,
+        operationId: operationId,
+        at: _now(),
+      );
+    }
+    await txn.insert(DatabaseTables.libraryDeletionJournal, {
+      'id': operationId,
+      'operation': DeletionLedgerReason.userDeletion.name,
+      'target_type': _removedStreams,
+      'target_id': '${payload['targetId']}',
+      'rebuilt_weeks': '[]',
+      'summary': '{}',
+      'committed_at':
+          payload['committedAt'] as String? ?? _now().toUtc().toIso8601String(),
+    });
+    return true;
   }
 
   Future<bool> _delete(

@@ -6,8 +6,9 @@
 //
 // Before the change those sessions kept their listening time in Insights,
 // stayed listed in Listening History and kept their segments in every
-// listening-time figure. Nothing is deleted: the ledger excludes them when
-// read, so an undo brings them back. Disposable databases only.
+// listening-time figure. The ledger excludes them as soon as the removal
+// is made; RemovedStreamPurge then deletes them permanently (see
+// permanent_stream_removal_test.dart). Disposable databases only.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -255,27 +256,26 @@ void main() {
     }
   });
 
-  test(
-    'an undo brings the streams back everywhere: nothing was deleted',
-    () async {
-      final repos = await _Repos.open(path);
-      try {
-        await removeAsOnDec10(repos);
-        final removal = (await repos.ledger.history()).firstWhere(
-          (c) => c.playCount == 13,
-        );
-        await repos.ledger.apply(
+  test('a removal cannot be undone: the streams stay out', () async {
+    final repos = await _Repos.open(path);
+    try {
+      await removeAsOnDec10(repos);
+      final removal = (await repos.ledger.history()).firstWhere(
+        (c) => c.playCount == 13,
+      );
+      await expectLater(
+        repos.ledger.apply(
           UndoCorrectionRequest(id: 'u1', correctionId: removal.id),
-        );
-        // The 13 return; the single later removal stays in force.
-        expect(await repos.plays.getAll(), hasLength(15));
-        expect(await repos.minutes(), const Duration(minutes: 45));
-        expect(await repos.historyIds(), hasLength(15));
-      } finally {
-        await repos.app.close();
-      }
-    },
-  );
+        ),
+        throwsA(isA<ChartCorrectionRejected>()),
+      );
+      expect(await repos.plays.getAll(), hasLength(2));
+      expect(await repos.minutes(), const Duration(minutes: 6));
+      expect(await repos.historyIds(), hasLength(2));
+    } finally {
+      await repos.app.close();
+    }
+  });
 
   test('backups carry the removal ledger, so a restore keeps them out', () {
     final portable = BackupCoverageContract.portableTableNames;
