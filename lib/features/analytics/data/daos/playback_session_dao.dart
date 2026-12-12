@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/database_tables.dart';
+import '../../../../core/database/schema/sonus100_schema.dart';
 import '../../domain/models/listening_record_missing.dart';
 
 class PlaybackSessionDao {
@@ -77,11 +78,18 @@ class PlaybackSessionDao {
     );
   }
 
+  /// Sessions for listening statistics: those a Chart Administration
+  /// session removal in force excludes are left out, unless
+  /// [includeRemoved] (account attachment, which must see every session).
   Future<List<Map<String, Object?>>> findAll({
     DateTime? startedAtOrAfter,
     DateTime? startedBefore,
+    bool includeRemoved = false,
   }) async {
-    final clauses = <String>[];
+    final clauses = <String>[
+      if (!includeRemoved)
+        Sonus100Schema.countedSession('${DatabaseTables.playbackSessions}.id'),
+    ];
     final args = <Object?>[];
 
     if (startedAtOrAfter != null) {
@@ -119,7 +127,10 @@ class PlaybackSessionDao {
       );
     }
 
-    final clauses = <String>[];
+    // A removed stream is no longer in the listening history.
+    final clauses = <String>[
+      Sonus100Schema.countedSession('${DatabaseTables.playbackSessions}.id'),
+    ];
     final args = <Object?>[];
 
     if (startedAtOrAfter != null) {

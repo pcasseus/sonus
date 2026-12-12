@@ -4,7 +4,8 @@
 //
 // The rule: a correction of -N at T takes the song's N most recent counted
 // plays at or before T; each taken play's release and artist lose one
-// stream at T. A session removal never removes listening time.
+// stream at T. Since the 1.6 production polish (owner direction
+// 2026-12-12) a session removal removes the stream's listening time too.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/features/analytics/application/models/analytics_period.dart';
 import 'package:sonus_next/features/analytics/application/models/analytics_time_window.dart';
@@ -13,7 +14,6 @@ import 'package:sonus_next/features/analytics/application/services/analytics_sum
 import 'package:sonus_next/features/analytics/application/services/pulse/pulse_insights_service.dart';
 import 'package:sonus_next/features/analytics/application/services/pulse/pulse_listening_records.dart';
 import 'package:sonus_next/features/analytics/domain/entities/qualified_play.dart';
-import 'package:sonus_next/features/analytics/domain/repositories/qualified_play_corrections.dart';
 import 'package:sonus_next/features/analytics/domain/repositories/qualified_play_repository.dart';
 import 'package:sonus_next/features/charts/application/services/all_time_chart_service.dart';
 import 'package:sonus_next/features/charts/domain/corrections/release_count_corrections.dart';
@@ -43,23 +43,16 @@ QualifiedPlay _play(
   createdAt: local.toUtc(),
 );
 
-class _Plays implements QualifiedPlayRepository, AllQualifiedPlays {
-  _Plays(this.counted, [List<QualifiedPlay>? all]) : all = all ?? counted;
+class _Plays implements QualifiedPlayRepository {
+  _Plays(this.counted);
 
   final List<QualifiedPlay> counted;
-  final List<QualifiedPlay> all;
 
   @override
   Future<List<QualifiedPlay>> getAll({
     DateTime? qualifiedAtOrAfter,
     DateTime? qualifiedBefore,
   }) async => counted;
-
-  @override
-  Future<List<QualifiedPlay>> getAllQualified({
-    DateTime? qualifiedAtOrAfter,
-    DateTime? qualifiedBefore,
-  }) async => all;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
@@ -230,7 +223,7 @@ void main() {
     );
   });
 
-  test('a session removal lowers streams but keeps listening time in the '
+  test('a session removal lowers streams and listening time in the '
       'Insights summary', () async {
     // Two of song-a's plays removed by a session removal: not counted.
     final counted = [
@@ -238,13 +231,12 @@ void main() {
         if (p.id != 'a0' && p.id != 'a1') p,
     ];
     final summary =
-        await AnalyticsSummaryService(
-          qualifiedPlays: _Plays(counted, plays),
-        ).load(
+        await AnalyticsSummaryService(qualifiedPlays: _Plays(counted)).load(
           period: AnalyticsPeriod.lifetime,
           referenceLocal: DateTime(2026, 11, 6, 12),
         );
     expect(summary.qualifiedStreamCount, 6);
-    expect(summary.qualifiedListeningDuration, const Duration(minutes: 24));
+    // 6 counted plays of 3 minutes; the 2 removed add nothing (24 before).
+    expect(summary.qualifiedListeningDuration, const Duration(minutes: 18));
   });
 }

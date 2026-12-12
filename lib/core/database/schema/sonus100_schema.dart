@@ -51,6 +51,20 @@ abstract final class Sonus100Schema {
   static String countedPlay(String playIdColumn) =>
       'NOT (${excludedPlay(playIdColumn)})';
 
+  /// SQL that is true when the playback session whose id is
+  /// [sessionIdColumn] has no play excluded by an active session removal.
+  /// [sessionIdColumn] must be table-qualified (`playback_sessions.id`): a
+  /// bare name would bind to the subquery's own columns.
+  ///
+  /// 1.6 production polish (owner direction 2026-12-12): a removed stream
+  /// no longer influences any active listening history or statistic, its
+  /// listening time and its Listening History entry included. Nothing is
+  /// deleted: an undo brings the session back everywhere.
+  static String countedSession(String sessionIdColumn) =>
+      'NOT EXISTS (SELECT 1 FROM ${DatabaseTables.qualifiedPlays} rq '
+      'WHERE rq.playback_session_id = $sessionIdColumn AND '
+      '${excludedPlay('rq.id')})';
+
   static Future<void> create(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS $snapshotsTable (
