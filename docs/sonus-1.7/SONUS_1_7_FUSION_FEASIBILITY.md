@@ -15,6 +15,8 @@ which ticket measures each one.
 > - **Fusion vision (§0.1):** the musical-analysis rows in §5 marked Experimental are implemented
 >   and listening-evaluated in 1.7. They are enabled only when they meet the quality bar.
 >
+> **Planning amendment (F0-2, 2026-12-13):** Fusion is an intelligent automatic mixing system, not a crossfade. Its pipeline is Analyze → Generate Candidates → Evaluate → Select → Execute (§9; planning only). The central experience: *"Turn on Fusion. Press Play. Sonus handles the rest."* F0-2 implements the first analysis layer only (`SONUS_1_7_F0_2_ANALYSIS_CORE.md`).
+>
 > F0-1 (decode measurement) is implemented and device-accepted (F0-1-D, 2026-12-13): on the Galaxy S26 Ultra, analysis decoding runs at 43–112× real time (median 55×) and cancels within 6 ms; see the implementation plan §13.1 and `SONUS_1_7_F0_1_DEVICE_QA.md`. The other estimates in §5 remain estimates.
 
 ---
@@ -295,3 +297,84 @@ user enables it. Default is gapless restart, matching today's behaviour.
   5. Battery and thermal cost of just-in-time analysis.
 
   Each one has a mitigating ticket in the plan.
+
+---
+
+## 9. Fusion intelligence pipeline (owner planning amendment, F0-2)
+
+**Planning only. Nothing in this section is implemented.** F0-2 does not build candidate
+generation, beat matching, harmonic analysis, machine learning or scoring. Each needs its own
+ticket and authorisation.
+
+**The central experience:** *"Turn on Fusion. Press Play. Sonus handles the rest."*
+
+Fusion is an intelligent automatic mixing system, not a crossfade. The user makes no
+per-transition choices; the quality of every transition is Sonus's responsibility. The §6
+transition kinds (gapless, cut, fade, blend, beatMix) are the *vocabulary* Fusion chooses
+from. They are not the system itself.
+
+### 9.1 Pipeline
+
+**Analyze → Generate Candidates → Evaluate → Select → Execute**
+
+1. **Analyze.**
+   - Per recording, just in time (D6: current and upcoming tracks only).
+   - F0-2 is the first layer: silence boundaries, BS.1770 loudness and range, true peak, a
+     100 ms energy curve, momentary loudness, waveform peaks, and completeness, so that
+     missing audio is never mistaken for silence.
+   - Later layers come from the investigation list below.
+   - Results are versioned and cached (F1).
+2. **Generate candidates.**
+   - For each pair of tracks, propose several concrete transitions, not one. Each candidate
+     is a fully specified plan: kind, outgoing exit point, incoming entry point, overlap,
+     gain and EQ automation.
+   - Conservative candidates (gapless, cut, a short fade) are always included.
+3. **Evaluate.**
+   - Score each candidate against measurable criteria:
+     - energy continuity;
+     - loudness match;
+     - predicted peak (≤ −1 dBTP);
+     - phrase alignment;
+     - beat alignment and tempo ratio;
+     - vocal collision;
+     - harmonic compatibility;
+     - respect for intentional silence and album continuity.
+   - Each score carries a confidence derived from the confidence of the analysis it used.
+4. **Select.**
+   - Choose a sophisticated candidate only with **high confidence**.
+   - Otherwise fall back conservatively. A failed guard or low confidence always moves
+     towards gapless, cut or fade, never towards a riskier mix (the §6 guards).
+   - The selection is deterministic for the same inputs and settings.
+5. **Execute.**
+   - The native engine (C2) renders the selected plan sample-accurately.
+   - A skip, seek or queue change cancels it at once.
+   - Listening accounting follows §4 of the plan.
+
+### 9.2 Future investigation (each a separate, authorised ticket)
+
+- **Phrase and structure:** intro, verse, chorus and outro sections, and phrase boundaries
+  (typically 8 or 16 bars), so exits and entries fall on musical boundaries.
+- **Beat grid and downbeats:** tempo, beat positions and bar starts, each with a
+  confidence.
+- **Vocal overlap:** vocal likelihood over time, so two vocals are not layered.
+- **Harmonic compatibility:** key and mode estimation and compatibility rules. This is
+  deferred research (§8) and stays out of the 1.7 scope unless authorised.
+- **Energy and emotional progression:** how intensity rises and falls across a transition
+  and across a listening session, built on the F0-2 energy and momentary-loudness curves.
+- **Multiple candidates, evaluation and high-confidence selection** (§9.1): the scoring
+  model, confidence calibration, and listening evaluation against the §9 criteria of the
+  plan.
+- **Conservative fallbacks:** proven gapless, cut and fade behaviour whenever confidence is
+  low or analysis is missing, incomplete (F0-2 `incomplete` status) or failed.
+- **Optional local preference learning:** on-device only, opt-in, never uploaded. Signals
+  such as skips just after a transition could tune the candidate weights. This needs a
+  privacy review and an explicit product decision before any design work.
+
+### 9.3 What F0-2 contributes and what it does not decide
+
+- **Contributes:** the analysis foundation for Analyze, and the confidence-relevant
+  completeness signal.
+  - An `incomplete` analysis (for example the Samsung FLAC end shortfall) must make Fusion
+    choose a conservative transition at that track's end.
+- **Does not decide:** candidate kinds beyond §6, scoring weights, model choices, or
+  whether learning is in scope. These are reserved for the owner.

@@ -45,6 +45,23 @@ Binding conditions for the 1.7 cycle:
   reported plainly; poor transitions are never shipped.
 - Continuous albums, intentional silence and artistic endings are always preserved.
 
+**Planning amendment (F0-2, 2026-12-13).** Fusion is an exceptionally intelligent automatic
+mixing system, not a crossfade. Its pipeline is **Analyze → Generate Candidates → Evaluate →
+Select → Execute**, with conservative fallbacks and high-confidence selection. The central
+experience: *"Turn on Fusion. Press Play. Sonus handles the rest."*
+
+The future investigation list is in the Fusion feasibility report §9:
+- phrase and structure;
+- beat grid and downbeats;
+- vocal overlap;
+- harmonic compatibility;
+- energy and emotional progression;
+- candidate evaluation;
+- optional local preference learning.
+
+This amendment is planning only. Candidates, beat matching, harmony, ML and scoring are not
+implemented and each needs its own authorisation.
+
 ---
 
 ## 1. Recommended architecture
@@ -276,7 +293,7 @@ The full suite runs only at phase close-out (risk-based regression policy).
 ### Phase F0 — Measurement foundation (no user-visible change)
 - **F0-1 Native decode channel and measurement harness** (first ticket, §13). **Authorised 2026-12-13.**
 - **F0-2 Analysis core v1 in a Dart isolate.** Silence, BS.1770 loudness and true peak, energy
-  curve, peaks. Tests use synthetic signals: generated tones, noise, silence gaps and click
+  curve, peaks. **Authorised and implemented 2026-12-13 (§14); device measurement pending.** Tests use synthetic signals: generated tones, noise, silence gaps and click
   tracks at known BPM, so no copyrighted fixtures are committed.
 
 ### Phase F1 — Analysis cache
@@ -664,14 +681,80 @@ All eight Phase 0 decisions were taken on 2026-12-13; see §0. Still open:
   - SAF was covered with one document.
 
 **5. Future tickets**
-- F0-2: analysis core v1, the first production caller (not started; it needs its own
-  authorisation).
+- F0-2: analysis core v1. Implemented 2026-12-13 (§14). It has no production caller yet;
+  F1-2 will be the first.
 - F0-1 follow-ups from device QA:
-  - the FLAC end shortfall (compare `c2.android.flac.decoder`; pad or report it);
-  - reporting a decoded-versus-container duration mismatch;
-  - compensating for encoder delay.
+  - the FLAC end shortfall: investigated in F0-2 (§14). The cause is narrowed to the
+    platform FLAC path; the device trace run is pending. Results are reported, never padded.
+  - reporting a decoded-versus-container duration mismatch: done in F0-2 (completeness
+    status);
+  - compensating for encoder delay: still open.
 - A native ring buffer and an Opus fallback are not needed: EventChannel throughput was not
   the limit, and Opus decodes on the target phone.
+
+---
+
+## 14. F0-2 Audio Analysis Core v1 (record)
+
+Authorised 2026-12-13 after F0-1 was accepted (§13.1, part 4). The full report, with
+algorithms, reference values, performance, FLAC findings and open questions, is
+`SONUS_1_7_F0_2_ANALYSIS_CORE.md`.
+
+**1. Scope delivered**
+- **A reusable, read-only analysis service** (`lib/core/audio/analysis/`) consuming the F0-1
+  stream incrementally:
+  - leading and trailing silence, with digital and low-level silence kept apart, a relative
+    plus absolute threshold, and a 1 s minimum gap;
+  - BS.1770-4 integrated loudness, with EBU 3342 loudness range and a momentary curve;
+  - sample peak and 4× true peak, both unclamped;
+  - a 100 ms energy curve;
+  - 10 ms waveform min/max, reducible;
+  - decoded-duration validation with documented tolerances and an `incomplete` status.
+- **A narrowly scoped native addition.** Reduced mono cannot give BS.1770 loudness or true
+  peak, so the opt-in `LevelMeter` K-weights and peak-measures the decoder's full-rate,
+  all-channel PCM. It sends 100 ms segments as `levels` events. F0-1 callers are unaffected.
+- **Diagnostics:**
+  - an end-of-stream trace (input units and timestamps, output buffers, end-of-stream, and
+    timestamp gaps);
+  - a validated `decoderName` override, for diagnosis only;
+  - harness plans with `analyse` and `decoderName`.
+- **Structure:** immutable, versioned results (`AudioAnalysis.currentVersion = 1`) that are
+  plain data and cacheable. The final computation runs in a background isolate.
+
+**2. Not done (out of scope)**
+- No cache table or migration, and no backup or sync change.
+- No library scan, and no user-facing workflow.
+- No production caller. No change to playback, queue, stats, charts, identities, lyrics,
+  settings or navigation.
+- No Fusion candidates, beat, harmony, ML or scoring (planning amendment only, §0.1).
+
+**3. Verification**
+- **Kotlin:** 67 audiodecode tests pass, 24 of them new. They cover the BS.1770 coefficients,
+  the EBU −23 LUFS calibration, the mono −23.01 LUFS equivalent, a pyloudnorm cross-check,
+  true-peak accuracy and job levels.
+- **Dart:** analysis, protocol and harness tests pass, including:
+  - EBU Tech 3341 cases 1–5 and Tech 3342 cases 1–4;
+  - exact gating derivations;
+  - silence, fade, completeness and pipeline cases.
+- **One defect was found and fixed during F0-2:** the decode stream's `onDone` raced the
+  background computation and failed good analyses. A regression test fails without the fix.
+- **Device measurement is pending authorisation.** Performance figures are from the host
+  only.
+
+**4. FLAC shortfall**
+- On the phone, whole trailing FLAC frames were omitted: 2 of 2,584 (G1) and 3 of 2,813 (G2).
+  The files themselves are complete: STREAMINFO matches an independent decoder.
+- The cause is in the platform's FLAC path (extractor or `c2.sec.flac.decoder`). Which one is
+  not yet established.
+- Detection works, so such results are `incomplete` with trailing silence unknown. No
+  correction was made, and samples are never fabricated.
+- One device run with the new trace and the decoder override settles the cause. 18 variant
+  fixtures are prepared.
+
+**5. Next**
+- F0-2 device verification. It needs authorisation and is listed in the report §9.
+- F1-1 (schema v55 `audio_analysis`). It is not started and needs its own authorisation; the
+  status mapping is listed in the report §8.
 
 ---
 
