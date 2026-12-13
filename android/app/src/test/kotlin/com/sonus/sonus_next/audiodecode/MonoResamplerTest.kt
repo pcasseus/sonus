@@ -155,4 +155,42 @@ class MonoResamplerTest {
         resampler.flush()
         resampler.process(FloatArray(2), 1, 2)
     }
+
+    @Test
+    fun ratesWithTooManyPhasesStillResampleCorrectly() {
+        // 44101 Hz to 11025 Hz has 11025 phases, above the precomputed limit,
+        // so the taps are computed per output.
+        val rate = 44101
+        val tone = TestSignals.sine(440.0, rate, rate * 2, amplitude = 0.5)
+        val out = resampleAll(tone, 1, rate, 11025, blockFrames = 3000)
+        assertEquals(expectedFrames(tone.size, rate, 11025), out.size)
+        val from = 2000
+        val to = out.size - 2000
+        assertEquals(0.5 / Math.sqrt(2.0), TestSignals.rms(out, from, to), 0.005)
+        val hz = TestSignals.risingCrossings(out, from, to) * 11025.0 / (to - from)
+        assertEquals(440.0, hz, 2.0)
+    }
+
+    @Test
+    fun resamplingIsFastEnoughForDeviceDecoding() {
+        // F0-1-D: the earlier per-tap kernel ran 60 s of 48 kHz stereo in
+        // about 3 s on a desktop JVM and held phone decoding near 15-20x real
+        // time. The polyphase version must be several times faster.
+        val rate = 48000
+        val block = 1152
+        val tone = TestSignals.interleave(
+            TestSignals.sine(440.0, rate, block, amplitude = 0.5),
+            TestSignals.sine(660.0, rate, block, amplitude = 0.5),
+        )
+        fun run(seconds: Int): Long {
+            val resampler = MonoResampler(rate, 11025)
+            val started = System.nanoTime()
+            repeat(rate * seconds / block) { resampler.process(tone, block, 2) }
+            resampler.flush()
+            return System.nanoTime() - started
+        }
+        run(10) // warm up the JIT
+        val elapsedMs = run(60) / 1_000_000.0
+        assertTrue("60 s of audio took $elapsedMs ms", elapsedMs < 1000.0)
+    }
 }

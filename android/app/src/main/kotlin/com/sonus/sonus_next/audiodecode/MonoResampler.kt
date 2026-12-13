@@ -4,7 +4,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -15,8 +14,14 @@ import kotlin.math.sin
  * Blackman-windowed sinc low-pass whose cutoff is 90 % of the lower Nyquist
  * frequency, so content above the output's Nyquist is attenuated rather
  * than aliased. Output sample n sits at input position
- * n * inputRate / outputRate, computed from the count each time, so the
- * timeline never drifts however the input is split into blocks.
+ * n * inputRate / outputRate, computed exactly in integers from the count,
+ * so the timeline never drifts however the input is split into blocks.
+ *
+ * Polyphase: with the rates reduced to P/Q, every output falls on one of Q
+ * fractional phases, and each phase's normalised taps are computed once
+ * (F0-1-D: computing the kernel per tap limited decoding to about 20x
+ * real time on the device). Rate pairs with more than [MAX_PHASES] phases
+ * compute their taps per output instead.
  *
  * Feeding the same audio in different block sizes gives identical output.
  */
@@ -40,6 +45,23 @@ class MonoResampler(
     val halfWidth: Int = if (passThrough) 0 else ceil(zeroCrossings / (2 * cutoff)).toInt()
 
     private val table: FloatArray = if (passThrough) FloatArray(0) else buildTable()
+
+    // The rate ratio in lowest terms: output n is at input n * step / phases.
+    private val divisor = gcd(inputRate, outputRate)
+    private val step = (inputRate / divisor).toLong()
+    private val phases = (outputRate / divisor).toLong()
+
+    /** Taps per output: input samples centre - halfWidth + 1 .. centre + halfWidth. */
+    private val taps = 2 * halfWidth
+
+    // Normalised taps, phase by phase; null when there are too many phases.
+    private val phaseTaps: FloatArray? =
+        if (passThrough || phases > MAX_PHASES || phases * taps > MAX_TABLE_TAPS) {
+            null
+        } else {
+            buildPhaseTaps()
+        }
+    private val scratchTaps = FloatArray(taps)
 
     private var buffer = FloatArray(maxOf(4096, 4 * halfWidth + 4))
     private var bufferStart = 0L // absolute input index of buffer[0]
@@ -94,7 +116,7 @@ class MonoResampler(
 
     private fun append(interleaved: FloatArray, frameCount: Int, channels: Int) {
         // Release history no output can need any more.
-        val keepFrom = floor(positionOf(outputCount)).toLong() - halfWidth
+        val keepFrom = centreOf(outputCount) - halfWidth
         if (keepFrom > bufferStart) {
             val drop = min((keepFrom - bufferStart).toInt(), bufferLength)
             System.arraycopy(buffer, drop, buffer, 0, bufferLength - drop)
@@ -110,45 +132,87 @@ class MonoResampler(
         inputCount += frameCount
     }
 
-    private fun positionOf(outputIndex: Long): Double =
-        outputIndex.toDouble() * inputRate / outputRate
+    /** The input sample at or before output [outputIndex]'s position. */
+    private fun centreOf(outputIndex: Long): Long = outputIndex * step / phases
 
     private fun produce(final: Boolean): FloatArray {
         var out = FloatArray(64)
         var produced = 0
 
         while (true) {
-            val t = positionOf(outputCount)
+            val scaled = outputCount * step // position * phases
+            val centre = scaled / phases
             if (final) {
-                if (t >= inputCount) break
-            } else if (floor(t).toLong() + halfWidth >= inputCount) {
+                if (scaled >= inputCount * phases) break
+            } else if (centre + halfWidth >= inputCount) {
                 break
             }
+            val phase = (scaled - centre * phases).toInt()
 
-            val centre = floor(t).toLong()
+            val coefficients: FloatArray
+            val offset: Int
+            if (phaseTaps != null) {
+                coefficients = phaseTaps
+                offset = phase * taps
+            } else {
+                fillTaps(phase.toDouble() / phases, scratchTaps, 0)
+                coefficients = scratchTaps
+                offset = 0
+            }
+
+            val first = centre - halfWidth + 1
+            val start = first - bufferStart
             var acc = 0.0
-            var weightSum = 0.0
-            var k = centre - halfWidth + 1
-            val last = centre + halfWidth
-            while (k <= last) {
-                val w = kernel(abs(t - k))
-                if (w != 0f) {
-                    val sample = if (k < bufferStart || k >= inputCount) {
-                        0f
-                    } else {
-                        buffer[(k - bufferStart).toInt()]
-                    }
-                    acc += w * sample
-                    weightSum += w
+            if (start >= 0 && first + taps <= inputCount) {
+                var index = start.toInt()
+                var j = offset
+                val end = offset + taps
+                while (j < end) {
+                    acc += coefficients[j] * buffer[index]
+                    j++
+                    index++
                 }
-                k++
+            } else {
+                // The window reaches before the start or past the end of the
+                // stream: those samples are silence.
+                for (j in 0 until taps) {
+                    val k = first + j
+                    if (k >= bufferStart && k < inputCount) {
+                        acc += coefficients[offset + j] * buffer[(k - bufferStart).toInt()]
+                    }
+                }
             }
 
             if (produced == out.size) out = out.copyOf(out.size * 2)
-            out[produced++] = if (weightSum > 1e-9) (acc / weightSum).toFloat() else 0f
+            out[produced++] = acc.toFloat()
             outputCount++
         }
         return out.copyOf(produced)
+    }
+
+    private fun buildPhaseTaps(): FloatArray {
+        val all = FloatArray((phases * taps).toInt())
+        for (phase in 0 until phases.toInt()) {
+            fillTaps(phase.toDouble() / phases, all, phase * taps)
+        }
+        return all
+    }
+
+    /**
+     * The taps for an output [fraction] of an input sample past its centre,
+     * scaled to sum to one so that the level (and DC) is preserved.
+     */
+    private fun fillTaps(fraction: Double, into: FloatArray, offset: Int) {
+        var sum = 0.0
+        for (j in 0 until taps) {
+            // Distance from the output position to input centre - halfWidth + 1 + j.
+            val w = kernel(abs(fraction + (halfWidth - 1 - j)))
+            into[offset + j] = w
+            sum += w
+        }
+        if (sum > 1e-9) {
+            for (j in 0 until taps) into[offset + j] = (into[offset + j] / sum).toFloat()
+        }
     }
 
     private fun kernel(x: Double): Float {
@@ -176,5 +240,13 @@ class MonoResampler(
 
     private companion object {
         const val TABLE_RESOLUTION = 64
+
+        /** Above this many phases the taps are computed per output. */
+        const val MAX_PHASES = 4096L
+
+        /** At most 4 MB of precomputed taps. */
+        const val MAX_TABLE_TAPS = 1L shl 20
+
+        tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
     }
 }
