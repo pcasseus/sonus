@@ -70,7 +70,6 @@ void main() {
         'app/',
         'supabase',
         'sqflite',
-        'just_audio',
         'audio_service',
       ];
       for (final directory in [
@@ -89,6 +88,25 @@ void main() {
           }
         }
       }
+    });
+
+    test('only the harness playback probe uses a player', () {
+      // F0-1-D: the probe plays with its own plain just_audio player inside
+      // the QA install. The decoder and the rest of the harness never do.
+      final users = [
+        for (final directory in [
+          'lib/debug/audio_decode_harness',
+          'lib/core/audio/decoding',
+        ])
+          for (final file in _dartFiles(directory))
+            if (_imports(
+              file,
+            ).any((import) => import.startsWith('package:just_audio/')))
+              file.path.replaceAll(r'\', '/'),
+      ];
+      expect(users, [
+        'lib/debug/audio_decode_harness/just_audio_playback_probe.dart',
+      ]);
     });
   });
 

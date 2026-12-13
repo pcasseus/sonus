@@ -1,26 +1,46 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:saf/saf.dart';
 
 import '../../core/audio/decoding/audio_decode_measurement.dart';
 import '../../core/audio/decoding/audio_decoder.dart';
 import '../../core/audio/decoding/method_channel_audio_decoder.dart';
+import 'decode_measurement_plan.dart';
+import 'just_audio_playback_probe.dart';
 
 /// Picks audio sources and measures how the native decoder handles them
 /// (F0-1). Read-only: it opens sources for reading and keeps only counts and
 /// timings. Each result is printed to the log as one line starting with
 /// [logPrefix], so a run can be collected with `adb logcat`.
+///
+/// For unattended device QA it also watches its own files folder
+/// (`<external files>/f01d/plan.json`) for a [DecodeMeasurementPlan], runs
+/// it, and writes the records to `f01d/results/<label>.jsonl`.
 class AudioDecodeHarnessPage extends StatefulWidget {
-  const AudioDecodeHarnessPage({super.key, this.decoder, this.pickSources});
+  const AudioDecodeHarnessPage({
+    super.key,
+    this.decoder,
+    this.pickSources,
+    this.planFolder,
+    this.playbackProbe,
+  });
 
   /// Overrides for tests.
   final AudioDecoder? decoder;
   final Future<List<String>> Function()? pickSources;
 
+  /// Where plans are looked for; by default `<external files>/f01d`.
+  final Future<Directory?> Function()? planFolder;
+  final PlaybackProbe Function()? playbackProbe;
+
   static const String logPrefix = 'SONUS_DECODE_MEASUREMENT ';
+  static const String planLogPrefix = 'SONUS_DECODE_PLAN ';
 
   @override
   State<AudioDecodeHarnessPage> createState() => _AudioDecodeHarnessPageState();
@@ -37,11 +57,101 @@ class _AudioDecodeHarnessPageState extends State<AudioDecodeHarnessPage> {
   bool _cancelTest = true;
   bool _running = false;
   String? _status;
+  Directory? _planFolder;
+  Timer? _planPoll;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_watchPlans());
+  }
 
   @override
   void dispose() {
+    _planPoll?.cancel();
     _pathField.dispose();
     super.dispose();
+  }
+
+  Future<void> _watchPlans() async {
+    final folder = await (widget.planFolder ?? _defaultPlanFolder)();
+    if (folder == null || !mounted) return;
+    _planFolder = folder;
+    _planPoll = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_checkForPlan()),
+    );
+    await _checkForPlan();
+  }
+
+  static Future<Directory?> _defaultPlanFolder() async {
+    if (!Platform.isAndroid) return null;
+    final base = await getExternalStorageDirectory();
+    return base == null ? null : Directory('${base.path}/f01d');
+  }
+
+  Future<void> _checkForPlan() async {
+    final folder = _planFolder;
+    if (_running || folder == null) return;
+    final planFile = File('${folder.path}/plan.json');
+    if (!planFile.existsSync()) return;
+    _running = true;
+    final running = planFile.renameSync('${folder.path}/plan.running.json');
+    final DecodeMeasurementPlan plan;
+    try {
+      plan = DecodeMeasurementPlan.parse(
+        jsonDecode(running.readAsStringSync()),
+      );
+    } on FormatException catch (error) {
+      debugPrint(
+        '${AudioDecodeHarnessPage.planLogPrefix}invalid ${error.message}',
+      );
+      running.renameSync('${folder.path}/plan.invalid.json');
+      if (mounted) setState(() => _status = 'Invalid plan: ${error.message}');
+      _running = false;
+      return;
+    }
+    final results = Directory('${folder.path}/results')
+      ..createSync(recursive: true);
+    final out = File('${results.path}/${plan.label}.jsonl');
+    if (mounted) {
+      setState(() {
+        _results.clear();
+        _status = 'Running plan ${plan.label}';
+      });
+    }
+    debugPrint('${AudioDecodeHarnessPage.planLogPrefix}start ${plan.label}');
+    var count = 0;
+    try {
+      await DecodeMeasurementPlanRunner(
+        _measurer,
+        playbackProbe: (widget.playbackProbe ?? JustAudioPlaybackProbe.new)(),
+      ).run(
+        plan,
+        onRecord: (record) {
+          count++;
+          final line = jsonEncode(record);
+          out.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+          debugPrint('${AudioDecodeHarnessPage.logPrefix}$line');
+          if (mounted) {
+            setState(() => _status = 'Plan ${plan.label}: $count runs');
+          }
+        },
+      );
+      debugPrint(
+        '${AudioDecodeHarnessPage.planLogPrefix}done ${plan.label} $count',
+      );
+    } on Object catch (error) {
+      debugPrint(
+        '${AudioDecodeHarnessPage.planLogPrefix}failed ${plan.label} $error',
+      );
+    } finally {
+      running.renameSync('${folder.path}/${plan.label}.done.json');
+      _running = false;
+      if (mounted) {
+        setState(() => _status = 'Plan ${plan.label} finished: $count runs');
+      }
+    }
   }
 
   Future<void> _pick() async {
@@ -49,14 +159,12 @@ class _AudioDecodeHarnessPageState extends State<AudioDecodeHarnessPage> {
     setState(() => _sources.addAll(picked));
   }
 
+  // The Storage Access Framework picker (ACTION_OPEN_DOCUMENT), so the
+  // decoder reads the provider's own content:// document. (file_picker
+  // copies picked files into the cache first, which would test a copy.)
   static Future<List<String>> _pickWithSystemPicker() async {
-    final files = await FilePicker.pickFiles(type: FileType.audio);
-    // On Android the picker returns content:// URIs (Storage Access
-    // Framework); file:// URIs are turned into plain paths.
-    return [
-      for (final file in files)
-        file.uri.scheme == 'file' ? file.uri.toFilePath() : file.uri.toString(),
-    ];
+    final files = await Saf().pickFiles(mimeTypes: const ['audio/*']);
+    return [for (final file in files) file.uri];
   }
 
   void _addPath() {
