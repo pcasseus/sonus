@@ -11,9 +11,9 @@ Sonus keeps three kinds of visual reference. Do not confuse them.
 
 | Kind | Purpose | Where | Committed? |
 | --- | --- | --- | --- |
-| **Inspiration references** (this document) | The desired visual outcome: the feeling and composition to aim for | `C:/dev/sonus/design_refs/` on the owner's machine | **No.** They are third-party screenshots. They must never be copied into tracked assets, test fixtures, goldens or docs images. |
+| **Inspiration references** (this document) | The desired visual outcome: the feeling and composition to aim for | `C:/Projects/Sonus/archive/Sonus_Archive/01_Design_References/design_refs/` on the owner's machine | **No.** They are third-party screenshots. They must never be copied into tracked assets, test fixtures, goldens or docs images. |
 | **Protected references** | The approved implementation baseline that regression tests compare against | `test/visual_baselines/**`, the protected manifest, `docs/expression/design/*_PROTECTED_REFERENCES.md` | Yes. They change only with a named owner approval. |
-| **Evidence renders** | The current implementation, rendered for comparison | `C:/dev/sonus/test_runs/<date>-<name>/` (one fresh folder per run, never deleted) | No |
+| **Evidence renders** | The current implementation, rendered for comparison | `C:/Projects/Sonus/test_runs/<date>-<name>/` (one fresh folder per run, never deleted; runs before 2026-12-10 are archived under `C:/Projects/Sonus/archive/Sonus_Archive/07_Historical_Visual_QA/test_runs/`) | No |
 
 An inspiration image is never a pass/fail target and never a golden. A
 change "matches the reference" only when the owner says so after seeing
@@ -22,7 +22,8 @@ evidence renders side by side with it.
 ## 1. The references
 
 All three are PNG files, 707 × 1536 pixels, saved by the owner in
-`C:/dev/sonus/design_refs/`. They were captured from another music
+`C:/Projects/Sonus/archive/Sonus_Archive/01_Design_References/design_refs/` (originally
+`C:/dev/sonus/design_refs/`; moved in the 2026-12-10 consolidation). They were captured from another music
 application. Their artwork and interface belong to their owners.
 
 | File | Shows | Used for |
