@@ -249,6 +249,7 @@ class AllTimeMomentService {
         referenceLocal: referenceLocal,
         rules: rules,
       );
+      await _retractBackdatedPublications();
       final after = _afterCorrectionEffects;
       if (after != null) {
         try {
@@ -422,6 +423,30 @@ class AllTimeMomentService {
       );
       await store.record(entry.id, effects);
     }
+  }
+
+  /// 1.6 production polish (owner-approved 2026-12-13): retracts every
+  /// official all-time Moment that is a back-dated publication of
+  /// recognised corrected history ([BackdatedPublicationRepair]), such as
+  /// the 18 the Dec 12 cleanup published. Idempotent: each retraction has
+  /// a stable id, so later passes, a restart, a restored backup or another
+  /// device record the same one, and the cloud keeps the first copy.
+  Future<void> _retractBackdatedPublications() async {
+    final store = _correctionEffects;
+    final publishedReader = _publishedMoments;
+    if (store == null || publishedReader == null) return;
+    final retractions = BackdatedPublicationRepair.retractions(
+      published: await publishedReader.published(),
+      state: OfficialMomentState.of(await store.effects()),
+      recordedAtUtc: _now().toUtc(),
+    );
+    if (retractions.isEmpty) return;
+    await store.add(retractions);
+    developer.log(
+      'Retracted ${retractions.length} back-dated Moment(s) told from '
+      'recognised corrected history',
+      name: 'sonus.charts',
+    );
   }
 
   /// [events] that may be told now, by provenance; re-earned ones under

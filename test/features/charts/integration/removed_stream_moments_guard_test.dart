@@ -91,6 +91,9 @@ class _Device {
   /// it, removals were only excluded (the passes before Dec 12).
   bool permanentRemoval = false;
 
+  /// Told what each pass told and withheld, by provenance.
+  void Function(ProvenanceReport report)? onProvenance;
+
   late AppDatabase database = _open();
 
   AppDatabase _open() => AppDatabase(
@@ -133,6 +136,7 @@ class _Device {
     correctionLedger: corrections,
     correctionEffects: effects,
     publishedMoments: SqlitePublishedAllTimeMoments(database),
+    onProvenance: onProvenance,
     removedPlays: permanentRemoval ? SqliteRemovedPlayArchive(database) : null,
     afterCorrectionEffects: permanentRemoval
         ? () async => purges += (await purge.purgeAutomatic()).sessions
@@ -673,6 +677,238 @@ void main() {
         RemovedStreamPurge.playsIn(jsonDecode(journal['summary']! as String)),
         hasLength(29),
       );
+    });
+  });
+
+  // 1.6 production polish (owner-approved 2026-12-13): the back-dated
+  // Moments the faulty Dec 12 build published are retracted by the
+  // correction that recognised them, and stay retracted.
+  group('the back-dated Moments the Dec 12 cleanup published', () {
+    late Map<String, DateTime> toldLive;
+    late Set<String> retractedBefore;
+    late Set<String> backdated;
+
+    Future<Set<String>> retractedIds(_Device device) async =>
+        OfficialMomentState.of(await device.effects.effects()).retractedIds;
+
+    /// The all-time Moments official surfaces show.
+    Future<Set<String>> official(_Device device) async {
+      final retracted = await retractedIds(device);
+      return {
+        for (final id in (await device.stored()).keys)
+          if (!retracted.contains(id)) id,
+      };
+    }
+
+    List<CloudArchiveRecord> cloudRetractions() => [
+      for (final r in cloud.rowsFor(_user).values)
+        if (r.kind == CloudArchiveKind.chartCorrectionEffect &&
+            r.payload['kind'] == CorrectionEffectKind.retracted.name &&
+            backdated.contains(r.payload['moment_id']))
+          r,
+    ];
+
+    setUp(() async {
+      await beforeTheCleanup(a);
+      a.permanentRemoval = true;
+      await a.recordAt(_firstRun);
+      toldLive = await a.stored();
+      retractedBefore = await retractedIds(a);
+
+      a.now = _cleanup;
+      await a.purge.purgeEarlier(expectedSessions: 44);
+      // What the guard withholds as corrected history is exactly what the
+      // faulty build told: store it as that build did (production state).
+      final withheld = <ChartMomentEvent>[];
+      a.onProvenance = (report) => withheld.addAll(report.withheld);
+      await a.recordAt(_cleanup.add(const Duration(seconds: 2)));
+      a.onProvenance = null;
+      await SqliteChartMomentRepository(a.database).saveAll(withheld);
+      backdated = {for (final e in withheld) e.id};
+
+      expect(backdated, contains(startsWith(_babyNumberOne)));
+      expect(
+        await backDated(a, toldLive, _cleanup),
+        unorderedEquals(backdated),
+      );
+      expect(await official(a), containsAll(backdated), reason: 'shown');
+    });
+
+    test('the next pass retracts exactly them, by the removal that '
+        'recognised each; rows and recognitions stay, every other Moment '
+        'stays official', () async {
+      await a.recordAt(_cleanup.add(const Duration(hours: 1)));
+
+      final effects = await a.effects.effects();
+      final repairs = [
+        for (final e in effects)
+          if (e.kind == CorrectionEffectKind.retracted &&
+              !retractedBefore.contains(e.momentId))
+            e,
+      ];
+      expect(repairs.map((e) => e.momentId), unorderedEquals(backdated));
+      final state = OfficialMomentState.of(effects);
+      for (final e in repairs) {
+        final recognition = state.recognition(e.key)!;
+        expect(e.causeId, recognition.causeId);
+        expect(e.previous!.sameOccurrence(recognition.corrected!), isTrue);
+      }
+
+      expect((await a.stored()).keys, containsAll(backdated), reason: 'audit');
+      expect(
+        await official(a),
+        toldLive.keys.toSet().difference(retractedBefore),
+      );
+      expect(await retractedIds(a), {...retractedBefore, ...backdated});
+
+      final officialRepo = OfficialChartMomentRepository(
+        SqliteChartMomentRepository(a.database),
+        state: OfficialMomentStateCache(a.effects).read,
+      );
+      for (final id in backdated) {
+        expect(await officialRepo.getById(id), isNull, reason: id);
+      }
+    });
+
+    test('later passes, a restart, a later removal and its deletion never '
+        'bring them back or tell anything new about the past', () async {
+      await a.recordAt(_cleanup.add(const Duration(hours: 1)));
+      final afterRepair = await a.effects.effects();
+
+      await a.recordAt(_cleanup.add(const Duration(hours: 2)));
+      await a.restart();
+      await a.recordAt(_cleanup.add(const Duration(hours: 3)));
+
+      // Genuine listening, then a later removal of some of it (deleted
+      // automatically after its effects).
+      await a.play('fresh', DateTime.utc(2026, 12, 12, 14), 25);
+      await a.recordAt(DateTime.utc(2026, 12, 12, 16));
+      final removedAt = DateTime.utc(2026, 12, 12, 18);
+      a.now = removedAt;
+      await a.corrections.apply(
+        RemoveSessionsRequest(
+          id: 'r-fresh',
+          song: const ChartCorrectionSong(
+            songId: 'song-fresh',
+            title: 'fresh',
+            artistName: 'tinashe',
+          ),
+          playIds: a.playsOf['fresh']!.take(10),
+        ),
+      );
+      for (var i = 1; i <= 3; i++) {
+        await a.recordAt(removedAt.add(Duration(minutes: i)));
+      }
+      expect(a.purges, 10);
+
+      final effects = await a.effects.effects();
+      expect(await retractedIds(a), containsAll(backdated));
+      expect(
+        effects.where(
+          (e) =>
+              e.kind == CorrectionEffectKind.reinstated &&
+              backdated.contains(e.momentId),
+        ),
+        isEmpty,
+      );
+      final ids = effects.map((e) => e.id).toList();
+      expect(ids.toSet(), hasLength(ids.length), reason: 'no duplicates');
+      expect(
+        effects.where(
+          (e) =>
+              e.kind == CorrectionEffectKind.retracted &&
+              backdated.contains(e.momentId),
+        ),
+        hasLength(backdated.length),
+      );
+      expect(
+        afterRepair.map((e) => e.id),
+        everyElement(isIn(ids)),
+        reason: 'nothing recorded is lost',
+      );
+      // Nothing about the past was told again, under any identity.
+      final stored = (await a.stored()).keys;
+      expect(
+        stored.where(
+          (id) =>
+              backdated.contains(achievementKeyOf(id)) &&
+              !backdated.contains(id),
+        ),
+        isEmpty,
+      );
+      expect(
+        await backDated(a, toldLive, _cleanup),
+        unorderedEquals(backdated),
+        reason: 'no new back-dated Moment from the deleted streams',
+      );
+    });
+
+    test('a restored backup without the retractions works them out again '
+        'with the same ids', () async {
+      await a.recordAt(_cleanup.add(const Duration(hours: 1)));
+      final repaired = [
+        for (final e in await a.effects.effects())
+          if (backdated.contains(e.momentId) &&
+              e.kind == CorrectionEffectKind.retracted)
+            e.id,
+      ]..sort();
+
+      // As restored from a backup taken before the repair.
+      await (await a.db).delete(
+        DatabaseTables.chartCorrectionEffects,
+        where:
+            'kind = ? AND moment_id IN (${backdated.map((_) => '?').join(',')})',
+        whereArgs: [CorrectionEffectKind.retracted.name, ...backdated],
+      );
+      await a.restart();
+      expect(await official(a), containsAll(backdated));
+
+      await a.recordAt(_cleanup.add(const Duration(hours: 2)));
+      expect(
+        [
+          for (final e in await a.effects.effects())
+            if (backdated.contains(e.momentId) &&
+                e.kind == CorrectionEffectKind.retracted)
+              e.id,
+        ]..sort(),
+        repaired,
+      );
+      expect(await official(a), isNot(containsAll(backdated)));
+      expect((await official(a)).intersection(backdated), isEmpty);
+    });
+
+    test('the retractions reach the cloud once, and another device that had '
+        'the back-dated Moments hides them after a delayed sync', () async {
+      // As in production: the back-dated Moments were uploaded first.
+      await a.syncAt(_cleanup.add(const Duration(minutes: 5)));
+      final b = _Device('b', dir, cloud);
+      await b.seedLibrary();
+      b.permanentRemoval = true;
+      addTearDown(b.close);
+      await b.syncAt(_cleanup.add(const Duration(minutes: 10)));
+      expect(await official(b), containsAll(backdated));
+
+      await a.recordAt(_cleanup.add(const Duration(hours: 1)));
+      await a.syncAt(_cleanup.add(const Duration(hours: 1, minutes: 1)));
+      expect(
+        cloudRetractions().map((r) => r.payload['moment_id']),
+        unorderedEquals(backdated),
+      );
+
+      // B syncs only later; it also works the retractions out itself.
+      await b.syncAt(DateTime.utc(2026, 12, 13, 9));
+      expect((await official(b)).intersection(backdated), isEmpty);
+      await b.recordAt(DateTime.utc(2026, 12, 13, 9, 1));
+      await b.syncAt(DateTime.utc(2026, 12, 13, 9, 2));
+      await b.restart();
+      await b.recordAt(DateTime.utc(2026, 12, 13, 10));
+      await a.syncAt(DateTime.utc(2026, 12, 13, 10, 1));
+      await a.recordAt(DateTime.utc(2026, 12, 13, 10, 2));
+
+      expect(cloudRetractions(), hasLength(backdated.length));
+      expect((await official(b)).intersection(backdated), isEmpty);
+      expect((await official(a)).intersection(backdated), isEmpty);
+      expect(await official(b), await official(a));
     });
   });
 }

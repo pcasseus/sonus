@@ -67,6 +67,21 @@ class SqliteCorrectionEffectStore implements CorrectionEffectStore {
     });
   }
 
+  @override
+  Future<void> add(List<CorrectionEffect> effects) async {
+    if (effects.isEmpty) return;
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      for (final effect in effects) {
+        await txn.insert(
+          _effects,
+          _rowOf(effect),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+    });
+  }
+
   static Map<String, Object?> _rowOf(CorrectionEffect e) => {
     'id': e.id,
     'cause_id': e.causeId,
