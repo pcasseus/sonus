@@ -15,7 +15,7 @@ which ticket measures each one.
 > - **Fusion vision (§0.1):** the musical-analysis rows in §5 marked Experimental are implemented
 >   and listening-evaluated in 1.7. They are enabled only when they meet the quality bar.
 >
-> F0-1 (decode measurement) evidence goes in the implementation plan, §13, with the F0-1 commit.
+> F0-1 (decode measurement) is implemented; its evidence is in the implementation plan, §13.1. The estimates in §5 stay estimates until the pending device measurement runs.
 
 ---
 

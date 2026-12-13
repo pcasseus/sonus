@@ -7,6 +7,7 @@ import android.system.Os
 import android.system.OsConstants
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.SonusForegroundRelease
+import com.sonus.sonus_next.audiodecode.AudioDecodeChannel
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -25,6 +26,8 @@ class MainActivity : AudioServiceActivity() {
     private var backupDocuments: BackupDocumentChannel? = null
 
     private var audioLibrary: AudioLibraryChannel? = null
+
+    private var audioDecode: AudioDecodeChannel? = null
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -63,6 +66,16 @@ class MainActivity : AudioServiceActivity() {
         LauncherIconChannel(this, flutterEngine.dartExecutor.binaryMessenger)
 
         audioLibrary = AudioLibraryChannel(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger
+        )
+
+        // App Update 1.7 Audio Lab (F0-1): read-only decoding of local audio
+        // into mono PCM for analysis. Nothing in the app calls it yet; the
+        // debug measurement harness does. It holds the application context
+        // only and is disposed with the activity's engine registration.
+        audioDecode?.dispose()
+        audioDecode = AudioDecodeChannel(
             this,
             flutterEngine.dartExecutor.binaryMessenger
         )
@@ -179,6 +192,8 @@ class MainActivity : AudioServiceActivity() {
 
         backupDocuments = null
         audioLibrary = null
+        audioDecode?.dispose()
+        audioDecode = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

@@ -62,3 +62,9 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // App Update 1.7 Audio Lab (F0-1): JVM unit tests for the audio decode
+    // pipeline (src/test). Test-only; nothing is added to the app itself.
+    testImplementation("junit:junit:4.13.2")
+}

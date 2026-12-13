@@ -527,6 +527,136 @@ All eight Phase 0 decisions were taken on 2026-12-13; see §0. Still open:
   - Cancels within 100 ms.
   - Never throws into Dart for an unreadable file (structured error).
 
+### 13.1 F0-1 implementation record (2026-12-13)
+
+**1. Completed implementation**
+- Android, `android/app/src/main/kotlin/com/sonus/sonus_next/audiodecode/`:
+  - `MediaCodecPcmSource`: MediaExtractor + MediaCodec (synchronous mode). It reads absolute
+    paths and `file://` URIs directly, and `content://` URIs through
+    `ContentResolver.openAssetFileDescriptor`.
+  - `PcmConverter`: converts every MediaCodec PCM encoding (8/16/24/32-bit, float) to float.
+  - `MonoResampler`: averages channels to mono, then a windowed-sinc filter (Blackman, 16 zero
+    crossings, cutoff 0.45 × the lower rate) resamples to a fixed 11,025 or 22,050 Hz.
+  - `PcmChunker`: splits output into contiguous float32 chunks of 1,024–88,200 frames
+    (default: one second).
+  - `AudioDecodeJob`: runs on a 2-thread background pool at background priority. It checks for
+    cancellation between decoder buffers and always releases the codec, extractor and file
+    descriptor *before* sending exactly one terminal event.
+  - Structured error codes: `invalid_argument`, `not_found`, `permission_denied`, `unreadable`,
+    `no_audio_track`, `unsupported_format`, `malformed_stream`, `decoder_failure`, `busy` (more
+    than two jobs) and `internal`.
+  - `AudioDecodeChannel`:
+    - MethodChannel `com.sonus.sonus_next/audio_decode` (`start`, `cancel`, `cancelAll`).
+    - EventChannel `…/audio_decode/events` (`info`, `chunk`, `completed`, `cancelled`, `failed`).
+    - Registered in `MainActivity` next to the existing channels and disposed with the engine.
+  - Native statistics per job: input and output frames, elapsed time, process memory at start
+    and peak (Java heap + native heap), and cancel latency.
+- Dart, `lib/core/audio/decoding/`:
+  - The `AudioDecoder` interface and its models.
+  - `MethodChannelAudioDecoder`:
+    - Assigns job ids itself.
+    - Rejects blank, relative and remote sources and unsupported rates before calling native.
+    - Re-checks the event contract: info first, then chunks numbered and contiguous, and a
+      completed count that matches. A violation fails the job with `protocol` and cancels the
+      native side.
+    - Cancelling the stream subscription cancels the native job.
+  - `AudioDecodeMeasurer`: records codec, rates, chunk count, frames, ordering, Dart wall time,
+    time to first chunk, native elapsed time and realtime factor, memory, cancel latency
+    (native and round trip), and peak/RMS. It keeps no samples.
+- Debug harness, `lib/debug/audio_decode_harness/`:
+  - A separate entry point; the app never imports it (enforced by a test).
+  - It shows only a notice in release builds.
+  - It imports no database, library, playback, listening, lyrics, sync or cloud code (also
+    enforced by a test), so it cannot touch library metadata, stream counts, song identities
+    or playback state. It only opens sources for reading.
+  - Sources: the system picker (SAF `content://` on Android) or a typed absolute path.
+  - Each source gets a full decode plus, optionally, a cancellation run at 30 %. Results are
+    shown, can be copied as JSON, and are logged as `SONUS_DECODE_MEASUREMENT {json}`.
+  - Intended run: the isolated QA install in profile mode,
+    `flutter run --flavor qa --profile -t lib/debug/audio_decode_harness/audio_decode_harness_main.dart`.
+- Build: `testImplementation("junit:junit:4.13.2")` only; there is no runtime dependency.
+
+**2. Verified behaviour (local, no device)**
+- Kotlin JVM unit tests: 41 passed, 0 failed (`:app:testProdDebugUnitTest`). They cover:
+  - `MonoResamplerTest` (11):
+    - output length for 6 rate pairs;
+    - level and frequency kept for 440 Hz;
+    - 8 kHz attenuated below −40 dB at 11,025 Hz;
+    - DC preserved;
+    - stereo and 3-channel mono conversion;
+    - block-size invariance;
+    - impulse timing;
+    - pass-through;
+    - empty input;
+    - use after flush.
+  - `PcmConverterTest` (7): every encoding; buffer position untouched; partial samples ignored.
+  - `PcmChunkerTest` (3) and `AudioSourceRefTest` (5): chunk sizes, indices and start frames;
+    file, `file://` and SAF parsing; rejected sources; wire names.
+  - `AudioDecodeJobTest` (15):
+    - completion order and contiguous chunks;
+    - 48 kHz stereo to 22,050 Hz mono;
+    - empty source;
+    - idle reads, and a stalled decoder;
+    - cancel mid-stream, cancel before start, and a cross-thread cancel;
+    - every structured open error, a factory error, and a malformed stream midway;
+    - an unexpected exception becomes `internal`;
+    - a failing close;
+    - invalid source info;
+    - an HE-AAC-style rate reveal, and a later rate change rejected;
+    - exactly one terminal event on every path;
+    - the source closed before every terminal event.
+- Dart tests: 25 new, all passed.
+  - `method_channel_audio_decoder_test` (17), against mocked method and event channels:
+    - event order;
+    - path and SAF arguments;
+    - validation;
+    - every native error code, a busy refusal, an unknown code, and a missing plugin;
+    - out-of-order, gapped, pre-info and miscounted chunks;
+    - cancel, cancel before listening, and subscription cancel;
+    - concurrent jobs;
+    - the channel released when idle, and a channel error.
+  - `audio_decode_measurement_test` (4).
+  - `audio_decode_harness_test` (4):
+    - the import boundaries (two tests);
+    - the release refusal;
+    - a widget run.
+- Regression checks:
+  - `flutter analyze` (whole project): no issues.
+  - `flutter test -j 2 test/features/player test/features/analytics test/core/lyrics
+    test/core/audio test/debug`: 1,328 passed, 0 failed.
+  - `flutter build apk --profile --flavor qa -t …/audio_decode_harness_main.dart` built (it was
+    not installed). The prod debug variant compiled as part of the unit-test task.
+- The cross-thread cancel test (asserts < 100 ms) is a **JVM** timing with a fake 5 ms-per-buffer source. It is
+  not a device measurement.
+
+**3. Experimental capabilities**
+- The harness is debug and profile only. The decoder has no production caller yet; F0-2 will
+  be the first.
+- Encoder delay and padding (MP3/AAC priming) are not compensated. The output starts at the
+  decoder's first sample. Absolute alignment at the millisecond level is a later concern
+  (F1-1/F3).
+
+**4. Unverified, device-dependent (PENDING: no authorised device session in this ticket)**
+- Realtime factor on the phone (target ≥ 15×).
+- Cancel latency on the phone (target ≤ 100 ms).
+- Codec availability per format: MP3 CBR/VBR, AAC-LC/HE-AAC, FLAC, and Opus (in Ogg and
+  WebM) on this Android version.
+- SAF `content://` reads through the real picker and providers, including cloud-backed
+  documents that are not available offline.
+- Peak memory: the probe sees the app process only. MediaCodec buffers in the media server
+  (codec2 processes) are not counted.
+- Behaviour while playback runs at the same time (CPU contention with ExoPlayer).
+- **Acceptance therefore stays open until the device measurement in §13 (10 files, File + SAF)
+  is run** with the harness in an authorised device QA session.
+
+**5. Future tickets**
+- F0-1-D: the device measurement session above, which closes F0-1 acceptance.
+- F0-2: analysis core v1, the first production caller.
+- Possible follow-ups depending on the device results:
+  - compensating for encoder delay;
+  - a native ring buffer, if EventChannel throughput limits the realtime factor;
+  - a fallback when Opus is not supported.
+
 ---
 
 ## Baseline at audit time (commit 0190dd9)

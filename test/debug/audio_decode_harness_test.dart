@@ -1,0 +1,144 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sonus_next/core/audio/decoding/audio_decode_models.dart';
+import 'package:sonus_next/core/audio/decoding/audio_decoder.dart';
+import 'package:sonus_next/debug/audio_decode_harness/audio_decode_harness_main.dart';
+import 'package:sonus_next/debug/audio_decode_harness/audio_decode_harness_page.dart';
+
+class _OneShotDecoder implements AudioDecoder {
+  final sources = <String>[];
+
+  @override
+  AudioDecodeJob decode(
+    String source, {
+    int targetSampleRate = 11025,
+    int? chunkFrames,
+  }) {
+    sources.add(source);
+    return _Job(source);
+  }
+}
+
+class _Job implements AudioDecodeJob {
+  _Job(this.id);
+
+  @override
+  final String id;
+
+  @override
+  Stream<AudioDecodeEvent> get events => Stream.fromIterable(const [
+    AudioDecodeFailed(
+      AudioDecodeErrorCode.notFound,
+      'The file does not exist.',
+    ),
+  ]);
+
+  @override
+  Future<void> cancel() async {}
+}
+
+Iterable<File> _dartFiles(String directory) => Directory(directory)
+    .listSync(recursive: true)
+    .whereType<File>()
+    .where((file) => file.path.endsWith('.dart'));
+
+Iterable<String> _imports(File file) => RegExp(
+  r'''^import\s+'([^']+)';''',
+  multiLine: true,
+).allMatches(file.readAsStringSync()).map((match) => match.group(1)!);
+
+void main() {
+  group('the decode harness is isolated from the app', () {
+    test('nothing outside lib/debug imports it', () {
+      final offenders = [
+        for (final file in _dartFiles('lib'))
+          if (!file.path.replaceAll(r'\', '/').contains('lib/debug/'))
+            for (final import in _imports(file))
+              if (import.contains('debug/audio_decode_harness')) file.path,
+      ];
+      expect(offenders, isEmpty);
+    });
+
+    test('it reaches no library, playback, listening or sync code', () {
+      const forbidden = [
+        'core/database',
+        'core/identity',
+        'core/lyrics',
+        'features/',
+        'app/',
+        'supabase',
+        'sqflite',
+        'just_audio',
+        'audio_service',
+      ];
+      for (final directory in [
+        'lib/debug/audio_decode_harness',
+        'lib/core/audio/decoding',
+      ]) {
+        for (final file in _dartFiles(directory)) {
+          for (final import in _imports(file)) {
+            for (final banned in forbidden) {
+              expect(
+                import.contains(banned),
+                isFalse,
+                reason: '${file.path} imports $import',
+              );
+            }
+          }
+        }
+      }
+    });
+  });
+
+  testWidgets('release builds refuse to run the harness', (tester) async {
+    await tester.pumpWidget(const AudioDecodeHarnessApp(releaseBuild: true));
+    expect(
+      find.text('The decode harness is not available in release builds.'),
+      findsOneWidget,
+    );
+    expect(find.byType(AudioDecodeHarnessPage), findsNothing);
+  });
+
+  testWidgets('it measures picked sources and shows structured errors', (
+    tester,
+  ) async {
+    // Tall enough for every result card to be built.
+    tester.view.physicalSize = const Size(1200, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final decoder = _OneShotDecoder();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AudioDecodeHarnessPage(
+          decoder: decoder,
+          pickSources: () async => ['content://media/audio/1'],
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('harness-pick')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('harness-path')),
+      '/sdcard/a.mp3',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('harness-run')));
+    await tester.pumpAndSettle();
+
+    // Each source: one full decode and one cancellation run.
+    expect(decoder.sources, [
+      'content://media/audio/1',
+      'content://media/audio/1',
+      '/sdcard/a.mp3',
+      '/sdcard/a.mp3',
+    ]);
+    expect(find.textContaining('not_found'), findsNWidgets(4));
+    expect(find.text('Finished 4 runs'), findsOneWidget);
+  });
+}
