@@ -19,6 +19,14 @@ which ticket measures each one.
 >
 > F0-1 (decode measurement) is implemented and device-accepted (F0-1-D, 2026-12-13): on the Galaxy S26 Ultra, analysis decoding runs at 43–112× real time (median 55×) and cancels within 6 ms; see the implementation plan §13.1 and `SONUS_1_7_F0_1_DEVICE_QA.md`. The other estimates in §5 remain estimates.
 
+> F0-2 is device-verified (F0-2-D, 2026-12-13), with full analysis including loudness and
+> true peak:
+> - 21–45× real time, median 28×;
+> - no playback underruns while analysing.
+>
+> Samsung's FLAC path loses 0–2 trailing frames, so FLAC tails are reported `incomplete`. See
+> `SONUS_1_7_F0_2_ANALYSIS_CORE.md` §6 and §9.
+
 ---
 
 ## 1. What Fusion requires technically
@@ -376,5 +384,15 @@ from. They are not the system itself.
   completeness signal.
   - An `incomplete` analysis (for example the Samsung FLAC end shortfall) must make Fusion
     choose a conservative transition at that track's end.
+    - On the S26 Ultra this applies to most FLAC files. 14 of 21 test files were short by
+      up to 0.21 s, so FLAC track endings cannot be trusted to the sample.
+  - The device-measured budget for a library scan (F0-2-D) is about 28× real time per
+    analysis job on 44.1 kHz stereo; the full-rate level meter dominates that cost.
+    - A 4-minute track takes about 8.5 s.
+    - Two jobs can run concurrently.
+    - Throughput, not quality, is the lever if F1 needs faster scanning.
+  - Silence and energy come from a mono downmix, so strongly out-of-phase material can read
+    as quiet. Transition logic should treat a stereo track that reads as silent but has a
+    measured loudness as suspect.
 - **Does not decide:** candidate kinds beyond §6, scoring weights, model choices, or
   whether learning is in scope. These are reserved for the owner.

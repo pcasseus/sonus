@@ -1,0 +1,134 @@
+[
+ {
+  "file": "Q1_ebu3341_case5_48k24.flac",
+  "rate": 48000,
+  "channels": 2,
+  "frames": 2884800,
+  "format": "FLAC",
+  "subtype": "PCM_24",
+  "note": "EBU Tech 3341 case 5: -23.0 LUFS",
+  "bytes": 2832602,
+  "sha256": "e6bfd2e31519a9ae917ca2cea716de1dbebe2e939bc34f2b8daa9ec53c6bb514"
+ },
+ {
+  "file": "Q1m_ebu3341_case5_48k.mp3",
+  "rate": 48000,
+  "channels": 2,
+  "frames": 2884800,
+  "format": "MP3",
+  "subtype": "MPEG_LAYER_III",
+  "note": "Q1 as MP3 CBR",
+  "bytes": 1925376,
+  "sha256": "1e5e35b281a77aacd349e2d0e3b2a6db777af928f416560bb340e487fecc45cf"
+ },
+ {
+  "file": "Q1o_ebu3341_case5_48k.opus",
+  "rate": 48000,
+  "channels": 2,
+  "frames": 2884800,
+  "format": "OGG",
+  "subtype": "OPUS",
+  "note": "Q1 as Opus",
+  "bytes": 1983149,
+  "sha256": "8fbdd07913d8ee6c16d486a74183f5121762ff39ef750930e31dc4d9c3900113"
+ },
+ {
+  "file": "Q2_ebu3342_case4_48k24.flac",
+  "rate": 48000,
+  "channels": 2,
+  "frames": 4800000,
+  "format": "FLAC",
+  "subtype": "PCM_24",
+  "note": "EBU Tech 3342 case 4: LRA 15 LU",
+  "bytes": 2907134,
+  "sha256": "eec315ce9c5fda72d8b52f69afb2a2505c053e17b490d7b24ec0734bc203ec6c"
+ },
+ {
+  "file": "Q3_antiphase_44k16.flac",
+  "rate": 44100,
+  "channels": 2,
+  "frames": 441000,
+  "format": "FLAC",
+  "subtype": "PCM_16",
+  "note": "L = -R, 1 kHz -20 dBFS: -20 LUFS; mono downmix cancels",
+  "bytes": 141520,
+  "sha256": "f865ca8fb87b4dbf527801b82ebbe0ba84074f1285f12b7ba00e89e7a8278e94"
+ },
+ {
+  "file": "Q4_truepeak_fs4_44k24.flac",
+  "rate": 44100,
+  "channels": 2,
+  "frames": 441000,
+  "format": "FLAC",
+  "subtype": "PCM_24",
+  "note": "fs/4 at 45 deg: sample peak 0.672, true peak 0.95 (-0.45 dBTP)",
+  "bytes": 59866,
+  "sha256": "1ece4eb00d341fe9ae638ce27de686c24e9577b3486e6a5daa635f8b2337014d"
+ },
+ {
+  "file": "Q5_silence_2s_5s_1p5s_44k16.flac",
+  "rate": 44100,
+  "channels": 2,
+  "frames": 374850,
+  "format": "FLAC",
+  "subtype": "PCM_16",
+  "note": "leading 2.000 s, trailing 1.500 s digital silence",
+  "bytes": 72104,
+  "sha256": "1d509e66724f810f04868e86f19e8bbe8d46023128c7730c20f16b63b0207380"
+ },
+ {
+  "file": "Q5m_silence_44k.mp3",
+  "rate": 44100,
+  "channels": 2,
+  "frames": 374850,
+  "format": "MP3",
+  "subtype": "MPEG_LAYER_III",
+  "note": "Q5 as MP3 (encoder delay/padding)",
+  "bytes": 274180,
+  "sha256": "e8b19036f8f608dc653281ffc7656a0f30a2c57e45954d4ac6b0d9d1045b81e2"
+ },
+ {
+  "file": "Q6_fadeout_44k24.flac",
+  "rate": 44100,
+  "channels": 2,
+  "frames": 308700,
+  "format": "FLAC",
+  "subtype": "PCM_24",
+  "note": "3 s -20 dBFS, 3 s fade 60 dB, 1 s zeros",
+  "bytes": 137663,
+  "sha256": "07c0b11b7d0fed6e132a99ba4467e8e8cd33338d40ea41d24ef8e925246be20a"
+ },
+ {
+  "file": "Q7_over0dbfs_float_44k.wav",
+  "rate": 44100,
+  "channels": 2,
+  "frames": 220500,
+  "format": "WAV",
+  "subtype": "FLOAT",
+  "note": "float WAV with samples up to 1.4 (+2.92 dBFS)",
+  "bytes": 1764088,
+  "sha256": "c4c45114b8c54d0643b43c8de4244cb666ef274167badd56d2ddfc1e7c49f231"
+ },
+ {
+  "file": "Q8_51_surround_only_48k24.flac",
+  "rate": 48000,
+  "channels": 6,
+  "frames": 480000,
+  "format": "FLAC",
+  "subtype": "PCM_24",
+  "note": "5.1, 1 kHz -20 dBFS on BL only: weight 1.41 -> -21.52 LUFS",
+  "bytes": 555557,
+  "sha256": "06c3cde6f5bdc75f544e8986531d28376e1316b9c6927bf9e6fda67aea869f3d"
+ },
+ {
+  "file": "Q9_51_lfe_only_48k24.flac",
+  "rate": 48000,
+  "channels": 6,
+  "frames": 480000,
+  "format": "FLAC",
+  "subtype": "PCM_24",
+  "note": "5.1, tone on LFE only: excluded -> below gate",
+  "bytes": 555557,
+  "sha256": "0c9b1104a1a94fdeeffbd551891a32fc353f50c7c1c49d23bdfe49cfd1a68d45"
+ }
+]

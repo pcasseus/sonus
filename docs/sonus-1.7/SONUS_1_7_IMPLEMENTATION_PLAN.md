@@ -684,11 +684,12 @@ All eight Phase 0 decisions were taken on 2026-12-13; see §0. Still open:
 - F0-2: analysis core v1. Implemented 2026-12-13 (§14). It has no production caller yet;
   F1-2 will be the first.
 - F0-1 follow-ups from device QA:
-  - the FLAC end shortfall: investigated in F0-2 (§14). The cause is narrowed to the
-    platform FLAC path; the device trace run is pending. Results are reported, never padded.
+  - the FLAC end shortfall: settled by F0-2-D (§14.6). Samsung's own FLAC extractor and
+    decoder lose 0–2 trailing frames. Results are reported incomplete, never padded.
   - reporting a decoded-versus-container duration mismatch: done in F0-2 (completeness
     status);
-  - compensating for encoder delay: still open.
+  - compensating for encoder delay: Samsung's decoders trim the priming themselves. Since
+    F0-2-D the trace reports the trim (`leadingTrimUs`) and no longer counts it as missing.
 - A native ring buffer and an Opus fallback are not needed: EventChannel throughput was not
   the limit, and Opus decodes on the target phone.
 
@@ -738,8 +739,7 @@ algorithms, reference values, performance, FLAC findings and open questions, is
   - silence, fade, completeness and pipeline cases.
 - **One defect was found and fixed during F0-2:** the decode stream's `onDone` raced the
   background computation and failed good analyses. A regression test fails without the fix.
-- **Device measurement is pending authorisation.** Performance figures are from the host
-  only.
+- **Device measurement:** done in F0-2-D (§14.6).
 
 **4. FLAC shortfall**
 - On the phone, whole trailing FLAC frames were omitted: 2 of 2,584 (G1) and 3 of 2,813 (G2).
@@ -748,13 +748,44 @@ algorithms, reference values, performance, FLAC findings and open questions, is
   not yet established.
 - Detection works, so such results are `incomplete` with trailing silence unknown. No
   correction was made, and samples are never fabricated.
-- One device run with the new trace and the decoder override settles the cause. 18 variant
-  fixtures are prepared.
+- Settled on the device (§14.6).
 
 **5. Next**
-- F0-2 device verification. It needs authorisation and is listed in the report §9.
 - F1-1 (schema v55 `audio_analysis`). It is not started and needs its own authorisation; the
   status mapping is listed in the report §8.
+
+**6. Device verification (F0-2-D, 2026-12-13)**
+
+On a Galaxy S26 Ultra (Android 17), QA harness only; production Sonus untouched. Full
+results are in the report §9.
+
+- **Performance with the full-rate level meter on:**
+  - RTF minimum 21.7×, median 28.3× (target ≥ 15×);
+  - during playback, minimum 21.4×.
+  - The meter is the whole extra cost: about 55 % of decode throughput. Analysis without it
+    runs at decode-only speed (median 58.5× against 59.3×).
+  - Cancellation: native ≤ 8.8 ms.
+  - Thermal status ≤ 1.
+- **Playback:** 0 underruns; probe drift 0 ms.
+- **Correctness:**
+  - EBU 3341 and 3342 cases exact;
+  - integrated loudness within 0.01 LU of the independent references;
+  - true peak within −0.06 dB, except the known high-frequency under-read (−0.22 dB on G1);
+  - identical results at 11,025 and 22,050 Hz.
+- **FLAC:** Samsung's `SFLACExtractor` sends unframed chunks with zero timestamps, and
+  `c2.sec.flac.decoder` drops 0–2 tail frames.
+  - AOSP's decoder is worse, at 2–52 % lost.
+  - No in-scope fix exists. Results stay `incomplete`.
+- **Defect fixed (`aeb5ef5`):** decoder priming trims were counted as timestamp gaps. That
+  made 10 of 12 MP3 and E-AC-3 analyses falsely `incomplete`. The regression test fails
+  without the fix, and the device re-measurement confirms it.
+- **Remaining limitations:**
+  - Samsung FLAC tail loss;
+  - the true-peak high-frequency under-read;
+  - mono-based silence (antiphase stereo reads as silent);
+  - platform clipping of float overs;
+  - the meter's cost.
+- **Result:** every documented acceptance criterion is met.
 
 ---
 
