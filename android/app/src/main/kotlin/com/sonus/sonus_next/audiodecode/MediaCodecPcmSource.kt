@@ -50,12 +50,7 @@ class MediaCodecPcmSource(
     private var lastOutputFrames = 0
     private var endOfStreamFrames = 0
     private var sawEndOfStream = false
-    private var expectedNextOutputUs: Long? = null
-    private var timestampGaps = 0
-    private var timestampGapUs = 0L
-    private var firstGapBuffer: Long? = null
-    private var firstGapUs: Long? = null
-    private var firstOutputFrames = 0
+    private var timeline: OutputTimeline? = null
     private var encoderDelayFrames: Int? = null
     private var encoderPaddingFrames: Int? = null
 
@@ -174,11 +169,12 @@ class MediaCodecPcmSource(
         lastOutputFrames = lastOutputFrames,
         endOfStreamFrames = endOfStreamFrames,
         sawEndOfStream = sawEndOfStream,
-        timestampGaps = timestampGaps,
-        timestampGapUs = timestampGapUs,
-        firstGapBuffer = firstGapBuffer,
-        firstGapUs = firstGapUs,
-        firstOutputFrames = firstOutputFrames,
+        timestampGaps = timeline?.gaps ?: 0,
+        timestampGapUs = timeline?.gapUs ?: 0,
+        firstGapBuffer = timeline?.firstGapBuffer,
+        firstGapUs = timeline?.firstGapUs,
+        firstOutputFrames = timeline?.firstOutputFrames ?: 0,
+        leadingTrimUs = timeline?.leadingTrimUs ?: 0,
         encoderDelayFrames = encoderDelayFrames,
         encoderPaddingFrames = encoderPaddingFrames,
     )
@@ -329,22 +325,9 @@ class MediaCodecPcmSource(
             block = PcmBlock(samples, samples.size / channels, channels, sampleRate)
             outputBuffers++
             val time = bufferInfo.presentationTimeUs
-            if (firstOutputTimeUs == null) {
-                firstOutputTimeUs = time
-                firstOutputFrames = block.frameCount
-            }
-            expectedNextOutputUs?.let { expected ->
-                val gap = time - expected
-                if (gap > TIMESTAMP_GAP_TOLERANCE_US) {
-                    if (firstGapBuffer == null) {
-                        firstGapBuffer = outputBuffers - 1
-                        firstGapUs = gap
-                    }
-                    timestampGaps++
-                    timestampGapUs += gap
-                }
-            }
-            expectedNextOutputUs = time + block.frameCount * 1_000_000L / sampleRate
+            if (firstOutputTimeUs == null) firstOutputTimeUs = time
+            (timeline ?: OutputTimeline(sampleRate).also { timeline = it })
+                .onBuffer(time, block.frameCount)
             lastOutputTimeUs = time
             lastOutputFrames = block.frameCount
         }
@@ -396,9 +379,6 @@ class MediaCodecPcmSource(
     private companion object {
         const val OUTPUT_TIMEOUT_US = 5_000L
         const val MAX_INPUTS_PER_READ = 4
-
-        // A later start than this counts as skipped audio (F0-2 trace).
-        const val TIMESTAMP_GAP_TOLERANCE_US = 2_000L
 
         // AudioFormat.ENCODING_PCM_24BIT_PACKED and ENCODING_PCM_32BIT
         // (API 31); their values, so older compile targets still build.

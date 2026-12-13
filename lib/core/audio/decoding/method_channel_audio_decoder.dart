@@ -425,6 +425,7 @@ class _ChannelDecodeJob implements AudioDecodeJob {
       encoderPaddingFrames: value['encoderPaddingFrames'] is int
           ? value['encoderPaddingFrames']! as int
           : null,
+      leadingTrim: Duration(microseconds: _int(value['leadingTrimUs'])),
     );
   }
 }

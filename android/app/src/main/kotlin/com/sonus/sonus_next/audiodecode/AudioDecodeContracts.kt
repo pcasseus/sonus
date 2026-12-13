@@ -154,6 +154,8 @@ data class StreamTrace(
     /** Encoder delay and padding the container declares, if it does. */
     val encoderDelayFrames: Int? = null,
     val encoderPaddingFrames: Int? = null,
+    /** Priming samples the decoder trimmed from its first buffer (not missing audio). */
+    val leadingTrimUs: Long = 0,
 )
 
 /** Measurements of one decode, reported with its terminal event. */

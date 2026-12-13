@@ -153,6 +153,7 @@ class AudioStreamTrace {
     this.firstOutputFrames = 0,
     this.encoderDelayFrames,
     this.encoderPaddingFrames,
+    this.leadingTrim = Duration.zero,
   });
 
   /// Compressed access units (for FLAC: frames) given to the decoder.
@@ -190,6 +191,13 @@ class AudioStreamTrace {
   final int? encoderDelayFrames;
   final int? encoderPaddingFrames;
 
+  /// Priming samples (encoder plus decoder delay) the decoder trimmed from
+  /// its first buffer. Not missing audio, and not counted in
+  /// [timestampGaps]: device QA (F0-2-D) found Samsung's MP3 and E-AC-3
+  /// decoders stamp the shortened first buffer at the frame's start, so the
+  /// second buffer looked late by exactly this much.
+  final Duration leadingTrim;
+
   Map<String, Object?> toJson() => {
     'inputUnits': inputUnits,
     'firstInputTimeUs': firstInputTime?.inMicroseconds,
@@ -207,6 +215,7 @@ class AudioStreamTrace {
     'firstOutputFrames': firstOutputFrames,
     'encoderDelayFrames': encoderDelayFrames,
     'encoderPaddingFrames': encoderPaddingFrames,
+    'leadingTrimUs': leadingTrim.inMicroseconds,
   };
 }
 

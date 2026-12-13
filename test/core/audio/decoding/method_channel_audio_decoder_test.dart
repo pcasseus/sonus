@@ -575,6 +575,7 @@ void main() {
             'firstOutputFrames': 623,
             'encoderDelayFrames': 529,
             'encoderPaddingFrames': null,
+            'leadingTrimUs': 11020,
           },
         });
       };
@@ -592,6 +593,8 @@ void main() {
       expect(trace.encoderDelayFrames, 529);
       expect(trace.encoderPaddingFrames, isNull);
       expect(trace.toJson()['encoderDelayFrames'], 529);
+      expect(trace.leadingTrim, const Duration(microseconds: 11020));
+      expect(trace.toJson()['leadingTrimUs'], 11020);
     });
 
     test('stats without a trace report none', () async {

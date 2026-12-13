@@ -253,6 +253,7 @@ class AudioDecodeChannel(
                     "firstOutputFrames" to trace.firstOutputFrames,
                     "encoderDelayFrames" to trace.encoderDelayFrames,
                     "encoderPaddingFrames" to trace.encoderPaddingFrames,
+                    "leadingTrimUs" to trace.leadingTrimUs,
                 )
             },
         )
