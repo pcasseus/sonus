@@ -459,10 +459,12 @@ void main() {
           hasTapAction: true,
           hasSelectedState: true,
           isSelected: false,
-          label: 'Show Song cover, 2 of 3',
+          label: 'Show Top Song cover, 2 of 3',
         ),
       );
-      tester.semantics.tap(find.semantics.byLabel('Show Album cover, 3 of 3'));
+      tester.semantics.tap(
+        find.semantics.byLabel('Show Top Album cover, 3 of 3'),
+      );
       await tester.pumpAndSettle();
       expect(_page(tester), 2);
       expect(
@@ -472,7 +474,7 @@ void main() {
           hasTapAction: true,
           hasSelectedState: true,
           isSelected: true,
-          label: 'Show Album cover, 3 of 3',
+          label: 'Show Top Album cover, 3 of 3',
         ),
       );
       semantics.dispose();

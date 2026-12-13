@@ -32,6 +32,12 @@ abstract interface class CorrectionEffectStore {
   Future<List<CorrectionEffect>> effects();
 
   Future<void> record(String entryId, List<CorrectionEffect> effects);
+
+  /// 1.6 production polish (owner-approved 2026-12-13): records [effects]
+  /// worked out after their correction's own (a back-dated publication's
+  /// retraction, [BackdatedPublicationRepair]). An id already recorded is
+  /// kept as it is; no correction's processed mark changes.
+  Future<void> add(List<CorrectionEffect> effects);
 }
 
 /// Holds the effects for the life of the app session. Effects are a
@@ -53,6 +59,13 @@ class InMemoryCorrectionEffectStore implements CorrectionEffectStore {
   @override
   Future<void> record(String entryId, List<CorrectionEffect> effects) async {
     if (!_processed.add(entryId)) return;
+    for (final effect in effects) {
+      if (_ids.add(effect.id)) _effects.add(effect);
+    }
+  }
+
+  @override
+  Future<void> add(List<CorrectionEffect> effects) async {
     for (final effect in effects) {
       if (_ids.add(effect.id)) _effects.add(effect);
     }

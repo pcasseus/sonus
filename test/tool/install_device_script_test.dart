@@ -2,6 +2,18 @@
 // device in place, keeping its data. These tests run the real script against
 // stand-ins for adb, aapt and apksigner (test/tool/fakes), so no device is
 // ever contacted. Each fake logs every call and refuses unknown commands.
+//
+// The default 30 s test timeout does not fit these tests. Every binary adb call
+// starts a fresh powershell.exe for fake_adb.ps1 (measured 2.8-4.4 s each on
+// the release PC: 1.6 s to start, the rest loading modules), and one script run
+// makes four or more of them: about 18 s for a check-only run with the machine
+// idle. The check-only tests run the script twice (about 37 s), so they could
+// never pass in 30 s; the install test (about 24 s) passed only when the PC
+// was quiet. In the full suite (6 test files at once, memory under pressure)
+// one script run measured 96 s, so a check-only test needs over three minutes;
+// five minutes covers that. On a real device the same calls start adb.exe
+// directly and take milliseconds.
+@Timeout(Duration(minutes: 5))
 @TestOn('windows')
 library;
 

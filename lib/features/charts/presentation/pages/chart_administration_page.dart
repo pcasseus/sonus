@@ -10,6 +10,7 @@ import '../../../../core/identity/entity_id.dart';
 import '../../../account/application/controllers/account_controller.dart';
 import '../../../sync/application/services/cloud_correction_readiness.dart';
 import '../../application/services/chart_correction_service.dart';
+import '../../data/services/removed_stream_purge.dart';
 import '../../application/services/correction_impact/chart_correction_impact.dart';
 import '../../domain/models/chart_correction.dart';
 import '../../domain/models/chart_correction_request.dart';
@@ -22,9 +23,11 @@ import 'chart_audit_page.dart';
 /// Settings → Advanced → Chart Administration (App Update 1.5 Expression,
 /// B7): correct accidental streams on the Sonus 100.
 ///
-/// Corrections only ever remove streams, never add them; listening history
-/// keeps every session; every correction is previewed, confirmed, kept in a
-/// history and can be undone. The Sonus 100 itself never edits anything.
+/// Corrections only ever remove streams, never add them; every correction
+/// is previewed, confirmed and kept in a history. Adjustments and resets
+/// can be undone; removed sessions are deleted permanently (1.6 production
+/// polish, owner-approved 2026-12-12). The Sonus 100 itself never edits
+/// anything.
 class ChartAdministrationPage extends StatefulWidget {
   const ChartAdministrationPage({super.key, this.service});
 
@@ -42,6 +45,8 @@ class _ChartAdministrationPageState extends State<ChartAdministrationPage> {
   Map<String, int> _positions = const {};
   Map<String, String?> _artwork = const {};
   List<ChartCorrection> _history = const [];
+  List<RemovedStream> _earlier = const [];
+  bool _deleting = false;
   Object? _error;
   String _query = '';
 
@@ -65,10 +70,12 @@ class _ChartAdministrationPageState extends State<ChartAdministrationPage> {
       final history = await service.history();
       final positions = await service.positions();
       final artwork = await service.artworkPaths();
+      final earlier = await service.earlierRemovals();
       if (!mounted) return;
       setState(() {
         _songs = _inChartOrder(songs, positions);
         _history = history;
+        _earlier = earlier;
         _positions = positions;
         _artwork = artwork;
         _error = null;
@@ -145,6 +152,13 @@ class _ChartAdministrationPageState extends State<ChartAdministrationPage> {
                 children: [
                   const _Intro(),
                   const _DeviceNotice(),
+                  if (_earlier.isNotEmpty)
+                    _EarlierRemovals(
+                      key: const ValueKey<String>('chart-admin-earlier'),
+                      streams: _earlier,
+                      busy: _deleting,
+                      onDelete: () => unawaited(_deleteEarlier(service)),
+                    ),
                   const SizedBox(height: 12),
                   TextField(
                     key: const ValueKey<String>('chart-admin-search'),
@@ -246,6 +260,48 @@ class _ChartAdministrationPageState extends State<ChartAdministrationPage> {
               ),
             ),
     );
+  }
+
+  /// The owner's confirmation of the earlier removals' permanent deletion
+  /// (1.6 production polish): the exact sessions shown are deleted, or
+  /// nothing when they changed meanwhile.
+  Future<void> _deleteEarlier(ChartCorrectionService service) async {
+    final streams = _earlier;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _EarlierRemovalsDialog(streams: streams),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _deleting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final result = await service.deleteEarlierRemovals(
+        expectedSessions: streams.length,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('${_sessions(result.sessions)} permanently deleted.'),
+        ),
+      );
+    } on StateError {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'The removed sessions changed. Nothing was deleted; review '
+            'them again.',
+          ),
+        ),
+      );
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('They could not be deleted. Nothing was changed.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+    await _load();
   }
 
   Future<void> _open(
@@ -801,7 +857,11 @@ class _CorrectionHistory extends StatelessWidget {
                 color: colors.textSecondary,
               ),
             ),
-            trailing: correction.isUndo || correction.isUndone
+            // 1.6 production polish: a removal is permanent, never undone.
+            trailing:
+                correction.isUndo ||
+                    correction.isUndone ||
+                    correction.kind == ChartCorrectionKind.removeSessions
                 ? null
                 : onUndo == null
                 ? null
@@ -893,10 +953,15 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
             Text(switch (widget.request) {
               UndoCorrectionRequest() =>
                 'Streams counted since the correction are kept.',
+              // 1.6 production polish (owner-approved 2026-12-12).
+              RemoveSessionsRequest() =>
+                'These sessions are permanently deleted from your '
+                    'listening history, with their listening time. This '
+                    'cannot be undone.',
               _ =>
                 'No listening is deleted, and you can undo this from the '
                     'history.',
-            }),
+            }, key: const ValueKey<String>('chart-admin-consequence')),
             // EXPR-1.5-FINAL (owner-approved integration 2026-12-10): the
             // review says what Adjust and Reset do not correct (wording
             // PENDING owner review).
@@ -951,7 +1016,126 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
         FilledButton(
           key: const ValueKey<String>('chart-admin-confirm'),
           onPressed: _ready ? () => Navigator.of(context).pop(true) : null,
-          child: Text(_isReset ? 'Reset' : 'Confirm'),
+          child: Text(switch (widget.request) {
+            ResetSongRequest() => 'Reset',
+            RemoveSessionsRequest() => 'Delete permanently',
+            _ => 'Confirm',
+          }),
+        ),
+      ],
+    );
+  }
+}
+
+String _sessions(int n) => n == 1 ? '1 session' : '$n sessions';
+
+/// Earlier removals still stored (1.6 production polish): they count
+/// nowhere, and are deleted only when the owner confirms it.
+class _EarlierRemovals extends StatelessWidget {
+  const _EarlierRemovals({
+    super.key,
+    required this.streams,
+    required this.busy,
+    required this.onDelete,
+  });
+
+  final List<RemovedStream> streams;
+  final bool busy;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final songs = {for (final s in streams) s.songId}.length;
+    return Card(
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Earlier removals',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${_sessions(streams.length)} of '
+              '${songs == 1 ? '1 song' : '$songs songs'} you removed before '
+              'removals became permanent are still stored. They count '
+              'nowhere. Delete them to remove them from your listening '
+              'history for good.',
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: FilledButton.tonal(
+                key: const ValueKey<String>('chart-admin-earlier-delete'),
+                onPressed: busy ? null : onDelete,
+                child: const Text('Review and delete'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Exactly what the earlier removals' deletion deletes, song by song.
+class _EarlierRemovalsDialog extends StatelessWidget {
+  const _EarlierRemovalsDialog({required this.streams});
+
+  final List<RemovedStream> streams;
+
+  @override
+  Widget build(BuildContext context) {
+    final bySong = <String, List<RemovedStream>>{};
+    for (final stream in streams) {
+      (bySong[stream.songId] ??= []).add(stream);
+    }
+    return AlertDialog(
+      key: const ValueKey<String>('chart-admin-earlier-dialog'),
+      title: Text('Delete ${_sessions(streams.length)} permanently?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final song in bySong.values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '${song.first.songTitle ?? song.first.songId}'
+                  '${song.first.artistName == null ? '' : ' · ${song.first.artistName}'}'
+                  ': ${_sessions(song.length)}',
+                ),
+              ),
+            const SizedBox(height: 8),
+            const Text(
+              'They are deleted from your listening history with their '
+              'listening time, here and on your other devices. Your charts, '
+              'Moments and statistics do not change: these sessions '
+              'already count nowhere. This cannot be undone.',
+              key: ValueKey<String>('chart-admin-earlier-consequence'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('chart-admin-earlier-confirm'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Delete permanently'),
         ),
       ],
     );
@@ -966,8 +1150,8 @@ class _Intro extends StatelessWidget {
     final colors = SonusTheme.of(context).colors;
     return Text(
       'Correct accidental streams on your Sonus 100. Corrections only remove '
-      'streams, never add them. Listening history keeps every session, and '
-      'every correction can be undone.',
+      'streams, never add them. Removed sessions are deleted from your '
+      'listening history for good; other corrections can be undone.',
       key: const ValueKey<String>('chart-admin-intro'),
       style: Theme.of(
         context,

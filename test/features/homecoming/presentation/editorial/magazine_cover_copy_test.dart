@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_cover.dart';
 import 'package:sonus_next/features/homecoming/application/models/magazine_month.dart';
 import 'package:sonus_next/features/homecoming/presentation/editorial/magazine_cover_copy.dart';
-import 'package:sonus_next/features/homecoming/presentation/editorial/cover_headline_library.dart';
 import 'package:sonus_next/features/homecoming/presentation/editorial/magazine_headline_catalog.dart';
 import 'package:sonus_next/features/library/domain/entities/library_organization.dart';
 
@@ -73,7 +72,7 @@ void main() {
       expect(album.byline, 'mira solenne');
     });
 
-    test('Artist: streams, whole hours listened, most played', () {
+    test('Artist: streams and listening time on one line, most played', () {
       final copy = copyOf(
         artistCover(
           streams: 1204,
@@ -81,20 +80,36 @@ void main() {
         ),
       );
       expect(copy.facts, [
-        '1,204 streams',
-        '6 hours listened',
+        '1,204 streams · 6 hr 59 min listened',
         'Most played: Glass Hour',
       ]);
+      expect(copy.statsLine!.parts, ['1,204 streams', '6 hr 59 min listened']);
       expect(
-        copyOf(artistCover(listening: const Duration(minutes: 59))).facts,
-        isNot(contains(contains('listened'))),
-        reason: 'under an hour is not shown as hours',
+        copy.spokenFacts,
+        contains('1,204 streams, 6 hours 59 minutes listened'),
+      );
+    });
+
+    test('the listening time is computed, never rounded to hours', () {
+      String line(Duration d) =>
+          copyOf(artistCover(streams: 124, listening: d)).facts.first;
+      expect(
+        line(const Duration(hours: 8, minutes: 42, seconds: 50)),
+        '124 streams · 8 hr 42 min listened',
+      );
+      expect(line(const Duration(hours: 1)), '124 streams · 1 hr listened');
+      expect(
+        line(const Duration(minutes: 42)),
+        '124 streams · 42 min listened',
       );
       expect(
-        copyOf(
-          artistCover(listening: const Duration(hours: 1, minutes: 5)),
-        ).facts,
-        contains('1 hour listened'),
+        line(const Duration(seconds: 59)),
+        '124 streams',
+        reason: 'under a minute there is no listening time to show',
+      );
+      expect(
+        copyOf(artistCover(streams: 1)).facts.first,
+        startsWith('1 stream'),
       );
     });
 
@@ -181,49 +196,45 @@ void main() {
     });
   });
 
-  group('layer 2 (the cover headline engine)', () {
-    test('every ranked cover gets a line from its own pool', () {
+  group('layer 2: the headline (UI polish 2026-12-11)', () {
+    test('each ranked cover carries its award title, exactly', () {
+      expect(copyOf(artistCover()).editorial!.text, 'Headliner of the Month');
+      expect(copyOf(songCover()).editorial!.text, 'Song of the Month');
+      expect(copyOf(albumCover()).editorial!.text, 'Album of the Month');
+      expect(
+        copyOf(albumCover(format: ReleaseFormat.ep)).editorial!.text,
+        'EP of the Month',
+        reason: 'an EP is never called an album',
+      );
+    });
+
+    test('the same title last month, the period said beside it', () {
+      final last = copyOf(artistCover(month: november));
+      expect(last.editorial!.text, 'Headliner of the Month');
+      expect(last.periodLabel, 'Last month');
+    });
+
+    test('the winner stays the subject: the headline never repeats the '
+        'name', () {
       for (final cover in [artistCover(), songCover(), albumCover()]) {
-        final line = copyOf(cover).editorial!;
-        expect(
-          CoverHeadlineLibrary.of(cover.template).map((e) => e.id),
-          contains(line.id),
-        );
+        final copy = copyOf(cover);
+        expect(copy.name, isNotEmpty);
+        expect(copy.editorial!.text, isNot(contains(copy.name)));
       }
     });
 
-    test('"most played" lines only for an outright leader', () {
-      for (var i = 0; i < 30; i++) {
-        final copy = copyOf(albumCover(id: 'album-$i', outright: false));
-        final entry = CoverHeadlineLibrary.album.firstWhere(
-          (e) => e.id == copy.editorial!.id,
-        );
-        expect(entry.condition, isNot(HeadlineCondition.outright));
-      }
-    });
-
-    test('a #1 on the current chart takes a #1 line; a finalized peak '
-        'alone does not', () {
-      for (var i = 0; i < 20; i++) {
-        final now = copyOf(songCover(id: 'song-$i', now: 1)).editorial!.id;
+    test('a ranked cover draws no boxed kicker; the fallbacks keep '
+        'theirs', () {
+      for (final cover in [artistCover(), songCover(), albumCover()]) {
+        final copy = copyOf(cover);
+        expect(copy.showsKicker, isFalse);
         expect(
-          CoverHeadlineLibrary.song.firstWhere((e) => e.id == now).condition,
-          HeadlineCondition.numberOneNow,
-        );
-        final past = copyOf(
-          songCover(id: 'song-$i', peak: 1, weeksAtOne: 3, now: null),
-        ).editorial!.id;
-        expect(
-          CoverHeadlineLibrary.song.firstWhere((e) => e.id == past).condition,
-          isNot(
-            anyOf(
-              HeadlineCondition.numberOneNow,
-              HeadlineCondition.topTenNow,
-              HeadlineCondition.onChartNow,
-            ),
-          ),
+          copy.spokenSummary(),
+          contains(copy.kicker),
+          reason: 'the ranking and period are still spoken',
         );
       }
+      expect(copyOf(const WelcomeMagazineCover()).showsKicker, isTrue);
     });
   });
 

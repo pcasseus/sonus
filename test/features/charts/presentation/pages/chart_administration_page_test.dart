@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:sonus_next/core/database/database_tables.dart';
+import 'package:sonus_next/features/charts/data/services/removed_stream_purge.dart';
 import 'package:sonus_next/features/sync/application/services/cloud_correction_readiness.dart';
 
 import 'package:sonus_next/core/database/app_database.dart';
@@ -252,9 +254,83 @@ void main() {
     // Session removals correct the weeks they were heard in: no
     // lifetime-only line.
     expect(_key('chart-admin-lifetime-only'), findsNothing);
+    // 1.6 production polish: the review says the removal is permanent.
+    expect(
+      _text('chart-admin-consequence'),
+      'These sessions are permanently deleted from your listening history, '
+      'with their listening time. This cannot be undone.',
+    );
+    expect(
+      find.descendant(
+        of: _key('chart-admin-confirm'),
+        matching: find.text('Delete permanently'),
+      ),
+      findsOneWidget,
+    );
     await tap(tester, 'chart-admin-confirm');
     expect(await tester.runAsync(() => service.effectiveTotal('song-b')), 1);
     expect(find.text('Removed'), findsNWidgets(2));
+    // A removal offers no Undo.
+    final removal = (await tester.runAsync(service.history))!.single;
+    expect(_key('chart-admin-undo-${removal.id}'), findsNothing);
+  });
+
+  testWidgets('earlier removals: listed, and deleted only once confirmed', (
+    tester,
+  ) async {
+    await seed(tester);
+    final now = DateTime.utc(2026, 12, 12, 9);
+    service = ChartCorrectionService(
+      store: SqliteChartCorrectionStore(database),
+      changes: LibraryChangeSignal(),
+      purge: RemovedStreamPurge(database, nowUtc: () => now),
+    );
+    await tester.runAsync(() async {
+      await SqliteChartCorrectionStore(
+        database,
+        nowUtc: () => DateTime.utc(2026, 12, 10, 20, 4),
+      ).apply(
+        RemoveSessionsRequest(
+          id: 'r1',
+          song: const ChartCorrectionSong(
+            songId: 'song-b',
+            title: 'Bravo',
+            artistName: 'Artist Bravo',
+          ),
+          playIds: const ['play-11', 'play-12'],
+        ),
+      );
+      await (await database.database).insert(
+        DatabaseTables.chartCorrectionEffectMarks,
+        {'entry_id': 'r1', 'processed_at_utc': now.toIso8601String()},
+      );
+    });
+    await pump(tester);
+
+    expect(_key('chart-admin-earlier'), findsOneWidget);
+    expect(
+      find.textContaining('2 sessions of 1 song you removed'),
+      findsOneWidget,
+    );
+    await tap(tester, 'chart-admin-earlier-delete');
+    expect(_key('chart-admin-earlier-dialog'), findsOneWidget);
+    expect(find.text('Delete 2 sessions permanently?'), findsOneWidget);
+    expect(find.text('Bravo · Artist Bravo: 2 sessions'), findsOneWidget);
+    // Cancel deletes nothing.
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    Future<int> sessions() async => (await tester.runAsync(
+      () async =>
+          (await database.database).query(DatabaseTables.playbackSessions),
+    ))!.length;
+    expect(await sessions(), 13);
+
+    await tap(tester, 'chart-admin-earlier-delete');
+    await tap(tester, 'chart-admin-earlier-confirm');
+    expect(await sessions(), 11);
+    expect(find.text('2 sessions permanently deleted.'), findsOneWidget);
+    expect(_key('chart-admin-earlier'), findsNothing);
+    expect(await tester.runAsync(() => service.effectiveTotal('song-b')), 1);
   });
 
   group('B7 hardening: signed in', () {

@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/database_tables.dart';
+import '../../../../core/database/schema/sonus100_schema.dart';
 import '../../domain/models/listening_record_missing.dart';
 
 class PlaybackListeningSegmentDao {
@@ -61,10 +62,17 @@ class PlaybackListeningSegmentDao {
     );
   }
 
+  /// Segments for listening time: those of a session a Chart
+  /// Administration session removal in force excludes are left out.
   Future<List<Map<String, Object?>>> findAll({DateTime? startedBefore}) async {
     return db.query(
       DatabaseTables.playbackListeningSegments,
-      where: startedBefore == null ? null : 'started_at < ?',
+      where: [
+        Sonus100Schema.countedSession(
+          '${DatabaseTables.playbackListeningSegments}.playback_session_id',
+        ),
+        if (startedBefore != null) 'started_at < ?',
+      ].join(' AND '),
       whereArgs: startedBefore == null
           ? null
           : [startedBefore.toUtc().toIso8601String()],

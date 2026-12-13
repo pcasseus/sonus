@@ -125,7 +125,10 @@ void main() {
   final local = _at.toLocal();
   final today = DateTime(local.year, local.month, local.day);
   // Three weeks of closes, one day off the chart (a gap), then today's
-  // observed climbs: +6 (yellow at 5+ only), then +12 and +16 (at 10+).
+  // observed positions, measured from the previous position shown (the
+  // close at #30): #24 is +6 (not a climb of 10), #12 is +18 (marked), and
+  // #3 is +9 from #12 (not marked; the observation's stale previousRank,
+  // 19, used to call it +16).
   const closes = <int?>[
     88, 74, 70, 61, 66, 52, 47, null, 58, 44, 41, 37, 36, 33, //
     35, 31, 29, 27, 26, 31, 30,
@@ -236,24 +239,6 @@ void main() {
       await _shot(tester, 'journey_unified_earliest_$name');
       await tester.drag(timeline, const Offset(-3000, 0));
       await tester.pumpAndSettle();
-
-      Future<void> choose(int value) async {
-        await tester.tap(
-          find.byKey(ValueKey<String>('moment-journey-threshold-${story.id}')),
-        );
-        await tester.pumpAndSettle();
-        if (value == 5) await _shot(tester, 'journey_unified_menu_$name');
-        await tester.tap(
-          find.byKey(ValueKey<String>('moment-journey-threshold-$value')),
-        );
-        await tester.pumpAndSettle();
-      }
-
-      await choose(5);
-      await _shot(tester, 'journey_unified_5plus_$name');
-      await choose(15);
-      await _shot(tester, 'journey_unified_15plus_$name');
-      await choose(10);
 
       if (scale == 1.0) {
         // Motion allowed: the live marker mid-pulse.

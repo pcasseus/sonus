@@ -1,7 +1,6 @@
 // ignore_for_file: prefer_initializing_formals
 
 import '../../domain/entities/qualified_play.dart';
-import '../../domain/repositories/qualified_play_corrections.dart';
 import '../../domain/repositories/qualified_play_repository.dart';
 import '../models/analytics_period.dart';
 import '../models/analytics_summary.dart';
@@ -36,21 +35,14 @@ class AnalyticsSummaryService {
       qualifiedAtOrAfter: window.startUtc,
       qualifiedBefore: window.endUtc,
     );
-    // CHART-ADMIN PHASE 3: a qualification correction removes streams,
-    // never listening time. Minutes come from every qualified play.
-    final source = _qualifiedPlays;
-    final listened = source is AllQualifiedPlays
-        ? await (source as AllQualifiedPlays).getAllQualified(
-            qualifiedAtOrAfter: window.startUtc,
-            qualifiedBefore: window.endUtc,
-          )
-        : plays;
-
+    // A removed stream counts nowhere: not as a stream and not as listening
+    // time (1.6 production polish, owner direction 2026-12-12; until then
+    // its minutes still counted).
     return _buildSummary(
       period: period,
       window: window,
       plays: plays,
-      listened: listened,
+      listened: plays,
       attributor: await ArtistAttributor.of(_artistAttribution),
     );
   }

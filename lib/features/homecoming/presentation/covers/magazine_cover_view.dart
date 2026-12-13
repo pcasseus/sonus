@@ -350,6 +350,14 @@ class MagazineCoverView extends StatefulWidget {
   /// (L2).
   static const double largeTextScale = 1.3;
 
+  /// The headline's sizes, at unit 1 (a 393 dp cover): set as large as
+  /// [headlineMax] where it stands on one line, never below [headlineMin];
+  /// [headlineBase] at large text, where it may wrap (UI polish
+  /// 2026-12-11).
+  static const double headlineMax = 26;
+  static const double headlineMin = 16;
+  static const double headlineBase = 21;
+
   /// The masthead's width as a share of the text column (device review
   /// 2026-12-05: was the full width less 12 dp a side).
   static const double mastheadScale = 0.86;
@@ -534,12 +542,12 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
         final plan = _CoverPlan.compute(
           context: context,
           size: size,
-          copy: _shown,
+          copy: widget.copy,
           composition: composition,
           analysis: _analysis,
           bottomReserve: widget.bottomReserve,
           topReserve: widget.topReserve,
-          hasAction: widget.onAction != null && _shown.action != null,
+          hasAction: widget.onAction != null && widget.copy.action != null,
         );
         widget.onLayout?.call(plan.layout);
         if (plan.heroReport != null) {
@@ -548,7 +556,7 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
 
         return Semantics(
           container: true,
-          label: _shown.spokenSummary(
+          label: widget.copy.spokenSummary(
             position: widget.semanticPosition,
             count: widget.semanticCount,
           ),
@@ -855,16 +863,8 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
     );
   }
 
-  /// The copy as shown: above [MagazineCoverView.largeTextScale] the
-  /// compact headline, so it reads at rest (App Update 1.4 final release).
-  MagazineCoverCopy get _shown =>
-      MediaQuery.textScalerOf(context).scale(10) / 10 >
-          MagazineCoverView.largeTextScale
-      ? widget.copy.forLargeText()
-      : widget.copy;
-
   Widget _lowerBlock(_CoverPlan plan) {
-    final copy = _shown;
+    final copy = widget.copy;
     final u = plan.unit;
     final scaler = plan.scaler;
     return Column(
@@ -879,22 +879,24 @@ class _MagazineCoverViewState extends State<MagazineCoverView> {
               textScaler: scaler,
             ),
           ),
-          SizedBox(height: plan.gaps.period),
+          if (copy.showsKicker) SizedBox(height: plan.gaps.period),
         ],
-        ExcludeSemantics(
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 8 * u, vertical: 4 * u),
-            decoration: BoxDecoration(
-              border: Border.all(color: _accent, width: 1.2),
-            ),
-            child: Text(
-              copy.kicker.toUpperCase(),
-              style: plan.kickerStyle,
-              textScaler: scaler,
+        if (copy.showsKicker)
+          ExcludeSemantics(
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 8 * u, vertical: 4 * u),
+              decoration: BoxDecoration(
+                border: Border.all(color: _accent, width: 1.2),
+              ),
+              child: Text(
+                copy.kicker.toUpperCase(),
+                style: plan.kickerStyle,
+                textScaler: scaler,
+              ),
             ),
           ),
-        ),
-        SizedBox(height: plan.gaps.kickerAbove(plan.nameStyle.fontSize!)),
+        if (copy.showsKicker || copy.periodLabel != null)
+          SizedBox(height: plan.gaps.kickerAbove(plan.nameStyle.fontSize!)),
         ExcludeSemantics(
           child: ConstrainedBox(
             constraints: BoxConstraints(
@@ -1184,15 +1186,22 @@ class _CoverPlan {
         height: 1.25,
       ),
     );
-    final editorialStyle = ambient.merge(
-      TextStyle(
-        fontFamily: condensed,
-        fontSize: 21 * u,
-        fontWeight: FontWeight.w700,
-        height: 1.1,
-        letterSpacing: 0.4,
-        color: accent,
+    final editorialStyle = headlineStyle(
+      ambient.merge(
+        TextStyle(
+          fontFamily: condensed,
+          fontSize: MagazineCoverView.headlineBase * u,
+          fontWeight: FontWeight.w700,
+          height: 1.1,
+          letterSpacing: 0.4,
+          color: accent,
+        ),
       ),
+      copy.editorial?.displayText,
+      maxWidth: maxWidth,
+      unit: u,
+      scaler: scaler,
+      large: large,
     );
     final factStyle = ambient.merge(
       TextStyle(
@@ -1201,6 +1210,16 @@ class _CoverPlan {
         color: Colors.white.withValues(alpha: 0.92),
       ),
     );
+    // The Artist's streams and listening time share a line where it fits;
+    // otherwise each takes its own, never breaking inside a phrase.
+    List<String> fittedFacts(List<String> facts) {
+      final line = copy.statsLine;
+      if (line == null || facts.isEmpty || facts.first != line.joined) {
+        return facts;
+      }
+      if (_width(line.joined, factStyle, scaler) <= maxWidth) return facts;
+      return [...line.parts, ...facts.skip(1)];
+    }
 
     // The name: the largest step that fits without breaking a word.
     final inFraunces = frauncesCovers(copy.name);
@@ -1255,7 +1274,7 @@ class _CoverPlan {
     // What the lower block carries: the Album may move its figures (and
     // its streams) into a column beside its square (A6).
     var rowStats = copy.stats;
-    var lowerFacts = copy.facts;
+    var lowerFacts = fittedFacts(copy.facts);
     // The Song is artwork-led: its picture stands above a distinct lower
     // editorial area (device review 2026-12-05).
     final cinematic = composition == _Composition.immersive;
@@ -1271,18 +1290,22 @@ class _CoverPlan {
               maxWidth,
               scaler,
             ) +
-            gaps.period;
+            (copy.showsKicker ? gaps.period : 0);
       }
-      h +=
-          _height(
-            copy.kicker.toUpperCase(),
-            kickerStyle,
-            maxWidth - 16 * u,
-            scaler,
-          ) +
-          8 * u +
-          2.4 +
-          gaps.kickerAbove(fit.size);
+      if (copy.showsKicker) {
+        h +=
+            _height(
+              copy.kicker.toUpperCase(),
+              kickerStyle,
+              maxWidth - 16 * u,
+              scaler,
+            ) +
+            8 * u +
+            2.4;
+      }
+      if (copy.showsKicker || copy.periodLabel != null) {
+        h += gaps.kickerAbove(fit.size);
+      }
       h += nameHeight;
       if (copy.byline != null) {
         h += gaps.byline + _height(copy.byline!, bylineStyle, maxWidth, scaler);
@@ -1430,7 +1453,7 @@ class _CoverPlan {
     if (release) {
       gaps = _Gaps.album(u);
       rowStats = copy.stats;
-      lowerFacts = copy.facts;
+      lowerFacts = fittedFacts(copy.facts);
       final streams = copy.streamsStat;
       if (streams != null &&
           copy.stats.isNotEmpty &&
@@ -1865,6 +1888,33 @@ class _CoverPlan {
     return (size: steps.last, lines: 3, ellipsized: true, height: height);
   }
 
+  /// The headline's [base] style at the size it is set: the largest step
+  /// from [MagazineCoverView.headlineMax] down to
+  /// [MagazineCoverView.headlineMin] (times [unit]) at which [text] stands
+  /// on one line [maxWidth] wide, measured in its own font (the Expression
+  /// preset's condensed face where there is one) and never stretched.
+  /// When no step fits, the minimum, wrapping whole words. At [large] text
+  /// the base size, wrapping: reading comes before a single line.
+  static TextStyle headlineStyle(
+    TextStyle base,
+    String? text, {
+    required double maxWidth,
+    required double unit,
+    required TextScaler scaler,
+    required bool large,
+  }) {
+    if (text == null || large) return base;
+    for (
+      var step = MagazineCoverView.headlineMax;
+      step >= MagazineCoverView.headlineMin;
+      step -= 1
+    ) {
+      final style = base.copyWith(fontSize: step * unit);
+      if (_width(text, style, scaler) <= maxWidth) return style;
+    }
+    return base.copyWith(fontSize: MagazineCoverView.headlineMin * unit);
+  }
+
   static double _width(String text, TextStyle style, TextScaler scaler) {
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
@@ -1924,19 +1974,23 @@ class _CoverPlan {
 
     if (copy.periodLabel != null) {
       lines(copy.periodLabel!.toUpperCase(), kickerStyle, maxWidth, scaler);
-      y += gaps.period;
+      if (copy.showsKicker) y += gaps.period;
     }
-    box(
-      _height(
-            copy.kicker.toUpperCase(),
-            kickerStyle,
-            maxWidth - 16 * u - 2.4,
-            scaler,
-          ) +
-          8 * u +
-          2.4,
-    );
-    y += gaps.kickerAbove(nameStyle.fontSize!);
+    if (copy.showsKicker) {
+      box(
+        _height(
+              copy.kicker.toUpperCase(),
+              kickerStyle,
+              maxWidth - 16 * u - 2.4,
+              scaler,
+            ) +
+            8 * u +
+            2.4,
+      );
+    }
+    if (copy.showsKicker || copy.periodLabel != null) {
+      y += gaps.kickerAbove(nameStyle.fontSize!);
+    }
     lines(copy.name, nameStyle, maxWidth, nameScaler);
     if (copy.byline != null) {
       y += gaps.byline;

@@ -453,14 +453,15 @@ class _PlaylistsHeader extends StatelessWidget {
 enum _PlaylistKind {
   manual('Manual', 'PLAYLIST'),
   living('Living', 'LIVING'),
-  madeBySonus('Made by Sonus', 'MADE BY SONUS');
+  // Made by Sonus sleeves carry no printed label: the section says it.
+  madeBySonus('Made by Sonus', null);
 
   const _PlaylistKind(this.label, this.sleeveLabel);
 
   final String label;
 
-  /// The label printed on the sleeve itself.
-  final String sleeveLabel;
+  /// The label printed on the sleeve itself, if any.
+  final String? sleeveLabel;
 }
 
 /// App Update 1.6 device QA: one flat row per playlist, in the Tracks

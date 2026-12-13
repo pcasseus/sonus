@@ -5,6 +5,8 @@ import '../../../../core/design/widgets/sonus_surface_card.dart';
 import '../../../charts/presentation/editorial/moment_editorial_desk.dart';
 import '../../../charts/presentation/pages/chart_forecast_page.dart';
 import '../../domain/sonus_base/sonus_base_post.dart';
+import '../records/record_detail_page.dart';
+import '../records/trophy_catalog.dart';
 import 'records_ledger_page.dart';
 
 /// A Sonus Base story on its own page (App Update 1.6): its words as
@@ -35,6 +37,7 @@ class SonusBaseStoryPage extends StatelessWidget {
     final post = this.post;
     final speculative = post?.speculative ?? false;
     final kind = post?.kind;
+    final recordType = post == null ? null : recordTypeOfPost(post.id);
     return Scaffold(
       key: const ValueKey<String>('sonus-base-story-page'),
       appBar: AppBar(title: const Text('Sonus Base')),
@@ -146,9 +149,16 @@ class SonusBaseStoryPage extends StatelessWidget {
             if (kind != null && kind.isHistorical)
               OutlinedButton.icon(
                 key: const ValueKey<String>('sonus-base-open-records'),
-                onPressed: () => RecordsLedgerPage.open(context),
+                // A story about one record opens that record's page;
+                // anything else opens the Trophy Case.
+                onPressed: () => switch (recordType) {
+                  final type? => RecordDetailPage.open(context, type),
+                  null => RecordsLedgerPage.open(context),
+                },
                 icon: const Icon(Icons.emoji_events_outlined),
-                label: const Text('Open the Records Ledger'),
+                label: Text(
+                  recordType == null ? 'Open Sonus Records' : 'See this record',
+                ),
               ),
             if (speculative)
               OutlinedButton.icon(

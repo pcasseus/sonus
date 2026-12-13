@@ -81,17 +81,15 @@ class QualifiedPlayDao {
 
   /// The plays every stream count is made from: all of them except those
   /// a Chart Administration session removal in force excludes (App Update
-  /// 1.5 Expression, B7). Listening history and sync read sessions, not
-  /// this, so they keep every session.
+  /// 1.5 Expression, B7). Since the 1.6 production polish their listening
+  /// time and history entries are excluded too
+  /// ([Sonus100Schema.countedSession]); sync reads the tables directly and
+  /// keeps every row.
   Future<List<Map<String, Object?>>> findAll({
     DateTime? qualifiedAtOrAfter,
     DateTime? qualifiedBefore,
-    // CHART-ADMIN PHASE 3: listening time reads every qualified play.
-    bool includeExcluded = false,
   }) async {
-    final clauses = <String>[
-      if (!includeExcluded) Sonus100Schema.countedPlay('id'),
-    ];
+    final clauses = <String>[Sonus100Schema.countedPlay('id')];
     final args = <Object?>[];
 
     if (qualifiedAtOrAfter != null) {

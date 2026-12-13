@@ -402,6 +402,13 @@ class SqliteChartCorrectionStore
             ChartCorrectionProblem.cannotUndoUndo,
           );
         }
+        // 1.6 production polish (owner-approved 2026-12-12): a removal is
+        // permanent; its streams are deleted once its effects are recorded.
+        if (target.kind == ChartCorrectionKind.removeSessions) {
+          throw const ChartCorrectionRejected(
+            ChartCorrectionProblem.removalIsPermanent,
+          );
+        }
         if (target.isUndone) {
           throw const ChartCorrectionRejected(
             ChartCorrectionProblem.alreadyUndone,

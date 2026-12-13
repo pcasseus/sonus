@@ -110,6 +110,10 @@ enum ChartCorrectionProblem {
   /// An undo cannot itself be undone.
   cannotUndoUndo,
 
+  /// A session removal is permanent: its streams are deleted (1.6
+  /// production polish, owner-approved 2026-12-12).
+  removalIsPermanent,
+
   /// The request id belongs to a different correction.
   idInUse,
 }
@@ -133,6 +137,9 @@ class ChartCorrectionRejected implements Exception {
     ChartCorrectionProblem.alreadyUndone =>
       'This correction was already undone.',
     ChartCorrectionProblem.cannotUndoUndo => 'An undo cannot be undone.',
+    ChartCorrectionProblem.removalIsPermanent =>
+      'A removal is permanent: its streams are deleted and cannot be '
+          'brought back.',
     ChartCorrectionProblem.idInUse =>
       'This request was already used for another correction.',
   };

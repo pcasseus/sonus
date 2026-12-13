@@ -16,8 +16,12 @@ enum MagazineCoverKind {
 
   const MagazineCoverKind(this.label);
 
-  /// "Artist", for "Artist cover" and the indicator.
+  /// "Artist", for "Artist cover".
   final String label;
+
+  /// The cover switch's label: "Top Artist", "Top Song" and "Top Album"
+  /// for the ranked covers (UI polish 2026-12-11), [label] for the rest.
+  String get switchLabel => isRanked ? 'Top $label' : label;
 
   bool get isRanked => this == artist || this == song || this == album;
 }
@@ -60,11 +64,11 @@ class MagazineCoverCopy {
     this.periodLabel,
     this.byline,
     this.editorial,
-    this.compactEditorial,
     this.stats = const [],
     this.facts = const [],
     this.spokenFacts,
     this.streamsStat,
+    this.statsLine,
     this.leftSideLine,
     this.rightSideLine,
     this.action,
@@ -84,8 +88,13 @@ class MagazineCoverCopy {
   final String? periodLabel;
 
   /// Layer 1: the actual ranking and period, such as "Top song · December so
-  /// far".
+  /// far". Spoken on every cover; drawn (boxed) only on the library and
+  /// welcome covers: a ranked cover's headline already says what it is
+  /// (UI polish 2026-12-11).
   final String kicker;
+
+  /// Whether the cover draws [kicker].
+  bool get showsKicker => !kind.isRanked;
 
   /// Layer 3: the stored name, exactly as stored.
   final String name;
@@ -94,38 +103,9 @@ class MagazineCoverCopy {
   /// removed artist.
   final String? byline;
 
-  /// Layer 2: from the cover headline engine.
+  /// Layer 2, the headline: on a ranked cover the fixed title of its
+  /// award ("Headliner of the Month"), set on one line where it fits.
   final CoverLine? editorial;
-
-  /// Layer 2 at large text: a short line from the same verified pool
-  /// (null: [editorial] is used).
-  final CoverLine? compactEditorial;
-
-  /// This copy as large text shows it: the compact line in place of the
-  /// editorial line, everything else unchanged.
-  MagazineCoverCopy forLargeText() {
-    final compact = compactEditorial;
-    if (compact == null || editorial == null) return this;
-    return MagazineCoverCopy(
-      kind: kind,
-      issueLine: issueLine,
-      kicker: kicker,
-      name: name,
-      subjectId: subjectId,
-      periodLabel: periodLabel,
-      byline: byline,
-      editorial: compact,
-      stats: stats,
-      facts: facts,
-      spokenFacts: spokenFacts,
-      streamsStat: streamsStat,
-      leftSideLine: leftSideLine,
-      rightSideLine: rightSideLine,
-      action: action,
-      isHistorical: isHistorical,
-      isAvailable: isAvailable,
-    );
-  }
 
   /// Song stat row or Album info row.
   final List<CoverStat> stats;
@@ -141,6 +121,11 @@ class MagazineCoverCopy {
   /// [stats] instead of as a line (cover revision A6). Display only: the
   /// spoken summary still reads it once, among the facts.
   final CoverStat? streamsStat;
+
+  /// Artist: the streams and the listening time, shown as the first of
+  /// [facts] on one line ("1,204 streams · 6 hr 12 min listened"), or as
+  /// its two parts on two lines where that line does not fit.
+  final CoverStatsLine? statsLine;
 
   final String? leftSideLine;
   final String? rightSideLine;
@@ -188,17 +173,11 @@ abstract final class MagazineCoverCopyBuilder {
     Set<MagazineInsideSection> inside = const {},
     bool canShuffleLibrary = false,
     bool canImportMusic = false,
-    DateTime? referenceLocal,
   }) {
     final issueLine =
         '${magazineMonthName(issue.month.month)} ${issue.month.year} Issue';
     return switch (cover) {
-      RankedMagazineCover() => _ranked(
-        cover,
-        issueLine,
-        inside,
-        referenceLocal,
-      ),
+      RankedMagazineCover() => _ranked(cover, issueLine, inside),
       LibraryMagazineCover() => _library(cover, issueLine, canShuffleLibrary),
       WelcomeMagazineCover() => MagazineCoverCopy(
         kind: MagazineCoverKind.welcome,
@@ -215,7 +194,6 @@ abstract final class MagazineCoverCopyBuilder {
     RankedMagazineCover cover,
     String issueLine,
     Set<MagazineInsideSection> inside,
-    DateTime? referenceLocal,
   ) {
     final subject = cover.subject;
     final month = magazineMonthName(cover.featuredMonth.month);
@@ -249,25 +227,16 @@ abstract final class MagazineCoverCopyBuilder {
     final albumsNow = fact(MagazineFactKind.albumsStanding)?.count;
     final artistNow = fact(MagazineFactKind.artistHot100Standing);
 
-    final headline = HeadlineContext(
-      template: cover.template,
-      month: cover.featuredMonth,
-      status: cover.status,
-      subjectId: subject.entityId,
-      subjectName: subject.title,
-      releaseNoun: releaseNoun,
-      streams: streams,
-      listeningTime: listening,
-      chartRankNow: switch (cover.template) {
-        MagazineCoverTemplate.song => hotNow,
-        MagazineCoverTemplate.album => albumsNow,
-        MagazineCoverTemplate.artist => artistNow?.count,
-      },
-      isOutrightLeader: cover.isOutrightLeader,
-      referenceLocal: referenceLocal,
-    );
-    final editorial = MagazineHeadlineCatalog.select(headline);
-    final compact = MagazineHeadlineCatalog.selectCompact(headline);
+    // The headline names the award, never the winner (the name above it
+    // is the subject): one fixed title per cover (UI polish 2026-12-11).
+    // An EP is not called an album.
+    final editorial = CoverLine('${cover.template.name}-of-the-month', [
+      CoverLineSegment(switch (cover.template) {
+        MagazineCoverTemplate.artist => 'Headliner of the Month',
+        MagazineCoverTemplate.song => 'Song of the Month',
+        MagazineCoverTemplate.album => '$releaseTitle of the Month',
+      }),
+    ]);
 
     final streamsLine = magazineCount(streams, 'stream');
     final stats = <CoverStat>[];
@@ -275,17 +244,18 @@ abstract final class MagazineCoverCopyBuilder {
     final spoken = <String>[];
     String? byline;
     CoverStat? albumStreams;
+    CoverStatsLine? statsLine;
 
     switch (cover.template) {
       case MagazineCoverTemplate.artist:
         if (subject.isHistorical) byline = historicalLine;
-        facts.add(streamsLine);
-        final hours = listening?.inHours ?? 0;
-        if (hours >= 1) {
-          facts.add('${magazineCount(hours, 'hour')} listened');
+        statsLine = CoverStatsLine(streams: streamsLine, listening: listening);
+        facts.add(statsLine.joined);
+        spoken.add(statsLine.spoken);
+        if (topSong != null) {
+          facts.add('Most played: ${topSong.title}');
+          spoken.add(facts.last);
         }
-        if (topSong != null) facts.add('Most played: ${topSong.title}');
-        spoken.addAll(facts);
         final charted = artistNow?.subject;
         final chartedRank = artistNow?.count;
         if (charted != null && chartedRank != null) {
@@ -387,11 +357,11 @@ abstract final class MagazineCoverCopyBuilder {
       name: subject.title,
       byline: byline,
       editorial: editorial,
-      compactEditorial: compact?.id == editorial.id ? null : compact,
       stats: List.unmodifiable(stats),
       facts: List.unmodifiable(facts),
       spokenFacts: List.unmodifiable(spoken),
       streamsStat: albumStreams,
+      statsLine: statsLine,
       leftSideLine: left,
       rightSideLine: right,
       isHistorical: subject.isHistorical,
@@ -431,6 +401,39 @@ abstract final class MagazineCoverCopyBuilder {
 
   static String? _nonEmpty(String? value) =>
       value == null || value.trim().isEmpty ? null : value;
+}
+
+/// An Artist cover's streams and listening time: one line, or two parts.
+@immutable
+class CoverStatsLine {
+  const CoverStatsLine({required this.streams, this.listening});
+
+  /// "1,204 streams".
+  final String streams;
+
+  /// The month's listening time; not shown under a minute.
+  final Duration? listening;
+
+  int get _hours => listening?.inHours ?? 0;
+  int get _minutes => (listening?.inMinutes ?? 0) % 60;
+  bool get _hasListening => _hours > 0 || _minutes > 0;
+
+  /// "8 hr 42 min listened", "1 hr listened", "42 min listened".
+  String? get listened => _hasListening
+      ? '${[if (_hours > 0) '$_hours hr', if (_minutes > 0) '$_minutes min'].join(' ')} listened'
+      : null;
+
+  /// Both on one line, around a centred dot: "124 streams · 8 hr 42 min
+  /// listened".
+  String get joined => _hasListening ? '$streams · $listened' : streams;
+
+  /// The parts, one per line, for a screen too narrow for [joined].
+  List<String> get parts => [streams, ?listened];
+
+  /// As a screen reader says it, without abbreviations.
+  String get spoken => _hasListening
+      ? '$streams, ${[if (_hours > 0) magazineCount(_hours, 'hour'), if (_minutes > 0) magazineCount(_minutes, 'minute')].join(' ')} listened'
+      : streams;
 }
 
 /// "1,204 streams", "1 stream".

@@ -2,10 +2,12 @@ import '../../../../core/database/app_database.dart';
 import '../../domain/models/listening_history_cursor.dart';
 import '../../domain/entities/playback_session.dart';
 import '../../domain/repositories/playback_session_repository.dart';
+import '../../domain/repositories/qualified_play_corrections.dart';
 import '../daos/playback_session_dao.dart';
 import '../mappers/playback_session_row_mapper.dart';
 
-class SqlitePlaybackSessionRepository implements PlaybackSessionRepository {
+class SqlitePlaybackSessionRepository
+    implements PlaybackSessionRepository, AllPlaybackSessions {
   const SqlitePlaybackSessionRepository(this.dao, {this.appDatabase});
 
   final PlaybackSessionDao dao;
@@ -70,6 +72,13 @@ class SqlitePlaybackSessionRepository implements PlaybackSessionRepository {
       startedAtOrAfter: startedAtOrAfter,
       startedBefore: startedBefore,
     );
+
+    return rows.map(PlaybackSessionRowMapper.fromRow).toList(growable: false);
+  }
+
+  @override
+  Future<List<PlaybackSession>> getAllIncludingRemoved() async {
+    final rows = await dao.findAll(includeRemoved: true);
 
     return rows.map(PlaybackSessionRowMapper.fromRow).toList(growable: false);
   }

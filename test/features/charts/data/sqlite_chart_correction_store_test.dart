@@ -291,64 +291,81 @@ void main() {
   });
 
   group('session removal', () {
-    test('excludes the chosen plays from every stream count, keeps the '
-        'sessions, and its undo counts them again', () async {
-      final ids = await plays('song-a', 4, DateTime.utc(2026, 11, 2));
-      await plays('song-b', 1, DateTime.utc(2026, 11, 2));
-      final removal = await apply(
-        RemoveSessionsRequest(id: 's1', song: _song, playIds: ids.take(2)),
-      );
-      expect(removal.playCount, 2);
-      expect(removal.playIds, ids.take(2));
-      expect((removal.previousTotal, removal.resultingTotal), (4, 2));
+    test(
+      'excludes the chosen plays from every stream count, keeps the '
+      'sessions until its effects are recorded, and cannot be undone',
+      () async {
+        final ids = await plays('song-a', 4, DateTime.utc(2026, 11, 2));
+        await plays('song-b', 1, DateTime.utc(2026, 11, 2));
+        final removal = await apply(
+          RemoveSessionsRequest(id: 's1', song: _song, playIds: ids.take(2)),
+        );
+        expect(removal.playCount, 2);
+        expect(removal.playIds, ids.take(2));
+        expect((removal.previousTotal, removal.resultingTotal), (4, 2));
 
-      final db = await database.database;
-      // Every reader that counts streams leaves them out ...
-      final repository = SqliteQualifiedPlayRepository(QualifiedPlayDao(db));
-      expect(
-        (await repository.getAll()).map((p) => p.id),
-        isNot(contains(ids.first)),
-      );
-      expect(await repository.getAll(), hasLength(3));
-      expect(
-        await SqliteSongListeningRecords(db).qualifiedPlaysForSong('song-a'),
-        hasLength(2),
-      );
-      // ... listening history keeps them.
-      expect(await db.query(DatabaseTables.playbackSessions), hasLength(5));
-      expect(await repository.getById(ids.first), isNotNull);
+        final db = await database.database;
+        // Every reader that counts streams leaves them out ...
+        final repository = SqliteQualifiedPlayRepository(QualifiedPlayDao(db));
+        expect(
+          (await repository.getAll()).map((p) => p.id),
+          isNot(contains(ids.first)),
+        );
+        expect(await repository.getAll(), hasLength(3));
+        expect(
+          await SqliteSongListeningRecords(db).qualifiedPlaysForSong('song-a'),
+          hasLength(2),
+        );
+        // ... the sessions stay stored until the removal's effects on
+        // Moments are recorded; RemovedStreamPurge deletes them then.
+        expect(await db.query(DatabaseTables.playbackSessions), hasLength(5));
+        expect(await repository.getById(ids.first), isNotNull);
 
-      final listed = await service.songPlays('song-a');
-      expect(listed.where((p) => !p.counted).map((p) => p.playId).toSet(), {
-        ids[0],
-        ids[1],
-      });
+        final listed = await service.songPlays('song-a');
+        expect(listed.where((p) => !p.counted).map((p) => p.playId).toSet(), {
+          ids[0],
+          ids[1],
+        });
 
-      // An excluded play cannot be removed twice.
-      await expectLater(
-        service.apply(
-          RemoveSessionsRequest(id: 's2', song: _song, playIds: [ids.first]),
-        ),
-        throwsA(isA<ChartCorrectionRejected>()),
-      );
-      // Nor can another song's play, or none.
-      await expectLater(
-        service.apply(
-          RemoveSessionsRequest(id: 's3', song: _song, playIds: ['play-5']),
-        ),
-        throwsA(isA<ChartCorrectionRejected>()),
-      );
-      await expectLater(
-        service.apply(
-          RemoveSessionsRequest(id: 's4', song: _song, playIds: const []),
-        ),
-        throwsA(isA<ChartCorrectionRejected>()),
-      );
+        // An excluded play cannot be removed twice.
+        await expectLater(
+          service.apply(
+            RemoveSessionsRequest(id: 's2', song: _song, playIds: [ids.first]),
+          ),
+          throwsA(isA<ChartCorrectionRejected>()),
+        );
+        // Nor can another song's play, or none.
+        await expectLater(
+          service.apply(
+            RemoveSessionsRequest(id: 's3', song: _song, playIds: ['play-5']),
+          ),
+          throwsA(isA<ChartCorrectionRejected>()),
+        );
+        await expectLater(
+          service.apply(
+            RemoveSessionsRequest(id: 's4', song: _song, playIds: const []),
+          ),
+          throwsA(isA<ChartCorrectionRejected>()),
+        );
 
-      await apply(const UndoCorrectionRequest(id: 'u1', correctionId: 's1'));
-      expect(await service.effectiveTotal('song-a'), 4);
-      expect(await repository.getAll(), hasLength(5));
-    });
+        // 1.6 production polish (owner-approved 2026-12-12): a removal is
+        // permanent; its undo is refused and changes nothing.
+        await expectLater(
+          service.apply(
+            const UndoCorrectionRequest(id: 'u1', correctionId: 's1'),
+          ),
+          throwsA(
+            isA<ChartCorrectionRejected>().having(
+              (r) => r.problem,
+              'problem',
+              ChartCorrectionProblem.removalIsPermanent,
+            ),
+          ),
+        );
+        expect(await service.effectiveTotal('song-a'), 2);
+        expect(await repository.getAll(), hasLength(3));
+      },
+    );
 
     test('a failed request writes nothing', () async {
       final ids = await plays('song-a', 2, DateTime.utc(2026, 11, 2));

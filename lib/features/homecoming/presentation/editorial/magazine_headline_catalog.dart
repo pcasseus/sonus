@@ -261,28 +261,6 @@ abstract final class MagazineHeadlineCatalog {
     return CoverLine(line.id, segmentsOf(line, c));
   }
 
-  /// A line short enough for large text (at most [compactLength]
-  /// characters as shown, names included): from the verified #1 lines
-  /// when there are short ones, otherwise from every eligible line;
-  /// rotating weekly like [select]. Null when no eligible line is short.
-  static CoverLine? selectCompact(HeadlineContext c) {
-    final pools = eligible(c);
-    bool short(CoverHeadline line) =>
-        CoverLine(line.id, segmentsOf(line, c)).text.length <= compactLength;
-    final numberOne = pools.numberOne.where(short).toList();
-    final pool = numberOne.isNotEmpty
-        ? numberOne
-        : [...pools.special, ...pools.general].where(short).toList();
-    if (pool.isEmpty) return null;
-    final week = weekIndex(c.day);
-    final seed = stableHash('${c.template.name}|${c.subjectId}');
-    final line = pool[rotation(seed, week, pool.length)];
-    return CoverLine(line.id, segmentsOf(line, c));
-  }
-
-  /// The longest line, as shown, that large text uses.
-  static const int compactLength = 20;
-
   /// The pool index for [week]: (seed + week × step) mod [size], with a
   /// step coprime to [size], so consecutive weeks never repeat a line
   /// until all [size] have been used.

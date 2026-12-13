@@ -3,6 +3,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:sonus_next/core/database/database_tables.dart';
 import 'package:sonus_next/core/database/schema/analytics_schema.dart';
+import 'package:sonus_next/core/database/schema/sonus100_schema.dart';
 import 'package:sonus_next/features/analytics/data/daos/playback_listening_segment_dao.dart';
 import 'package:sonus_next/features/analytics/data/repositories/sqlite_playback_listening_segment_repository.dart';
 import 'package:sonus_next/features/analytics/domain/entities/playback_listening_segment.dart';
@@ -23,6 +24,8 @@ void main() {
         },
         onCreate: (db, version) async {
           await AnalyticsSchema.create(db);
+          // The correction ledger: segment reads leave removed streams out.
+          await Sonus100Schema.create(db);
         },
       ),
     );

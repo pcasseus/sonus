@@ -213,6 +213,12 @@ class OfficialMomentState {
 
   CorrectionEffect? recognition(String key) => _recognised[key];
 
+  /// 1.6 production polish (owner-approved 2026-12-13): [fact] is exactly
+  /// an occurrence the corrected history recognises (implied before its
+  /// correction arrived, so never observable live and never a story).
+  bool isRecognisedOccurrence(MomentFact fact) =>
+      _recognised[fact.key]?.corrected?.sameOccurrence(fact) ?? false;
+
   Set<String> get retractedIds => _retractedBy.keys.toSet();
 
   /// The row's official fact, or null when it is retracted.
@@ -300,11 +306,15 @@ abstract final class CorrectionEffectEvaluator {
           }
         } else {
           // Retracted earlier: reinstated when the ledger supports it again
-          // exactly as it was told (or as it was last revised).
+          // exactly as it was told (or as it was last revised). Never a
+          // back-dated publication of recognised corrected history
+          // ([BackdatedPublicationRepair]): that occurrence was never
+          // observable live, so no later correction makes it a story.
           final told = state.retraction(row.id)?.previous ?? row.fact;
           if (corrected != null &&
               corrected.sameOccurrence(told) &&
-              !officialAfter.contains(key)) {
+              !officialAfter.contains(key) &&
+              !state.isRecognisedOccurrence(told)) {
             out.add(
               effect(
                 CorrectionEffectKind.reinstated,
@@ -385,6 +395,48 @@ abstract final class CorrectionEffectEvaluator {
   }
 }
 
+/// 1.6 production polish (owner-approved 2026-12-13): retracts all-time
+/// Moments published back-dated from recognised corrected history.
+///
+/// The evaluator recognises an achievement only when no official row has
+/// it, and a recognised occurrence is never told. An official row that is
+/// exactly a recognised occurrence, from before its correction arrived, is
+/// therefore a back-dated publication: the 18 Moments the Dec 12 cleanup
+/// published once the removed plays were deleted and the guard could no
+/// longer replay the history before the removals.
+///
+/// Each is retracted by the correction that recognised it, with the told
+/// facts kept as superseded; the stored row and the recognition stay.
+/// Effect ids are stable ([CorrectionEffect.id]), so every device and every
+/// re-derivation after a restore records the same retraction, and sync
+/// never duplicates it. A re-earned row is never touched: it was told from
+/// live listening after its correction arrived. Pure: no I/O.
+abstract final class BackdatedPublicationRepair {
+  static List<CorrectionEffect> retractions({
+    required Iterable<PublishedMoment> published,
+    required OfficialMomentState state,
+    required DateTime recordedAtUtc,
+  }) => [
+    for (final row in published)
+      if (!row.isReearned)
+        if (state.officialFact(row) case final official?)
+          if (state.recognition(row.key) case final recognition?)
+            if (state.isRecognisedOccurrence(row.fact) &&
+                row.fact.occurredAtUtc.isBefore(recognition.causeReceivedAtUtc))
+              CorrectionEffect(
+                kind: CorrectionEffectKind.retracted,
+                key: row.key,
+                momentId: row.id,
+                causeId: recognition.causeId,
+                causeKind: recognition.causeKind,
+                causeCreatedAtUtc: recognition.causeCreatedAtUtc,
+                causeReceivedAtUtc: recognition.causeReceivedAtUtc,
+                recordedAtUtc: recordedAtUtc,
+                previous: official,
+              ),
+  ];
+}
+
 /// What the all-time Moments recorder may do with one recalculated
 /// achievement.
 enum ProvenanceDecision {
@@ -459,6 +511,16 @@ class ProvenanceMomentGuard {
       final rows = _rowsByKey[key] ?? const <PublishedMoment>[];
       if (rows.any((row) => !state.isRetracted(row.id))) {
         verdicts[key] = const ProvenanceVerdict(ProvenanceDecision.alreadyTold);
+        continue;
+      }
+      // 1.6 production polish (owner-approved 2026-12-13): a recognised
+      // occurrence is corrected history, whatever a replay of the past
+      // finds; it is never told, nor re-earned from a retracted row.
+      if (state.isRecognisedOccurrence(candidate)) {
+        verdicts[key] = ProvenanceVerdict(
+          ProvenanceDecision.correctedHistory,
+          causeId: state.recognition(key)!.causeId,
+        );
         continue;
       }
       final known = ledger.arrivedBy(candidate.occurredAtUtc);
