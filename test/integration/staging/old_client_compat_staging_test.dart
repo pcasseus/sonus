@@ -36,7 +36,7 @@ import 'support/staging_world.dart';
 
 const _dir = String.fromEnvironment(
   'SONUS_STAGING_HANDOFF_DIR',
-  defaultValue: r'C:\dev\sonus\test_runs\au12\staging\oldclient',
+  defaultValue: r'C:\Projects\Sonus\test_runs\au12\staging\oldclient',
 );
 
 Map<String, dynamic> _read(String name) =>
