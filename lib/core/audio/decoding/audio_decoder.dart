@@ -9,10 +9,16 @@ abstract interface class AudioDecoder {
 
   /// Prepares a decode of [source]. It starts when [AudioDecodeJob.events]
   /// is listened to. [chunkFrames] defaults to one second of output.
+  ///
+  /// [measureLevels] (F0-2) adds [AudioDecodeLevels] events measured at full
+  /// fidelity. [decoderName] is for diagnostics only: it asks for a specific
+  /// installed decoder.
   AudioDecodeJob decode(
     String source, {
     int targetSampleRate = 11025,
     int? chunkFrames,
+    bool measureLevels = false,
+    String? decoderName,
   });
 }
 

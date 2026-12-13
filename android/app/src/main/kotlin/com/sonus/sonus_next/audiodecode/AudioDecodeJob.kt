@@ -9,6 +9,11 @@ import java.util.concurrent.atomic.AtomicLong
  * [cancel] may be called from any thread; the job stops before its next
  * block. Whatever happens, the source is closed before the single terminal
  * event, so Dart only hears "done" once every decoder resource is released.
+ *
+ * With [measureLevels] (F0-2) the decoder's full-rate, all-channel PCM also
+ * goes through a [LevelMeter] before it is reduced to mono, and its
+ * segments are sent in batches of [levelBatchSegments], all before the
+ * terminal event.
  */
 class AudioDecodeJob(
     val jobId: String,
@@ -19,10 +24,13 @@ class AudioDecodeJob(
     private val clock: () -> Long = System::nanoTime,
     private val memoryProbe: () -> Long = { 0L },
     private val maxIdleReads: Int = DEFAULT_MAX_IDLE_READS,
+    private val measureLevels: Boolean = false,
+    private val levelBatchSegments: Int = DEFAULT_LEVEL_BATCH_SEGMENTS,
 ) : Runnable {
     init {
         require(targetSampleRate > 0) { "targetSampleRate must be positive" }
         require(chunkFrames > 0) { "chunkFrames must be positive" }
+        require(levelBatchSegments > 0) { "levelBatchSegments must be positive" }
     }
 
     private val cancelRequestedAt = AtomicLong(0L)
@@ -49,6 +57,24 @@ class AudioDecodeJob(
         var source: PcmFrameSource? = null
         var inputFrames = 0L
         var inputRate = 0
+        var meter: LevelMeter? = null
+        val pendingSegments = ArrayList<LevelSegment>()
+        fun sendLevels() {
+            val current = meter ?: return
+            if (pendingSegments.isEmpty()) return
+            events.onLevels(
+                jobId,
+                LevelBatch(
+                    sampleRate = current.sampleRate,
+                    channels = current.channels,
+                    channelWeights = current.channelWeights,
+                    knownLayout = LevelMeter.knownLayout(current.channels),
+                    oversampling = TruePeakEstimator(current.sampleRate, 1).factor,
+                    segments = ArrayList(pendingSegments),
+                ),
+            )
+            pendingSegments.clear()
+        }
         val chunker = PcmChunker(chunkFrames) { index, startFrame, samples ->
             events.onChunk(jobId, index, startFrame, samples)
         }
@@ -110,6 +136,19 @@ class AudioDecodeJob(
                             inputRate = block.sampleRate
                             resampler = MonoResampler(inputRate, targetSampleRate)
                         }
+                        if (measureLevels) {
+                            val current = meter ?: LevelMeter(inputRate, block.channels) { segment ->
+                                pendingSegments.add(segment)
+                                if (pendingSegments.size >= levelBatchSegments) sendLevels()
+                            }.also { meter = it }
+                            if (current.channels != block.channels) {
+                                throw AudioDecodeException(
+                                    DecodeErrorCode.MALFORMED_STREAM,
+                                    "The channel count changed during decoding.",
+                                )
+                            }
+                            current.process(block.samples, block.frameCount)
+                        }
                         inputFrames += block.frameCount
                         chunker.add(resampler.process(block.samples, block.frameCount, block.channels))
                         if (++blocks % MEMORY_SAMPLE_EVERY_BLOCKS == 0) {
@@ -120,6 +159,8 @@ class AudioDecodeJob(
                     if (cancelled || isCancelled) {
                         Outcome.Cancelled
                     } else {
+                        meter?.finish()
+                        sendLevels()
                         chunker.add(resampler.flush())
                         chunker.finish()
                         Outcome.Completed
@@ -137,6 +178,11 @@ class AudioDecodeJob(
             )
         }
 
+        val trace = try {
+            source?.trace()
+        } catch (ignored: Exception) {
+            null
+        }
         try {
             source?.close()
         } catch (ignored: Exception) {
@@ -159,6 +205,7 @@ class AudioDecodeJob(
             } else {
                 null
             },
+            trace = trace,
         )
 
         when (outcome) {
@@ -170,6 +217,7 @@ class AudioDecodeJob(
 
     companion object {
         const val DEFAULT_MAX_IDLE_READS = 2000
+        const val DEFAULT_LEVEL_BATCH_SEGMENTS = 10
         private const val MEMORY_SAMPLE_EVERY_BLOCKS = 16
     }
 }

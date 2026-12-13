@@ -109,13 +109,18 @@ class AudioDecodeMeasurer {
     String source, {
     int targetSampleRate = 11025,
     double? cancelAtFraction,
+    String? decoderName,
   }) async {
     final result = AudioDecodeMeasurement(
       source: source,
       targetSampleRate: targetSampleRate,
       cancelRequested: cancelAtFraction != null,
     );
-    final job = _decoder.decode(source, targetSampleRate: targetSampleRate);
+    final job = _decoder.decode(
+      source,
+      targetSampleRate: targetSampleRate,
+      decoderName: decoderName,
+    );
     final wall = _stopwatch()..start();
     Stopwatch? cancelWatch;
     var cancelFrame = -1;
@@ -137,6 +142,9 @@ class AudioDecodeMeasurer {
                         .floor(),
                   );
           }
+        case AudioDecodeLevels():
+          // Not requested by the measurer.
+          break;
         case AudioDecodeChunk(:final index, :final startFrame, :final samples):
           result.timeToFirstChunk ??= wall.elapsed;
           if (index != result.chunkCount || startFrame != result.totalFrames) {

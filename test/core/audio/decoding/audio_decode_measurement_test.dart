@@ -18,6 +18,8 @@ class _ScriptedDecoder implements AudioDecoder {
     String source, {
     int targetSampleRate = 11025,
     int? chunkFrames,
+    bool measureLevels = false,
+    String? decoderName,
   }) => _ScriptedJob(this, source, script(source));
 }
 

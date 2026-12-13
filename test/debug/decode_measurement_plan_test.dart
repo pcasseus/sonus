@@ -4,10 +4,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sonus_next/core/audio/analysis/audio_analysis_service.dart';
 import 'package:sonus_next/core/audio/decoding/audio_decode_measurement.dart';
 import 'package:sonus_next/core/audio/decoding/audio_decode_models.dart';
 import 'package:sonus_next/core/audio/decoding/audio_decoder.dart';
 import 'package:sonus_next/debug/audio_decode_harness/audio_decode_harness_page.dart';
+import 'package:sonus_next/debug/audio_decode_harness/analysis_plan_record.dart';
 import 'package:sonus_next/debug/audio_decode_harness/decode_measurement_plan.dart';
 
 const _stats = AudioDecodeStats(
@@ -24,14 +26,20 @@ const _stats = AudioDecodeStats(
 /// Decodes every source as two 1000-frame chunks; `cancel()` ends it.
 class _FakeDecoder implements AudioDecoder {
   final calls = <String>[];
+  final decoderNames = <String?>[];
+  final levelRequests = <bool>[];
 
   @override
   AudioDecodeJob decode(
     String source, {
     int targetSampleRate = 11025,
     int? chunkFrames,
+    bool measureLevels = false,
+    String? decoderName,
   }) {
     calls.add('$source@$targetSampleRate');
+    decoderNames.add(decoderName);
+    levelRequests.add(measureLevels);
     return _FakeJob(source);
   }
 }
@@ -129,6 +137,18 @@ void main() {
       expect(plan.cancelAtFraction, 0.3);
       expect(plan.targetSampleRate, 11025);
       expect(plan.playbackSource, isNull);
+      expect(plan.analyse, isFalse);
+      expect(plan.decoderName, isNull);
+    });
+
+    test('F0-2 options are read', () {
+      final plan = DecodeMeasurementPlan.parse({
+        ..._plan(),
+        'analyse': true,
+        'decoderName': 'c2.android.flac.decoder',
+      });
+      expect(plan.analyse, isTrue);
+      expect(plan.decoderName, 'c2.android.flac.decoder');
     });
 
     test('invalid plans are refused with a reason', () {
@@ -147,6 +167,9 @@ void main() {
         {..._plan(), 'targetSampleRate': 44100},
         _plan(playback: {'volume': 0.1}),
         _plan(playback: {'source': '/b.flac', 'volume': 3}),
+        {..._plan(), 'analyse': 'yes'},
+        {..._plan(), 'decoderName': 'c2 sec; rm'},
+        {..._plan(), 'decoderName': 7},
       ]) {
         expect(
           () => DecodeMeasurementPlan.parse(bad),
@@ -218,6 +241,80 @@ void main() {
       );
       expect(probe.log.last, 'stop');
     });
+
+    test(
+      'an analysis plan analyses full runs and decodes cancellations',
+      () async {
+        final decoder = _FakeDecoder();
+        final analysed = <String>[];
+        final records = <Map<String, Object?>>[];
+        await DecodeMeasurementPlanRunner(
+          AudioDecodeMeasurer(decoder),
+          analyser: (source, {required targetSampleRate, decoderName}) async {
+            analysed.add('$source@$targetSampleRate/$decoderName');
+            return {'analysis': 'ok'};
+          },
+        ).run(
+          DecodeMeasurementPlan.parse({
+            ..._plan(),
+            'analyse': true,
+            'decoderName': 'c2.android.flac.decoder',
+          }),
+          onRecord: records.add,
+        );
+        expect(analysed, hasLength(4));
+        expect(analysed.first, '/a.mp3@11025/c2.android.flac.decoder');
+        // Cancellations still go through the plain decoder, with the name.
+        expect(decoder.decoderNames, [
+          'c2.android.flac.decoder',
+          'c2.android.flac.decoder',
+        ]);
+        expect(
+          [for (final r in records) '${r['id']} ${r['kind']}'],
+          [
+            'A analysis',
+            'A analysis',
+            'A cancel',
+            'B analysis',
+            'B analysis',
+            'B cancel',
+          ],
+        );
+        expect(records.first['analysis'], 'ok');
+      },
+    );
+
+    test('an analysis plan without an analyser is refused', () async {
+      await expectLater(
+        DecodeMeasurementPlanRunner(AudioDecodeMeasurer(_FakeDecoder())).run(
+          DecodeMeasurementPlan.parse({..._plan(), 'analyse': true}),
+          onRecord: (_) {},
+        ),
+        throwsStateError,
+      );
+    });
+
+    test(
+      'an analysis record carries the result and the decode measurements',
+      () async {
+        final decoder = _FakeDecoder();
+        final record = await analysePlanSource(
+          AudioAnalysisService(decoder),
+          '/a.mp3',
+          targetSampleRate: 11025,
+          decoderName: 'c2.android.mp3.decoder',
+        );
+        expect(decoder.decoderNames.single, 'c2.android.mp3.decoder');
+        expect(decoder.levelRequests.single, isTrue);
+        expect(record['realtimeFactor'], closeTo(50, 0.01));
+        expect(record['computeTimeMs'], isA<double>());
+        final analysis = record['analysis']! as Map<String, Object?>;
+        expect(analysis['version'], 1);
+        // The fake decoder sends no levels: the record says so.
+        expect(analysis['limitations'], contains('levels_unavailable'));
+        expect(jsonEncode(record), isA<String>());
+      },
+    );
 
     test('a playback plan without a player is refused', () async {
       await expectLater(

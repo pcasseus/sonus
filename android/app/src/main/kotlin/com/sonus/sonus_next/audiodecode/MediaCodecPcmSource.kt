@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.media.AudioFormat
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -19,10 +20,15 @@ import java.io.IOException
  * Every failure is reported as an [AudioDecodeException] with a structured
  * code. [close] releases the codec, the extractor and any file descriptor,
  * and may be called more than once.
+ *
+ * [decoderName] (diagnostics only, F0-2) asks for a specific decoder, for
+ * example to compare a vendor decoder with Android's own; it must be an
+ * installed decoder for the track's type.
  */
 class MediaCodecPcmSource(
     private val context: Context,
     private val source: AudioSourceRef,
+    private val decoderName: String? = null,
 ) : PcmFrameSource {
     private var extractor: MediaExtractor? = null
     private var codec: MediaCodec? = null
@@ -33,6 +39,20 @@ class MediaCodecPcmSource(
     private var sampleRate = 0
     private var channels = 0
     private var encoding = PcmEncoding.PCM_16BIT
+
+    // End-of-stream trace (F0-2).
+    private var inputUnits = 0L
+    private var firstInputTimeUs: Long? = null
+    private var lastInputTimeUs: Long? = null
+    private var outputBuffers = 0L
+    private var firstOutputTimeUs: Long? = null
+    private var lastOutputTimeUs: Long? = null
+    private var lastOutputFrames = 0
+    private var endOfStreamFrames = 0
+    private var sawEndOfStream = false
+    private var expectedNextOutputUs: Long? = null
+    private var timestampGaps = 0
+    private var timestampGapUs = 0L
 
     override fun open(): SourceInfo {
         val extractor = MediaExtractor().also { this.extractor = it }
@@ -59,7 +79,14 @@ class MediaCodecPcmSource(
         }
 
         val codec = try {
-            MediaCodec.createDecoderByType(mime)
+            if (decoderName == null) {
+                MediaCodec.createDecoderByType(mime)
+            } else {
+                requireDecoder(decoderName, mime)
+                MediaCodec.createByCodecName(decoderName)
+            }
+        } catch (error: AudioDecodeException) {
+            throw error
         } catch (error: IOException) {
             throw unsupported(mime, error)
         } catch (error: IllegalArgumentException) {
@@ -126,6 +153,33 @@ class MediaCodecPcmSource(
                 DecodeErrorCode.MALFORMED_STREAM,
                 "The audio data could not be read.",
                 error,
+            )
+        }
+    }
+
+    override fun trace(): StreamTrace = StreamTrace(
+        inputUnits = inputUnits,
+        firstInputTimeUs = firstInputTimeUs,
+        lastInputTimeUs = lastInputTimeUs,
+        outputBuffers = outputBuffers,
+        firstOutputTimeUs = firstOutputTimeUs,
+        lastOutputTimeUs = lastOutputTimeUs,
+        lastOutputFrames = lastOutputFrames,
+        endOfStreamFrames = endOfStreamFrames,
+        sawEndOfStream = sawEndOfStream,
+        timestampGaps = timestampGaps,
+        timestampGapUs = timestampGapUs,
+    )
+
+    private fun requireDecoder(name: String, mime: String) {
+        val known = MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.any { info ->
+            !info.isEncoder && info.name == name &&
+                info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+        }
+        if (!known) {
+            throw AudioDecodeException(
+                DecodeErrorCode.UNSUPPORTED_FORMAT,
+                "The decoder $name is not installed for $mime.",
             )
         }
     }
@@ -239,7 +293,11 @@ class MediaCodecPcmSource(
                 codec.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 inputDone = true
             } else {
-                codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+                val time = extractor.sampleTime
+                codec.queueInputBuffer(index, 0, size, time, 0)
+                inputUnits++
+                if (firstInputTimeUs == null) firstInputTimeUs = time
+                lastInputTimeUs = time
                 extractor.advance()
             }
         }
@@ -257,9 +315,24 @@ class MediaCodecPcmSource(
             buffer.limit(bufferInfo.offset + bufferInfo.size)
             val samples = PcmConverter.toFloat(buffer, encoding)
             block = PcmBlock(samples, samples.size / channels, channels, sampleRate)
+            outputBuffers++
+            val time = bufferInfo.presentationTimeUs
+            if (firstOutputTimeUs == null) firstOutputTimeUs = time
+            expectedNextOutputUs?.let { expected ->
+                val gap = time - expected
+                if (gap > TIMESTAMP_GAP_TOLERANCE_US) {
+                    timestampGaps++
+                    timestampGapUs += gap
+                }
+            }
+            expectedNextOutputUs = time + block.frameCount * 1_000_000L / sampleRate
+            lastOutputTimeUs = time
+            lastOutputFrames = block.frameCount
         }
         codec.releaseOutputBuffer(index, false)
         if (endOfStream) {
+            sawEndOfStream = true
+            endOfStreamFrames = block.frameCount
             outputDone = true
             if (block.frameCount == 0) return null
         }
@@ -304,6 +377,9 @@ class MediaCodecPcmSource(
     private companion object {
         const val OUTPUT_TIMEOUT_US = 5_000L
         const val MAX_INPUTS_PER_READ = 4
+
+        // A later start than this counts as skipped audio (F0-2 trace).
+        const val TIMESTAMP_GAP_TOLERANCE_US = 2_000L
 
         // AudioFormat.ENCODING_PCM_24BIT_PACKED and ENCODING_PCM_32BIT
         // (API 31); their values, so older compile targets still build.

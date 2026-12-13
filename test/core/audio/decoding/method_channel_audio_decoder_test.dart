@@ -109,6 +109,24 @@ class _FakeNative {
     terminal(jobId, 'completed', outputFrames: chunks * frames);
   }
 
+  /// F0-2: [count] level segments of 4410 frames (100 ms at 44.1 kHz).
+  void levels(String jobId, int first, int count, {int frames = 4410}) =>
+      sink!.success({
+        'jobId': jobId,
+        'type': 'levels',
+        'firstSegment': first,
+        'sampleRate': 44100,
+        'channels': 2,
+        'channelWeights': Float64List.fromList([1, 1]),
+        'knownLayout': true,
+        'oversampling': 4,
+        'frames': Int32List(count)..fillRange(0, count, frames),
+        'weightedMeanSquare': Float64List(count)..fillRange(0, count, 0.01),
+        'samplePeak': Float32List(count)..fillRange(0, count, 0.5),
+        'truePeak': Float32List(count)..fillRange(0, count, 0.6),
+        'overs': Int32List(count),
+      });
+
   void dispose() {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -414,5 +432,161 @@ void main() {
       (events.single as AudioDecodeFailed).code,
       AudioDecodeErrorCode.internal,
     );
+  });
+
+  group('F0-2 levels and trace', () {
+    test('options reach the native side only when used', () async {
+      native.onStart = (jobId, _) => native.completeDecode(jobId, chunks: 1);
+      await decoder.decode('/a.mp3').events.toList();
+      final plain = native.calls.last.arguments as Map;
+      expect(plain.containsKey('measureLevels'), isFalse);
+      expect(plain.containsKey('decoderName'), isFalse);
+
+      native.onStart = (jobId, _) {
+        native.info(jobId);
+        native.levels(jobId, 0, 10);
+        native.chunk(jobId, 0, 0, 11025);
+        native.terminal(jobId, 'completed', outputFrames: 11025);
+      };
+      await decoder
+          .decode(
+            '/a.mp3',
+            measureLevels: true,
+            decoderName: 'c2.android.flac.decoder',
+          )
+          .events
+          .toList();
+      final start = native.calls.lastWhere((c) => c.method == 'start');
+      final args = start.arguments as Map;
+      expect(args['measureLevels'], isTrue);
+      expect(args['decoderName'], 'c2.android.flac.decoder');
+    });
+
+    test('an invalid decoder name is refused before native', () async {
+      final events = await decoder
+          .decode('/a.mp3', decoderName: 'bad name; rm')
+          .events
+          .toList();
+      expect(
+        (events.single as AudioDecodeFailed).code,
+        AudioDecodeErrorCode.invalidArgument,
+      );
+      expect(native.startedJobs, isEmpty);
+    });
+
+    test('levels arrive in order with their data', () async {
+      native.onStart = (jobId, _) {
+        native.info(jobId);
+        native.chunk(jobId, 0, 0, 11025);
+        native.levels(jobId, 0, 10);
+        native.chunk(jobId, 1, 11025, 11025);
+        native.levels(jobId, 10, 10);
+        native.chunk(jobId, 2, 22050, 11025);
+        native.levels(jobId, 20, 10);
+        native.terminal(jobId, 'completed', outputFrames: 33075);
+      };
+      final events = await decoder
+          .decode('/a.mp3', measureLevels: true)
+          .events
+          .toList();
+      final levels = events.whereType<AudioDecodeLevels>().toList();
+      expect([for (final l in levels) l.firstSegment], [0, 10, 20]);
+      expect(levels.first.sampleRate, 44100);
+      expect(levels.first.oversampling, 4);
+      expect(levels.first.truePeak.first, closeTo(0.6, 1e-6));
+      expect(events.last, isA<AudioDecodeCompleted>());
+    });
+
+    Future<AudioDecodeFailed> violation(
+      void Function(String jobId) script, {
+      bool measureLevels = true,
+    }) async {
+      native.onStart = (jobId, _) => script(jobId);
+      final events = await decoder
+          .decode('/a.mp3', measureLevels: measureLevels)
+          .events
+          .toList();
+      final failed = events.last as AudioDecodeFailed;
+      expect(failed.code, AudioDecodeErrorCode.protocol);
+      return failed;
+    }
+
+    test('levels that skip a segment are a protocol violation', () async {
+      await violation((jobId) {
+        native.info(jobId);
+        native.levels(jobId, 0, 10);
+        native.levels(jobId, 11, 10);
+      });
+    });
+
+    test('levels before info are a protocol violation', () async {
+      await violation((jobId) => native.levels(jobId, 0, 10));
+    });
+
+    test('levels nobody asked for are a protocol violation', () async {
+      await violation((jobId) {
+        native.info(jobId);
+        native.levels(jobId, 0, 10);
+      }, measureLevels: false);
+    });
+
+    test(
+      'levels that do not cover the decode are a protocol violation',
+      () async {
+        final failed = await violation((jobId) {
+          native.info(jobId);
+          native.chunk(jobId, 0, 0, 11025);
+          native.levels(jobId, 0, 5);
+          native.terminal(jobId, 'completed', outputFrames: 11025);
+        });
+        expect(failed.message, contains('Levels covered'));
+      },
+    );
+
+    test('the end-of-stream trace is parsed', () async {
+      native.onStart = (jobId, _) {
+        native.info(jobId);
+        native.chunk(jobId, 0, 0, 11025);
+        native.sink!.success({
+          'jobId': jobId,
+          'type': 'completed',
+          'inputFrames': 44100,
+          'inputSampleRate': 44100,
+          'outputFrames': 11025,
+          'outputSampleRate': 11025,
+          'elapsedUs': 1000,
+          'startMemoryBytes': 1,
+          'peakMemoryBytes': 2,
+          'cancelLatencyUs': null,
+          'trace': {
+            'inputUnits': 11,
+            'firstInputTimeUs': 0,
+            'lastInputTimeUs': 928798,
+            'outputBuffers': 11,
+            'firstOutputTimeUs': 0,
+            'lastOutputTimeUs': 928798,
+            'lastOutputFrames': 3136,
+            'endOfStreamFrames': 0,
+            'sawEndOfStream': true,
+            'timestampGaps': 1,
+            'timestampGapUs': 52000,
+          },
+        });
+      };
+      final events = await decoder.decode('/a.flac').events.toList();
+      final trace = (events.last as AudioDecodeCompleted).stats.trace!;
+      expect(trace.inputUnits, 11);
+      expect(trace.lastInputTime, const Duration(microseconds: 928798));
+      expect(trace.sawEndOfStream, isTrue);
+      expect(trace.timestampGaps, 1);
+      expect(trace.timestampGap, const Duration(milliseconds: 52));
+      expect(trace.toJson()['timestampGapUs'], 52000);
+    });
+
+    test('stats without a trace report none', () async {
+      native.onStart = (jobId, _) => native.completeDecode(jobId, chunks: 1);
+      final events = await decoder.decode('/a.mp3').events.toList();
+      expect((events.last as AudioDecodeCompleted).stats.trace, isNull);
+    });
   });
 }

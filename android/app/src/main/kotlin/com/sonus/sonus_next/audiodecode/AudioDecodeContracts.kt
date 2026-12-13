@@ -121,7 +121,31 @@ interface PcmFrameSource : Closeable {
     fun open(): SourceInfo
 
     fun read(): PcmBlock?
+
+    /** How the stream ended, for end-of-stream validation (F0-2). */
+    fun trace(): StreamTrace? = null
 }
+
+/**
+ * What the extractor delivered and what the decoder returned (F0-2). Lets
+ * the caller tell a decoder that dropped its last frames from a file that
+ * really is shorter. Times are presentation times in microseconds.
+ */
+data class StreamTrace(
+    val inputUnits: Long,
+    val firstInputTimeUs: Long?,
+    val lastInputTimeUs: Long?,
+    val outputBuffers: Long,
+    val firstOutputTimeUs: Long?,
+    val lastOutputTimeUs: Long?,
+    val lastOutputFrames: Int,
+    val endOfStreamFrames: Int,
+    val sawEndOfStream: Boolean,
+    /** Output buffers that started later than the previous one ended. */
+    val timestampGaps: Int = 0,
+    /** The total time those gaps skipped: audio the decoder never returned. */
+    val timestampGapUs: Long = 0,
+)
 
 /** Measurements of one decode, reported with its terminal event. */
 data class DecodeStats(
@@ -133,6 +157,7 @@ data class DecodeStats(
     val startMemoryBytes: Long,
     val peakMemoryBytes: Long,
     val cancelLatencyNanos: Long?,
+    val trace: StreamTrace? = null,
 )
 
 /**
@@ -145,9 +170,25 @@ interface DecodeEventSink {
 
     fun onChunk(jobId: String, index: Int, startFrame: Long, samples: FloatArray)
 
+    /**
+     * Full-fidelity level segments (F0-2), only when levels were requested.
+     * Batches are contiguous: [segments] continue from the previous batch.
+     */
+    fun onLevels(jobId: String, batch: LevelBatch) {}
+
     fun onCompleted(jobId: String, stats: DecodeStats)
 
     fun onCancelled(jobId: String, stats: DecodeStats)
 
     fun onFailed(jobId: String, code: DecodeErrorCode, message: String)
 }
+
+/** A batch of [LevelSegment]s with what the receiver needs to read them. */
+class LevelBatch(
+    val sampleRate: Int,
+    val channels: Int,
+    val channelWeights: DoubleArray,
+    val knownLayout: Boolean,
+    val oversampling: Int,
+    val segments: List<LevelSegment>,
+)

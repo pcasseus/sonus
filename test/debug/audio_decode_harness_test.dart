@@ -15,6 +15,8 @@ class _OneShotDecoder implements AudioDecoder {
     String source, {
     int targetSampleRate = 11025,
     int? chunkFrames,
+    bool measureLevels = false,
+    String? decoderName,
   }) {
     sources.add(source);
     return _Job(source);
@@ -61,6 +63,21 @@ void main() {
       expect(offenders, isEmpty);
     });
 
+    test('the F0-2 analysis core has no production caller yet', () {
+      // F1-2 will be the first caller; until then only tests and the debug
+      // harness may use it, so playback and stats cannot be affected.
+      final offenders = [
+        for (final file in _dartFiles('lib'))
+          if (!file.path
+                  .replaceAll(r'\', '/')
+                  .contains('lib/core/audio/analysis/') &&
+              !file.path.replaceAll(r'\', '/').contains('lib/debug/'))
+            for (final import in _imports(file))
+              if (import.contains('core/audio/analysis/')) file.path,
+      ];
+      expect(offenders, isEmpty);
+    });
+
     test('it reaches no library, playback, listening or sync code', () {
       const forbidden = [
         'core/database',
@@ -75,6 +92,7 @@ void main() {
       for (final directory in [
         'lib/debug/audio_decode_harness',
         'lib/core/audio/decoding',
+        'lib/core/audio/analysis',
       ]) {
         for (final file in _dartFiles(directory)) {
           for (final import in _imports(file)) {
@@ -97,6 +115,7 @@ void main() {
         for (final directory in [
           'lib/debug/audio_decode_harness',
           'lib/core/audio/decoding',
+          'lib/core/audio/analysis',
         ])
           for (final file in _dartFiles(directory))
             if (_imports(

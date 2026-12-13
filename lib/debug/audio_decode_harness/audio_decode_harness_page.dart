@@ -8,9 +8,11 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:saf/saf.dart';
 
+import '../../core/audio/analysis/audio_analysis_service.dart';
 import '../../core/audio/decoding/audio_decode_measurement.dart';
 import '../../core/audio/decoding/audio_decoder.dart';
 import '../../core/audio/decoding/method_channel_audio_decoder.dart';
+import 'analysis_plan_record.dart';
 import 'decode_measurement_plan.dart';
 import 'just_audio_playback_probe.dart';
 
@@ -47,9 +49,10 @@ class AudioDecodeHarnessPage extends StatefulWidget {
 }
 
 class _AudioDecodeHarnessPageState extends State<AudioDecodeHarnessPage> {
-  late final AudioDecodeMeasurer _measurer = AudioDecodeMeasurer(
-    widget.decoder ?? MethodChannelAudioDecoder(),
-  );
+  late final AudioDecoder _decoder =
+      widget.decoder ?? MethodChannelAudioDecoder();
+  late final AudioDecodeMeasurer _measurer = AudioDecodeMeasurer(_decoder);
+  late final AudioAnalysisService _analysis = AudioAnalysisService(_decoder);
   final TextEditingController _pathField = TextEditingController();
   final List<String> _sources = [];
   final List<AudioDecodeMeasurement> _results = [];
@@ -126,6 +129,13 @@ class _AudioDecodeHarnessPageState extends State<AudioDecodeHarnessPage> {
       await DecodeMeasurementPlanRunner(
         _measurer,
         playbackProbe: (widget.playbackProbe ?? JustAudioPlaybackProbe.new)(),
+        analyser: (source, {required targetSampleRate, decoderName}) =>
+            analysePlanSource(
+              _analysis,
+              source,
+              targetSampleRate: targetSampleRate,
+              decoderName: decoderName,
+            ),
       ).run(
         plan,
         onRecord: (record) {

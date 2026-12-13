@@ -21,9 +21,13 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * - `start` {jobId, source, targetSampleRate, chunkFrames} starts a job on
  *   a background thread; `cancel` {jobId} stops it.
+ * - F0-2 adds two optional start arguments: `measureLevels` (full-fidelity
+ *   level segments, see [LevelMeter]) and `decoderName` (diagnostics only:
+ *   decode with a named decoder).
  * - Every event goes to one event channel, tagged with its jobId, on the
- *   main thread and in order: `info`, `chunk`*, then exactly one of
- *   `completed`, `cancelled` or `failed`.
+ *   main thread and in order: `info`, then `chunk` and (when requested)
+ *   `levels` events, then exactly one of `completed`, `cancelled` or
+ *   `failed`. Terminal stats carry an end-of-stream `trace`.
  *
  * Read-only and independent of playback: it never touches the player, the
  * library database or the source files. Uses the application context only,
@@ -90,6 +94,8 @@ class AudioDecodeChannel(
         val jobId = call.argument<String>("jobId")
         val targetSampleRate = call.argument<Int>("targetSampleRate") ?: DEFAULT_TARGET_RATE
         val chunkFrames = call.argument<Int>("chunkFrames") ?: targetSampleRate
+        val measureLevels = call.argument<Boolean>("measureLevels") ?: false
+        val decoderName = call.argument<String>("decoderName")
 
         val source = try {
             AudioSourceRef.parse(call.argument<String>("source"))
@@ -105,6 +111,8 @@ class AudioDecodeChannel(
                 return invalid(result, "The analysis rate must be 11025 or 22050 Hz.")
             chunkFrames !in MIN_CHUNK_FRAMES..MAX_CHUNK_FRAMES ->
                 return invalid(result, "chunkFrames must be between $MIN_CHUNK_FRAMES and $MAX_CHUNK_FRAMES.")
+            decoderName != null && !DECODER_NAME.matches(decoderName) ->
+                return invalid(result, "The decoder name is not valid.")
             sink == null -> {
                 result.error(DecodeErrorCode.INTERNAL.wireName, "No event listener is attached.", null)
                 return
@@ -117,11 +125,12 @@ class AudioDecodeChannel(
 
         val job = AudioDecodeJob(
             jobId = jobId,
-            sourceFactory = { MediaCodecPcmSource(appContext, source) },
+            sourceFactory = { MediaCodecPcmSource(appContext, source, decoderName) },
             targetSampleRate = targetSampleRate,
             chunkFrames = chunkFrames,
             events = MainThreadSink(),
             memoryProbe = ::usedMemoryBytes,
+            measureLevels = measureLevels,
         )
         jobs[jobId] = job
         try {
@@ -179,6 +188,27 @@ class AudioDecodeChannel(
             ),
         )
 
+        override fun onLevels(jobId: String, batch: LevelBatch) {
+            val segments = batch.segments
+            post(
+                mapOf(
+                    "jobId" to jobId,
+                    "type" to "levels",
+                    "firstSegment" to segments.first().index,
+                    "sampleRate" to batch.sampleRate,
+                    "channels" to batch.channels,
+                    "channelWeights" to batch.channelWeights,
+                    "knownLayout" to batch.knownLayout,
+                    "oversampling" to batch.oversampling,
+                    "frames" to IntArray(segments.size) { segments[it].frames },
+                    "weightedMeanSquare" to DoubleArray(segments.size) { segments[it].weightedMeanSquare },
+                    "samplePeak" to FloatArray(segments.size) { segments[it].samplePeak },
+                    "truePeak" to FloatArray(segments.size) { segments[it].truePeak },
+                    "overs" to IntArray(segments.size) { segments[it].overs },
+                ),
+            )
+        }
+
         override fun onCompleted(jobId: String, stats: DecodeStats) =
             post(terminal(jobId, "completed", stats))
 
@@ -205,6 +235,21 @@ class AudioDecodeChannel(
             "startMemoryBytes" to stats.startMemoryBytes,
             "peakMemoryBytes" to stats.peakMemoryBytes,
             "cancelLatencyUs" to stats.cancelLatencyNanos?.let { it / 1000 },
+            "trace" to stats.trace?.let { trace ->
+                mapOf(
+                    "inputUnits" to trace.inputUnits,
+                    "firstInputTimeUs" to trace.firstInputTimeUs,
+                    "lastInputTimeUs" to trace.lastInputTimeUs,
+                    "outputBuffers" to trace.outputBuffers,
+                    "firstOutputTimeUs" to trace.firstOutputTimeUs,
+                    "lastOutputTimeUs" to trace.lastOutputTimeUs,
+                    "lastOutputFrames" to trace.lastOutputFrames,
+                    "endOfStreamFrames" to trace.endOfStreamFrames,
+                    "sawEndOfStream" to trace.sawEndOfStream,
+                    "timestampGaps" to trace.timestampGaps,
+                    "timestampGapUs" to trace.timestampGapUs,
+                )
+            },
         )
     }
 
@@ -228,5 +273,6 @@ class AudioDecodeChannel(
         val SUPPORTED_TARGET_RATES = setOf(11025, 22050)
         const val MIN_CHUNK_FRAMES = 1024
         const val MAX_CHUNK_FRAMES = 88200
+        private val DECODER_NAME = Regex("[A-Za-z0-9._-]{1,128}")
     }
 }

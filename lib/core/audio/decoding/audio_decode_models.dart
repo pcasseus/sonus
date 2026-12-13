@@ -96,6 +96,7 @@ class AudioDecodeStats {
     required this.startMemoryBytes,
     required this.peakMemoryBytes,
     required this.cancelLatency,
+    this.trace,
   });
 
   final int inputFrames;
@@ -115,6 +116,9 @@ class AudioDecodeStats {
   /// its decoder. Null unless the decode was cancelled.
   final Duration? cancelLatency;
 
+  /// How the stream ended (F0-2); null from sources that do not trace.
+  final AudioStreamTrace? trace;
+
   /// How much audio was decoded.
   Duration get decodedAudio => inputSampleRate <= 0
       ? Duration.zero
@@ -127,8 +131,68 @@ class AudioDecodeStats {
   }
 }
 
+/// What the extractor delivered and what the decoder returned (F0-2). Used
+/// to tell a decoder that dropped its last frames from a source that really
+/// is shorter. Times are presentation times.
+@immutable
+class AudioStreamTrace {
+  const AudioStreamTrace({
+    required this.inputUnits,
+    required this.firstInputTime,
+    required this.lastInputTime,
+    required this.outputBuffers,
+    required this.firstOutputTime,
+    required this.lastOutputTime,
+    required this.lastOutputFrames,
+    required this.endOfStreamFrames,
+    required this.sawEndOfStream,
+    this.timestampGaps = 0,
+    this.timestampGap = Duration.zero,
+  });
+
+  /// Compressed access units (for FLAC: frames) given to the decoder.
+  final int inputUnits;
+  final Duration? firstInputTime;
+  final Duration? lastInputTime;
+
+  /// Non-empty PCM buffers the decoder returned.
+  final int outputBuffers;
+  final Duration? firstOutputTime;
+  final Duration? lastOutputTime;
+  final int lastOutputFrames;
+
+  /// Frames carried by the buffer flagged end-of-stream (0 when empty).
+  final int endOfStreamFrames;
+
+  /// Whether the decoder signalled end-of-stream, rather than the decode
+  /// stopping for another reason.
+  final bool sawEndOfStream;
+
+  /// Output buffers that started later than the previous one ended, and the
+  /// time they skipped: audio the decoder never returned (for example after
+  /// resynchronising past damage). Measured from decoder timestamps, which
+  /// some decoders may not keep exact.
+  final int timestampGaps;
+  final Duration timestampGap;
+
+  Map<String, Object?> toJson() => {
+    'inputUnits': inputUnits,
+    'firstInputTimeUs': firstInputTime?.inMicroseconds,
+    'lastInputTimeUs': lastInputTime?.inMicroseconds,
+    'outputBuffers': outputBuffers,
+    'firstOutputTimeUs': firstOutputTime?.inMicroseconds,
+    'lastOutputTimeUs': lastOutputTime?.inMicroseconds,
+    'lastOutputFrames': lastOutputFrames,
+    'endOfStreamFrames': endOfStreamFrames,
+    'sawEndOfStream': sawEndOfStream,
+    'timestampGaps': timestampGaps,
+    'timestampGapUs': timestampGap.inMicroseconds,
+  };
+}
+
 /// One event of a decode. A job emits [AudioDecodeInfo] first, then
-/// [AudioDecodeChunk]s in order, then exactly one terminal event
+/// [AudioDecodeChunk]s (and, when requested, [AudioDecodeLevels]) in order,
+/// then exactly one terminal event
 /// ([AudioDecodeCompleted], [AudioDecodeCancelled] or [AudioDecodeFailed]).
 @immutable
 sealed class AudioDecodeEvent {
@@ -158,6 +222,60 @@ final class AudioDecodeChunk extends AudioDecodeEvent {
   final int index;
   final int startFrame;
   final Float32List samples;
+}
+
+/// Full-fidelity level segments (F0-2), measured natively at the source
+/// rate on every channel before the mono analysis stream is made. Segment
+/// `k` covers source frames `floor(k * rate / 10)` up to
+/// `floor((k + 1) * rate / 10)`; batches are contiguous.
+final class AudioDecodeLevels extends AudioDecodeEvent {
+  const AudioDecodeLevels({
+    required this.firstSegment,
+    required this.sampleRate,
+    required this.channels,
+    required this.channelWeights,
+    required this.knownLayout,
+    required this.oversampling,
+    required this.frames,
+    required this.weightedMeanSquare,
+    required this.samplePeak,
+    required this.truePeak,
+    required this.overs,
+  });
+
+  /// Segments per second of source audio.
+  static const int segmentsPerSecond = 10;
+
+  final int firstSegment;
+  final int sampleRate;
+  final int channels;
+
+  /// The BS.1770 channel weights used (LFE 0, surrounds 1.41).
+  final Float64List channelWeights;
+
+  /// False when the channel layout was assumed (all weights 1.0).
+  final bool knownLayout;
+
+  /// The true-peak oversampling factor (4 below 96 kHz).
+  final int oversampling;
+
+  /// Source frames in each segment.
+  final Int32List frames;
+
+  /// K-weighted, channel-weighted mean square of each segment
+  /// (BS.1770: the sum over channels of G * mean(y^2)).
+  final Float64List weightedMeanSquare;
+
+  /// Largest absolute sample per segment, unclamped.
+  final Float32List samplePeak;
+
+  /// Oversampled (true-peak) estimate per segment, unclamped.
+  final Float32List truePeak;
+
+  /// Samples with |x| > 1 (over full scale) per segment.
+  final Int32List overs;
+
+  int get length => frames.length;
 }
 
 final class AudioDecodeCompleted extends AudioDecodeEvent {

@@ -15,6 +15,8 @@ import '../../core/audio/decoding/audio_decoder.dart';
 ///   "cancelAtFraction": 0.3,
 ///   "targetSampleRate": 11025,
 ///   "playback": {"source": "/…/files/f01d/bed.flac", "volume": 0.15},
+///   "analyse": false,
+///   "decoderName": null,
 ///   "sources": [{"id": "R1", "source": "/storage/…/song.mp3"}]
 /// }
 /// ```
@@ -22,6 +24,12 @@ import '../../core/audio/decoding/audio_decoder.dart';
 /// Every source is decoded [repeats] times in full and cancelled
 /// [cancelRepeats] times. With `playback`, the whole plan runs while the
 /// harness plays that file, and each run records what the player did.
+///
+/// F0-2 adds two options. With `analyse`, each full run is an F0-2
+/// analysis (silence, loudness, peaks, curves) and records its summary,
+/// timings and the decoder's end-of-stream trace. `decoderName` asks for a
+/// specific installed decoder, to compare a vendor decoder with Android's
+/// own (diagnostics only).
 class DecodeMeasurementPlan {
   const DecodeMeasurementPlan({
     required this.label,
@@ -32,6 +40,8 @@ class DecodeMeasurementPlan {
     this.targetSampleRate = 11025,
     this.playbackSource,
     this.playbackVolume = 0.15,
+    this.analyse = false,
+    this.decoderName,
   });
 
   final String label;
@@ -42,6 +52,8 @@ class DecodeMeasurementPlan {
   final int targetSampleRate;
   final String? playbackSource;
   final double playbackVolume;
+  final bool analyse;
+  final String? decoderName;
 
   /// The plan, or a [FormatException] saying what is wrong with [json].
   static DecodeMeasurementPlan parse(Object? json) {
@@ -98,6 +110,16 @@ class DecodeMeasurementPlan {
       }
       volume = rawVolume.toDouble();
     }
+    final analyse = json['analyse'] ?? false;
+    if (analyse is! bool) {
+      throw const FormatException('analyse must be true or false.');
+    }
+    final decoderName = json['decoderName'];
+    if (decoderName != null &&
+        (decoderName is! String ||
+            !RegExp(r'^[A-Za-z0-9._-]{1,128}$').hasMatch(decoderName))) {
+      throw const FormatException('decoderName is not a decoder name.');
+    }
     return DecodeMeasurementPlan(
       label: label.trim(),
       sources: sources,
@@ -107,9 +129,19 @@ class DecodeMeasurementPlan {
       targetSampleRate: rate as int,
       playbackSource: playbackSource,
       playbackVolume: volume,
+      analyse: analyse,
+      decoderName: decoderName as String?,
     );
   }
 }
+
+/// Runs one F0-2 analysis for a plan and returns its record fields.
+typedef PlanAnalyser =
+    Future<Map<String, Object?>> Function(
+      String source, {
+      required int targetSampleRate,
+      String? decoderName,
+    });
 
 class PlanSource {
   const PlanSource({required this.id, required this.source});
@@ -134,10 +166,15 @@ abstract interface class PlaybackProbe {
 
 /// Runs a [DecodeMeasurementPlan] and reports each run as a JSON map.
 class DecodeMeasurementPlanRunner {
-  DecodeMeasurementPlanRunner(this._measurer, {this.playbackProbe});
+  DecodeMeasurementPlanRunner(
+    this._measurer, {
+    this.playbackProbe,
+    this.analyser,
+  });
 
   final AudioDecodeMeasurer _measurer;
   final PlaybackProbe? playbackProbe;
+  final PlanAnalyser? analyser;
 
   Future<void> run(
     DecodeMeasurementPlan plan, {
@@ -146,6 +183,10 @@ class DecodeMeasurementPlanRunner {
     final probe = plan.playbackSource == null ? null : playbackProbe;
     if (plan.playbackSource != null && probe == null) {
       throw StateError('This plan needs playback, but no player is available.');
+    }
+    final analyser = this.analyser;
+    if (plan.analyse && analyser == null) {
+      throw StateError('This plan analyses, but no analyser is available.');
     }
     if (probe != null) {
       await probe.start(plan.playbackSource!, volume: plan.playbackVolume);
@@ -159,21 +200,32 @@ class DecodeMeasurementPlanRunner {
         ];
         for (final run in runs) {
           probe?.beginWindow();
-          final measurement = await _measurer.measure(
-            source.source,
-            targetSampleRate: plan.targetSampleRate,
-            cancelAtFraction: run.kind == 'cancel'
-                ? plan.cancelAtFraction
-                : null,
-          );
+          final Map<String, Object?> fields;
+          if (plan.analyse && run.kind == 'full') {
+            fields = await analyser!(
+              source.source,
+              targetSampleRate: plan.targetSampleRate,
+              decoderName: plan.decoderName,
+            );
+          } else {
+            final measurement = await _measurer.measure(
+              source.source,
+              targetSampleRate: plan.targetSampleRate,
+              cancelAtFraction: run.kind == 'cancel'
+                  ? plan.cancelAtFraction
+                  : null,
+              decoderName: plan.decoderName,
+            );
+            fields = measurement.toJson();
+          }
           final playback = probe?.endWindow();
           await onRecord({
             'plan': plan.label,
             'id': source.id,
-            'kind': run.kind,
+            'kind': plan.analyse && run.kind == 'full' ? 'analysis' : run.kind,
             'repeat': run.repeat,
             'playbackActive': probe != null,
-            ...measurement.toJson(),
+            ...fields,
             'playback': ?playback,
           });
         }
