@@ -25,6 +25,9 @@ const _stats = AudioDecodeStats(
 
 /// Decodes every source as two 1000-frame chunks; `cancel()` ends it.
 class _FakeDecoder implements AudioDecoder {
+  _FakeDecoder({this.chunkDelay = Duration.zero});
+
+  final Duration chunkDelay;
   final calls = <String>[];
   final decoderNames = <String?>[];
   final levelRequests = <bool>[];
@@ -40,12 +43,14 @@ class _FakeDecoder implements AudioDecoder {
     calls.add('$source@$targetSampleRate');
     decoderNames.add(decoderName);
     levelRequests.add(measureLevels);
-    return _FakeJob(source);
+    return _FakeJob(source, chunkDelay);
   }
 }
 
 class _FakeJob implements AudioDecodeJob {
-  _FakeJob(this.id);
+  _FakeJob(this.id, [this.chunkDelay = Duration.zero]);
+
+  final Duration chunkDelay;
 
   @override
   final String id;
@@ -65,7 +70,7 @@ class _FakeJob implements AudioDecodeJob {
       ),
     );
     for (var i = 0; i < 2; i++) {
-      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(chunkDelay);
       if (_cancelled) {
         yield const AudioDecodeCancelled(_stats);
         return;
@@ -243,46 +248,93 @@ void main() {
     });
 
     test(
-      'an analysis plan analyses full runs and decodes cancellations',
+      'an analysis plan analyses and cancels through the analyser',
       () async {
         final decoder = _FakeDecoder();
         final analysed = <String>[];
         final records = <Map<String, Object?>>[];
         await DecodeMeasurementPlanRunner(
           AudioDecodeMeasurer(decoder),
-          analyser: (source, {required targetSampleRate, decoderName}) async {
-            analysed.add('$source@$targetSampleRate/$decoderName');
-            return {'analysis': 'ok'};
-          },
+          analyser:
+              (
+                source, {
+                required targetSampleRate,
+                decoderName,
+                cancelAtFraction,
+                measureLevels = true,
+                detail = false,
+              }) async {
+                analysed.add(
+                  '$source@$targetSampleRate/$decoderName/$cancelAtFraction/'
+                  '$measureLevels/$detail',
+                );
+                return {'analysis': 'ok'};
+              },
         ).run(
           DecodeMeasurementPlan.parse({
             ..._plan(),
             'analyse': true,
+            'measureLevels': false,
+            'detail': true,
             'decoderName': 'c2.android.flac.decoder',
           }),
           onRecord: records.add,
         );
-        expect(analysed, hasLength(4));
-        expect(analysed.first, '/a.mp3@11025/c2.android.flac.decoder');
-        // Cancellations still go through the plain decoder, with the name.
-        expect(decoder.decoderNames, [
-          'c2.android.flac.decoder',
-          'c2.android.flac.decoder',
-        ]);
+        expect(analysed, hasLength(6));
+        expect(
+          analysed.first,
+          '/a.mp3@11025/c2.android.flac.decoder/null/false/true',
+        );
+        expect(analysed[2], endsWith('/0.3/false/true'));
+        expect(decoder.calls, isEmpty);
         expect(
           [for (final r in records) '${r['id']} ${r['kind']}'],
           [
             'A analysis',
             'A analysis',
-            'A cancel',
+            'A analysisCancel',
             'B analysis',
             'B analysis',
-            'B cancel',
+            'B analysisCancel',
           ],
         );
         expect(records.first['analysis'], 'ok');
       },
     );
+
+    test('plan option types are checked', () {
+      for (final bad in [
+        {..._plan(), 'measureLevels': 'no'},
+        {..._plan(), 'detail': 1},
+      ]) {
+        expect(() => DecodeMeasurementPlan.parse(bad), throwsFormatException);
+      }
+    });
+
+    test('an analysis record can cancel and carry detail', () async {
+      final record = await analysePlanSource(
+        AudioAnalysisService(_FakeDecoder()),
+        '/a.mp3',
+        targetSampleRate: 11025,
+        detail: true,
+      );
+      final detail = record['detail']! as Map<String, Object?>;
+      expect(detail['energyDbfs'], isA<List<double>>());
+      expect(detail['waveform100msMax'], isA<List<double>>());
+      expect(record['cancelRoundTripMs'], isNull);
+
+      final cancelled = await analysePlanSource(
+        AudioAnalysisService(
+          _FakeDecoder(chunkDelay: const Duration(milliseconds: 30)),
+        ),
+        '/a.mp3',
+        targetSampleRate: 11025,
+        cancelAtFraction: 0.01,
+      );
+      expect(cancelled['cancelRequested'], isTrue);
+      expect((cancelled['analysis']! as Map)['status'], 'cancelled');
+      expect(cancelled['cancelRoundTripMs'], isA<double>());
+    });
 
     test('an analysis plan without an analyser is refused', () async {
       await expectLater(

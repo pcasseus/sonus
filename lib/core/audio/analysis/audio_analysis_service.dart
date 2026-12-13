@@ -94,6 +94,9 @@ class AudioAnalysisJob {
 
   bool get isDone => _result.isCompleted;
 
+  /// What the decoder reported about the source, once it has.
+  AudioSourceInfo? get sourceInfo => _info;
+
   /// Audio decoded so far, at the analysis rate.
   Duration get analysed {
     final windows = _windows;

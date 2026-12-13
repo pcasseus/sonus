@@ -16,6 +16,8 @@ import '../../core/audio/decoding/audio_decoder.dart';
 ///   "targetSampleRate": 11025,
 ///   "playback": {"source": "/…/files/f01d/bed.flac", "volume": 0.15},
 ///   "analyse": false,
+///   "measureLevels": true,
+///   "detail": false,
 ///   "decoderName": null,
 ///   "sources": [{"id": "R1", "source": "/storage/…/song.mp3"}]
 /// }
@@ -27,9 +29,12 @@ import '../../core/audio/decoding/audio_decoder.dart';
 ///
 /// F0-2 adds two options. With `analyse`, each full run is an F0-2
 /// analysis (silence, loudness, peaks, curves) and records its summary,
-/// timings and the decoder's end-of-stream trace. `decoderName` asks for a
-/// specific installed decoder, to compare a vendor decoder with Android's
-/// own (diagnostics only).
+/// timings and the decoder's end-of-stream trace; its cancellation runs
+/// cancel an analysis. `measureLevels: false` analyses without the
+/// full-rate level meter (to measure its cost); `detail` adds the energy
+/// curve, 100 ms waveform and momentary loudness to each record.
+/// `decoderName` asks for a specific installed decoder, to compare a vendor
+/// decoder with Android's own (diagnostics only).
 class DecodeMeasurementPlan {
   const DecodeMeasurementPlan({
     required this.label,
@@ -42,6 +47,8 @@ class DecodeMeasurementPlan {
     this.playbackVolume = 0.15,
     this.analyse = false,
     this.decoderName,
+    this.measureLevels = true,
+    this.detail = false,
   });
 
   final String label;
@@ -54,6 +61,8 @@ class DecodeMeasurementPlan {
   final double playbackVolume;
   final bool analyse;
   final String? decoderName;
+  final bool measureLevels;
+  final bool detail;
 
   /// The plan, or a [FormatException] saying what is wrong with [json].
   static DecodeMeasurementPlan parse(Object? json) {
@@ -114,6 +123,13 @@ class DecodeMeasurementPlan {
     if (analyse is! bool) {
       throw const FormatException('analyse must be true or false.');
     }
+    final measureLevels = json['measureLevels'] ?? true;
+    final detail = json['detail'] ?? false;
+    if (measureLevels is! bool || detail is! bool) {
+      throw const FormatException(
+        'measureLevels and detail must be true or false.',
+      );
+    }
     final decoderName = json['decoderName'];
     if (decoderName != null &&
         (decoderName is! String ||
@@ -131,6 +147,8 @@ class DecodeMeasurementPlan {
       playbackVolume: volume,
       analyse: analyse,
       decoderName: decoderName as String?,
+      measureLevels: measureLevels,
+      detail: detail,
     );
   }
 }
@@ -141,6 +159,9 @@ typedef PlanAnalyser =
       String source, {
       required int targetSampleRate,
       String? decoderName,
+      double? cancelAtFraction,
+      bool measureLevels,
+      bool detail,
     });
 
 class PlanSource {
@@ -201,11 +222,16 @@ class DecodeMeasurementPlanRunner {
         for (final run in runs) {
           probe?.beginWindow();
           final Map<String, Object?> fields;
-          if (plan.analyse && run.kind == 'full') {
+          if (plan.analyse) {
             fields = await analyser!(
               source.source,
               targetSampleRate: plan.targetSampleRate,
               decoderName: plan.decoderName,
+              cancelAtFraction: run.kind == 'cancel'
+                  ? plan.cancelAtFraction
+                  : null,
+              measureLevels: plan.measureLevels,
+              detail: plan.detail,
             );
           } else {
             final measurement = await _measurer.measure(
@@ -222,7 +248,9 @@ class DecodeMeasurementPlanRunner {
           await onRecord({
             'plan': plan.label,
             'id': source.id,
-            'kind': plan.analyse && run.kind == 'full' ? 'analysis' : run.kind,
+            'kind': plan.analyse
+                ? (run.kind == 'full' ? 'analysis' : 'analysisCancel')
+                : run.kind,
             'repeat': run.repeat,
             'playbackActive': probe != null,
             ...fields,

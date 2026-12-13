@@ -129,12 +129,22 @@ class _AudioDecodeHarnessPageState extends State<AudioDecodeHarnessPage> {
       await DecodeMeasurementPlanRunner(
         _measurer,
         playbackProbe: (widget.playbackProbe ?? JustAudioPlaybackProbe.new)(),
-        analyser: (source, {required targetSampleRate, decoderName}) =>
-            analysePlanSource(
+        analyser:
+            (
+              source, {
+              required targetSampleRate,
+              decoderName,
+              cancelAtFraction,
+              measureLevels = true,
+              detail = false,
+            }) => analysePlanSource(
               _analysis,
               source,
               targetSampleRate: targetSampleRate,
               decoderName: decoderName,
+              cancelAtFraction: cancelAtFraction,
+              measureLevels: measureLevels,
+              detail: detail,
             ),
       ).run(
         plan,
