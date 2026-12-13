@@ -53,6 +53,11 @@ class MediaCodecPcmSource(
     private var expectedNextOutputUs: Long? = null
     private var timestampGaps = 0
     private var timestampGapUs = 0L
+    private var firstGapBuffer: Long? = null
+    private var firstGapUs: Long? = null
+    private var firstOutputFrames = 0
+    private var encoderDelayFrames: Int? = null
+    private var encoderPaddingFrames: Int? = null
 
     override fun open(): SourceInfo {
         val extractor = MediaExtractor().also { this.extractor = it }
@@ -71,6 +76,8 @@ class MediaCodecPcmSource(
         val mime = format.getString(MediaFormat.KEY_MIME)!!
         sampleRate = format.intOrNull(MediaFormat.KEY_SAMPLE_RATE) ?: 0
         channels = format.intOrNull(MediaFormat.KEY_CHANNEL_COUNT) ?: 0
+        encoderDelayFrames = format.intOrNull(MediaFormat.KEY_ENCODER_DELAY)
+        encoderPaddingFrames = format.intOrNull(MediaFormat.KEY_ENCODER_PADDING)
         if (sampleRate <= 0 || channels <= 0) {
             throw AudioDecodeException(
                 DecodeErrorCode.MALFORMED_STREAM,
@@ -169,6 +176,11 @@ class MediaCodecPcmSource(
         sawEndOfStream = sawEndOfStream,
         timestampGaps = timestampGaps,
         timestampGapUs = timestampGapUs,
+        firstGapBuffer = firstGapBuffer,
+        firstGapUs = firstGapUs,
+        firstOutputFrames = firstOutputFrames,
+        encoderDelayFrames = encoderDelayFrames,
+        encoderPaddingFrames = encoderPaddingFrames,
     )
 
     private fun requireDecoder(name: String, mime: String) {
@@ -317,10 +329,17 @@ class MediaCodecPcmSource(
             block = PcmBlock(samples, samples.size / channels, channels, sampleRate)
             outputBuffers++
             val time = bufferInfo.presentationTimeUs
-            if (firstOutputTimeUs == null) firstOutputTimeUs = time
+            if (firstOutputTimeUs == null) {
+                firstOutputTimeUs = time
+                firstOutputFrames = block.frameCount
+            }
             expectedNextOutputUs?.let { expected ->
                 val gap = time - expected
                 if (gap > TIMESTAMP_GAP_TOLERANCE_US) {
+                    if (firstGapBuffer == null) {
+                        firstGapBuffer = outputBuffers - 1
+                        firstGapUs = gap
+                    }
                     timestampGaps++
                     timestampGapUs += gap
                 }

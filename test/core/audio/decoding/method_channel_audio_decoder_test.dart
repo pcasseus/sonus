@@ -570,6 +570,11 @@ void main() {
             'sawEndOfStream': true,
             'timestampGaps': 1,
             'timestampGapUs': 52000,
+            'firstGapBuffer': 1,
+            'firstGapUs': 52000,
+            'firstOutputFrames': 623,
+            'encoderDelayFrames': 529,
+            'encoderPaddingFrames': null,
           },
         });
       };
@@ -581,6 +586,12 @@ void main() {
       expect(trace.timestampGaps, 1);
       expect(trace.timestampGap, const Duration(milliseconds: 52));
       expect(trace.toJson()['timestampGapUs'], 52000);
+      expect(trace.firstGapBuffer, 1);
+      expect(trace.firstGap, const Duration(milliseconds: 52));
+      expect(trace.firstOutputFrames, 623);
+      expect(trace.encoderDelayFrames, 529);
+      expect(trace.encoderPaddingFrames, isNull);
+      expect(trace.toJson()['encoderDelayFrames'], 529);
     });
 
     test('stats without a trace report none', () async {

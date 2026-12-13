@@ -145,6 +145,15 @@ data class StreamTrace(
     val timestampGaps: Int = 0,
     /** The total time those gaps skipped: audio the decoder never returned. */
     val timestampGapUs: Long = 0,
+    /** Index of the first output buffer that started late (0 = first). */
+    val firstGapBuffer: Long? = null,
+    /** How late that buffer started. */
+    val firstGapUs: Long? = null,
+    /** Frames in the first output buffer. */
+    val firstOutputFrames: Int = 0,
+    /** Encoder delay and padding the container declares, if it does. */
+    val encoderDelayFrames: Int? = null,
+    val encoderPaddingFrames: Int? = null,
 )
 
 /** Measurements of one decode, reported with its terminal event. */

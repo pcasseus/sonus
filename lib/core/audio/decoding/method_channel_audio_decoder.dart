@@ -414,6 +414,17 @@ class _ChannelDecodeJob implements AudioDecodeJob {
       sawEndOfStream: value['sawEndOfStream'] == true,
       timestampGaps: _int(value['timestampGaps']),
       timestampGap: Duration(microseconds: _int(value['timestampGapUs'])),
+      firstGapBuffer: value['firstGapBuffer'] is int
+          ? value['firstGapBuffer']! as int
+          : null,
+      firstGap: time(value['firstGapUs']),
+      firstOutputFrames: _int(value['firstOutputFrames']),
+      encoderDelayFrames: value['encoderDelayFrames'] is int
+          ? value['encoderDelayFrames']! as int
+          : null,
+      encoderPaddingFrames: value['encoderPaddingFrames'] is int
+          ? value['encoderPaddingFrames']! as int
+          : null,
     );
   }
 }

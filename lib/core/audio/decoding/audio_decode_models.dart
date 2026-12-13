@@ -148,6 +148,11 @@ class AudioStreamTrace {
     required this.sawEndOfStream,
     this.timestampGaps = 0,
     this.timestampGap = Duration.zero,
+    this.firstGapBuffer,
+    this.firstGap,
+    this.firstOutputFrames = 0,
+    this.encoderDelayFrames,
+    this.encoderPaddingFrames,
   });
 
   /// Compressed access units (for FLAC: frames) given to the decoder.
@@ -175,6 +180,16 @@ class AudioStreamTrace {
   final int timestampGaps;
   final Duration timestampGap;
 
+  /// The first late buffer (0 = the first output buffer) and how late it
+  /// was; with [firstOutputFrames] and the container's declared encoder
+  /// delay and padding, these tell a decoder trimming its priming samples
+  /// apart from audio skipped mid-stream.
+  final int? firstGapBuffer;
+  final Duration? firstGap;
+  final int firstOutputFrames;
+  final int? encoderDelayFrames;
+  final int? encoderPaddingFrames;
+
   Map<String, Object?> toJson() => {
     'inputUnits': inputUnits,
     'firstInputTimeUs': firstInputTime?.inMicroseconds,
@@ -187,6 +202,11 @@ class AudioStreamTrace {
     'sawEndOfStream': sawEndOfStream,
     'timestampGaps': timestampGaps,
     'timestampGapUs': timestampGap.inMicroseconds,
+    'firstGapBuffer': firstGapBuffer,
+    'firstGapUs': firstGap?.inMicroseconds,
+    'firstOutputFrames': firstOutputFrames,
+    'encoderDelayFrames': encoderDelayFrames,
+    'encoderPaddingFrames': encoderPaddingFrames,
   };
 }
 

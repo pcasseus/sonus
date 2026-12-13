@@ -248,6 +248,11 @@ class AudioDecodeChannel(
                     "sawEndOfStream" to trace.sawEndOfStream,
                     "timestampGaps" to trace.timestampGaps,
                     "timestampGapUs" to trace.timestampGapUs,
+                    "firstGapBuffer" to trace.firstGapBuffer,
+                    "firstGapUs" to trace.firstGapUs,
+                    "firstOutputFrames" to trace.firstOutputFrames,
+                    "encoderDelayFrames" to trace.encoderDelayFrames,
+                    "encoderPaddingFrames" to trace.encoderPaddingFrames,
                 )
             },
         )
