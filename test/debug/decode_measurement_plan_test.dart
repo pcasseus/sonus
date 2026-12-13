@@ -256,7 +256,7 @@ void main() {
     await _pumpUntil(tester, File('${folder!.path}/pass-1.done.json'));
     await tester.pump();
 
-    expect(File('${folder!.path}/pass-1.done.json').existsSync(), isTrue);
+    expect(File('${folder.path}/pass-1.done.json').existsSync(), isTrue);
     expect(File('${folder.path}/plan.json').existsSync(), isFalse);
     final lines = File('${folder.path}/results/pass-1.jsonl').readAsLinesSync();
     expect(lines, hasLength(6));

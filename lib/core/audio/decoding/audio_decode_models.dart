@@ -143,8 +143,11 @@ final class AudioDecodeInfo extends AudioDecodeEvent {
   final AudioSourceInfo info;
 }
 
-/// Mono samples in [-1, 1] at the target rate. [startFrame] is the index of
-/// the first sample in the whole decode; chunks are contiguous.
+/// Mono samples at the target rate, nominally in [-1, 1]. Lossy decoders
+/// can overshoot a little: device QA measured peaks up to 1.10 on loud
+/// masters, so analysis must not assume the range is clamped.
+/// [startFrame] is the index of the first sample in the whole decode;
+/// chunks are contiguous.
 final class AudioDecodeChunk extends AudioDecodeEvent {
   const AudioDecodeChunk({
     required this.index,

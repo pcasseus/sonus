@@ -577,8 +577,8 @@ All eight Phase 0 decisions were taken on 2026-12-13; see §0. Still open:
 - Build: `testImplementation("junit:junit:4.13.2")` only; there is no runtime dependency.
 
 **2. Verified behaviour (local, no device)**
-- Kotlin JVM unit tests: 41 passed, 0 failed (`:app:testProdDebugUnitTest`). They cover:
-  - `MonoResamplerTest` (11):
+- Kotlin JVM unit tests: 41 passed at 4091259; 43 after F0-1-D (`:app:testProdDebugUnitTest`). They cover:
+  - `MonoResamplerTest` (11, plus 2 added in F0-1-D: a speed guard and the many-phase path):
     - output length for 6 rate pairs;
     - level and frequency kept for 440 Hz;
     - 8 kHz attenuated below −40 dB at 11,025 Hz;
@@ -636,26 +636,42 @@ All eight Phase 0 decisions were taken on 2026-12-13; see §0. Still open:
   decoder's first sample. Absolute alignment at the millisecond level is a later concern
   (F1-1/F3).
 
-**4. Unverified, device-dependent (PENDING: no authorised device session in this ticket)**
-- Realtime factor on the phone (target ≥ 15×).
-- Cancel latency on the phone (target ≤ 100 ms).
-- Codec availability per format: MP3 CBR/VBR, AAC-LC/HE-AAC, FLAC, and Opus (in Ogg and
-  WebM) on this Android version.
-- SAF `content://` reads through the real picker and providers, including cloud-backed
-  documents that are not available offline.
-- Peak memory: the probe sees the app process only. MediaCodec buffers in the media server
-  (codec2 processes) are not counted.
-- Behaviour while playback runs at the same time (CPU contention with ExoPlayer).
-- **Acceptance therefore stays open until the device measurement in §13 (10 files, File + SAF)
-  is run** with the harness in an authorised device QA session.
+**4. Device verification: F0-1-D, 2026-12-13 (measured; report: `SONUS_1_7_F0_1_DEVICE_QA.md`)**
+- **Device:** Galaxy S26 Ultra, Android 17. The harness ran in the separate QA install
+  (`com.sonus.sonus_next.qa`, profile build). The production app, its data, MediaStore and
+  system settings were verified unchanged.
+- **Status: F0-1 is ACCEPTED.** All six criteria were met on the device, after one fix:
+
+  | Criterion | Measured (fixed build `f39951b`) |
+  |---|---|
+  | Formats | MP3 CBR/VBR, AAC, FLAC 16/24-bit and Opus at 44.1/48 kHz all decode. E-AC3-JOC 6-channel also decodes. |
+  | Access | File paths (12 sources), MediaStore `content://` (6), and a SAF document chosen in the system picker (1) all work. Without permission, sources fail with `permission_denied`. |
+  | Speed (target ≥ 15×) | Minimum 43.1×, median 55.0×, maximum 111.9× over 80 full decodes. |
+  | Cancellation (target ≤ 100 ms) | 80 of 80 stopped. Native latency at most 5.6 ms (median 1.1 ms); round trip at most 5.9 ms. |
+  | Errors | All 13 error cases are structured codes; there were 0 crashes. |
+  | Playback | While decoding during playback: 0 mixer underruns, 0 player interruptions, and the decode stayed at 43–59×. |
+
+- **Defects found and fixed during F0-1-D:**
+  - **D-1:** the harness picker decoded cache copies instead of SAF documents (`f767c19`).
+  - **D-2:** the resampler held decoding at 14–22× (`f39951b`, polyphase rewrite). Output is
+    identical, and a regression test fails on the old code.
+- **Device limitations carried forward:**
+  - Samsung's FLAC path ends about 0.2 s short.
+  - Damaged or truncated files complete without an error, so analysis must compare decoded
+    and container durations.
+  - Samples can exceed 1.0 (peaks of 1.09).
+  - Codec memory in the codec process is not measured.
+  - SAF was covered with one document.
 
 **5. Future tickets**
-- F0-1-D: the device measurement session above, which closes F0-1 acceptance.
-- F0-2: analysis core v1, the first production caller.
-- Possible follow-ups depending on the device results:
-  - compensating for encoder delay;
-  - a native ring buffer, if EventChannel throughput limits the realtime factor;
-  - a fallback when Opus is not supported.
+- F0-2: analysis core v1, the first production caller (not started; it needs its own
+  authorisation).
+- F0-1 follow-ups from device QA:
+  - the FLAC end shortfall (compare `c2.android.flac.decoder`; pad or report it);
+  - reporting a decoded-versus-container duration mismatch;
+  - compensating for encoder delay.
+- A native ring buffer and an Opus fallback are not needed: EventChannel throughput was not
+  the limit, and Opus decodes on the target phone.
 
 ---
 

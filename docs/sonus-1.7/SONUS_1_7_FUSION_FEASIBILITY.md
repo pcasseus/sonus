@@ -15,7 +15,7 @@ which ticket measures each one.
 > - **Fusion vision (§0.1):** the musical-analysis rows in §5 marked Experimental are implemented
 >   and listening-evaluated in 1.7. They are enabled only when they meet the quality bar.
 >
-> F0-1 (decode measurement) is implemented; its evidence is in the implementation plan, §13.1. The estimates in §5 stay estimates until the pending device measurement runs.
+> F0-1 (decode measurement) is implemented and device-accepted (F0-1-D, 2026-12-13): on the Galaxy S26 Ultra, analysis decoding runs at 43–112× real time (median 55×) and cancels within 6 ms; see the implementation plan §13.1 and `SONUS_1_7_F0_1_DEVICE_QA.md`. The other estimates in §5 remain estimates.
 
 ---
 
