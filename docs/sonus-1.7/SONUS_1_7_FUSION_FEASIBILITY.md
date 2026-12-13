@@ -5,6 +5,18 @@ current engine is in `SONUS_1_7_AUDIO_ARCHITECTURE_AUDIT.md`. Statements marked
 **[inference]** or **[estimate]** still need measuring on a device; the plan says
 which ticket measures each one.
 
+> **Owner decisions, 2026-12-13** (implementation plan §0):
+> - **D4:** the recommended C2 architecture (§4) is approved for **investigation and prototyping
+>   only**. The F2 prototype must demonstrate feasibility before production adoption is
+>   authorised. `JustAudioPlaybackEngine` stays the fallback.
+> - **D6:** analysis covers the current and upcoming tracks only, so the optional charging or idle
+>   batch analysis in §5 is not planned.
+> - **D7:** time-stretching is deferred.
+> - **Fusion vision (§0.1):** the musical-analysis rows in §5 marked Experimental are implemented
+>   and listening-evaluated in 1.7. They are enabled only when they meet the quality bar.
+>
+> F0-1 (decode measurement) evidence goes in the implementation plan, §13, with the F0-1 commit.
+
 ---
 
 ## 1. What Fusion requires technically

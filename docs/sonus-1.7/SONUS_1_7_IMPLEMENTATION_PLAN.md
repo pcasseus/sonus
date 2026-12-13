@@ -1,18 +1,56 @@
 # Sonus 1.7 Audio Lab — Implementation Plan
 
-Phase 0 deliverable. **Nothing in this plan is approved for implementation until the owner
-reviews it.** Branch `app-update-1.7-audio-lab`; it starts at `0190dd9` (origin/main = Sonus 1.6).
+Phase 0 deliverable, updated with the owner's Phase 0 decisions (2026-12-13, §0). **Only ticket
+F0-1 is authorised for implementation.** Every other ticket needs its own authorisation.
+Branch `app-update-1.7-audio-lab`; it starts at `0190dd9` (origin/main = Sonus 1.6).
 
 Companion reports, all in this folder:
 - `SONUS_1_7_AUDIO_ARCHITECTURE_AUDIT.md` (current engine, with evidence)
 - `SONUS_1_7_FUSION_FEASIBILITY.md` (options, recommended engine, analysis)
-- `SONUS_1_7_LYRICS_AND_STUDIO_GAP_AUDIT.md` (lyrics, Studio, Song Moments, settings, navigation)
+- `SONUS_1_7_LYRICS_AND_STUDIO_GAP_AUDIT.md` (lyrics, Studio, Song Highlights, settings, navigation)
+
+---
+
+## 0. Phase 0 decisions (owner, 2026-12-13)
+
+| # | Decision | Status | Effect on this plan |
+|---|---|---|---|
+| D1 | **Settings leaves the bottom dock and becomes a header action.** Header order: **Search → Audio Lab → Imports → Settings**. The dock keeps its other six destinations (home, hot100, insights, tracks, library, playlists). Audio Lab opens its own creative workspace and is never a dock destination. Settings → Audio & Playback is the permanent home of every automatic playback control (Fusion, crossfade, gapless, silence trimming, loudness normalisation, EQ). The Full Player gets a shortcut to that same page. | **Approved** as a requirement; not part of F0-1 | Ticket N1 (§6) implements it. `AppDestination.settings` stays in the enum, because enum names are permanent page-storage keys; it is removed from the dock lists only |
+| D2 | **User-facing names:** **Song Highlights** (saved song sections, timestamps, notes, favourite passages); **Audio Edits** (custom trimmed or modified versions of a recording); **Sonus Moments** stays reserved for the existing editorial and chart storytelling system. Internal names stay `song_marks` and `audio_edits`. | **Approved** | "Song Moments" and "marks" in UI text become "Song Highlights"; "versions" becomes "Audio Edits" |
+| D3 | Listening accounting: the goals of R1–R9 are approved; the rules are **not**. | **Revision requested** | §4 is rewritten as a revised proposal (A1–A11) with options and trade-offs. No analytics change is authorised. Thresholds are unchanged |
+| D4 | The native two-deck Media3 architecture with a shared mixer is approved **for technical investigation and prototyping only**, not production integration. The F2 prototype must demonstrate feasibility before production adoption is authorised. `JustAudioPlaybackEngine` is not replaced in F0-1, and stays as the fallback. | **Conditionally approved** | F3 onward needs a separate go-ahead after F2 evidence |
+| D5 | Online lyrics stays a desired capability. Provider licensing, storage, caching, attribution and privacy are investigated later, in an independent task. No network lyrics retrieval, and no assumption that public API access grants a right to store or redistribute lyrics. | **Deferred to research** | L7 becomes a research task (L7-R) before any implementation |
+| D6 | Analysis starts with the **current and upcoming tracks only**. No full-library scanning and no charging or idle batch analysis yet; performance measurements are reviewed first. | **Decided** | F1-2 scope fixed; batch analysis is not planned |
+| D7 | No external time-stretching library for now. First establish reliable automatic transitions, and beat-aligned mixing where tempos are already compatible. | **Deferred** | Unchanged: `beatMix` only at matching tempos |
+| D8 | `lyrics-restore-wip` (68b2698) is preserved untouched (no merge, rebase, rewrite or delete). The lyrics cloud upload gate stays unchanged. Separate review. | **Decided** | Outside 1.7 scope |
+
+### 0.1 Fusion vision (owner amendment)
+
+**Sonus Fusion must not become an ordinary crossfade with a more elaborate name.** The goal is
+intelligent, automatic, DJ-style mixing that makes transitions feel musically intentional. In
+time, Fusion analyses musical structure (intros, outros, tempo, beats, phrases, energy and
+transition compatibility) and chooses its own strategy.
+
+Delivery may be incremental:
+1. **Fusion v1:** reliable, automatic, analysis-driven transitions (F5).
+2. **Fusion musical intelligence:** beat-aware and phrase-aware mixing, advanced EQ transitions
+   and other suitable enhancements (F6).
+3. **Later research:** time-stretching, harmonic compatibility and more advanced techniques.
+
+Binding conditions for the 1.7 cycle:
+- Fusion's musical-analysis work (F6) **is implemented and listening-evaluated in 1.7**. It is not
+  an optional cut. Only its *enablement* depends on quality.
+- The full Fusion vision is never declared achieved because crossfades work.
+- Experimental features stay off by default unless they meet §9. If they fail, the limitation is
+  reported plainly; poor transitions are never shipped.
+- Continuous albums, intentional silence and artistic endings are always preserved.
 
 ---
 
 ## 1. Recommended architecture
 
-1. **Native two-deck mix engine (Feasibility §4, option C2).**
+1. **Native two-deck mix engine (Feasibility §4, option C2).** Per D4, approved for investigation
+   and prototyping (F2) only; production adoption needs a separate decision on F2 evidence.
    - Two Media3 ExoPlayer decks, each with a custom `AudioSink` that feeds one Kotlin `MixerBus`.
    - The bus applies sample-accurate gain automation, per-deck biquad EQ, loudness gain and a
      master limiter, and writes to one `AudioTrack`.
@@ -27,6 +65,8 @@ Companion reports, all in this folder:
    - Native code decodes and decimates the audio. A Dart isolate runs the algorithms: silence,
      BS.1770 loudness, energy, peaks, and later onsets, tempo, beats and phrases.
    - Results are cached per `audio_signature`. No audio leaves the device.
+   - Per D6, only the current and upcoming tracks are analysed; there is no library-wide or
+     batch analysis.
 4. **One settings authority.**
    - `PlaybackPreferences` and its store are extended *additively* into the Audio & Playback
      model.
@@ -43,9 +83,9 @@ Companion reports, all in this folder:
 
 | Tier | Capabilities | Ships when |
 |---|---|---|
-| **Proven-class** (well-understood techniques) | Native engine parity, gapless, conventional crossfade, silence trimming, loudness normalisation, limiter, Fusion v1 (cut / fade / blend from silence, loudness and energy), continuous-album protection, personalities, Studio trims and fades, Song Moments, lyrics offset, editing, import and export | Passes its tests, device QA and the §9 listening criteria |
-| **Experimental** (behind a developer flag until it passes the bar) | Beat and downbeat tracking, `beatMix` at matching tempos, EQ bass-swap, vocal-overlap avoidance, phrase-boundary outro trimming | Shipped only if §9 acceptance is met; otherwise it stays flagged off and Fusion v1 behaviour applies |
-| **Deferred** | Time-stretch tempo matching, key-aware mixing, ML stems, rendered export, Moments collections, cloud sync of Studio data, online lyrics (until D5), word-level lyrics, a manual pair editor (until Fusion v1 is accepted) | A later release or an explicit decision |
+| **Proven-class** (well-understood techniques) | Native engine parity, gapless, conventional crossfade, silence trimming, loudness normalisation, limiter, Fusion v1 (cut / fade / blend from silence, loudness and energy), continuous-album protection, personalities, Studio trims and fades (Audio Edits), Song Highlights, lyrics offset, editing, import and export | Passes its tests, device QA and the §9 listening criteria |
+| **Experimental** (implemented and listening-evaluated in 1.7, per §0.1; enabled only when it passes the bar) | Beat and downbeat tracking, `beatMix` at matching tempos, EQ bass-swap, vocal-overlap avoidance, phrase-boundary outro trimming | Enabled by default only if §9 acceptance is met; otherwise it stays off, Fusion v1 behaviour applies, and the limitation is reported |
+| **Deferred** | Time-stretch tempo matching (D7), key-aware mixing, ML stems, rendered export, Highlight collections, cloud sync of Studio data, online lyrics (research first, D5), word-level lyrics, a manual pair editor (until Fusion v1 is accepted), library-wide or batch analysis (D6) | A later release or an explicit decision |
 
 ## 3. Proposed domain and database models
 
@@ -73,7 +113,7 @@ analysed_at TEXT
 The table is keyed by content rather than `song_id`, so moving or retagging a file reuses the
 result, and identical copies share it.
 
-**v56 `audio_edits`** (portable in backups, local, not synced in 1.7; UI name pending decision D2)
+**v56 `audio_edits`** (portable in backups, local, not synced in 1.7; UI name **Audio Edits**, D2)
 ```
 id TEXT PK ('edit_<uuid>'), song_id TEXT NOT NULL FK songs(id) ON DELETE CASCADE
 name TEXT NOT NULL, start_ms INTEGER NOT NULL DEFAULT 0, end_ms INTEGER NULL
@@ -86,7 +126,7 @@ created_at, updated_at, deleted_at NULL
 CHECK (end_ms IS NULL OR end_ms > start_ms)
 ```
 
-**v56 `song_marks`** (portable, local; UI name pending D2; no `moment` substring anywhere)
+**v56 `song_marks`** (portable, local; UI name **Song Highlights**, D2; no `moment` substring anywhere)
 ```
 id TEXT PK ('mark_<uuid>'), song_id TEXT NOT NULL FK songs(id) ON DELETE CASCADE
 start_ms INTEGER NOT NULL, end_ms INTEGER NULL  -- NULL = point marker
@@ -116,28 +156,92 @@ fusionExclusions: protectContinuousAlbums (true, not user-disableable in v1)
 ```
 
 **Playback domain.**
-- `PlaybackTransitionCause` gains `fused` (an automatic transition through a plan). Analytics maps
-  it to `completed`.
+- `PlaybackTransitionCause` gains a cause for automatic planned transitions. How analytics records
+  it is **not** decided; see the revised proposal in §4. A handoff is not assumed to be a natural
+  completion.
 - `PlaybackState` keeps one logical track. An optional `transition` field (kind, progress)
   exists for UI only.
 
-## 4. Proposed listening-accounting rules (decision D3)
+## 4. Listening accounting during Fusion (D3: revised proposal, NOT approved)
 
-The existing rules are unchanged unless listed here: a 30 s threshold, or the short-track rule;
-wall-clock audible time; one qualified play per session; forward seeks add nothing. Each rule is
-a test that is written before its feature.
+**Status.** The owner approved the *goals* of the Phase 0 rules R1–R9, but not the rules. This
+section replaces them with a revised proposal for review. **Nothing here is implemented, and no
+analytics change is authorised.** The qualification thresholds stay as they are: 30 s, or the
+short-track rule (`listening_qualification_policy.dart:6-7`). Changing them would need a
+separate decision.
 
-| # | Rule | Why |
-|---|---|---|
-| R1 | **One primary track at a time.** During an overlap, the outgoing track's session stays primary until the **handoff point** (the overlap midpoint). At the handoff the engine emits the index change with cause `fused`. The outgoing session ends `completed` and the incoming one starts. | Overlap time is never counted twice, and the tracker's one-session model (`listening_session_tracker.dart:164-168`) stays valid |
-| R2 | **The incoming audio before the handoff is not counted.** The incoming track must reach the threshold on audible primary time alone. | Conservative: a song never qualifies on a faded-in intro |
-| R3 | **Skipped silence and trimmed regions add nothing**, because they are never played (wall-clock time already excludes them). | Matches today's seek behaviour |
-| R4 | **Edits count for the original song.** A play of an `audio_edit` is attributed to its `song_id`. The threshold uses the **original** song's duration, so a 20 s edit of a 4-minute song can never qualify. A local, nullable `playback_sessions.audio_edit_id` is kept out of the cloud payload until a capability exists. | No split chart entities; trimming can't lower the bar |
-| R5 | **Mark and excerpt replays never count.** Segment playback, editor preview, waveform scrubbing and pair-transition preview run in **non-counting mode**: no session, no segments, no qualified play. | Stops the biggest inflation path (looped excerpts) |
-| R6 | **Engine-issued seeks are tracked.** All Fusion and engine seeks go through the engine's seek tracking, so they are never read as Repeat One loops (`just_audio_playback_engine.dart:789-835` semantics). | Avoids false `repeated` sessions |
-| R7 | **Cancelled transitions.** A skip during an overlap ends the outgoing session (`skipped`, or `completed` if past the handoff) and starts the user's target as today. The incoming deck's pre-handoff time is discarded (R2). | Predictable |
-| R8 | **History is immutable.** No historical session or qualified play is rewritten or reinterpreted. New columns are nullable, and null keeps the legacy meaning. | Protects charts, Moments and history |
-| R9 | **The near-end label** (`_wasNearTrackEnd`, 2 s) uses the effective end: the trailing-silence start, or the edit's end. Natural ends are then labelled `completed`, not `skipped`. | Continue Listening and completion metrics stay right |
+### 4.1 Quantities kept distinct
+
+| Term | Meaning |
+|---|---|
+| **Audible time** (per track) | Wall-clock time while that track's deck contributes sound to the output (deck gain above −60 dBFS, reported by the engine). During an overlap, two tracks are audible at once |
+| **Credited time** | The time that counts toward qualification and listening-time statistics. Across all tracks it sums to wall-clock playing time, never more |
+| **Primary track** | The single track shown by Now Playing, the lock screen, Android Auto, lyrics and restoration |
+| **Natural completion** | The track's own audio played to its **effective end**: the last non-silent sample of the file, or of the Audio Edit being played |
+| **Fusion handoff** | The engine moves the primary track to the next one because a transition plan says so. That is *not* the same as a natural completion. The outgoing track may still finish naturally, faded under the incoming one, or the plan may stop it before its effective end |
+| **User skip** | Any user command that leaves the track: Next, Previous, choosing another entry, or a queue edit that removes it |
+| **Automatically trimmed silence** | Leading or trailing regions below the silence threshold, removed by a setting. They are never played |
+| **Audio Edit playback** | Playing a user-created trim or fade of a recording |
+| **Non-counting playback** | Previews, Song Highlight replays (single or looped), editor scrubbing and auditioning, pair-transition previews, and debug harnesses |
+
+### 4.2 How overlapping audio could be represented
+
+| Option | Description | For | Against |
+|---|---|---|---|
+| O1 Midpoint handoff (Phase 0 R1) | Primary and credit flip at the overlap midpoint; the handoff counts as completion | Simple; one session | The midpoint is arbitrary for asymmetric curves; it **equates a handoff with completion** (rejected) |
+| O2 Two concurrent sessions | Both tracks hold open sessions during the overlap; each is credited with its full audible time | Reflects audibility | Credited time exceeds wall-clock time by the overlap, so listening totals double-count. The tracker allows one active session (`listening_session_tracker.dart:164-168`). Pulse, monthly and history totals assume sessions never overlap |
+| O3 **Dominance credit** (recommended) | At every instant exactly one track is credited: the one with the larger power share in the mix. Credit and the primary track flip together at the plan's **crossover point C** (where the incoming gain first reaches the outgoing gain, computed from both curves). Audible-but-not-credited time is recorded only as diagnostics | Sums to wall-clock time; one session at a time; no new overlapping rows; works for asymmetric curves | Each track loses some of its audible overlap from its credit (§4.4) |
+| O4 Power-weighted split | Each track is credited with its power share during the overlap | "Fair"; sums to wall-clock time | Needs two concurrent sessions with fractional time; hard to explain; with overlaps of 16 s or less it almost never changes a qualification |
+
+### 4.3 Proposed rules (A1–A11)
+
+| # | Rule |
+|---|---|
+| A1 | **One credited track at a time.** It is always the primary track. Credit and the primary track flip together at the crossover point C, never at a fixed midpoint. No overlapping session rows are written, so credited time sums to wall-clock playing time. |
+| A2 | **Qualification is unchanged and uses credited time only.** The incoming track's audio before C is not credited (at most half the overlap), and neither is the outgoing track's audio after C. This deliberately undercounts slightly; it never inflates. |
+| A3 | **A handoff is not a natural completion.** Each session gets a local **ending record** (§4.5) whose `ending_kind` is authoritative: `naturalCompletion`, `fusionHandoff`, `crossfadeHandoff`, `userSkip`, `editEnd`, `stopped`, `interrupted` or `failed`. A handoff whose outgoing deck then plays on to its effective end (faded) is recorded as `fusionHandoff` with `outgoing_reached_effective_end = true`. A handoff that stops it early records the musical content dropped (`dropped_content_ms`). |
+| A4 | **The legacy `end_reason` stays in its existing set.** A new value would fail the `playback_sessions` CHECK (`analytics_schema.dart:39-42`) and crash older clients' reader (`playback_session_row_mapper.dart:25-29`, `firstWhere` with no `orElse`) when sessions sync. A handoff is written as `completed` purely for compatibility: it is the only existing value meaning "ended without a user command", and it keeps Continue Listening (`continue_listening_service.dart:30-40`) and skip counts behaving sensibly. Every consumer that must tell natural completion from a handoff (completion metrics, history labels) reads `ending_kind`. **Trade-off:** on other devices, and in cloud copies, which have no ending records in 1.7, a handoff looks like `completed`. The alternative is a new `end_reason` value through a table rebuild plus a cloud capability; it is deferred because of that compatibility cost. |
+| A5 | **User skips stay skips.** Any user command ends the credited session with `end_reason = skipped` and `ending_kind = userSkip`, as today, including during an overlap before C. After C the incoming track is primary, so Next skips the incoming track. Either way both decks are released according to the user's target. (What Next does mid-overlap is a UX choice; see Q5.) |
+| A6 | **Trimmed silence is never credited.** It is never played. Natural completion is judged against the effective end, so trimming trailing silence still gives `naturalCompletion`. The 2 s near-end heuristic (`playback_analytics_controller.dart:357-367`) uses the effective end. Protection rules (continuous albums, intentional silence) turn trimming off, so the full file plays. |
+| A7 | **Audio Edits count for the original song.** Credit goes to the edit's `song_id`. The threshold is computed from the **original recording's** duration, so trimming can't lower the bar, and it applies to credited time within the edit. Reaching the edit's chosen end gives `ending_kind = editEnd`, never `naturalCompletion` of the recording. The edit id is stored in the local ending record, not in `playback_sessions`. |
+| A8 | **Non-counting playback writes nothing.** Highlight replays (single or looped), editor preview and scrubbing, waveform auditioning, pair-transition preview and debug harnesses create no session, no segment and no qualified play, and add no listening time. The engine tags these states `countingMode: none`, and the analytics controller ignores them. "Play the song from this Highlight" continues as ordinary playback and counts from that point under the normal rules. |
+| A9 | **Repeat One** has no self-transition by default; loops count as today. |
+| A10 | **History is immutable.** Existing sessions, segments and qualified plays are never rewritten, backfilled or reinterpreted. A session with no ending record keeps its legacy meaning. The cloud `listening_session` payload is unchanged in 1.7. |
+| A11 | **Clock.** Credited time is measured as today (wall-clock time while playing). The engine also records each deck's audio-frame counts in the ending record so QA can cross-check credited time against audio time. Moving credit to the audio clock is a separate decision. |
+
+### 4.4 Trade-offs
+
+- **Undercount (A2):** with a Balanced 8 s blend, each song loses about 4 s of audible-but-uncredited
+  time. A song heard for 31 s, including the full 8 s blend at its start, might not qualify.
+  Accepted, because the alternative risks plays qualifying on faded intros.
+- **Coarse `end_reason` (A4):** it keeps old clients and cloud copies safe, at the cost of
+  `completed` meaning "ended without a user command" for handoffs; precision lives in the local
+  ending record.
+- **Edits under 30 s (A7):** under the original-duration threshold they can never qualify. This
+  is intended, since a short excerpt isn't a play of the song, but it needs confirming (Q3).
+- **Highlights (A8):** looping a Highlight for minutes adds no listening time. This is intentional
+  inflation protection.
+
+### 4.5 Proposed local ending record (later ticket; not F0-1)
+
+`playback_session_endings` (new table, local, written once when both decks are released):
+`playback_session_id` (PK, FK, cascade), `ending_kind`, `transition_kind` (gapless | cut | fade |
+blend | beatMix | crossfade | null), `crossover_at`, `credited_ms`, `audible_ms`,
+`incoming_audible_before_credit_ms`, `outgoing_audible_after_credit_ms`, `effective_end_ms`,
+`outgoing_reached_effective_end`, `dropped_content_ms`, `trimmed_leading_ms`,
+`trimmed_trailing_ms`, `audio_edit_id`, `deck_frames`.
+
+Backup classification is an open question (Q4).
+
+### 4.6 Questions for the owner
+
+- **Q1:** Accept A4 (coarse `end_reason = completed` for handoffs, with the precise kind locally),
+  or plan the CHECK rebuild and cloud capability for a dedicated value?
+- **Q2:** Accept the A2 undercount?
+- **Q3:** Should Audio Edits shorter than 30 s ever be able to qualify?
+- **Q4:** Should ending records be included in backups (portable) or kept device-local?
+- **Q5:** During an overlap before C, should Next skip the incoming track as well, or complete the
+  transition at once?
 
 Reported only, out of scope: `AnalyticsSummary.qualifiedListeningDuration` sums each play's
 qualification snapshot (about 30 s) rather than real listening time
@@ -150,13 +254,13 @@ qualification snapshot (about 30 s) rather than real listening time
 | Media3 version alignment (just_audio pins 1.4.1) | Build conflicts, duplicate classes | F2 pins Media3 1.4.1, the same artefacts. Retiring just_audio is decided only after F3 parity |
 | Native engine parity (gapless, focus, noisy, seek, queue, shuffle, repeat, restore, Auto) | Regressions in core playback | F3 runs the entire existing player and analytics regression on a fake of the new engine, then a device parity checklist; the kill switch stays |
 | Beat tracking unreliable across genres | Bad-sounding beat mixes | Experimental tier with confidence gates; the downgrade chain never escalates; §9 bar |
-| Accounting during overlap | Chart integrity | R1–R9 are tests first; full analytics regression; device QA comparing counts |
-| Analysis cost (CPU, heat, battery) | Device experience | Analysis runs just-in-time for the next track only, on a low-priority thread, and can be cancelled; F0 measures it; idle batch analysis needs D6 |
+| Accounting during overlap | Chart integrity | The rules are not approved (D3); the §4 revised proposal (A1–A11) is under review. Once approved, they are tests first, then a full analytics regression and device QA comparing counts |
+| Analysis cost (CPU, heat, battery) | Device experience | Analysis runs just-in-time for the current and upcoming tracks only (D6), on a low-priority thread, and can be cancelled; F0-1 measures decode cost; batch analysis is not planned |
 | AudioSink back-pressure or clock bugs | Drift, underruns | F2 PoC measures underruns and timing; fallback to C1 or Oboe is evaluated only if they occur |
 | Clipping on overlaps | Distortion | Pre-attenuation from LUFS and true-peak plus a master limiter; §9 metric |
-| Naming collisions (Moments, versions) | Guard and grep confusion, user confusion | Internal names `song_marks` and `audio_edits`; UI names are D2 |
-| Header and dock change | Layout and test churn | D1 first; changes isolated in ticket N1 |
-| Lyrics provider terms and privacy | Legal and trust | D5; local lyrics work proceeds without it |
+| Naming collisions (Moments, versions) | Guard and grep confusion, user confusion | Decided (D2): UI names Song Highlights and Audio Edits; internal names `song_marks` and `audio_edits`; Sonus Moments stays reserved |
+| Header and dock change | Layout and test churn | Decided (D1); changes isolated in ticket N1 |
+| Lyrics provider terms and privacy | Legal and trust | D5: research task L7-R first; local lyrics work proceeds without it |
 
 **New dependencies, needing approval in their own tickets:**
 - direct `androidx.media3:media3-exoplayer` (already present transitively);
@@ -170,7 +274,7 @@ Every ticket is independently testable, has its own targeted tests, and gets a l
 The full suite runs only at phase close-out (risk-based regression policy).
 
 ### Phase F0 — Measurement foundation (no user-visible change)
-- **F0-1 Native decode channel and analysis harness** (first ticket, §13).
+- **F0-1 Native decode channel and measurement harness** (first ticket, §13). **Authorised 2026-12-13.**
 - **F0-2 Analysis core v1 in a Dart isolate.** Silence, BS.1770 loudness and true peak, energy
   curve, peaks. Tests use synthetic signals: generated tones, noise, silence gaps and click
   tracks at known BPM, so no copyrighted fixtures are committed.
@@ -178,10 +282,11 @@ The full suite runs only at phase close-out (risk-based regression policy).
 ### Phase F1 — Analysis cache
 - **F1-1 Schema v55 `audio_analysis`**, with DAO, backup classification (deviceLocal) and
   migration tests.
-- **F1-2 `TrackAnalysisService`.** Just-in-time analysis of the current and next track,
-  cancellation, failure records and version invalidation.
+- **F1-2 `TrackAnalysisService`.** Just-in-time analysis of the current and upcoming tracks only
+  (D6: no library scan, no charging or idle batch), cancellation, failure records and version
+  invalidation.
 
-### Phase F2 — Two-track mixing proof of concept (debug only)
+### Phase F2 — Two-track mixing proof of concept (debug only; D4: investigation and prototyping)
 - **F2-1 `SonusMixEngine` PoC.** Two Media3 decks → `DeckAudioSink` → `MixerBus` → `AudioTrack`.
   It plays two chosen local files with a scripted equal-power crossfade at a chosen point.
   - It is reachable only from a debug screen and is not wired to the queue.
@@ -201,16 +306,17 @@ The full suite runs only at phase close-out (risk-based regression policy).
 - **F3-3 Restoration and Android Auto parity.**
 - **F3-4 Regression transplant.** Run every existing engine, queue, shuffle, stop/resume,
   system-controls and listening-hardening test against a simulated native engine.
-- Device parity QA follows. **This is the go/no-go gate for the native engine.**
+- Device parity QA follows. **This is the go/no-go gate for the native engine.** Under D4, F3 itself
+  needs a separate production-adoption decision based on F2 evidence.
 
 ### Phase F4 — Proven audio settings
 - **F4-1 Audio & Playback settings model and page.**
   - Fields added additively; Settings tile renamed.
   - The guard test is revised per control.
   - Full Player menu shortcut "Audio & Playback" pushes the same page.
-- **F4-2 Conventional crossfade** (when Fusion is off) and **gapless** toggle, plus the accounting
-  rules R1, R2, R6, R7 and the `fused` cause.
-- **F4-3 Silence trimming** (leading and trailing), with R3 and R9.
+- **F4-2 Conventional crossfade** (when Fusion is off) and **gapless** toggle. Needs the D3
+  accounting rules approved first (§4: A1, A2, A4, A5, A11 and the ending record).
+- **F4-3 Silence trimming** (leading and trailing), with A6 once approved.
 - **F4-4 Loudness normalisation** (track and album) and the limiter.
 - **F4-5 EQ presets**, only if mixer EQ passes F2-2 quality checks.
 
@@ -222,7 +328,7 @@ The full suite runs only at phase close-out (risk-based regression policy).
   Bluetooth drop, app background, Auto.
 - **F5-4 Quality evaluation round 1** (§9). Fusion v1 ships only if it passes.
 
-### Phase F6 — Fusion musical analysis (experimental)
+### Phase F6 — Fusion musical intelligence (experimental; implemented and evaluated in 1.7, §0.1)
 - **F6-1** Onset envelope and tempo estimation, with confidence.
 - **F6-2** Beat-grid tracking (dynamic programming) and its evaluation against labelled click and
   synthetic beats.
@@ -230,19 +336,22 @@ The full suite runs only at phase close-out (risk-based regression policy).
 - **F6-4** `beatMix` at matching tempo (within ±2%) with phrase-aligned entry.
 - **F6-5** EQ bass-swap during blends and beat mixes.
 - **F6-6** Vocal-likelihood heuristic and its overlap guard.
-- **F6-7** Quality evaluation round 2. Each experimental feature is enabled only if it passes.
+- **F6-7** Quality evaluation round 2. Each experimental feature is enabled only if it passes; any
+  that fails is reported with its measured limitation and stays off.
 
-### Track S — Sound Studio and marks (after F1 for waveform; playback depends on F3)
+### Track S — Sound Studio, Song Highlights and Audio Edits (after F1 for waveform; playback depends on F3)
 - **S1** Schema v56 `audio_edits` and `song_marks`, DAOs, merge remap, backup portable
   classification and restore tests.
-- **N1** Navigation, after D1: the Audio Lab header disc (Search → Audio Lab → Imports → Settings),
-  an empty workspace page, and updated header and dock tests and accessibility checks.
+- **N1** Navigation (D1 approved): header Search → Audio Lab → Imports → Settings; Settings leaves
+  the dock, which keeps six destinations; an empty Audio Lab workspace page (not a dock
+  destination); updated header, dock, swipe and accessibility tests. The Full Player shortcut to
+  Settings → Audio & Playback lands with F4-1.
 - **S2** Waveform view from the cached peaks: zoom, playhead and an accessible numeric
   alternative.
-- **S3** Marks: create, name, annotate and list per song; replay in non-counting mode (R5);
-  preferred preview.
-- **S4** Edits: trim and fades with live preview through the mix engine (non-counting), saving
-  multiple edits per song, a default edit, and accounting rule R4.
+- **S3** Song Highlights (`song_marks`): create, name, annotate and list per song; replay in
+  non-counting mode (A8); preferred preview.
+- **S4** Audio Edits (`audio_edits`): trim and fades with live preview through the mix engine
+  (non-counting), saving multiple edits per song, a default edit, and accounting rule A7 once approved.
 - **S5** (deferred) Rendered export: MediaCodec AAC plus MediaMuxer to a SAF document.
 
 ### Track L — Lyrics (independent; can interleave)
@@ -253,8 +362,8 @@ The full suite runs only at phase close-out (risk-based regression policy).
 - **L4** Tap-along synchronisation tool in Audio Lab, with per-line retiming saved as a user edit.
 - **L5** Export to .lrc or .txt through the create-document channel.
 - **L6** Embedded FLAC, Vorbis and MP4 lyrics reading.
-- **L7** (gated by D5) Authorised online discovery: consent switch off by default, licence tiers
-  enforced.
+- **L7-R** (D5) Research only: candidate providers, their licensing, storage, caching,
+  attribution and privacy terms. No network retrieval is implemented until a later decision.
 
 ### Track F8 — Manual pair transition editor (after F5 acceptance; optional for 1.7)
 
@@ -263,18 +372,20 @@ The full suite runs only at phase close-out (risk-based regression policy).
 ```
 F0 ─▶ F1 ─▶ F2 ─▶ F3 (go/no-go) ─▶ F4 ─▶ F5 (ship gate) ─▶ F6 (flagged) ─▶ F8
           └─▶ S1 ─▶ N1 ─▶ S2 ─▶ S3 ─▶ S4 (needs F3)
-L1 ─▶ L2 ─▶ L3 ─▶ L4 (needs N1 for workspace) ─▶ L5 ─▶ L6      L7 (needs D5)
+L1 ─▶ L2 ─▶ L3 ─▶ L4 (needs N1 for workspace) ─▶ L5 ─▶ L6      L7-R (research, D5)
 ```
 
-**Fusion quality comes first.** If time runs short, cut F6, S4, S5, L4–L7 and F8, in that order,
-before compromising F3 parity or F5 quality.
+**Fusion quality comes first.** F6 is implemented and listening-evaluated in 1.7 (§0.1); only its
+enablement depends on quality. If time runs short, cut S5, F8, L4–L6 and S4, in that order, before
+compromising F3 parity, F5 quality or the F6 evaluation.
 
 ## 8. Regression and device validation
 
 - **Per ticket:** targeted tests only (the risk-based policy).
 - **Phase close-outs** for F3, F5 and the release candidate: the full suite at `-j 2`.
 - **New automated suites:**
-  - accounting rules R1–R9 (tracker and controller with a simulated mix engine);
+  - accounting rules (§4, once approved), with tracker and controller tests on a simulated mix
+    engine;
   - planner property tests: determinism, never escalating on failed guards, continuous albums
     always gapless;
   - mixer JVM tests: gain curve shape, limiter ceiling, EQ response, resampler quality;
@@ -350,11 +461,12 @@ and are why Layer 2 is a ship gate.
 - No time-stretch or pitch-shift tempo matching; no key-aware mixing; no ML stem or vocal
   separation.
 - No cloud sync of edits, marks or analysis; no Supabase migration in 1.7.
-- No online lyrics provider until D5; no word-level karaoke.
+- No online lyrics retrieval (D5: research only); no word-level karaoke.
+- No library-wide or charging/idle batch analysis (D6); no time-stretching library (D7).
 - Audio Lab is not added to the bottom dock, and no Audio Lab UI appears in Android Auto.
 - No rendered export unless S5 is pulled in explicitly.
-- No changes to existing qualification thresholds, historical events, Moments or chart rules
-  beyond R1–R9.
+- No changes to existing qualification thresholds, historical events, Sonus Moments or chart
+  rules. Accounting changes need D3 approval of §4.
 - iOS is out of scope; the native engine is Android-only.
 
 ## 11. Expected acceptance criteria for 1.7
@@ -365,32 +477,31 @@ and are why Layer 2 is a ship gate.
    distinct. Enabling Fusion needs no other configuration.
 3. **Settings.** Every automatic preference lives only in Settings → Audio & Playback. The Full
    Player shortcut opens the same page, and playback continues uninterrupted on return.
-4. **Accounting.** R1–R9 are covered by tests. A device QA session shows no duplicate or
-   phantom qualified plays across 50 Fusion transitions, 20 skips mid-transition and 20 mark
-   replays.
-5. **Studio.** Edits and marks round-trip through backup and restore, survive duplicate merges,
+4. **Accounting.** The approved §4 rules are covered by tests. A device QA session shows no
+   duplicate or phantom qualified plays across 50 Fusion transitions, 20 skips mid-transition and
+   20 Song Highlight replays, and credited time never exceeds wall-clock time.
+5. **Studio.** Audio Edits and Song Highlights round-trip through backup and restore, survive duplicate merges,
    never alter files, and never create qualified plays from previews.
 6. **Lyrics.** The offset is applied and adjustable; per-song import, editing and export work;
    provenance precedence is respected.
 7. **Navigation.** The header order is Search → Audio Lab → Imports → Settings (per D1). All
    controls are at least 48 dp and pass the 2× text and high-contrast tests.
-8. **Quality gates.** `flutter analyze` is clean; the full suite passes at the RC; device QA
+8. **Fusion vision (§0.1).** F6 musical analysis was implemented and listening-evaluated; each
+   experimental capability is either enabled because it met §9 or reported off with its measured
+   limitation. The vision is not declared achieved on the strength of crossfades.
+9. **Quality gates.** `flutter analyze` is clean; the full suite passes at the RC; device QA
    evidence is archived.
 
-## 12. Owner decisions required before or during implementation
+## 12. Owner decisions
 
-| # | Decision | Needed before |
-|---|---|---|
-| D1 | Settings in the header: does it leave the bottom dock (6 destinations), or appear in both? | N1 |
-| D2 | User-facing names for "Song Moments" (clash with chart Moments) and "versions" (clash with `songs.version_label`) | S3 / S4 UI |
-| D3 | Approve accounting rules R1–R9 | F4-2 |
-| D4 | Approve the native engine (C2) and a direct Media3 dependency | F2 |
-| D5 | Online lyrics: allowed at all? Which provider? Terms and consent wording | L7 |
-| D6 | Background batch analysis while charging and idle (WorkManager) | After F1 |
-| D7 | Time-stretch dependency (later release) | F6+ |
-| D8 | Fate of `lyrics-restore-wip` (68b2698) and the lyrics cloud upload gate (outside 1.7 scope) | Any time |
+All eight Phase 0 decisions were taken on 2026-12-13; see §0. Still open:
+- **D3 follow-up:** approval of the revised accounting proposal (§4, questions Q1–Q5). Needed
+  before F4-2.
+- **D4 follow-up:** production adoption of the native engine, on F2 evidence. Needed before F3.
+- **D5 follow-up:** a provider decision after the L7-R research.
+- **D6 follow-up:** whether batch analysis is ever needed, after F0-1 and F1 measurements.
 
-## 13. Recommended first implementation ticket
+## 13. First implementation ticket (authorised 2026-12-13)
 
 **F0-1 — Native decode channel and analysis measurement harness.**
 - **Scope:**

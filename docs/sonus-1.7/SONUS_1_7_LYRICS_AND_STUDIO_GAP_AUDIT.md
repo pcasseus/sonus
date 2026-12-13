@@ -1,4 +1,14 @@
-# Sonus 1.7 Audio Lab — Lyrics, Sound Studio, Song Moments, Settings and Navigation Gap Audit
+# Sonus 1.7 Audio Lab — Lyrics, Sound Studio, Song Highlights, Settings and Navigation Gap Audit
+
+> **Owner decisions, 2026-12-13** (see the implementation plan, §0):
+> - **D1:** Settings leaves the dock and joins the header (Search → Audio Lab → Imports → Settings).
+> - **D2:** the user-facing names are **Song Highlights** (internal `song_marks`) and **Audio Edits**
+>   (internal `audio_edits`); **Sonus Moments** stays reserved for chart storytelling.
+> - **D5:** online lyrics is research-only for now.
+> - **D8:** `lyrics-restore-wip` is preserved untouched, and the lyrics upload gate is unchanged.
+>
+> This audit's findings are unchanged. Where it says "Song Moments", "marks" or "versions", read
+> Song Highlights or Audio Edits.
 
 Phase 0 audit. Read-only. Commit `0190dd9`. **[inference]** marks reasoning that the code
 does not state outright.
@@ -155,7 +165,7 @@ schedules it.
 
 **Source files stay unchanged.** Nothing in 1.7 writes to the user's audio files or tags.
 
-### 2.3 Naming collisions (need an owner decision)
+### 2.3 Naming collisions (resolved by D2: Song Highlights and Audio Edits)
 - **"Versions":** `songs.version_label` and `songs.version_characteristics`
   (`library_schema.dart:119-120`) already mean release versions (Live, Remix, and so on).
   - Proposed internal name: `audio_edits` / `AudioEdit`.
@@ -174,7 +184,7 @@ schedules it.
 
 ---
 
-## Part 3 — Song Moments (saved ranges)
+## Part 3 — Song Highlights (saved ranges; formerly "Song Moments")
 
 - **Nothing exists.** No excerpt, clip, trim or saved time-range model exists in `lib/`.
 - Everything is metadata:
