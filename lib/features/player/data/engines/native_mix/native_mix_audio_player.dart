@@ -3,6 +3,9 @@ import 'dart:math';
 
 import 'package:just_audio/just_audio.dart';
 
+import '../../../domain/models/audio_effects.dart';
+import '../../../domain/services/playback_audio_effects.dart';
+import '../../../domain/services/playback_loudness_source.dart';
 import '../support/playback_audio_player.dart';
 import 'mix_deck_platform.dart';
 
@@ -26,7 +29,8 @@ import 'mix_deck_platform.dart';
 ///   stopped, the queue ends, another play replaces it, or on dispose.
 /// * [stop] releases the decoder but keeps the position; [play] then
 ///   prepares the same item again and resumes from it.
-class NativeMixAudioPlayer implements PlaybackAudioPlayer {
+class NativeMixAudioPlayer
+    implements PlaybackAudioPlayer, PlaybackAudioEffects {
   NativeMixAudioPlayer({
     required this._platform,
     this.followShuffleOrder = true,
@@ -67,6 +71,16 @@ class NativeMixAudioPlayer implements PlaybackAudioPlayer {
 
   /// Whether a transient focus loss paused playback that should resume.
   bool _resumeOnFocus = false;
+
+  // ---- F4: loudness and EQ ----
+  LoudnessMode _loudnessMode = LoudnessMode.off;
+  PlaybackLoudnessSource? _loudnessSource;
+
+  /// Gains by song for the current mode (null: not measured).
+  final Map<String, double?> _gains = {};
+
+  /// Bumped when the mode or source changes, so late lookups are dropped.
+  int _gainGeneration = 0;
 
   /// Bumped by every load, so a stale load's completion changes nothing.
   int _loadGeneration = 0;
@@ -334,6 +348,77 @@ class NativeMixAudioPlayer implements PlaybackAudioPlayer {
     await _errors.close();
   }
 
+  // ---- Loudness and EQ (F4-4, F4-5) ----------------------------------------
+
+  @override
+  void attachLoudnessSource(PlaybackLoudnessSource source) {
+    _loudnessSource = source;
+    _resetGains();
+  }
+
+  @override
+  Future<void> setLoudnessMode(LoudnessMode mode) async {
+    if (mode == _loudnessMode) return;
+    _loudnessMode = mode;
+    _resetGains();
+  }
+
+  @override
+  Future<void> setEqPreset(EqPreset preset) =>
+      _platform.setEq(preset.lowDb, preset.midDb, preset.highDb);
+
+  void _resetGains() {
+    _gainGeneration++;
+    _gains.clear();
+    for (final entry in [_currentEntry, _followingEntry]) {
+      if (entry != null) _sendGain(entry);
+    }
+  }
+
+  /// The gain for [entry] if already known (0 when levelling is off).
+  double? _knownGain(_Entry entry) {
+    if (_loudnessMode == LoudnessMode.off) return 0;
+    final song = entry.songId;
+    if (song == null) return 0;
+    if (!_gains.containsKey(song)) return null;
+    return _gains[song] ?? 0;
+  }
+
+  /// Sends [entry]'s gain, looking it up first if needed.
+  void _sendGain(_Entry entry) {
+    final known = _knownGain(entry);
+    if (known != null) {
+      unawaited(_platform.setItemGain(entry.token, known));
+      return;
+    }
+    unawaited(_lookUpGain(entry));
+  }
+
+  Future<void> _lookUpGain(_Entry entry) async {
+    final song = entry.songId;
+    final source = _loudnessSource;
+    if (song == null || source == null) return;
+    final generation = _gainGeneration;
+    final mode = _loudnessMode;
+    double? gain;
+    try {
+      gain = switch (mode) {
+        LoudnessMode.off => 0,
+        LoudnessMode.track => LoudnessNormalisation.trackGainDb(
+          await source.trackLoudness(song),
+        ),
+        LoudnessMode.album => LoudnessNormalisation.albumGainDb(
+          await source.albumLoudness(song),
+        ),
+      };
+    } catch (_) {
+      gain = null; // play at the song's own level
+    }
+    if (generation != _gainGeneration || _disposed) return;
+    _gains[song] = gain;
+    await _platform.setItemGain(entry.token, gain ?? 0);
+  }
+
   // ---- Deck ----------------------------------------------------------------
 
   _Entry _entryFor(AudioSource source) {
@@ -344,7 +429,13 @@ class NativeMixAudioPlayer implements PlaybackAudioPlayer {
     final path = uri.scheme == 'file'
         ? uri.toFilePath(windows: false)
         : uri.toString();
-    return _Entry(_nextToken++, path);
+    final tag = (source as UriAudioSource).tag;
+    return _Entry(_nextToken++, path, tag is String ? tag : null);
+  }
+
+  _Entry? get _currentEntry {
+    final index = _index;
+    return index == null || index >= _entries.length ? null : _entries[index];
   }
 
   /// Whether the deck should repeat the current item by itself.
@@ -370,9 +461,10 @@ class NativeMixAudioPlayer implements PlaybackAudioPlayer {
       _deckRepeatOne = _wantsRepeatOne;
       await _platform.setRepeatOne(_deckRepeatOne);
     }
+    final current = _entries[index];
     await _platform.load(
-      current: _entries[index].item,
-      next: following?.item,
+      current: _itemOf(current),
+      next: following == null ? null : _itemOf(following),
       position: position,
       playWhenReady: _playing,
     );
@@ -392,7 +484,15 @@ class NativeMixAudioPlayer implements PlaybackAudioPlayer {
     final following = _followingEntry;
     if (following?.token == _deckNextToken) return;
     _deckNextToken = following?.token;
-    await _platform.setNext(following?.item);
+    await _platform.setNext(following == null ? null : _itemOf(following));
+  }
+
+  /// [entry] for the deck, with its gain if known; otherwise the gain is
+  /// looked up and sent when it arrives.
+  MixDeckItem _itemOf(_Entry entry) {
+    final gain = _knownGain(entry);
+    if (gain == null) unawaited(_lookUpGain(entry));
+    return MixDeckItem(token: entry.token, source: entry.source, gainDb: gain);
   }
 
   void _onEvent(MixDeckEvent event) {
@@ -474,10 +574,11 @@ class NativeMixAudioPlayer implements PlaybackAudioPlayer {
 }
 
 class _Entry {
-  _Entry(this.token, this.source);
+  _Entry(this.token, this.source, this.songId);
 
   final int token;
   final String source;
 
-  MixDeckItem get item => MixDeckItem(token: token, source: source);
+  /// The song the engine queued (the source's tag), for its loudness.
+  final String? songId;
 }

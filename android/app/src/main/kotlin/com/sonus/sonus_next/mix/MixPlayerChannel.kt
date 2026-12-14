@@ -44,6 +44,18 @@ class MixPlayerChannel(context: Context, messenger: BinaryMessenger) :
                     player().setNext(item(call.argument<Map<String, Any?>>("next")))
                     result.success(null)
                 }
+                "setItemGain" -> ok(result) {
+                    val token = call.argument<Number>("token")?.toInt() ?: throw IllegalArgumentException("token")
+                    val gain = call.argument<Number>("gainDb")?.toDouble() ?: throw IllegalArgumentException("gainDb")
+                    player().setItemGain(token, gain)
+                }
+                "setEq" -> ok(result) {
+                    player().setEq(
+                        call.argument<Number>("lowDb")?.toDouble() ?: 0.0,
+                        call.argument<Number>("midDb")?.toDouble() ?: 0.0,
+                        call.argument<Number>("highDb")?.toDouble() ?: 0.0,
+                    )
+                }
                 "play" -> ok(result) { player().play() }
                 "pause" -> ok(result) { player?.pause() }
                 "seek" -> ok(result) { player().seek((call.argument<Number>("positionMs") ?: 0).toLong()) }
@@ -91,7 +103,9 @@ class MixPlayerChannel(context: Context, messenger: BinaryMessenger) :
             val token = (raw["token"] as? Number)?.toInt() ?: throw IllegalArgumentException("token")
             val source = raw["source"] as? String ?: throw IllegalArgumentException("source")
             require(source.isNotEmpty()) { "source" }
-            return SonusMixPlayer.Item(token, source)
+            val gain = (raw["gainDb"] as? Number)?.toDouble()
+            require(gain == null || (gain.isFinite() && gain in -24.0..12.0)) { "gainDb" }
+            return SonusMixPlayer.Item(token, source, gain)
         }
     }
 }

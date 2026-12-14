@@ -7,21 +7,30 @@
 library;
 
 /// One playable item: [token] identifies the queue entry, [source] is a
-/// file path or a `content://` URI.
+/// file path or a `content://` URI, [gainDb] its loudness gain when known
+/// (F4-4), so it applies from the item's first frame.
 class MixDeckItem {
-  const MixDeckItem({required this.token, required this.source});
+  const MixDeckItem({required this.token, required this.source, this.gainDb});
 
   final int token;
   final String source;
+  final double? gainDb;
 
-  Map<String, Object> toMap() => {'token': token, 'source': source};
+  Map<String, Object> toMap() => {
+    'token': token,
+    'source': source,
+    'gainDb': ?gainDb,
+  };
 
   @override
   bool operator ==(Object other) =>
-      other is MixDeckItem && other.token == token && other.source == source;
+      other is MixDeckItem &&
+      other.token == token &&
+      other.source == source &&
+      other.gainDb == gainDb;
 
   @override
-  int get hashCode => Object.hash(token, source);
+  int get hashCode => Object.hash(token, source, gainDb);
 }
 
 /// What the deck reports.
@@ -103,6 +112,13 @@ abstract interface class MixDeckPlatform {
   Future<void> play();
   Future<void> pause();
   Future<void> seek(Duration position);
+
+  /// The loudness gain of item [token] (F4-4), applied at once if it is
+  /// playing, else when it starts.
+  Future<void> setItemGain(int token, double gainDb);
+
+  /// The deck's EQ (F4-5), in dB per band.
+  Future<void> setEq(double lowDb, double midDb, double highDb);
 
   /// Whether the current item repeats by itself when it ends.
   Future<void> setRepeatOne(bool enabled);

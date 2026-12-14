@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../player/application/controllers/playback_preferences_controller.dart';
+import '../../../player/domain/models/audio_effects.dart';
 import '../../../player/domain/models/playback_repeat_mode.dart';
 import '../widgets/settings/settings_section.dart';
 
@@ -32,8 +33,13 @@ class PlaybackSettingsPage extends StatelessWidget {
                 title: Text('Playback settings are not available.'),
               ),
             )
-          else
+          else ...[
             _RememberModesSection(controller: controller),
+            // F4-4, F4-5: only where the engine applies them (the native
+            // engine); with the default engine nothing is shown.
+            if (controller.supportsAudioEffects)
+              _SoundSection(controller: controller),
+          ],
           const SettingsSection(
             title: 'How playback works',
             children: [
@@ -61,6 +67,135 @@ class PlaybackSettingsPage extends StatelessWidget {
                     'A play counts as a stream after 30 seconds, or half of '
                     'a shorter song (at least 5 seconds).',
               ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SoundSection extends StatelessWidget {
+  const _SoundSection({required this.controller});
+
+  final PlaybackPreferencesController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final preferences = controller.preferences;
+    final enabled = controller.isLoaded;
+
+    return SettingsSection(
+      key: const ValueKey<String>('playback-sound-section'),
+      title: 'Sound',
+      footer:
+          'Sonus never changes your files: levelling and EQ apply while '
+          'songs play.',
+      children: [
+        _ChoiceTile<LoudnessMode>(
+          keyPrefix: 'playback-loudness',
+          title: 'Volume levelling',
+          subtitle: _loudnessExplanation(preferences.loudnessMode),
+          values: LoudnessMode.values,
+          selected: preferences.loudnessMode,
+          label: _loudnessLabel,
+          onSelected: enabled
+              ? (mode) => unawaited(controller.setLoudnessMode(mode))
+              : null,
+        ),
+        _ChoiceTile<EqPreset>(
+          keyPrefix: 'playback-eq',
+          title: 'Equaliser',
+          subtitle: 'A preset for every song.',
+          values: EqPreset.values,
+          selected: preferences.eqPreset,
+          label: _eqLabel,
+          onSelected: enabled
+              ? (preset) => unawaited(controller.setEqPreset(preset))
+              : null,
+        ),
+      ],
+    );
+  }
+
+  static String _loudnessLabel(LoudnessMode mode) => switch (mode) {
+    LoudnessMode.off => 'Off',
+    LoudnessMode.track => 'Per song',
+    LoudnessMode.album => 'Per album',
+  };
+
+  static String _loudnessExplanation(LoudnessMode mode) => switch (mode) {
+    LoudnessMode.off => 'Every song plays at the level it was mastered at.',
+    LoudnessMode.track =>
+      'Songs play at a similar volume. Songs Sonus has not analysed yet '
+          'play at their own level.',
+    LoudnessMode.album =>
+      'Albums play at a similar volume, and quiet and loud songs on an '
+          'album keep their difference.',
+  };
+
+  static String _eqLabel(EqPreset preset) => switch (preset) {
+    EqPreset.flat => 'Flat',
+    EqPreset.bassBoost => 'More bass',
+    EqPreset.bassReduce => 'Less bass',
+    EqPreset.vocal => 'Vocals',
+    EqPreset.treble => 'Brighter',
+    EqPreset.warm => 'Warmer',
+    EqPreset.loudness => 'Low volume',
+  };
+}
+
+class _ChoiceTile<T> extends StatelessWidget {
+  const _ChoiceTile({
+    required this.keyPrefix,
+    required this.title,
+    required this.subtitle,
+    required this.values,
+    required this.selected,
+    required this.label,
+    required this.onSelected,
+  });
+
+  final String keyPrefix;
+  final String title;
+  final String subtitle;
+  final List<T> values;
+  final T selected;
+  final String Function(T value) label;
+  final void Function(T value)? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            key: ValueKey<String>('$keyPrefix-explanation'),
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final value in values)
+                ChoiceChip(
+                  key: ValueKey<String>('$keyPrefix-${(value as Enum).name}'),
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  label: Text(label(value)),
+                  // The check mark shows the choice without colour.
+                  showCheckmark: true,
+                  selected: value == selected,
+                  onSelected: onSelected == null
+                      ? null
+                      : (_) => onSelected!(value),
+                ),
             ],
           ),
         ],

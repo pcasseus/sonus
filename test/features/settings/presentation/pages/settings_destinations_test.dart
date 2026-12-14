@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:sonus_next/features/player/domain/models/audio_effects.dart';
+import 'package:sonus_next/features/player/domain/services/playback_audio_effects.dart';
+import 'package:sonus_next/features/player/domain/services/playback_loudness_source.dart';
 import 'package:sonus_next/core/build/sonus_build_info.dart';
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
@@ -58,7 +61,10 @@ class _Harness {
   final FakeLibrary? library;
   final FakeReviews reviews;
 
-  static Future<_Harness> create({bool withLibrary = true}) async {
+  static Future<_Harness> create({
+    bool withLibrary = true,
+    PlaybackAudioEffects? effects,
+  }) async {
     SharedPreferences.setMockInitialValues({});
 
     final appearance = await loadedAppearanceController();
@@ -70,6 +76,7 @@ class _Harness {
         setString: (key, value) async => storage[key] = value,
       ),
       coordinator: PlaybackCoordinator(engine: engine),
+      effects: effects,
     );
     await playback.load();
     final metadata = MetadataIntelligenceSettingsController();
@@ -491,13 +498,54 @@ void main() {
       expect(find.byType(Switch), findsOneWidget);
       for (final missing in [
         'Equalizer',
+        'Equaliser',
         'Crossfade',
         'Gapless',
         'ReplayGain',
         'Normalization',
+        'levelling',
+        'Sound',
       ]) {
         expect(find.textContaining(missing), findsNothing, reason: missing);
       }
+      expect(find.byType(ChoiceChip), findsNothing);
+    });
+
+    testWidgets('with the native engine, volume levelling and the '
+        'equaliser are real, saved choices (F4)', (tester) async {
+      final effects = _RecordingEffects();
+      final harness = await _Harness.create(effects: effects);
+      await tester.pumpWidget(harness.app(const PlaybackSettingsPage()));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(_key('playback-sound-section')), findsOneWidget);
+      // Crossfade and gapless wait for the D3 accounting rules.
+      expect(find.textContaining('Crossfade'), findsNothing);
+      expect(find.textContaining('Gapless'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.byKey(_key('playback-loudness-album')),
+        100,
+      );
+      await tester.tap(find.byKey(_key('playback-loudness-album')));
+      await tester.pumpAndSettle();
+      expect(harness.playback.preferences.loudnessMode, LoudnessMode.album);
+      expect(effects.calls, contains('loudness album'));
+      expect(find.textContaining('keep their difference'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byKey(_key('playback-eq-vocal')),
+        100,
+      );
+      await tester.tap(find.byKey(_key('playback-eq-vocal')));
+      await tester.pumpAndSettle();
+      expect(harness.playback.preferences.eqPreset, EqPreset.vocal);
+      expect(effects.calls.last, 'eq vocal');
+      final chip = tester.widget<ChoiceChip>(
+        find.byKey(_key('playback-eq-vocal')),
+      );
+      expect(chip.selected, isTrue);
+      expect(chip.showCheckmark, isTrue);
     });
 
     testWidgets('explains when playback settings are unavailable', (
@@ -943,4 +991,19 @@ void main() {
       });
     }
   });
+}
+
+class _RecordingEffects implements PlaybackAudioEffects {
+  final calls = <String>[];
+
+  @override
+  Future<void> setLoudnessMode(LoudnessMode mode) async =>
+      calls.add('loudness ${mode.name}');
+
+  @override
+  Future<void> setEqPreset(EqPreset preset) async =>
+      calls.add('eq ${preset.name}');
+
+  @override
+  void attachLoudnessSource(PlaybackLoudnessSource source) {}
 }

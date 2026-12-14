@@ -147,6 +147,9 @@ void main() {
       'rememberShuffleAndRepeat': true,
       'shuffleEnabled': true,
       'repeatMode': 'one',
+      // App Update 1.7 (F4): saved with every document, at their defaults.
+      'loudnessMode': 'off',
+      'eqPreset': 'flat',
     });
   });
 

@@ -10,6 +10,7 @@ import '../../domain/models/playback_state.dart';
 import '../../domain/models/playback_track.dart';
 import '../../domain/models/playback_transition_cause.dart';
 import '../../domain/services/playback_engine.dart';
+import '../../domain/services/playback_audio_effects.dart';
 import '../../domain/services/shuffle_order_playback.dart';
 import 'support/sonus_shuffle_order.dart';
 import 'support/playback_audio_player.dart';
@@ -41,6 +42,16 @@ class JustAudioPlaybackEngine
   }
 
   final PlaybackAudioPlayer _audioPlayer;
+
+  /// The player's loudness and EQ (F4), when it has them: the native mix
+  /// player does, just_audio does not.
+  PlaybackAudioEffects? get audioEffects {
+    final player = _audioPlayer;
+    return player is PlaybackAudioEffects
+        ? player as PlaybackAudioEffects
+        : null;
+  }
+
   final Future<void> Function()? _configureAudioSessionOverride;
 
   final StreamController<PlaybackState> _stateController =

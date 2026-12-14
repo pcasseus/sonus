@@ -18,7 +18,10 @@ import '../../application/services/media_session/sonus_audio_handler.dart';
 import '../../application/services/track_analysis/device_track_analysis.dart';
 import '../../application/services/track_analysis/playback_analysis_scheduler.dart';
 import '../../data/daos/track_lyrics_dao.dart';
+import '../../data/engines/just_audio_playback_engine.dart';
 import '../../data/engines/playback_engine_selection.dart';
+import '../../domain/services/playback_audio_effects.dart';
+import '../../domain/services/playback_loudness_source.dart';
 import '../../data/repositories/sqlite_track_lyrics_repository.dart';
 import '../../data/services/playback_preferences_store.dart';
 import '../../data/services/playback_session_store.dart';
@@ -42,6 +45,7 @@ class PlaybackScope extends StatefulWidget {
     this.sessionStore,
     this.changes,
     this.trackAnalysis,
+    this.playbackLoudness,
   });
 
   final Widget child;
@@ -66,6 +70,9 @@ class PlaybackScope extends StatefulWidget {
   /// and next recordings while it plays. Null (the default, and every
   /// platform without the native decoder) analyses nothing.
   final TrackAnalysisServiceFactory? trackAnalysis;
+
+  /// F4-4: songs' measured loudness, for an engine that levels loudness.
+  final PlaybackLoudnessSource Function(AppDatabase database)? playbackLoudness;
 
   @override
   State<PlaybackScope> createState() => _PlaybackScopeState();
@@ -107,6 +114,7 @@ class _PlaybackScopeState extends State<PlaybackScope>
     _preferencesController = PlaybackPreferencesController(
       store: widget.preferencesStore ?? PlaybackPreferencesStore(),
       coordinator: _coordinator,
+      effects: _audioEffects,
     );
     _preferencesLoaded = _preferencesController.load();
     _restoration = PlaybackRestorationController(
@@ -173,8 +181,19 @@ class _PlaybackScopeState extends State<PlaybackScope>
     unawaited(_initializeLyrics(appDatabase: database, version: version));
   }
 
+  /// The engine's loudness and EQ, if it has them (the native engine).
+  PlaybackAudioEffects? get _audioEffects {
+    final engine = _engine;
+    return engine is JustAudioPlaybackEngine ? engine.audioEffects : null;
+  }
+
   /// Analysis follows the playing queue, on the current database.
   void _startTrackAnalysis(AppDatabase database) {
+    final loudness = widget.playbackLoudness;
+    if (loudness != null) {
+      _audioEffects?.attachLoudnessSource(loudness(database));
+    }
+
     final previous = _analysisScheduler;
     _analysisScheduler = null;
     if (previous != null) unawaited(previous.dispose());

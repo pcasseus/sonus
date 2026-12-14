@@ -19,6 +19,19 @@ class MixPlayerChannelTest {
         assertNull(MixPlayerChannel.item(null))
     }
 
+    @Test
+    fun `an item carries its loudness gain`() {
+        assertEquals(
+            SonusMixPlayer.Item(9, "/a.mp3", -6.5),
+            MixPlayerChannel.item(mapOf("token" to 9, "source" to "/a.mp3", "gainDb" to -6.5)),
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `an out-of-range gain is refused`() {
+        MixPlayerChannel.item(mapOf("token" to 9, "source" to "/a.mp3", "gainDb" to 40.0))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `an item without a source is refused`() {
         MixPlayerChannel.item(mapOf("token" to 1))

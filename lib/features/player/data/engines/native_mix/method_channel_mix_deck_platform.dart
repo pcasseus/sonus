@@ -58,6 +58,18 @@ class MethodChannelMixDeckPlatform implements MixDeckPlatform {
   });
 
   @override
+  Future<void> setItemGain(int token, double gainDb) => _methods
+      .invokeMethod<void>('setItemGain', {'token': token, 'gainDb': gainDb});
+
+  @override
+  Future<void> setEq(double lowDb, double midDb, double highDb) =>
+      _methods.invokeMethod<void>('setEq', {
+        'lowDb': lowDb,
+        'midDb': midDb,
+        'highDb': highDb,
+      });
+
+  @override
   Future<void> setRepeatOne(bool enabled) =>
       _methods.invokeMethod<void>('setRepeatOne', {'enabled': enabled});
 

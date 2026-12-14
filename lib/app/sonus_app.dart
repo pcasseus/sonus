@@ -111,6 +111,9 @@ class _SonusAppState extends State<SonusApp> {
                 trackAnalysis: Platform.isAndroid
                     ? deviceTrackAnalysisService
                     : null,
+                playbackLoudness: Platform.isAndroid
+                    ? devicePlaybackLoudnessSource
+                    : null,
                 child: AccountScope(
                   repository: widget.accountRepository,
                   child: SyncScope(

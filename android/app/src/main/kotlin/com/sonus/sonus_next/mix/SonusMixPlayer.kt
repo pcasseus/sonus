@@ -66,6 +66,10 @@ class SonusMixPlayer(
     private val policy = InterruptionPolicy()
 
     private var pendingLoad: (() -> Unit)? = null
+
+    /** F4-4: loudness gains by token, applied when the item plays. */
+    private val gains = HashMap<Int, Double>()
+    private var appliedGainDb = Double.NaN
     private var lastDurationToken = -1
     private var focusRequest: AudioFocusRequest? = null
     private var hasFocus = false
@@ -143,6 +147,8 @@ class SonusMixPlayer(
                     // Gapless advance: drop the finished item, keep the
                     // playlist [current, next].
                     if (exo.currentMediaItemIndex > 0) exo.removeMediaItems(0, exo.currentMediaItemIndex)
+                    applyGain(token)
+                    gains.keys.retainAll(setOf(token))
                     emit(mapOf("type" to "advanced", "token" to token))
                     emitDuration()
                 }
@@ -174,6 +180,10 @@ class SonusMixPlayer(
         // hold Dart's command queue: answer anyway, still buffering.
         main.postDelayed(loadTimeout, LOAD_TIMEOUT_MS)
         lastDurationToken = -1
+        gains.clear()
+        current.gainDb?.let { gains[current.token] = it }
+        next?.gainDb?.let { gains[next.token] = it }
+        applyGain(current.token)
         val items = listOfNotNull(current, next).map { it.toMediaItem() }
         exo.setMediaItems(items, 0, positionMs.coerceAtLeast(0))
         exo.prepare()
@@ -185,7 +195,30 @@ class SonusMixPlayer(
         val count = exo.mediaItemCount
         if (count == 0) return
         if (index + 1 < count) exo.removeMediaItems(index + 1, count)
-        if (next != null) exo.addMediaItem(next.toMediaItem())
+        if (next != null) {
+            next.gainDb?.let { gains[next.token] = it }
+            exo.addMediaItem(next.toMediaItem())
+        }
+    }
+
+    /** F4-4: [token]'s loudness gain; applied now if it is playing. */
+    fun setItemGain(token: Int, gainDb: Double) {
+        require(gainDb.isFinite() && gainDb in -24.0..12.0) { "gainDb" }
+        gains[token] = gainDb
+        if (currentToken() == token) applyGain(token)
+    }
+
+    /** F4-5: the deck's EQ, smoothed by the mixer. */
+    fun setEq(lowDb: Double, midDb: Double, highDb: Double) {
+        for (db in listOf(lowDb, midDb, highDb)) require(db.isFinite() && db in -12.0..12.0) { "eq" }
+        bus.post(MixCommand.SetEq(DECK, lowDb, midDb, highDb))
+    }
+
+    private fun applyGain(token: Int) {
+        val gain = gains[token] ?: 0.0
+        if (gain == appliedGainDb) return
+        appliedGainDb = gain
+        bus.post(MixCommand.SetLoudness(DECK, gain))
     }
 
     fun play() {
@@ -352,8 +385,11 @@ class SonusMixPlayer(
         emit(mapOf("type" to "duration", "token" to token, "ms" to duration))
     }
 
-    /** One queue entry: [token] stays with it in Dart, [source] is a path or `content://` URI. */
-    data class Item(val token: Int, val source: String) {
+    /**
+     * One queue entry: [token] stays with it in Dart, [source] is a path or
+     * `content://` URI, [gainDb] its loudness gain when Dart knows it.
+     */
+    data class Item(val token: Int, val source: String, val gainDb: Double? = null) {
         fun toMediaItem(): MediaItem {
             val uri = if (source.startsWith("content://")) Uri.parse(source) else Uri.fromFile(File(source))
             return MediaItem.Builder().setUri(uri).setMediaId(token.toString()).build()

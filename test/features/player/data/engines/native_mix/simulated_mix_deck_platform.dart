@@ -34,6 +34,8 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
     this.current = current;
     this.next = next;
     this.position = position;
+    _takeGain(current);
+    _takeGain(next);
     playing = playWhenReady;
     loaded = true;
     // Ready after a microtask: commands that the suites issue back to back
@@ -46,6 +48,7 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
   Future<void> setNext(MixDeckItem? next) async {
     calls.add('next ${next?.token}');
     this.next = next;
+    _takeGain(next);
   }
 
   @override
@@ -66,6 +69,25 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
     this.position = position;
   }
 
+  /// Gains as the deck knows them, by token.
+  final gains = <int, double>{};
+  List<double> eq = const [0, 0, 0];
+
+  /// The gain the deck applies now.
+  double get appliedGainDb => gains[current?.token] ?? 0;
+
+  @override
+  Future<void> setItemGain(int token, double gainDb) async {
+    calls.add('gain $token $gainDb');
+    gains[token] = gainDb;
+  }
+
+  @override
+  Future<void> setEq(double lowDb, double midDb, double highDb) async {
+    calls.add('eq $lowDb $midDb $highDb');
+    eq = [lowDb, midDb, highDb];
+  }
+
   @override
   Future<void> setRepeatOne(bool enabled) async {
     calls.add('repeatOne $enabled');
@@ -82,6 +104,11 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
   @override
   Future<void> dispose() async {
     await _events.close();
+  }
+
+  void _takeGain(MixDeckItem? item) {
+    final gain = item?.gainDb;
+    if (item != null && gain != null) gains[item.token] = gain;
   }
 
   // ---- Test hooks ------------------------------------------------------------

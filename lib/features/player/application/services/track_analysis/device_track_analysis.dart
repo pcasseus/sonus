@@ -5,6 +5,7 @@ import '../../../../../core/audio/analysis_cache/analysis_cache_repository.dart'
 import '../../../../../core/audio/decoding/method_channel_audio_decoder.dart';
 import '../../../../../core/database/app_database.dart';
 import '../../../../import/data/services/audio_byte_sources.dart';
+import 'cached_playback_loudness_source.dart';
 import 'track_analysis_service.dart';
 import 'track_source_resolver.dart';
 
@@ -24,3 +25,16 @@ TrackAnalysisService deviceTrackAnalysisService(AppDatabase database) =>
         openSource: audioByteSourceOpener(saf: Saf()),
       ),
     );
+
+/// Songs' measured loudness for loudness normalisation (F4-4), from the
+/// same cache and file access as [deviceTrackAnalysisService].
+CachedPlaybackLoudnessSource devicePlaybackLoudnessSource(
+  AppDatabase database,
+) => CachedPlaybackLoudnessSource(
+  database: database,
+  resolver: TrackSourceResolver(
+    database: database,
+    openSource: audioByteSourceOpener(saf: Saf()),
+  ),
+  cache: SqliteAnalysisCacheRepository(database),
+);

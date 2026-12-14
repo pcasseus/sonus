@@ -4,8 +4,11 @@ import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
 
 import '../../data/services/playback_preferences_store.dart';
+import '../../domain/models/audio_effects.dart';
 import '../../domain/models/playback_preferences.dart';
+import '../../domain/models/playback_repeat_mode.dart';
 import '../../domain/models/playback_state.dart';
+import '../../domain/services/playback_audio_effects.dart';
 import 'playback_coordinator.dart';
 
 typedef PlaybackPreferencesLogger = void Function(String message, {int level});
@@ -20,6 +23,7 @@ class PlaybackPreferencesController extends ChangeNotifier {
   PlaybackPreferencesController({
     required this._store,
     required this._coordinator,
+    this._effects,
     PlaybackPreferencesLogger? log,
   }) : _log = log ?? _developerLog {
     _subscription = _coordinator.states.listen(_handleState);
@@ -28,6 +32,13 @@ class PlaybackPreferencesController extends ChangeNotifier {
   final PlaybackPreferencesStore _store;
   final PlaybackCoordinator _coordinator;
   final PlaybackPreferencesLogger _log;
+
+  /// The engine's loudness and EQ, when it has them (F4).
+  final PlaybackAudioEffects? _effects;
+
+  /// Whether the engine can apply [setLoudnessMode] and [setEqPreset];
+  /// Settings offers them only then.
+  bool get supportsAudioEffects => _effects != null;
 
   late final StreamSubscription<PlaybackState> _subscription;
   PlaybackPreferences _preferences = const PlaybackPreferences();
@@ -83,6 +94,12 @@ class PlaybackPreferencesController extends ChangeNotifier {
       return;
     }
 
+    await _applyEffects();
+
+    if (_disposed) {
+      return;
+    }
+
     _isLoaded = true;
     notifyListeners();
   }
@@ -95,16 +112,54 @@ class PlaybackPreferencesController extends ChangeNotifier {
     }
 
     final current = _coordinator.currentState;
+    // Only the remembered modes change; loudness and EQ are kept.
     _preferences = enabled
-        ? PlaybackPreferences(
+        ? _preferences.copyWith(
             rememberShuffleAndRepeat: true,
             shuffleEnabled: current.shuffleEnabled,
             repeatMode: current.repeatMode,
           )
-        : const PlaybackPreferences();
+        : _preferences.copyWith(
+            rememberShuffleAndRepeat: false,
+            shuffleEnabled: false,
+            repeatMode: PlaybackRepeatMode.off,
+          );
 
     notifyListeners();
     return _save();
+  }
+
+  /// F4-4: levels loudness by track or album, or not at all.
+  Future<void> setLoudnessMode(LoudnessMode mode) async {
+    if (mode == _preferences.loudnessMode) return;
+    _preferences = _preferences.copyWith(loudnessMode: mode);
+    notifyListeners();
+    await _applyEffects();
+    await _save();
+  }
+
+  /// F4-5: the EQ preset.
+  Future<void> setEqPreset(EqPreset preset) async {
+    if (preset == _preferences.eqPreset) return;
+    _preferences = _preferences.copyWith(eqPreset: preset);
+    notifyListeners();
+    await _applyEffects();
+    await _save();
+  }
+
+  Future<void> _applyEffects() async {
+    final effects = _effects;
+    if (effects == null) return;
+    try {
+      await effects.setLoudnessMode(_preferences.loudnessMode);
+      await effects.setEqPreset(_preferences.eqPreset);
+    } catch (error, stackTrace) {
+      _log(
+        'Loudness or EQ could not be applied. '
+        'error=${error.runtimeType}\n$stackTrace',
+        level: 1000,
+      );
+    }
   }
 
   Future<void> _restoreSavedModes() async {
