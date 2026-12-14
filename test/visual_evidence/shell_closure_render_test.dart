@@ -54,6 +54,7 @@ import 'package:sonus_next/features/playlists/presentation/pages/playlists_page.
 import 'package:sonus_next/features/settings/presentation/pages/settings_page.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/sonus_dock.dart';
 import 'package:sonus_next/features/song_stats/application/song_stats_service.dart';
 
 import '../features/analytics/presentation/support/pulse_rails_fixtures.dart';
@@ -754,8 +755,8 @@ void main() {
 }
 
 const List<(String, Size, double, bool, List<AppDestination>)> _dockAScenes = [
-  ('s26', Size(384, 832), 1, false, AppDestination.values),
-  ('s26_text20', Size(384, 832), 2, false, AppDestination.values),
+  ('s26', Size(384, 832), 1, false, SonusDockSeven.destinations),
+  ('s26_text20', Size(384, 832), 2, false, SonusDockSeven.destinations),
   ('s26_text13', Size(384, 832), 1.3, false, _dockSevenFew),
   ('w360', Size(360, 780), 1, false, _dockSevenFew),
   ('w360_text13', Size(360, 780), 1.3, false, _dockSevenFew),
@@ -882,7 +883,7 @@ const Map<String, ShellChrome> _dockSevenChromes = {
 /// (name, width, height, text scale, High contrast, destinations shown).
 const List<(String, Size, double, bool, List<AppDestination>)>
 _dockSevenScenes = [
-  ('s26', Size(384, 832), 1, false, AppDestination.values),
+  ('s26', Size(384, 832), 1, false, SonusDockSeven.destinations),
   ('w320', Size(320, 640), 1, false, _dockSevenFew),
   ('w360', Size(360, 780), 1, false, _dockSevenFew),
   ('w412', Size(412, 915), 1, false, _dockSevenFew),
@@ -899,7 +900,8 @@ _dockSevenScenes = [
 const List<AppDestination> _dockSevenFew = [
   AppDestination.hot100,
   AppDestination.library,
-  AppDestination.settings,
+  // App Update 1.7 (N1, D1): Settings left the dock; Playlists is last.
+  AppDestination.playlists,
 ];
 
 void _dockSeven() {

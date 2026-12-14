@@ -806,7 +806,6 @@ const Map<AppDestination, double> _scrolls = {
   AppDestination.insights: 300,
   AppDestination.tracks: 330,
   AppDestination.playlists: 150,
-  AppDestination.settings: 150,
 };
 
 const List<AppDestination> _order = [
@@ -816,7 +815,7 @@ const List<AppDestination> _order = [
   AppDestination.insights,
   AppDestination.tracks,
   AppDestination.playlists,
-  AppDestination.settings,
+  // App Update 1.7 (N1, D1): Settings left the dock for the header.
 ];
 
 /// Pushes [page] as the app does (a MaterialPageRoute on the root
