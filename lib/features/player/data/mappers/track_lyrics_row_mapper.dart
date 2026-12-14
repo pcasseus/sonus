@@ -1,4 +1,6 @@
+import '../../../../core/lyrics/auto_lyrics/alignment/aligned_lyrics_text.dart';
 import '../../../../core/lyrics/lyrics_provenance.dart';
+import '../../domain/models/lyric_line.dart';
 import '../../domain/models/track_lyrics.dart';
 import '../../domain/services/lrc_parser.dart';
 
@@ -14,13 +16,27 @@ class TrackLyricsRowMapper {
     // never written into the text (schema version 48).
     final offset = _offset(row[LyricsColumns.offsetMs]);
 
+    final plainText = row['plain_text'] as String?;
+    final syncedLines = syncedText == null || syncedText.trim().isEmpty
+        ? const <LyricLine>[]
+        : LrcParser.parse(syncedText, offset: offset);
+
     return TrackLyrics(
       songId: row['song_id']! as String,
-      plainText: row['plain_text'] as String?,
-      syncedLines: syncedText == null || syncedText.trim().isEmpty
-          ? const []
-          : LrcParser.parse(syncedText, offset: offset),
+      plainText: plainText,
+      syncedLines: syncedLines,
       offset: offset,
+      // Generated timing only: the plain text it was aligned to is shown
+      // with it, so uncertain lines, section labels and repeat markers stay
+      // visible without a time (owner decision, 2026-12-14).
+      alignedText:
+          row[LyricsTextKind.synced.sourceColumn] == LyricsSource.generated.name
+          ? AlignedLyricsText.merge(
+              plainText: plainText,
+              syncedText: syncedText,
+              syncedLineCount: syncedLines.length,
+            )
+          : null,
     );
   }
 

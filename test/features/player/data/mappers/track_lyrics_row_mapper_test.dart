@@ -2,6 +2,7 @@
 // is applied when lyrics are read for display.
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/aligned_lyrics_text.dart';
 import 'package:sonus_next/features/player/data/mappers/track_lyrics_row_mapper.dart';
 
 Map<String, Object?> _row({String? synced, String? plain, Object? offsetMs}) =>
@@ -66,6 +67,53 @@ void main() {
       'synced_text': '[00:10.00]One',
     });
     expect(legacy.syncedLines.single.timestamp, const Duration(seconds: 10));
+  });
+
+  group('generated timing shows with its plain text (AutoLyrics, owner '
+      'decision 2026-12-14)', () {
+    const plain = '[Chorus]\nOne\nTwo (x2)\nThree';
+    // Lines: 0 label, 1 sung, 2 repeat marker, 3 sung; 1 and 3 timed.
+    final synced =
+        '${AlignedLyricsText.header(plain, const [1, 3])}\n'
+        '[00:10.00]One\n[00:20.00]Three';
+
+    Map<String, Object?> row(String? source) => {
+      ..._row(synced: synced, plain: plain),
+      'synced_source': source,
+    };
+
+    test('every line of the text, the untimed ones without a time', () {
+      final lyrics = TrackLyricsRowMapper.fromRow(row('generated'));
+      expect(lyrics.syncedLines, hasLength(2));
+      expect(lyrics.alignedText, const [
+        AlignedTextLine(text: '[Chorus]'),
+        AlignedTextLine(text: 'One', syncedIndex: 0),
+        AlignedTextLine(text: 'Two (x2)'),
+        AlignedTextLine(text: 'Three', syncedIndex: 1),
+      ]);
+    });
+
+    test('only for generated timing', () {
+      for (final source in [null, 'user', 'sidecarLrc', 'embedded']) {
+        expect(
+          TrackLyricsRowMapper.fromRow(row(source)).alignedText,
+          isNull,
+          reason: '$source',
+        );
+      }
+    });
+
+    test('the listener\'s offset still applies to the timed lines', () {
+      final lyrics = TrackLyricsRowMapper.fromRow({
+        ...row('generated'),
+        'offset_ms': 500,
+      });
+      expect(lyrics.alignedText, isNotNull);
+      expect(
+        lyrics.syncedLines.first.timestamp,
+        const Duration(milliseconds: 9500),
+      );
+    });
   });
 
   test('plain lyrics are unchanged by an offset', () {

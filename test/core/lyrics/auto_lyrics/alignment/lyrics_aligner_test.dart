@@ -3,6 +3,7 @@
 // (no third-party lyrics or audio).
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/aligned_lyrics_text.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/asr_word_timestamps.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/lyrics_aligner.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/lyrics_text_lines.dart';
@@ -103,7 +104,10 @@ void main() {
 
     test('the LRC reads back with LrcParser at the same times', () {
       final lrc = result.lrc!;
-      expect(lrc.split('\n').first, '[00:10.00]${_verseA.first}');
+      // The header names the timed lines of the plain text (owner decision
+      // 2026-12-14); LrcParser ignores it.
+      expect(lrc.split('\n').first, startsWith('[sonus-aligned:v1/'));
+      expect(lrc.split('\n')[1], '[00:10.00]${_verseA.first}');
       final parsed = LrcParser.parse(lrc);
       expect(parsed, hasLength(8));
       for (final (i, line) in parsed.indexed) {
@@ -155,6 +159,18 @@ void main() {
       expect(line.isTimed, isFalse);
       expect(line.withheld, AlignedLineWithholding.unmatched);
       expect(result.lrc, isNot(contains(_verseB[1])));
+    });
+
+    test('the withheld line stays in the shown text, with no time', () {
+      final lrc = result.lrc!;
+      final merged = AlignedLyricsText.merge(
+        plainText: result.sourceText,
+        syncedText: lrc,
+        syncedLineCount: LrcParser.parse(lrc).length,
+      )!;
+      final shown = merged.firstWhere((l) => l.text == _verseB[1]);
+      expect(shown.syncedIndex, isNull);
+      expect(merged.map((l) => l.text), [for (final l in result.lines) l.text]);
     });
 
     test('misheard words do not stop a line from being timed', () {
@@ -373,6 +389,26 @@ void main() {
       expect(result.linesTotal, 8);
       expect(result.lrc, isNot(contains('[Verse 1]')));
       expect(result.lrc, isNot(contains('Chorus:')));
+      // Kept as untimed lines of the shown text (owner decision 2026-12-14).
+      final lrc = result.lrc!;
+      final merged = AlignedLyricsText.merge(
+        plainText: text.join('\n'),
+        syncedText: lrc,
+        syncedLineCount: LrcParser.parse(lrc).length,
+      )!;
+      expect(merged.map((l) => l.text), text);
+      expect(merged.first.syncedIndex, isNull);
+      expect(merged[5].syncedIndex, isNull);
+      expect([for (final l in merged) l.syncedIndex].whereType<int>(), [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+      ]);
     });
   });
 

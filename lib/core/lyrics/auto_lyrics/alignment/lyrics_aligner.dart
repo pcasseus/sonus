@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../auto_lyrics_status.dart';
+import 'aligned_lyrics_text.dart';
 import 'asr_word_timestamps.dart';
 import 'lyrics_alignment_thresholds.dart';
 import 'lyrics_text_lines.dart';
@@ -84,9 +85,15 @@ class LyricsAlignmentResult {
     required this.timedLineShare,
     required this.confidence,
     required this.songWithheld,
+    this.sourceText,
   });
 
+  /// One per line of [LyricsTextLines.lines] of the text, in order.
   final List<AlignedLine> lines;
+
+  /// The plain text that was aligned; the timed text names its lines
+  /// ([AlignedLyricsText.header]) when it is given.
+  final String? sourceText;
 
   /// Recognised words after sound tags and loops were removed.
   final int recognisedWords;
@@ -122,17 +129,28 @@ class LyricsAlignmentResult {
 
   int get linesTimed => lines.where((l) => l.isTimed).length;
 
-  /// The timed lines as LRC (`[mm:ss.cc]text`), only when accepted. Lines
-  /// that were withheld are left out rather than guessed.
+  /// The timed lines as LRC (`[mm:ss.cc]text`), only when accepted. A line
+  /// that was withheld, a section label and a repeat-marker line are never
+  /// given a time; they are not lost either (owner decision, 2026-12-14):
+  /// the first line is an [AlignedLyricsText.header] naming which lines of
+  /// [sourceText] are timed, so the player shows every line of the plain
+  /// text in order and times only these.
   String? get lrc {
     if (!isAccepted) return null;
     final buffer = StringBuffer();
-    for (final line in lines) {
+    final timed = <int>[];
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
       if (!line.isTimed) continue;
+      timed.add(i);
       buffer.writeln('${formatLrcTime(line.start!)}${line.text}');
     }
     final text = buffer.toString().trimRight();
-    return text.isEmpty ? null : text;
+    if (text.isEmpty) return null;
+    final source = sourceText;
+    return source == null
+        ? text
+        : '${AlignedLyricsText.header(source, timed)}\n$text';
   }
 
   /// `[mm:ss.cc]`, rounded down to the hundredth.
@@ -169,8 +187,8 @@ class LyricsAlignmentResult {
 /// 6. The song is withheld when too few words were recognised, too little
 ///    of the text was anchored, or too few lines could be timed.
 ///
-/// Withheld lines are left out of the timed text, never given a guessed
-/// time. The output is tier 2 (technically functional synchronisation) at
+/// Withheld lines are never given a guessed time: they stay in the timed
+/// text's plain-text view as unsynchronised lines ([AlignedLyricsText]). The output is tier 2 (technically functional synchronisation) at
 /// best; nothing here makes it accurate.
 class LyricsAligner {
   const LyricsAligner({this.thresholds = LyricsAlignmentThresholds.v1});
@@ -260,6 +278,7 @@ class LyricsAligner {
       timedLineShare: timedShare,
       confidence: (anchoredShare * meanP).clamp(0.0, 1.0),
       songWithheld: reasons,
+      sourceText: lyricsText,
     );
   }
 

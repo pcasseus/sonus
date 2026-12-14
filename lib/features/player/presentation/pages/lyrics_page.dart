@@ -12,6 +12,7 @@ import '../../../../core/lyrics/sqlite_lyrics_provenance_store.dart';
 import '../../application/controllers/playback_coordinator.dart';
 import '../../application/services/lyrics/lyrics_file_importer.dart';
 import '../../data/repositories/sqlite_lyrics_editing_repository.dart';
+import '../../domain/models/lyric_line.dart';
 import '../../domain/models/track_lyrics.dart';
 import '../../domain/repositories/lyrics_editing_repository.dart';
 import '../controllers/lyrics_controller.dart';
@@ -264,7 +265,20 @@ class _LyricsLinesState extends State<_LyricsLines> {
   List<SonusLyricLine> _linesFor(TrackLyrics lyrics) {
     if (!identical(lyrics, _mappedFrom)) {
       _mappedFrom = lyrics;
-      _lines = lyrics.hasSyncedLyrics
+      final aligned = lyrics.hasSyncedLyrics ? lyrics.alignedText : null;
+      _lines = aligned != null
+          ? [
+              // Generated timing with its plain text: an untimed line shows
+              // in place, with no time.
+              for (final line in aligned)
+                SonusLyricLine(
+                  text: line.text,
+                  start: line.syncedIndex == null
+                      ? null
+                      : lyrics.syncedLines[line.syncedIndex!].timestamp,
+                ),
+            ]
+          : lyrics.hasSyncedLyrics
           ? [
               for (final line in lyrics.syncedLines)
                 SonusLyricLine(text: line.text, start: line.timestamp),
@@ -272,6 +286,16 @@ class _LyricsLinesState extends State<_LyricsLines> {
           : [SonusLyricLine(text: lyrics.plainText!.trim())];
     }
     return _lines;
+  }
+
+  /// The shown line of the current synced line [active] (-1 before the
+  /// first): with generated timing, its place among the plain text's lines.
+  static int _shownIndex(TrackLyrics lyrics, LyricLine? active) {
+    if (active == null) return -1;
+    final synced = lyrics.syncedLines.indexOf(active);
+    final aligned = lyrics.alignedText;
+    if (aligned == null || synced < 0) return synced;
+    return aligned.indexWhere((line) => line.syncedIndex == synced);
   }
 
   @override
@@ -284,9 +308,7 @@ class _LyricsLinesState extends State<_LyricsLines> {
     return SonusLyricsView(
       lines: _linesFor(lyrics),
       position: widget.playbackPosition,
-      activeIndex: synced
-          ? (active == null ? -1 : lyrics.syncedLines.indexOf(active))
-          : null,
+      activeIndex: synced ? _shownIndex(lyrics, active) : null,
       accentColor: widget.accentColor,
       scrollKey: ValueKey<String>(
         synced ? 'synced-lyrics-list' : 'plain-lyrics-scroll',
