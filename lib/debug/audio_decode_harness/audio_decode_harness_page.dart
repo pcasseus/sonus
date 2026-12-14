@@ -50,7 +50,7 @@ class AudioDecodeHarnessPage extends StatefulWidget {
 
 class _AudioDecodeHarnessPageState extends State<AudioDecodeHarnessPage> {
   late final AudioDecoder _decoder =
-      widget.decoder ?? MethodChannelAudioDecoder();
+      widget.decoder ?? MethodChannelAudioDecoder.shared;
   late final AudioDecodeMeasurer _measurer = AudioDecodeMeasurer(_decoder);
   late final AudioAnalysisService _analysis = AudioAnalysisService(_decoder);
   final TextEditingController _pathField = TextEditingController();

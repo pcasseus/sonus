@@ -9,6 +9,7 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.SonusForegroundRelease
 import com.sonus.sonus_next.audiodecode.AudioDecodeChannel
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 // SN-44: AudioServiceActivity provides the Flutter engine that audio_service
@@ -26,8 +27,6 @@ class MainActivity : AudioServiceActivity() {
     private var backupDocuments: BackupDocumentChannel? = null
 
     private var audioLibrary: AudioLibraryChannel? = null
-
-    private var audioDecode: AudioDecodeChannel? = null
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -71,14 +70,12 @@ class MainActivity : AudioServiceActivity() {
         )
 
         // App Update 1.7 Audio Lab (F0-1): read-only decoding of local audio
-        // into mono PCM for analysis. Nothing in the app calls it yet; the
-        // debug measurement harness does. It holds the application context
-        // only and is disposed with the activity's engine registration.
-        audioDecode?.dispose()
-        audioDecode = AudioDecodeChannel(
-            this,
-            flutterEngine.dartExecutor.binaryMessenger
-        )
+        // into mono PCM for analysis. F1-2 analyses the playing queue with
+        // it, also while Sonus plays with no activity (the engine outlives
+        // the activity, see SN-44), so it is bound to the engine, not to the
+        // activity: it holds the application context only, and is created
+        // again only for a new engine.
+        bindAudioDecode(flutterEngine.dartExecutor.binaryMessenger)
 
         // Uses no activity, so it is deliberately left registered in
         // cleanUpFlutterEngine: a session can end while no activity exists.
@@ -192,8 +189,27 @@ class MainActivity : AudioServiceActivity() {
 
         backupDocuments = null
         audioLibrary = null
-        audioDecode?.dispose()
-        audioDecode = null
+        // The audio decode channel is deliberately left registered: it uses
+        // no activity, and playback-time analysis (F1-2) goes on without one.
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    private fun bindAudioDecode(messenger: BinaryMessenger) {
+        synchronized(AudioDecodeBinding) {
+            if (AudioDecodeBinding.messenger === messenger) return
+            AudioDecodeBinding.channel?.dispose()
+            AudioDecodeBinding.channel = AudioDecodeChannel(applicationContext, messenger)
+            AudioDecodeBinding.messenger = messenger
+        }
+    }
+
+    /**
+     * The one audio decode channel of the process, and the engine messenger
+     * it serves. A new activity on the same engine keeps it (and its running
+     * jobs); a new engine replaces it.
+     */
+    private object AudioDecodeBinding {
+        var messenger: BinaryMessenger? = null
+        var channel: AudioDecodeChannel? = null
     }
 }

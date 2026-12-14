@@ -1,0 +1,26 @@
+import 'package:saf/saf.dart';
+
+import '../../../../../core/audio/analysis/audio_analysis_service.dart';
+import '../../../../../core/audio/analysis_cache/analysis_cache_repository.dart';
+import '../../../../../core/audio/decoding/method_channel_audio_decoder.dart';
+import '../../../../../core/database/app_database.dart';
+import '../../../../import/data/services/audio_byte_sources.dart';
+import 'track_analysis_service.dart';
+import 'track_source_resolver.dart';
+
+/// Creates the track analysis service on [database].
+typedef TrackAnalysisServiceFactory =
+    TrackAnalysisService Function(AppDatabase database);
+
+/// The device's track analysis (F1-2): the native decoder every caller
+/// shares, the F1-1 cache, and the same file and `content://` access the
+/// library import reads with. Android only: the decoder is native.
+TrackAnalysisService deviceTrackAnalysisService(AppDatabase database) =>
+    TrackAnalysisService(
+      analyser: AudioAnalysisService(MethodChannelAudioDecoder.shared),
+      cache: SqliteAnalysisCacheRepository(database),
+      resolver: TrackSourceResolver(
+        database: database,
+        openSource: audioByteSourceOpener(saf: Saf()),
+      ),
+    );

@@ -23,6 +23,11 @@ class MethodChannelAudioDecoder implements AudioDecoder {
        _prefix =
            jobIdPrefix ?? 'decode-${DateTime.now().microsecondsSinceEpoch}';
 
+  /// The app's one decoder (F1-2). Every caller shares it: the native side
+  /// has one event stream, and a second decoder listening to it would take
+  /// the other's events and, on cancel, stop its jobs.
+  static final MethodChannelAudioDecoder shared = MethodChannelAudioDecoder();
+
   static const String methodChannelName = 'com.sonus.sonus_next/audio_decode';
   static const String eventChannelName =
       'com.sonus.sonus_next/audio_decode/events';

@@ -15,6 +15,8 @@ import '../../application/controllers/playback_restoration_controller.dart';
 import '../../application/services/media_session/media_browse_catalog.dart';
 import '../../application/services/media_session/media_browse_library.dart';
 import '../../application/services/media_session/sonus_audio_handler.dart';
+import '../../application/services/track_analysis/device_track_analysis.dart';
+import '../../application/services/track_analysis/playback_analysis_scheduler.dart';
 import '../../data/daos/track_lyrics_dao.dart';
 import '../../data/engines/just_audio_playback_engine.dart';
 import '../../data/repositories/sqlite_track_lyrics_repository.dart';
@@ -23,6 +25,7 @@ import '../../data/services/playback_session_store.dart';
 import '../../data/services/recently_played_song_query.dart';
 import '../../domain/repositories/track_lyrics_repository.dart';
 import '../../domain/services/playback_engine.dart';
+import '../../domain/services/shuffle_order_playback.dart';
 import '../controllers/lyrics_controller.dart';
 import '../controllers/playback_state_controller.dart';
 import '../widgets/now_playing_artwork_tones.dart';
@@ -38,6 +41,7 @@ class PlaybackScope extends StatefulWidget {
     this.mediaSession,
     this.sessionStore,
     this.changes,
+    this.trackAnalysis,
   });
 
   final Widget child;
@@ -57,6 +61,11 @@ class PlaybackScope extends StatefulWidget {
   /// Library edits the queue's shown details follow;
   /// [LibraryChangeSignal.shared] if null.
   final LibraryChangeSignal? changes;
+
+  /// App Update 1.7 Audio Lab (F1-2): analyses the playing queue's current
+  /// and next recordings while it plays. Null (the default, and every
+  /// platform without the native decoder) analyses nothing.
+  final TrackAnalysisServiceFactory? trackAnalysis;
 
   @override
   State<PlaybackScope> createState() => _PlaybackScopeState();
@@ -82,6 +91,7 @@ class _PlaybackScopeState extends State<PlaybackScope>
   PlaylistService? _catalogPlaylists;
   TrackLyricsRepository? _lyricsRepository;
   LyricsController? _lyricsController;
+  PlaybackAnalysisScheduler? _analysisScheduler;
   int _initializationVersion = 0;
 
   @override
@@ -156,10 +166,30 @@ class _PlaybackScopeState extends State<PlaybackScope>
     }
 
     _database = database;
+    _startTrackAnalysis(database);
 
     final version = ++_initializationVersion;
 
     unawaited(_initializeLyrics(appDatabase: database, version: version));
+  }
+
+  /// Analysis follows the playing queue, on the current database.
+  void _startTrackAnalysis(AppDatabase database) {
+    final previous = _analysisScheduler;
+    _analysisScheduler = null;
+    if (previous != null) unawaited(previous.dispose());
+
+    final factory = widget.trackAnalysis;
+    if (factory == null) return;
+    final engine = _engine;
+    _analysisScheduler = PlaybackAnalysisScheduler(
+      states: engine.states,
+      initialState: engine.currentState,
+      service: factory(database),
+      shuffleOrder: engine is ShuffleOrderPlayback
+          ? () => (engine as ShuffleOrderPlayback).shuffleOrder
+          : null,
+    );
   }
 
   /// Queued songs follow edits made to them while they are queued.
@@ -279,6 +309,9 @@ class _PlaybackScopeState extends State<PlaybackScope>
   @override
   void dispose() {
     _initializationVersion++;
+    final analysis = _analysisScheduler;
+    _analysisScheduler = null;
+    if (analysis != null) unawaited(analysis.dispose());
     _displayRefresher?.dispose();
     _lyricsController?.dispose();
     // Only unbinds if no newer scope has attached (restore reloads mount

@@ -919,7 +919,7 @@ proposed disclosure line in Data & Privacy (point 6).
   - a v54 build refuses a v55 backup cleanly, as for every earlier bump.
 - **Disclosure label:** `settings_data_coverage_test` requires every device-local table to be
   described to users. The new "Not in backups" line, **"Audio analysis of your music
-  (loudness, silence and waveforms)"**, is **proposed wording pending owner approval**.
+  (loudness, silence and waveforms)"**, was **approved by the owner on 2026-12-13** (Development Package 1).
 
 **7. Tests**
 - **New:**
@@ -941,7 +941,116 @@ proposed disclosure line in Data & Privacy (point 6).
   backup contents.
 
 **8. Next**
-- F1-2 (`TrackAnalysisService`). It needs its own authorisation.
+- F1-2 (`TrackAnalysisService`), authorised in Development Package 1 (§16).
+
+---
+
+## 16. Development Package 1: Analysis Intelligence, Lyrics & Navigation (record)
+
+Authorised 2026-12-13, after F0-1, F0-2 and F1-1 were accepted. Four independent workstreams,
+each with its own commit and targeted tests: F1-2, L1–L3, N1, and the Full Player shortcut.
+F2 and later are not authorised. No phone was used.
+
+**Decisions carried forward**
+- **F1-1 disclosure wording:** "Audio analysis of your music (loudness, silence and
+  waveforms)" is approved, under "Not in backups".
+- **Multi-format caching** is deferred, because the owner's library is MP3. Other supported
+  formats are still analysed, uncached, without a second identity scheme.
+
+### 16.1 F1-2 Track Analysis Service
+
+**Code:** `lib/features/player/application/services/track_analysis/`.
+
+- **`TrackSourceResolver`** finds a queued recording's cache identity from its own library
+  binding: the song and its file path.
+  - It uses `AudioContentIdentity.fromBinding` against the file's size and modification time
+    now, through the import's file and `content://` opener.
+  - It returns no identity when any of these hold:
+    - the file is not MP3, so it has no signature;
+    - the binding was read under other signature rules;
+    - the file changed since its scan;
+    - its modification time is unknown.
+  - It never writes the binding, rescans or computes a fingerprint.
+  - A missing file, or one Sonus may not read, is `unavailable`.
+- **`TrackAnalysisService`:**
+  - **Cache first.** It answers from the cache on a current, agreeing hit. A stale row (another
+    algorithm version, a full hash that disagrees, an unreadable row) is never used: the
+    recording is analysed again and the row replaced.
+  - **Uncached audio.** Audio without an identity is analysed and kept for the session only,
+    in a bounded memory of 8 results keyed by path, size, modification time and algorithm
+    version. So it is not decoded twice in a session, and it is never stored.
+  - **Partial and failed results** are kept and answered as they are: they are not decoded
+    again, so a corrupt or Samsung-FLAC-limited file is not decoded every time it plays.
+  - **Retry.** A deliberate `retry` passes over a partial or failed row without removing it;
+    only a new result replaces it. A complete result is kept.
+  - **Outcomes:** `complete`, `partial`, `failed`, `cancelled` or `unavailable`.
+    - The `unavailable` reasons are: no file, missing, permission, decoder busy, decoder
+      unavailable, or analysis error.
+    - None of these is stored, and an earlier result is left as it was.
+  - **Silence.** `silenceConfirmed`, `confirmedLeadingSilence` and `confirmedTrailingSilence`
+    are non-null only for a complete, trusted analysis with both boundaries known. A partial
+    result never confirms silence: Samsung FLAC endings, unknown trailing silence, and the
+    F1-1 phase-cancellation flag stay partial.
+  - **Jobs:**
+    - one decode at a time;
+    - one job per recording, and asking again joins the running job;
+    - cancellation while running or while waiting its turn; a job cancelled while waiting is
+      never decoded.
+  - **Versions.** Lookups require `AudioAnalysis.currentVersion`. `removeOutdatedResults` clears
+    other versions once per scheduler lifetime.
+- **`PlaybackAnalysisScheduler`:**
+  - **What it analyses.** The current recording and the one that plays next: the engine's
+    shuffle order while shuffle is on, wrapping under Repeat All. Blocked tracks and tracks
+    without a file are skipped (D6).
+  - **When.** It starts work only while playback is playing or loading, and only after the
+    queue has been still for 3 s, so a new song starts without competition and quick skipping
+    analyses nothing.
+  - **Changes and pauses.** A new current or next recording cancels work for any other at
+    once. Pausing lets a running analysis finish but starts nothing new.
+  - **Retries.** A busy decoder is tried again once after 30 s while still wanted. Settled
+    recordings (the last 64) are not asked about again.
+- **Wiring.**
+  - `PlaybackScope(trackAnalysis:)` is null by default, so tests and non-Android hosts analyse
+    nothing.
+  - `SonusApp` passes `deviceTrackAnalysisService` on Android only. It uses the shared
+    `MethodChannelAudioDecoder.shared`; there is now one decoder per process.
+- **Fixes to accepted F0/F1-1 code (integration only):**
+  - **The decoder is shared.** The native side has one event stream. A second Dart decoder
+    instance, the debug harness's, would take the other's events and, when cancelled, stop its
+    jobs through `cancelAll`. The harness now uses the shared instance.
+  - **Session-only entries.** `CachedAnalysisMapper.prepare` accepts a null identity, producing
+    a session-only entry with an empty signature that the schema refuses to store.
+    `CachedAudioAnalysis.identified` tells the two apart.
+  - **Guard test.** The F0-2 guard "no production caller yet" is narrowed to allowed callers:
+    the analysis core, the cache, F1-2 track analysis, and debug.
+
+**Background analysis**
+- **Playback already keeps the work alive.** Playback runs through audio_service's media
+  foreground service, and its Flutter engine outlives the activity (SN-44). The scheduler
+  runs in that engine, so analysis follows playback when Sonus is in the background or the
+  screen is locked. There is **no second foreground service, WorkManager job or library
+  scan**.
+- **Blocker found and fixed.** `MainActivity.cleanUpFlutterEngine` disposed the decode channel
+  with the activity, so once the activity was destroyed while music played, every analysis
+  would have been `unavailable`.
+  - **The fix.** The channel is now bound to the engine (`AudioDecodeBinding`). It holds the
+    application context only. A new activity on the same engine keeps it and its jobs; a new
+    engine replaces it.
+- **Priority.**
+  - Decoding runs on the native pool's `THREAD_PRIORITY_BACKGROUND` threads, at most two.
+  - F1-2 uses one decode at a time.
+  - The final computation runs in a short-lived isolate.
+  - Work waits 3 s after a track change.
+- **Not verified on the device yet** (QA proposal in the package report):
+  - analysis while backgrounded, with the screen locked, and after the activity is destroyed;
+  - `content://` sources without an activity;
+  - whether analysis is throttled while paused once the media service leaves the foreground;
+  - interference with playback.
+
+**Tests:**
+- `test/features/player/application/services/track_analysis/` (service, resolver,
+  scheduler, isolation guard) and the `PlaybackScope` wiring test;
+- the F0/F1 audio and debug suites, re-run.
 
 ---
 

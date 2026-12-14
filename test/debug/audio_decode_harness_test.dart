@@ -63,15 +63,19 @@ void main() {
       expect(offenders, isEmpty);
     });
 
-    test('the F0-2 analysis core has no production caller yet', () {
-      // F1-2 will be the first caller; until then only tests and the debug
-      // harness may use it, so playback and stats cannot be affected.
+    test('the F0-2 analysis core is called only by the analysis cache and '
+        'the F1-2 track analysis', () {
+      // F1-2 is its first production caller. Playback, listening and stats
+      // code still never use it directly.
+      const callers = [
+        'lib/core/audio/analysis/',
+        'lib/core/audio/analysis_cache/',
+        'lib/features/player/application/services/track_analysis/',
+        'lib/debug/',
+      ];
       final offenders = [
         for (final file in _dartFiles('lib'))
-          if (!file.path
-                  .replaceAll(r'\', '/')
-                  .contains('lib/core/audio/analysis/') &&
-              !file.path.replaceAll(r'\', '/').contains('lib/debug/'))
+          if (!callers.any(file.path.replaceAll(r'\', '/').contains))
             for (final import in _imports(file))
               if (import.contains('core/audio/analysis/')) file.path,
       ];

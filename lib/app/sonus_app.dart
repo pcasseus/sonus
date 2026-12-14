@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -16,6 +17,7 @@ import '../features/homecoming/presentation/scopes/homecoming_scope.dart';
 import '../features/import/presentation/scopes/import_scope.dart';
 import '../features/library/presentation/scopes/library_query_scope.dart';
 import '../features/player/application/services/media_session/sonus_audio_handler.dart';
+import '../features/player/application/services/track_analysis/device_track_analysis.dart';
 import '../features/player/presentation/scopes/playback_scope.dart';
 import '../features/playlists/presentation/scopes/playlists_scope.dart';
 import '../features/recovery/application/services/recovery_service.dart';
@@ -105,6 +107,10 @@ class _SonusAppState extends State<SonusApp> {
               child: PlaybackScope(
                 engineFactory: widget.playbackEngineFactory,
                 mediaSession: widget.mediaSession,
+                // F1-2: only Android has the native decoder.
+                trackAnalysis: Platform.isAndroid
+                    ? deviceTrackAnalysisService
+                    : null,
                 child: AccountScope(
                   repository: widget.accountRepository,
                   child: SyncScope(

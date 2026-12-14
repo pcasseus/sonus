@@ -97,6 +97,9 @@ class CachedAudioAnalysis {
     this.failureMessage,
   });
 
+  /// The audio's cache key; empty for a session-only result (F1-2): audio
+  /// with no cache identity, such as a non-MP3 recording, which is never
+  /// stored (the schema refuses an empty key).
   final String signature;
   final String? fullHash;
   final int analysisVersion;
@@ -140,6 +143,10 @@ class CachedAudioAnalysis {
 
   /// Whether a deliberate retry may replace this result.
   bool get retryable => status != CachedAnalysisStatus.complete;
+
+  /// Whether this entry has a cache identity; false for a session-only
+  /// result, which is never stored.
+  bool get identified => signature.isNotEmpty;
 }
 
 /// Why an analysis result is not written to the cache.
@@ -206,9 +213,12 @@ abstract final class CachedAnalysisMapper {
 
   static const int failureMessageLimit = 500;
 
+  /// What the cache would keep of [analysis]. A null [identity] prepares a
+  /// session-only entry (empty signature) for audio the cache cannot key;
+  /// the same rules decide its status and trust.
   static CacheableAnalysis prepare(
     AudioAnalysis analysis, {
-    required AudioContentIdentity identity,
+    required AudioContentIdentity? identity,
     required DateTime analysedAt,
   }) {
     if (analysis.version != AudioAnalysis.currentVersion) {
@@ -228,8 +238,8 @@ abstract final class CachedAnalysisMapper {
         }
         return Cacheable(
           CachedAudioAnalysis(
-            signature: identity.signature,
-            fullHash: identity.fullHash,
+            signature: identity?.signature ?? '',
+            fullHash: identity?.fullHash,
             analysisVersion: analysis.version,
             status: CachedAnalysisStatus.failed,
             analysedAt: analysedAt.toUtc(),
@@ -249,7 +259,7 @@ abstract final class CachedAnalysisMapper {
 
   static CacheableAnalysis _measured(
     AudioAnalysis analysis,
-    AudioContentIdentity identity,
+    AudioContentIdentity? identity,
     DateTime analysedAt,
   ) {
     final silence = analysis.silence;
@@ -272,8 +282,8 @@ abstract final class CachedAnalysisMapper {
     final waveform = analysis.waveform;
     return Cacheable(
       CachedAudioAnalysis(
-        signature: identity.signature,
-        fullHash: identity.fullHash,
+        signature: identity?.signature ?? '',
+        fullHash: identity?.fullHash,
         analysisVersion: analysis.version,
         status: status,
         analysedAt: analysedAt.toUtc(),
