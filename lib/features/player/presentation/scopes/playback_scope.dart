@@ -18,7 +18,7 @@ import '../../application/services/media_session/sonus_audio_handler.dart';
 import '../../application/services/track_analysis/device_track_analysis.dart';
 import '../../application/services/track_analysis/playback_analysis_scheduler.dart';
 import '../../data/daos/track_lyrics_dao.dart';
-import '../../data/engines/just_audio_playback_engine.dart';
+import '../../data/engines/playback_engine_selection.dart';
 import '../../data/repositories/sqlite_track_lyrics_repository.dart';
 import '../../data/services/playback_preferences_store.dart';
 import '../../data/services/playback_session_store.dart';
@@ -98,7 +98,7 @@ class _PlaybackScopeState extends State<PlaybackScope>
   void initState() {
     super.initState();
 
-    _engine = widget.engineFactory?.call() ?? JustAudioPlaybackEngine();
+    _engine = widget.engineFactory?.call() ?? createPlaybackEngine();
     _coordinator = PlaybackCoordinator(engine: _engine);
     _stateController = PlaybackStateController(coordinator: _coordinator);
     // Now Playing's cover placement, read ahead for the current and next

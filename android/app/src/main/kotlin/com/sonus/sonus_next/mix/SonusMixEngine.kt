@@ -54,7 +54,7 @@ class SonusMixEngine(context: Context) {
     val bus = MixerBus(sampleRate)
     private val output = AudioTrackOutput(sampleRate)
     private val render = MixRenderThread(bus, output).also { it.start() }
-    private val sinks = bus.decks.map { DeckAudioSink(it, sampleRate) { output.latencyFrames() + bus.latencyFrames } }
+    private val sinks = bus.decks.map { DeckAudioSink(it, sampleRate, outputLatencyFrames = { output.latencyFrames() + bus.latencyFrames }) }
     private val players = sinks.map { sink -> buildDeck(sink) }
 
     private var plan: Plan? = null

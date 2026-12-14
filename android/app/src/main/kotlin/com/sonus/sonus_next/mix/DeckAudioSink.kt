@@ -32,6 +32,10 @@ class DeckAudioSink(
     busRate: Int,
     /** Frames between the mixer reading a frame and it being heard. */
     private val outputLatencyFrames: () -> Long,
+    /** Told when ExoPlayer starts or pauses this sink (its playback thread). */
+    private val onPlayingChanged: (Boolean) -> Unit = {},
+    /** Told when ExoPlayer flushes this sink (a seek or a new item). */
+    private val onFlush: () -> Unit = {},
 ) : AudioSink {
     val ingest = DeckPcmIngest(deck.ring, busRate)
     private var listener: AudioSink.Listener? = null
@@ -81,6 +85,7 @@ class DeckAudioSink(
 
     override fun play() {
         isPlaying = true
+        onPlayingChanged(true)
     }
 
     override fun handleDiscontinuity() {
@@ -131,16 +136,21 @@ class DeckAudioSink(
 
     override fun pause() {
         isPlaying = false
+        onPlayingChanged(false)
     }
 
     override fun flush() {
         ingest.flush()
         deck.endOfStream = false
+        onFlush()
     }
 
     override fun reset() {
         flush()
-        isPlaying = false
+        if (isPlaying) {
+            isPlaying = false
+            onPlayingChanged(false)
+        }
     }
 
     companion object {

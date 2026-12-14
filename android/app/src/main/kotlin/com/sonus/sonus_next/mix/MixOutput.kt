@@ -18,6 +18,9 @@ interface MixOutput {
     fun play()
     fun pause()
 
+    /** Drops what was written but not yet heard. Only while paused. */
+    fun flush() = Unit
+
     /** Frames written but not yet heard. */
     fun latencyFrames(): Long
 
@@ -83,6 +86,12 @@ class AudioTrackOutput(
 
     override fun pause() = track.pause()
 
+    override fun flush() {
+        track.flush()
+        // The playback head restarts from zero after a flush.
+        framesWritten = 0
+    }
+
     override fun latencyFrames(): Long {
         val head = track.playbackHeadPosition.toLong() and 0xffffffffL
         return (framesWritten - head).coerceAtLeast(0)
@@ -112,6 +121,9 @@ class MixRenderThread(
 ) : Thread("sonus-mix-render") {
     @Volatile private var running = true
     @Volatile private var paused = true
+
+    /** Whether the loop is waiting while paused (not rendering or writing). */
+    private var parked = false
     private val lock = Object()
 
     /** CPU time spent rendering (not blocked in the output), ns. */
@@ -127,7 +139,10 @@ class MixRenderThread(
         try {
             while (running) {
                 synchronized(lock) {
+                    parked = true
+                    lock.notifyAll()
                     while (paused && running) lock.wait()
+                    parked = false
                 }
                 if (!running) break
                 val t0 = Debug.threadCpuTimeNanos()
@@ -145,6 +160,25 @@ class MixRenderThread(
             paused = value
             if (value) output.pause() else output.play()
             lock.notifyAll()
+        }
+    }
+
+    /**
+     * Pauses, waits (briefly) until the loop is parked so no block is in
+     * flight, and drops the output's queued audio: after a seek or a new
+     * item nothing of the old audio is heard.
+     */
+    fun pauseAndFlush(maxWaitMs: Long = 200) {
+        synchronized(lock) {
+            paused = true
+            output.pause()
+            val deadline = android.os.SystemClock.uptimeMillis() + maxWaitMs
+            while (!parked && running && isAlive) {
+                val left = deadline - android.os.SystemClock.uptimeMillis()
+                if (left <= 0) break
+                lock.wait(left)
+            }
+            output.flush()
         }
     }
 

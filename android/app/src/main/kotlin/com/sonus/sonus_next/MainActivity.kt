@@ -8,6 +8,7 @@ import android.system.OsConstants
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.SonusForegroundRelease
 import com.sonus.sonus_next.audiodecode.AudioDecodeChannel
+import com.sonus.sonus_next.mix.MixPlayerChannel
 import com.sonus.sonus_next.mix.MixPocChannel
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
@@ -214,6 +215,8 @@ class MainActivity : AudioServiceActivity() {
             if (AudioDecodeBinding.mixMessenger === messenger) return
             AudioDecodeBinding.mixPoc?.dispose()
             AudioDecodeBinding.mixPoc = MixPocChannel(applicationContext, messenger)
+            AudioDecodeBinding.mixPlayer?.dispose()
+            AudioDecodeBinding.mixPlayer = MixPlayerChannel(applicationContext, messenger)
             AudioDecodeBinding.mixMessenger = messenger
         }
     }
@@ -230,5 +233,6 @@ class MainActivity : AudioServiceActivity() {
         // F2-1: the mixing proof of concept's channel, bound the same way.
         var mixMessenger: BinaryMessenger? = null
         var mixPoc: MixPocChannel? = null
+        var mixPlayer: MixPlayerChannel? = null
     }
 }
