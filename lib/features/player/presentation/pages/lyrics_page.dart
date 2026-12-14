@@ -24,6 +24,14 @@ import '../widgets/lyrics_timing_bar.dart';
 class LyricsPage extends StatefulWidget {
   const LyricsPage({super.key});
 
+  /// Whether lyrics can be saved from here: a provided editing repository
+  /// (tests) or the library database. The Full Player keeps its Lyrics
+  /// action for a song without lyrics when this holds, so the empty state's
+  /// Import from file and Add lyrics stay reachable (App Update 1.7, L3).
+  static bool canSaveLyrics(BuildContext context) =>
+      Provider.of<LyricsEditingRepository?>(context, listen: false) != null ||
+      Provider.of<AppDatabase?>(context, listen: false) != null;
+
   @override
   State<LyricsPage> createState() => _LyricsPageState();
 }

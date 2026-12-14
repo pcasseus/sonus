@@ -323,7 +323,7 @@
     "lib/features/home/presentation/scopes/home_scope.dart": "2a132edb4959462dc6b172c31b2efdcec11211d4772ba2ad2981f11e0f8efa53",
     "lib/features/library/presentation/pages/library_page.dart": "5563e148fba6929291d127f9dcf1d7f2f7781bc354549a92dbf5ffc837a91231",
     "lib/features/library/presentation/widgets/roster/artist_roster.dart": "4d4431e92e10a11135d37ea23203f4784e1048af10c960293132d5aa639d9a08",
-    "lib/features/player/presentation/pages/now_playing_page.dart": "4ba7f7b499b7985e58450d36b9bbbf5b88b47572d3fd718c368dbb029b50de99",
+    "lib/features/player/presentation/pages/now_playing_page.dart": "c54e87feeca810a3041de2b1f42cb97159ffdd02659447175a2c1019d9d45510",
     "lib/features/settings/presentation/scopes/appearance_scope.dart": "f39d676979c07c14c3c918a4aab4b7be417b8c0d0e28532d735e5cda66bdbf04",
     "lib/features/shell/application/controllers/app_shell_controller.dart": "90f1acdeb071563eaf873c84202ed7a14fcf96cd989eacbf9e7494b64f344b64",
     "lib/features/shell/application/controllers/shell_dock_controller.dart": "e5611056e8ddb434c62bb967bea882b6688f4c51c97e53a589864cae40611646",
@@ -1239,6 +1239,17 @@
           "lib/features/shell/presentation/widgets/sonus_dock.dart"
         ]
       },
+      "dependencyListChanges": []
+    },
+    {
+      "date": "2026-12-14",
+      "approval": "L3 lyrics empty state (App Update 1.7 Development Package 1, owner approval 2026-12-14): the Full Player keeps its Lyrics action for a song without lyrics wherever lyrics can be saved, so the empty state's Import from file and Add lyrics are reachable; no visual change - Now Playing goldens (tolerant and strict) and geometry pass unchanged",
+      "protectedChanges": {
+        "now_playing": [
+          "lib/features/player/presentation/pages/now_playing_page.dart"
+        ]
+      },
+      "sharedChanges": {},
       "dependencyListChanges": []
     }
   ]

@@ -14,6 +14,9 @@ import 'package:sonus_next/features/player/domain/models/playback_queue.dart';
 import 'package:sonus_next/features/player/domain/models/playback_state.dart';
 import 'package:sonus_next/features/player/domain/models/playback_track.dart';
 import 'package:sonus_next/features/player/domain/models/track_lyrics.dart';
+import 'package:sonus_next/core/lyrics/lyrics_provenance.dart';
+import 'package:sonus_next/features/player/domain/models/editable_lyrics.dart';
+import 'package:sonus_next/features/player/domain/repositories/lyrics_editing_repository.dart';
 import 'package:sonus_next/features/player/domain/repositories/track_lyrics_repository.dart';
 import 'package:sonus_next/features/player/presentation/controllers/lyrics_controller.dart';
 import 'package:sonus_next/features/player/presentation/controllers/playback_state_controller.dart';
@@ -41,6 +44,20 @@ class _Lyrics implements TrackLyricsRepository {
   Future<TrackLyrics?> getBySongId(String songId) async => lyrics;
 }
 
+// Lyrics can be saved (App Update 1.7, L3); nothing here saves.
+class _Editing implements LyricsEditingRepository {
+  @override
+  Future<EditableLyrics> read(String songId) => throw UnimplementedError();
+
+  @override
+  Future<void> saveText(String songId, LyricsTextKind kind, String? text) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> setOffset(String songId, Duration offset) =>
+      throw UnimplementedError();
+}
+
 void main() {
   Finder key(String value) => find.byKey(ValueKey<String>(value));
 
@@ -49,6 +66,7 @@ void main() {
   Future<shell.FakePlaybackEngine> pumpPage(
     WidgetTester tester, {
     TrackLyricsRepository? lyrics,
+    LyricsEditingRepository? editing,
     Size size = s26UltraSize,
     double textScale = 1,
     PlaybackTrack track = shell.track1,
@@ -85,6 +103,7 @@ void main() {
           ChangeNotifierProvider<LyricsController?>.value(
             value: lyricsController,
           ),
+          Provider<LyricsEditingRepository?>.value(value: editing),
         ],
         child: MaterialApp(
           theme: withRealRoboto(SonusThemeFactory.build(spec)),
@@ -133,6 +152,36 @@ void main() {
       );
 
       expect(key('now-playing-lyrics'), findsNothing);
+    });
+
+    // App Update 1.7 (L3): where lyrics can be saved, a song without them
+    // keeps Lyrics, and its empty state offers ways to add them.
+    testWidgets('where lyrics can be saved, a song without them keeps Lyrics', (
+      tester,
+    ) async {
+      await pumpPage(tester, lyrics: _Lyrics(null), editing: _Editing());
+
+      expect(key('now-playing-lyrics'), findsOneWidget);
+      expect(key('now-playing-queue'), findsOneWidget);
+
+      await tester.tap(key('now-playing-lyrics'));
+      await tester.pumpAndSettle();
+
+      expect(key('lyrics-empty'), findsOneWidget);
+      expect(find.text('Import from file'), findsOneWidget);
+      expect(find.text('Add lyrics'), findsOneWidget);
+    });
+
+    testWidgets('where lyrics can be saved, empty lyrics keep Lyrics too', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        lyrics: _Lyrics(const TrackLyrics(songId: 'song-1', plainText: ' ')),
+        editing: _Editing(),
+      );
+
+      expect(key('now-playing-lyrics'), findsOneWidget);
     });
   });
 

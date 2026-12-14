@@ -280,11 +280,17 @@ class _NowPlayingContent extends StatelessWidget {
     final knownDuration = state.duration > Duration.zero
         ? state.duration
         : null;
-    // Lyrics shows only for a song that has them (LyricsState.hasLyrics),
-    // or when reading them failed, so the Lyrics screen can offer a retry.
-    // Without a lyrics controller nothing is known, and Lyrics stays.
+    // Lyrics shows for a song that has them (LyricsState.hasLyrics), when
+    // reading them failed (so the Lyrics screen can offer a retry), and,
+    // where lyrics can be saved, for every song: its empty state offers
+    // Import from file and Add lyrics (App Update 1.7, L3). Without a
+    // lyrics controller nothing is known, and Lyrics stays.
     final lyrics = context.watch<LyricsController?>()?.state;
-    final showLyrics = lyrics == null || lyrics.hasLyrics || lyrics.hasError;
+    final showLyrics =
+        lyrics == null ||
+        lyrics.hasLyrics ||
+        lyrics.hasError ||
+        LyricsPage.canSaveLyrics(context);
 
     return _ArtworkTones(
       path: track.artworkPath,
