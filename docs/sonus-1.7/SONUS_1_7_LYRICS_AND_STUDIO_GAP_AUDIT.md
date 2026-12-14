@@ -109,7 +109,36 @@ schedules it.
 | Global timing offset | **Backend only** | `setUserOffset`; no UI, not applied on read |
 | Per-line retiming / tap-along sync | Missing | No per-line model. Plan: edit the timestamps in a structured editor, saved as a user edit of `synced_text` |
 | Export (.lrc/.txt) | Missing | Can reuse `BackupDocumentChannel.createDocument` + `writeDocument` |
+| **Automatic transcription and synchronisation (AutoLyrics, R-AL)** | **Missing; core 1.7 acceptance requirement (owner, 2026-12-14)** | No transcription, alignment or vocal separation exists. `LyricsSource.generated` with confidence and lowest precedence exists in the schema. Ingestion is explicitly "nothing is ... transcribed". The F0-2/F1-2 analysis path is not sufficient (no PCM retention, no model runtime). Plan §17, starting with the AL0 feasibility study |
 | Authorised online discovery | **Missing; schema ready** | `LyricsSource.provider` and the `LyricsLicence` tiers exist (`lyrics_provenance.dart:42-52`). There is no provider, no consent UI and no decision |
+
+### 1.2a AutoLyrics product requirement (owner, 2026-12-14)
+
+The owner's primary lyrics goal is automatic: import a song, Sonus finds it has no lyrics,
+transcribes them from the recording on-device, synchronises them, and shows them in the Full
+Player, with little or no manual work. Import, editing and offset (L1–L3) are supporting
+correction tools.
+
+Constraints recorded with the requirement:
+- trusted existing lyrics are preferred;
+- user edits remain the top authority;
+- provenance, backup and licensing rules hold;
+- unreliable recognition is never shown as confident;
+- processing is on-device by default, with no upload without explicit authorisation;
+- playback is never interrupted.
+
+**Second clarification (same day).**
+- AutoLyrics is a **core 1.7 acceptance requirement** (plan §11 item 6a). It is
+  automation-first: manual lyric finding, entry, import or timing is **not** an acceptable
+  prerequisite, and those tools remain optional fallbacks.
+- Pipeline: detect missing lyrics, then authorised-source retrieval when available, otherwise
+  automatic transcription, then automatic synchronisation, then display in the Full Player.
+- If local transcription is insufficient on Android, the alternatives (including optional,
+  consented cloud processing with privacy, terms and cost review) are documented in AL0.
+
+Status: planning only. The implementation plan §17 holds the analysis and the AL0–AL7
+workstream. No implementation and no new dependency until the AL0 feasibility and performance
+report.
 
 ### 1.3 Copyright and provider constraints
 - Lyrics text is copyrighted by its publishers. A public API that returns lyrics does not grant
@@ -122,7 +151,9 @@ schedules it.
   third party. It must be **off by default, with explicit consent**, and the provider choice
   needs an owner decision and a terms review (plan decision D5).
 - Until that decision, 1.7 lyrics work is limited to local features: import, editing, offset,
-  sync tool and export.
+  sync tool and export. On-device AutoLyrics (§1.2a) is local, but generated text reproduces
+  the copyrighted lyrics as heard. Its backup and sync treatment needs an owner decision
+  (plan §17.2).
 
 ---
 

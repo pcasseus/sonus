@@ -381,6 +381,10 @@ The full suite runs only at phase close-out (risk-based regression policy).
 - **L6** Embedded FLAC, Vorbis and MP4 lyrics reading.
 - **L7-R** (D5) Research only: candidate providers, their licensing, storage, caching,
   attribution and privacy terms. No network retrieval is implemented until a later decision.
+- **AutoLyrics (AL0–AL7)**: the owner's primary lyrics goal and a **core 1.7 acceptance
+  requirement** (R-AL, 2026-12-14; §11 item 6a), not a deferred convenience. Automatic, on-device transcription and synchronisation. It begins with the AL0
+  feasibility and performance investigation; nothing is implemented and no dependency is added
+  until AL0 reports. See §17. L1–L3 stay as the supporting correction tools.
 
 ### Track F8 — Manual pair transition editor (after F5 acceptance; optional for 1.7)
 
@@ -476,9 +480,11 @@ and are why Layer 2 is a ship gate.
 - No uploading of audio, fingerprints or analysis to any external service.
 - No modification of source audio files or tags.
 - No time-stretch or pitch-shift tempo matching; no key-aware mixing; no ML stem or vocal
-  separation.
+  separation in the playback or Fusion path. (Vocal separation as a pre-processing step for
+  AutoLyrics is under investigation in AL0, §17; it is not approved for implementation.)
 - No cloud sync of edits, marks or analysis; no Supabase migration in 1.7.
-- No online lyrics retrieval (D5: research only); no word-level karaoke.
+- No online lyrics retrieval (D5: research only); no word-level karaoke. (Word-level timing is
+  an advanced AutoLyrics goal, §17; not scheduled.)
 - No library-wide or charging/idle batch analysis (D6); no time-stretching library (D7).
 - Audio Lab is not added to the bottom dock, and no Audio Lab UI appears in Android Auto.
 - No rendered export unless S5 is pulled in explicitly.
@@ -501,6 +507,20 @@ and are why Layer 2 is a ship gate.
    never alter files, and never create qualified plays from previews.
 6. **Lyrics.** The offset is applied and adjustable; per-song import, editing and export work;
    provenance precedence is respected.
+6a. **AutoLyrics (core requirement R-AL, owner 2026-12-14; §17).** After an ordinary MP3
+   import, with AutoLyrics enabled, a song without lyrics gets synchronised lyrics in the Full
+   Player with **no manual preparation**: no finding, typing, importing or timing by the
+   listener. Further criteria:
+   - Lyrics come from an authorised source when one is available, otherwise from automatic
+     transcription and synchronisation.
+   - User edits are never replaced.
+   - Uncertain lines are withheld or marked, never shown as confident.
+   - Instrumentals are not given invented lyrics.
+   - Playback is not interrupted.
+   - No recording leaves the device without explicit consent.
+
+   Manual tools (L1–L3) are optional fallbacks only. The quality bar (accuracy and timing
+   thresholds) is set from the AL0 report.
 7. **Navigation.** The header order is Search → Audio Lab → Imports → Settings (per D1). All
    controls are at least 48 dp and pass the 2× text and high-contrast tests.
 8. **Fusion vision (§0.1).** F6 musical analysis was implemented and listening-evaluated; each
@@ -1224,6 +1244,151 @@ strict, passes unchanged. It was recorded in the manifest per the baselines READ
 18. Audio Lab in high-contrast and Daylight themes.
 
 ---
+
+## 17. AutoLyrics: product requirement and workstream (owner, 2026-12-14)
+
+**Status: planning only.** Nothing is implemented and no dependency is added. Development
+Package 1 continues unchanged.
+
+**Classification (owner, second clarification, 2026-12-14).**
+- AutoLyrics is a **core Sonus 1.7 acceptance requirement** (§11 item 6a), not a deferred
+  convenience.
+- It is **automation-first.** Manual transcription, lyric entry, importing and synchronisation
+  are **not acceptable prerequisites** for using it. The owner's workflow is downloading MP3s
+  and importing them, and the owner will not find, type or time lyrics.
+- Manual editing, imports and timing adjustments are optional fallback tools only.
+
+### 17.1 Requirement R-AL (owner's words, condensed)
+
+Sonus Lyrics must eventually transcribe and synchronise lyrics directly from imported
+recordings. The owner cannot find, import or manually synchronise lyrics for every MP3. The
+intended experience:
+
+> Import a song → Sonus identifies missing lyrics → Sonus generates a transcript → Sonus
+> synchronises it with the audio → lyrics appear in the Full Player.
+
+Once enabled, it needs little or no manual intervention. Import, manual editing and timing
+controls (L1–L3) are supporting features, not the primary goal.
+
+**Requirements**
+1. Automatically identify recordings missing usable lyrics.
+2. Prefer existing trusted lyrics before generating replacements.
+3. Investigate local, on-device singing-transcription models.
+4. Investigate vocal separation where it materially improves accuracy.
+5. Produce accurate line-level timestamps; word-level synchronisation is an advanced goal.
+6. Handle repeated choruses, layered vocals, instrumentals and uncertain transcription
+   conservatively.
+7. Keep user-edited lyrics as the highest authority.
+8. Respect the existing lyrics provenance, backup and licensing rules.
+9. Never fabricate confident-looking lyrics when recognition is unreliable.
+10. Process newly imported songs automatically, without interrupting playback.
+11. Process audio on-device by default. Never upload recordings without explicit authorisation.
+12. Offer simple correction and regeneration.
+
+Feasibility and quality must be established before fully automatic results are promised.
+
+**Pipeline order (owner, second clarification)**
+1. Automatically identify songs missing lyrics.
+2. Retrieve usable synchronised lyrics from **authorised sources** when available.
+3. Otherwise, automatically transcribe the song's audio.
+4. Automatically generate and apply synchronisation timestamps.
+5. The lyrics appear in the Full Player without manual preparation.
+
+Throughout: prioritise accurate results, preserve user edits, handle uncertainty honestly, and
+avoid repeated user intervention.
+
+**Local first, alternatives documented.** AL0 determines whether local transcription delivers
+acceptable quality and performance on Android. If it does not, AL0 documents the alternatives,
+including **optional cloud-based processing**. That processing would require explicit,
+revocable consent (off by default), with privacy protections (what is sent, retention,
+deletion), a review of the provider's terms (including rights over the returned text) and a
+cost evaluation (per song and per library). Nothing is sent without that consent.
+
+### 17.2 Fit with the existing architecture (verified in code, 2026-12-14)
+
+- **Source and precedence:** `LyricsSource.generated` already exists
+  (`lib/core/lyrics/lyrics_provenance.dart`). It is "never official", carries a confidence
+  (`plain_confidence` / `synced_confidence`), and ranks lowest in `LyricsPrecedence`. So:
+  - generated text never replaces a user edit, embedded, sidecar or provider text (req. 2, 7);
+  - any later trusted source replaces it.
+
+  AutoLyrics writes through the same precedence path as every other writer. No new authority
+  is needed.
+- **Missing-lyrics detection** (req. 1) can read `track_lyrics` presence, `hasLyrics`
+  semantics and the provenance columns. It does not decode any audio.
+- **Correction** (req. 12) already exists: L3's editor saves a user edit, which then outranks
+  the generated text permanently; L2 adjusts timing. Regeneration replaces only
+  `generated`-source text.
+- **The analysis pipeline is not sufficient** (owner instruction 5).
+  - F0-2/F1-2 decode to measure loudness, silence and peaks. They keep no PCM and run no model.
+  - Transcription needs a different audio path: full-length 16 kHz mono PCM (model-dependent),
+    possibly a separated vocal stem, a model runtime and model files, and much more compute than
+    analysis.
+  - The scheduling lessons carry over: bounded, cancellable, lower priority than playback,
+    inside the playback lifecycle (§16.1). The audio path and the cost do not.
+- **Licensing and backup.** Generated text reproduces copyrighted lyrics as heard. Before
+  generated text enters backups or sync, the owner decides how it is treated: as Sonus output,
+  or like `displayOnly` provider text. The cloud upload gate stays off regardless (§10).
+- **Scheduling.** "Process newly imported songs automatically" conflicts with D6 (no
+  library-wide or charging/idle batch analysis in 1.7). An AutoLyrics queue limited to newly
+  imported songs, run while charging or idle, needs an explicit D6 amendment.
+
+### 17.3 Workstream
+
+| Ticket | Scope | Gate |
+|---|---|---|
+| **AL0** | Feasibility and performance investigation (below). Report only; no app code, no dependency. | Next lyrics step; owner schedules it |
+| AL1 | Missing-lyrics detection (automatic, at import and for the existing library) and an AutoLyrics status per song (none, pending, generated with confidence, failed, skipped as instrumental). | AL0 report |
+| AL1b | Authorised-source retrieval of synchronised lyrics (pipeline step 2). This turns L7-R into an automatic step, still subject to D5: the provider, its terms and its licence tier (`cacheable`/`displayOnly`/`noStore`), with off-by-default consent because artist, title and duration leave the device. | D5 decision |
+| AL2 | **Opportunistic alignment:** time existing plain text (embedded USLT, `.txt` sidecar, user plain text) against the audio, giving line timing as `generated` synced text with confidence. Trusted text is used and only the timing is produced, so it is likely the most accurate first win. It only applies where text already exists; it never requires the listener to provide text. | AL0 shows acceptable line-timing error |
+| AL3 | Transcription plus alignment for songs with no text at all, with conservative confidence gating: unreliable lines are withheld, never shown as confident. | AL0 shows acceptable sung-lyrics accuracy |
+| AL4 | Automatic processing of newly imported songs (and a bounded backlog of existing ones), with no user action, bounded and cancellable, never during playback-critical work. | D6 amendment |
+| AL5 | Review UI: "Generated" labelling, confidence display, accept/correct (L3) and regenerate. | AL2 or AL3 |
+| AL6 | Word-level timing (advanced goal). | AL2/AL3 accepted |
+| AL7 | Optional consented cloud processing, only if AL0 shows local quality or performance is insufficient. | Owner decision on AL0's alternatives (consent, privacy, terms, cost) |
+
+### 17.4 AL0 investigation plan (no implementation, no new dependency)
+
+**Candidates to evaluate.** These are names to investigate, not choices; each licence and
+claim is verified in AL0.
+- Transcription: Whisper-family models through on-device runtimes such as whisper.cpp, ONNX
+  Runtime or TFLite, in tiny/base/small sizes and quantised variants; other open ASR models
+  with permissive licences.
+- Alignment: forced alignment of known text (CTC-based aligners such as wav2vec2/MMS-style
+  models), Whisper word/segment timestamps, and DTW-based approaches.
+- Vocal separation: open source-separation models (Demucs/MDX-class, and smaller mobile-oriented
+  ones). Measure whether they improve accuracy enough to justify their cost.
+
+**Measures, per candidate**
+- Sung-lyrics accuracy: word error rate on a small, private, on-computer evaluation set from the
+  owner's own library. References come from songs that already carry trusted lyrics (embedded
+  SYLT/USLT, `.lrc` sidecars), so the owner is not asked to type or time anything. Audio never
+  leaves the machine.
+- Line-timing error: median and 95th percentile against hand-synced references.
+- Behaviour on choruses, layered or backing vocals, rap, non-English songs and instrumentals
+  (false lyrics on an instrumental are a failure).
+- Confidence calibration: can low-quality output be detected and withheld?
+- Android: runtime and ABI support (arm64), NDK/JNI or plugin route, model size (APK vs on-demand
+  download), RAM peak, time per minute of audio on the S26 Ultra, thermal and battery cost,
+  interaction with playback (needs a separately authorised device session).
+- Licences: model weights and runtime (commercial and redistribution terms), and the
+  training-data terms where stated.
+- End-to-end automation: the share of imported songs that reach usable lyrics with zero user
+  action, and how often a song needs intervention.
+- If local falls short: cloud alternatives (speech or lyrics-transcription APIs and
+  lyrics-sync providers), with privacy, terms, retention, accuracy and cost per song or library
+  compared. Desk research only; nothing is uploaded during AL0.
+
+**Deliverable.** An AL0 report with a recommendation, a go/no-go per ticket, and proposed
+decisions on:
+- model and runtime;
+- separation (yes/no);
+- confidence thresholds;
+- the backup/sync policy for generated text;
+- the D6 amendment.
+
+Desktop measurements come first; device measurements are proposed as one QA session needing
+authorisation.
 
 ## Baseline at audit time (commit 0190dd9)
 
