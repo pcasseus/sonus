@@ -158,6 +158,8 @@ void main() {
       55,
       // App Update 1.7 S1: Audio Edits and Song Highlights.
       56,
+      // Sonus 1.7 AutoLyrics AL1: the device-local AutoLyrics status only.
+      57,
     });
     expect(
       BackupCompatibility.restorableDatabaseVersions,

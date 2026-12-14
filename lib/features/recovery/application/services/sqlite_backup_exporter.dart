@@ -46,11 +46,12 @@ class SqliteBackupExporter {
         final rows = await transaction.query(table);
 
         tables[table] = table == DatabaseTables.trackLyrics
-            // Display-only provider text stays on this device (App Update
-            // 1.3); a row with nothing else is left out.
+            // Display-only provider text (App Update 1.3) and generated
+            // text (Sonus 1.7, O5) stay on this device; a row with nothing
+            // else is left out.
             ? [
                 for (final row in rows)
-                  if (!LyricsRows.hasDisplayOnly(row))
+                  if (!LyricsRows.hasDeviceLocal(row))
                     Map<String, Object?>.from(row)
                   else
                     ?LyricsRows.portable(row),

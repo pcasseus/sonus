@@ -143,6 +143,9 @@ abstract final class SettingsDataCoverage {
     // App Update 1.7 F1-1: wording approved by the owner (2026-12-13).
     DatabaseTables.audioAnalysis:
         'Audio analysis of your music (loudness, silence and waveforms)',
+    // Sonus 1.7 AutoLyrics AL1: proposed wording, pending owner approval.
+    // Generated lyrics stay on this device too (O5).
+    DatabaseTables.autoLyricsStatus: 'Generated lyrics and their status',
     DatabaseTables.albumReleaseClassifications:
         'Soundtrack and collaborator organization',
     DatabaseTables.artistProjectAssignments:

@@ -583,6 +583,48 @@ void main() {
     });
   });
 
+  // Sonus 1.7 AutoLyrics (AL1): the device-local AutoLyrics status follows
+  // the kept song; the kept song's own status wins.
+  test('the AutoLyrics status follows the kept songs', () async {
+    await seedAlbum(
+      'album_a',
+      createdAt: '2026-10-01T00:00:00Z',
+      folder: '/a',
+      playable: true,
+    );
+    await seedAlbum(
+      'album_b',
+      createdAt: '2026-10-02T00:00:00Z',
+      folder: '/b',
+      playable: true,
+    );
+    const created = '2026-10-03T00:00:00Z';
+    Future<void> status(String song, String state, String need) =>
+        db.insert(DatabaseTables.autoLyricsStatus, {
+          'song_id': song,
+          'state': state,
+          'need': need,
+          'detected_at': created,
+          'updated_at': created,
+          if (state == 'failed') ...{
+            'failure_code': 'engineUnavailable',
+            'processed_at': created,
+          },
+        });
+    // Song 1: both copies have a status. Song 2: only the duplicate.
+    await status('song_album_a_1', 'none', 'transcription');
+    await status('song_album_b_1', 'pending', 'timing');
+    await status('song_album_b_2', 'failed', 'transcription');
+
+    await service.reconcile();
+
+    final rows = {
+      for (final row in await db.query(DatabaseTables.autoLyricsStatus))
+        row['song_id']: row['state'],
+    };
+    expect(rows, {'song_album_a_1': 'none', 'song_album_a_2': 'failed'});
+  });
+
   // App Update 1.3 (user decision 2026-11-16): a published new-release
   // story follows the kept song, as its Moments do; when the kept song has
   // its own, the duplicate's is kept under its old id, never deleted.

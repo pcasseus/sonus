@@ -1,0 +1,262 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:sqflite/sqflite.dart';
+
+import '../../database/app_database.dart';
+import '../../database/database_tables.dart';
+import 'auto_lyrics_detection.dart';
+import 'auto_lyrics_status.dart';
+import 'missing_lyrics_detector.dart';
+
+/// What one detection pass changed.
+class AutoLyricsDetectionSummary {
+  const AutoLyricsDetectionSummary({
+    this.examined = 0,
+    this.recorded = 0,
+    this.updated = 0,
+    this.cleared = 0,
+  });
+
+  /// Songs looked at.
+  final int examined;
+
+  /// Songs newly recorded as missing lyrics (`none`).
+  final int recorded;
+
+  /// Waiting songs whose need changed.
+  final int updated;
+
+  /// Waiting songs that no longer miss anything (their row was removed).
+  final int cleared;
+
+  AutoLyricsDetectionSummary operator +(AutoLyricsDetectionSummary other) =>
+      AutoLyricsDetectionSummary(
+        examined: examined + other.examined,
+        recorded: recorded + other.recorded,
+        updated: updated + other.updated,
+        cleared: cleared + other.cleared,
+      );
+}
+
+/// The `auto_lyrics_status` table (Sonus 1.7 AutoLyrics, AL1). Writes go
+/// through [AppDatabase.transaction], so they wait for a restore.
+class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
+  SqliteAutoLyricsStatusStore({
+    required this.appDatabase,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+
+  final AppDatabase appDatabase;
+  final DateTime Function() _now;
+
+  static const _table = DatabaseTables.autoLyricsStatus;
+
+  /// The SHA-256 of [text] as UTF-8: identifies the plain text a result
+  /// timed (`source_text_hash`).
+  static String textHash(String text) =>
+      sha256.convert(utf8.encode(text)).toString();
+
+  static Future<AutoLyricsStatus?> readIn(
+    DatabaseExecutor db,
+    String songId,
+  ) async {
+    final rows = await db.query(
+      _table,
+      where: 'song_id = ?',
+      whereArgs: [songId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : AutoLyricsStatus.fromRow(rows.single);
+  }
+
+  /// Inserts or replaces one status row.
+  static Future<void> writeIn(DatabaseExecutor db, AutoLyricsStatus status) =>
+      db.insert(
+        _table,
+        status.toRow(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<AutoLyricsStatus?> read(String songId) async =>
+      readIn(await appDatabase.database, songId);
+
+  /// Missing-lyrics detection for [songIds] (at import). Songs that do not
+  /// exist are skipped.
+  @override
+  Future<AutoLyricsDetectionSummary> detect(Iterable<String> songIds) {
+    final ids = songIds.toSet().toList();
+    if (ids.isEmpty) return Future.value(const AutoLyricsDetectionSummary());
+    return appDatabase.transaction((txn) async {
+      var summary = const AutoLyricsDetectionSummary();
+      for (final id in ids) {
+        final song = await txn.query(
+          DatabaseTables.songs,
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (song.isEmpty) continue;
+        final lyrics = await txn.query(
+          DatabaseTables.trackLyrics,
+          where: 'song_id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        summary += await _detectOne(
+          txn,
+          id,
+          lyrics.isEmpty ? null : lyrics.single,
+        );
+      }
+      return summary;
+    });
+  }
+
+  /// Missing-lyrics detection for the whole library, in one transaction.
+  /// Reads lyrics rows only; no audio is touched.
+  Future<AutoLyricsDetectionSummary> detectLibrary() =>
+      appDatabase.transaction((txn) async {
+        final lyrics = {
+          for (final row in await txn.query(DatabaseTables.trackLyrics))
+            row['song_id']: row,
+        };
+        var summary = const AutoLyricsDetectionSummary();
+        for (final song in await txn.query(
+          DatabaseTables.songs,
+          columns: ['id'],
+          orderBy: 'id',
+        )) {
+          final id = song['id']! as String;
+          summary += await _detectOne(txn, id, lyrics[id]);
+        }
+        return summary;
+      });
+
+  Future<AutoLyricsDetectionSummary> _detectOne(
+    DatabaseExecutor db,
+    String songId,
+    Map<String, Object?>? lyrics,
+  ) => detectIn(db, songId, lyrics, _now().toUtc().toIso8601String());
+
+  /// Records the need for one song inside [db]'s transaction. Outcomes
+  /// (generated, withheld, failed, skipped) are kept as they are, so
+  /// nothing is retried in a loop; a waiting song that no longer misses
+  /// anything loses its row.
+  static Future<AutoLyricsDetectionSummary> detectIn(
+    DatabaseExecutor db,
+    String songId,
+    Map<String, Object?>? lyrics,
+    String stamp,
+  ) async {
+    final need = MissingLyricsDetector.needFor(lyrics);
+    final existing = await readIn(db, songId);
+    if (existing != null && existing.state.isOutcome) {
+      return const AutoLyricsDetectionSummary(examined: 1);
+    }
+    if (need == null) {
+      if (existing == null) {
+        return const AutoLyricsDetectionSummary(examined: 1);
+      }
+      await db.delete(_table, where: 'song_id = ?', whereArgs: [songId]);
+      return const AutoLyricsDetectionSummary(examined: 1, cleared: 1);
+    }
+    if (existing == null) {
+      // A row this version cannot read is replaced, never guessed.
+      await writeIn(
+        db,
+        AutoLyricsStatus(
+          songId: songId,
+          state: AutoLyricsState.none,
+          need: need,
+          detectedAt: stamp,
+          updatedAt: stamp,
+        ),
+      );
+      return const AutoLyricsDetectionSummary(examined: 1, recorded: 1);
+    }
+    if (existing.need == need) {
+      return const AutoLyricsDetectionSummary(examined: 1);
+    }
+    await db.update(
+      _table,
+      {'need': need.name, 'updated_at': stamp},
+      where: 'song_id = ?',
+      whereArgs: [songId],
+    );
+    return const AutoLyricsDetectionSummary(examined: 1, updated: 1);
+  }
+
+  /// Queues a song that was detected as missing lyrics (`none` to
+  /// `pending`). False when it is not waiting.
+  Future<bool> markPending(String songId) =>
+      appDatabase.transaction((txn) async {
+        final count = await txn.update(
+          _table,
+          {
+            'state': AutoLyricsState.pending.name,
+            'updated_at': _now().toUtc().toIso8601String(),
+          },
+          where: 'song_id = ? AND state = ?',
+          whereArgs: [songId, AutoLyricsState.none.name],
+        );
+        return count > 0;
+      });
+
+  /// Records an outcome that stored no text: withheld as unreliable,
+  /// failed ([failureCode] required) or skipped as instrumental. A song
+  /// with no row is recorded with [need].
+  Future<void> recordOutcome({
+    required String songId,
+    required AutoLyricsState state,
+    required AutoLyricsNeed need,
+    AutoLyricsMethod? method,
+    double? confidence,
+    String? failureCode,
+    String? engine,
+    int? algorithmVersion,
+    String? audioSignature,
+    String? sourceTextHash,
+    int? linesTotal,
+    int? linesTimed,
+  }) {
+    if (!state.isOutcome || state == AutoLyricsState.generated) {
+      throw ArgumentError.value(
+        state,
+        'state',
+        'Use the generated-text writer for stored text; only outcomes here.',
+      );
+    }
+    if ((state == AutoLyricsState.failed) != (failureCode != null)) {
+      throw ArgumentError(
+        'A failed outcome, and only one, has a failure code.',
+      );
+    }
+    return appDatabase.transaction((txn) async {
+      final existing = await readIn(txn, songId);
+      final stamp = _now().toUtc().toIso8601String();
+      await writeIn(
+        txn,
+        AutoLyricsStatus(
+          songId: songId,
+          state: state,
+          need: existing?.need ?? need,
+          method: method,
+          confidence: confidence,
+          linesTotal: linesTotal,
+          linesTimed: linesTimed,
+          engine: engine,
+          algorithmVersion: algorithmVersion,
+          audioSignature: audioSignature,
+          sourceTextHash: sourceTextHash,
+          failureCode: failureCode,
+          attempts: (existing?.attempts ?? 0) + 1,
+          detectedAt: existing?.detectedAt ?? stamp,
+          processedAt: stamp,
+          updatedAt: stamp,
+        ),
+      );
+    });
+  }
+}

@@ -1174,4 +1174,25 @@ void main() {
       }
     },
   );
+
+  test('Sonus 1.7 AutoLyrics: a deleted song takes its AutoLyrics status with '
+      'it; other songs keep theirs', () async {
+    await seedWorld();
+    for (final song in ['bonus', 'glow']) {
+      await db.insert(DatabaseTables.autoLyricsStatus, {
+        'song_id': song,
+        'state': 'none',
+        'need': 'transcription',
+        'detected_at': stamp,
+        'updated_at': stamp,
+      });
+    }
+
+    await service.delete(
+      await service.preview(const PermanentDeletionTarget.edition('nova_dlx')),
+    );
+
+    final left = await db.query(DatabaseTables.autoLyricsStatus);
+    expect([for (final r in left) r['song_id']], ['glow']);
+  });
 }

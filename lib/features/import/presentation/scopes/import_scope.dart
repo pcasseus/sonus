@@ -22,6 +22,7 @@ import '../../../library/data/daos/song_dao.dart';
 import '../../../library/data/repositories/sqlite_song_artist_credit_repository.dart';
 import '../../../player/application/controllers/playback_coordinator.dart';
 import '../../../library/data/repositories/sqlite_song_repository.dart';
+import '../../../../core/lyrics/auto_lyrics/sqlite_auto_lyrics_status_store.dart';
 import '../../../../core/lyrics/sqlite_lyrics_provenance_store.dart';
 import '../../../sync/data/repositories/sync_mutation_transaction_runner.dart';
 import '../../application/services/atomic_library_importer.dart';
@@ -336,6 +337,11 @@ class _ImportScopeState extends State<ImportScope> {
       atomicImporter: atomicImporter,
       mediaFileBindingRepository: mediaFileBindingRepository,
       lyricsIngestionService: lyricsIngestionService,
+      // Sonus 1.7 AutoLyrics (AL1): device-local status only; nothing is
+      // generated or scheduled.
+      missingLyricsDetection: SqliteAutoLyricsStatusStore(
+        appDatabase: database,
+      ),
       possibleRecordingStore: possibleRecordingStore,
       fileIdentityService: fileIdentityService,
     );

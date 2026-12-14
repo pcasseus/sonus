@@ -80,6 +80,10 @@ abstract final class DatabaseTables {
   static const String audioEdits = 'audio_edits';
   static const String songMarks = 'song_marks';
 
+  // Sonus 1.7 AutoLyrics, AL1 (database version 57): the device-local
+  // AutoLyrics status per song. Never backed up or synced.
+  static const String autoLyricsStatus = 'auto_lyrics_status';
+
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';
 

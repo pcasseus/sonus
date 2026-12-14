@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:sonus_next/core/lyrics/auto_lyrics/auto_lyrics_detection.dart';
+import 'package:sonus_next/core/lyrics/auto_lyrics/auto_lyrics_status.dart';
+import 'package:sonus_next/core/lyrics/auto_lyrics/sqlite_auto_lyrics_status_store.dart';
 import 'package:sonus_next/core/lyrics/sqlite_lyrics_provenance_store.dart';
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/features/import/application/services/atomic_library_importer.dart';
@@ -70,6 +73,16 @@ class RecordingTrackLyricsRepository implements LyricsProvenanceWriter {
   }
 }
 
+class ThrowingMissingLyricsDetection implements MissingLyricsDetection {
+  int calls = 0;
+
+  @override
+  Future<void> detect(Iterable<String> songIds) async {
+    calls += 1;
+    throw StateError('detection unavailable');
+  }
+}
+
 void main() {
   sqfliteFfiInit();
 
@@ -119,6 +132,7 @@ void main() {
     required AudioMetadataReader primaryReader,
     required AudioMetadataReader fallbackReader,
     LyricsIngestionService? lyricsIngestionService,
+    MissingLyricsDetection? missingLyricsDetection,
   }) async {
     final db = await appDatabase.database;
 
@@ -132,6 +146,7 @@ void main() {
         MediaFileBindingDao(db),
       ),
       lyricsIngestionService: lyricsIngestionService,
+      missingLyricsDetection: missingLyricsDetection,
     );
   }
 
@@ -384,6 +399,75 @@ void main() {
     expect(lyricsRepository.saveCalls, 1);
     expect(lyricsRepository.savedSongId, result.songId);
     expect(lyricsRepository.savedSyncedText, '[00:01.00]From the tag');
+  });
+
+  // Sonus 1.7 AutoLyrics (AL1): detection at import, after the song's own
+  // lyrics were read. Device-local status only; nothing is generated.
+  group('missing-lyrics detection at import', () {
+    test('records what each imported song misses, and clears it when a '
+        'rescan finds usable lyrics', () async {
+      final statusStore = SqliteAutoLyricsStatusStore(appDatabase: appDatabase);
+      String? sidecar;
+      final service = await buildService(
+        primaryReader: CallbackAudioMetadataReader((c) async {
+          final name = c.filePath.split(r'\').last;
+          return metadata(title: name);
+        }),
+        fallbackReader: CallbackAudioMetadataReader(
+          (_) async => throw StateError('Fallback should not run'),
+        ),
+        lyricsIngestionService: LyricsIngestionService(
+          sourceReader: CallbackLyricsSourceReader((_) async => sidecar),
+          lyricsWriter: SqliteLyricsProvenanceStore(appDatabase: appDatabase),
+        ),
+        missingLyricsDetection: statusStore,
+      );
+
+      final bare = await service.importCandidate(
+        candidate(filePath: r'C:\Music\A\B\01 Bare.mp3'),
+        now: now,
+      );
+      sidecar = 'Plain words only';
+      final plain = await service.importCandidate(
+        candidate(
+          filePath: r'C:\Music\A\B\02 Plain.mp3',
+        ).copyWith(lyricsPath: r'C:\Music\A\B\02 Plain.txt'),
+        now: now,
+      );
+
+      final bareStatus = (await statusStore.read(bare.songId!))!;
+      expect(bareStatus.state, AutoLyricsState.none);
+      expect(bareStatus.need, AutoLyricsNeed.transcription);
+      final plainStatus = (await statusStore.read(plain.songId!))!;
+      expect(plainStatus.need, AutoLyricsNeed.timing);
+
+      // A rescan finds a synchronised sidecar for the plain song.
+      sidecar = '[00:01.00]Plain words only';
+      await service.importCandidate(
+        candidate(filePath: r'C:\Music\A\B\02 Plain.mp3').copyWith(
+          lyricsPath: r'C:\Music\A\B\02 Plain.lrc',
+          discoveredAt: now.add(const Duration(minutes: 1)),
+        ),
+        now: now.add(const Duration(minutes: 1)),
+      );
+      expect(await statusStore.read(plain.songId!), isNull);
+    });
+
+    test('a detection failure never fails the import', () async {
+      final detection = ThrowingMissingLyricsDetection();
+      final service = await buildService(
+        primaryReader: CallbackAudioMetadataReader((_) async => metadata()),
+        fallbackReader: CallbackAudioMetadataReader(
+          (_) async => throw StateError('Fallback should not run'),
+        ),
+        missingLyricsDetection: detection,
+      );
+
+      final result = await service.importCandidate(candidate(), now: now);
+
+      expect(result.status, ImportResultStatus.imported);
+      expect(detection.calls, 1);
+    });
   });
 
   test(

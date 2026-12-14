@@ -549,6 +549,14 @@ class PermanentDeletionService {
     for (final table in [DatabaseTables.audioEdits, DatabaseTables.songMarks]) {
       await _deleteIn(txn, table, 'song_id', impact.songIds);
     }
+    // Sonus 1.7 AutoLyrics (AL1): the deleted songs' AutoLyrics status
+    // (also ON DELETE CASCADE; removed here so it never depends on it).
+    await _deleteIn(
+      txn,
+      DatabaseTables.autoLyricsStatus,
+      'song_id',
+      impact.songIds,
+    );
     for (final id in impact.artistIds) {
       await txn.delete(
         DatabaseTables.artworkCrops,
