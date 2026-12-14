@@ -271,7 +271,7 @@
     }
   },
   "hashes": {
-    "lib/app/sonus_app.dart": "ec1a8d8001cd57c01d2209b5aa5f5f5833586b6ebf6b5ac4507d0b0112fc5830",
+    "lib/app/sonus_app.dart": "76d3ca5547bc6f25a49adc90d526046c302f10d8d8f25618cf4914078c4a2160",
     "lib/core/design/artwork/sonus_artwork_tint.dart": "4337fded6fe7b67fc361e961dc194965aba4cfe2b5f8d7a610e7635d83937756",
     "lib/core/design/sonus_artwork_palette.dart": "fdc8b433a6ee8036e7765d7a3ea8e468e4f462bbb50ca4e171229e9a94742a63",
     "lib/core/design/sonus_atmosphere_colors.dart": "f5d6386a6564800bf5c3d22f4dab18ef70c743a41de7a291429d01e05daaa510",
@@ -1165,6 +1165,26 @@
     {
       "date": "2026-12-11",
       "approval": "App Update 1.6 directive: IntelligenceScope wired at the app root (sonus_app.dart, shared, non-visual); all 13 protected suites and goldens pass unchanged",
+      "protectedChanges": {},
+      "sharedChanges": {
+        "roster": [
+          "lib/app/sonus_app.dart"
+        ],
+        "home": [
+          "lib/app/sonus_app.dart"
+        ],
+        "navigation": [
+          "lib/app/sonus_app.dart"
+        ],
+        "now_playing": [
+          "lib/app/sonus_app.dart"
+        ]
+      },
+      "dependencyListChanges": []
+    },
+    {
+      "date": "2026-12-14",
+      "approval": "F1-2 (App Update 1.7 Development Package 1): shared dependency lib/app/sonus_app.dart gained the Android-only track analysis wiring; no visual change - all protected goldens (tolerant and strict) and geometry pass unchanged",
       "protectedChanges": {},
       "sharedChanges": {
         "roster": [
