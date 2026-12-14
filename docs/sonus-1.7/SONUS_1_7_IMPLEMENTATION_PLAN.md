@@ -786,6 +786,162 @@ results are in the report §9.
   - platform clipping of float overs;
   - the meter's cost.
 - **Result:** every documented acceptance criterion is met.
+- **F0-2 ACCEPTED by the owner (2026-12-13),** with the limitations above. F1-1 authorised
+  the same day (§15).
+
+---
+
+## 15. F1-1 Audio Analysis Cache Persistence (record)
+
+Authorised 2026-12-13 after F0-2 was accepted. Persistence, cache correctness and integration
+contracts only. Nothing schedules analysis, and nothing user-facing changes, apart from one
+proposed disclosure line in Data & Privacy (point 6).
+
+**1. Schema v55: `audio_analysis`**
+- Migration 54 → 55 creates one new, empty, device-local table and its index
+  (`idx_audio_analysis_version`), in `AudioAnalysisSchema`. No existing row or table is
+  touched. There is no downgrade: `install-device.ps1` refuses downgrades.
+- **Columns, as built:**
+  - `audio_signature` (primary key);
+  - `audio_full_hash`;
+  - `analysis_version`;
+  - `status` (`complete|partial|failed`);
+  - `mime`, `decoder_name`, `sample_rate`, `channels`, `analysis_sample_rate`;
+  - `declared_duration_ms`, `decoded_duration_ms`, `missing_ms`;
+  - `leading_silence_ms`, `trailing_silence_ms`, `silence_trusted`;
+  - `integrated_lufs`, `loudness_range_lu`, `sample_peak_dbfs`, `true_peak_dbtp`;
+  - curve blobs: `energy_curve`, `loudness_curve`, `waveform_peaks`;
+  - reserved, NULL until a later ticket writes them: `tempo_bpm`, `tempo_confidence`,
+    `beat_grid`, `downbeat_offsets`, `phrase_boundaries`, `vocal_likelihood`;
+  - `limitations` and `reliability_flags` (sorted, comma-separated keys);
+  - `diagnostics_json` (completeness and trace);
+  - `failure_code`, `failure_message`;
+  - `analysed_at`.
+- **What the CHECKs make impossible to store:**
+  - a failed row holding any measurement, or lacking a failure code;
+  - a complete row without its decoded duration and both silence boundaries;
+  - trusted silence on anything but a complete row;
+  - negative times, and out-of-range values.
+- **Unknown is never zero.** Every measurement is NULL when unknown. Times are whole
+  milliseconds rounded down, so a cached boundary never claims more silence than was measured.
+  Missing audio is rounded up.
+
+**2. Identity and invalidation** (`AudioContentIdentity`)
+- **The key** is the existing `media_file_bindings.audio_signature` (BUG-09). It is not a new
+  fingerprint, and the song identity system is untouched.
+- **Retagging, renaming and moving** keep the signature, so they keep the cached result.
+  Identical copies share one row.
+- **A changed recording** has another signature, so the lookup misses.
+- **The sampled signature has a limit:** it hashes the length plus the first and last 64 KiB.
+  Safeguards:
+  1. The binding's full SHA-256 is stored when known. A lookup whose known full hash differs
+     returns stale.
+  2. `AudioContentIdentity.fromBinding` refuses a binding whose file size or modification
+     time changed since its scan. A changed file is never looked up, or stored, under its old
+     identity.
+  3. The signature string carries its rules version (`v1:`). A row is only used while
+     `signature_version` matches the current rules.
+- **Algorithm versions:** a row made by another `AudioAnalysis.currentVersion` is returned
+  `stale` with no values. `removeOtherVersions` clears such rows.
+- **Retry:** partial and failed rows are `retryable`. `removeRetryable` (all rows, or one
+  signature) and `remove` make the next lookup miss.
+- **Known gap: only MP3 files have a signature today**
+  (`AudioIdentityReader`/`Mp3AudioRegionLocator`). So FLAC, M4A, AAC and Opus recordings
+  cannot be cached, and F1-2 must analyse them without a cache. Extending the identity rules
+  to other containers would change the import identity system. That is a separate,
+  owner-gated decision. F1-1 does not invent a second key.
+
+**3. Complete, partial and failed** (`CachedAnalysisMapper`)
+- **F0-2 `complete`** becomes cached `complete` only when every required measurement is known
+  and trustworthy.
+  - It becomes `partial` when any of these hold:
+    - the decode was incomplete, which covers the Samsung FLAC tail;
+    - timestamp gaps;
+    - no end-of-stream;
+    - unknown trailing silence;
+    - an unverifiable duration;
+    - no levels;
+    - suspected mono cancellation.
+  - Partial rows keep their trustworthy values (loudness, peaks, curves) and their
+    diagnostics. They are never `silence_trusted`, so no later feature may trim from them.
+- **Mono cancellation is suspected** when the mono stream is entirely silent but loudness is
+  measured, or when the mono peak is more than 20 dB below the full-resolution sample peak.
+  F0-2-D Q3, antiphase stereo, is the case this catches.
+- **Failed** rows are stored only for failures about the content itself:
+  - `unreadable`, `no_audio_track`, `unsupported_format`, `malformed_stream`,
+    `decoder_failure`;
+  - they keep no measurement, and the message is capped at 500 characters.
+- **Never stored:**
+  - cancelled results;
+  - results from another algorithm version;
+  - failures about the device or the moment: `not_found`, `permission_denied`, `busy`,
+    `invalid_argument`, `protocol`, `internal`, `analysis_error`.
+  - So a missing or unavailable recording never creates a result, and never replaces an
+    earlier good one.
+
+**4. Repository** (`SqliteAnalysisCacheRepository`, the only authority for cached analysis)
+- **API:** `lookup`, `store`, `remove`, `removeRetryable` and `removeOtherVersions`.
+  - `lookup` returns one of: hit (current version, agreeing content, readable), miss, or
+    stale (other version, different content, or unreadable). A stale result carries no
+    values, so nothing incompatible can be taken for current.
+- **Writes** are single transactions through `AppDatabase.transaction`, so they wait for a
+  restore.
+- **Store replaces** the row for the same audio (one row per signature).
+- **Reads re-check the schema's invariants.** Any malformed value (an unknown status or flag,
+  a bad blob, the wrong type) makes the row unreadable, and it is reported as stale, never
+  guessed at.
+
+**5. Curve encoding** (`AnalysisCurveCodec`; deterministic and little-endian)
+- **Level curves** (energy dBFS, momentary LUFS):
+  - the magic `SL`, format 1, a kind byte, a u16 points-per-second and a u32 count;
+  - then an i16 per point in hundredths of a dB, with −32768 meaning no value;
+  - values are rounded to 0.01 dB and clamped to ±327.67.
+- **Waveform:**
+  - the magic `SW`, format 1, a reserved 0, a u32 bucket duration in µs and a u32 count;
+  - then an i16 min/max pair per bucket, as sample × 16384;
+  - this holds −2.0 to +2.0, keeping lossy overshoot; values beyond are clamped.
+- **Validation:** any mismatch of magic, format, kind, rate or length raises a
+  `FormatException`.
+- **Versioning:** a new layout gets a new format number, and readers keep reading older
+  formats. Waveforms are stored at 10 ms (about 96 KiB per 4 minutes of audio). Full PCM is
+  never stored.
+
+**6. Backup and sync**
+- **Classified `deviceLocal`** in `backup_table_coverage.dart`:
+  - it is never in a portable backup;
+  - a restore leaves it as it is, since it has no foreign key to songs;
+  - it is regenerable after a reinstall.
+- **Sync:** none. There is no new `CloudArchiveKind` and no Supabase migration, and the sync
+  contracts are unchanged.
+- **Backup compatibility:**
+  - `BackupCompatibility.restorableDatabaseVersions` gains 55, because v55 backups carry
+    exactly v54's tables;
+  - a v54 build refuses a v55 backup cleanly, as for every earlier bump.
+- **Disclosure label:** `settings_data_coverage_test` requires every device-local table to be
+  described to users. The new "Not in backups" line, **"Audio analysis of your music
+  (loudness, silence and waveforms)"**, is **proposed wording pending owner approval**.
+
+**7. Tests**
+- **New:**
+  - `test/core/audio/analysis_cache/`: codec, identity, mapper and repository on SQLite;
+  - `test/core/database/audio_analysis_schema_migration_test.dart`:
+    - fresh v55;
+    - 54 → 55 equal to a fresh install, and idempotent;
+    - a populated v54 upgrade keeping every row of every table identical;
+    - the constraints;
+    - a real backup and restore: the cache stays out of the backup and survives the restore.
+- **Updated narrowly:**
+  - the version pins, 54 → 55;
+  - the table counts, 60 → 61;
+  - the device-local set;
+  - the "unknown future migration" probe, now 55 → 56;
+  - the restorable-version lists;
+  - the lists of tables added empty by later migrations.
+- **Unchanged:** playback, library identity, listening, charts, sync and the existing
+  backup contents.
+
+**8. Next**
+- F1-2 (`TrackAnalysisService`). It needs its own authorisation.
 
 ---
 

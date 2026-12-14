@@ -154,6 +154,8 @@ void main() {
       53,
       // App Update 1.6: Living Playlists, forecasts and Sonus Base.
       54,
+      // App Update 1.7 F1-1: the device-local analysis cache only.
+      55,
     });
     expect(
       BackupCompatibility.restorableDatabaseVersions,

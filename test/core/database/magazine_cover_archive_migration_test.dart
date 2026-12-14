@@ -53,7 +53,7 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 54);
+      expect(AppDatabase.databaseVersion, 55);
       expect(await db.query(_issues), isEmpty);
       expect(await db.query(_state), isEmpty);
       expect(await _schema(db), hasLength(3));

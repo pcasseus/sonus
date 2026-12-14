@@ -366,6 +366,13 @@ abstract final class BackupCoverageContract {
       table: DatabaseTables.deletedAudioSignatures,
       policy: BackupTablePolicy.deviceLocal,
     ),
+    // App Update 1.7 (version 55): the audio analysis cache. Derived from
+    // the audio on this device and rebuilt by analysing it again, so it is
+    // never backed up, and a restore leaves it as it is.
+    BackupTableCoverage(
+      table: DatabaseTables.audioAnalysis,
+      policy: BackupTablePolicy.deviceLocal,
+    ),
     // When this database's chart history began (version 46): internal
     // bookkeeping, never described to users and never taken from a backup
     // (a restore starts it again at the restore). Not sync state, so it is

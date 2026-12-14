@@ -4,7 +4,7 @@ Ticket F0-2, authorised 2026-12-13. Branch `app-update-1.7-audio-lab`, built on 
 (`3336a35`, device-accepted). This report covers algorithms, reference values, tests,
 performance, the FLAC end-of-stream investigation, limitations and open questions.
 
-**Status: implemented, and verified on the device (F0-2-D, 2026-12-13, §9).**
+**Status: ACCEPTED by the owner (2026-12-13). Implemented, and verified on the device (F0-2-D, §9).**
 - Measured on a Galaxy S26 Ultra (SM-S948U, Android 17 / API 37), with the QA harness only.
 - Every documented pass criterion is met.
 - The device session found one defect, now fixed (`aeb5ef5`): decoder priming trims were

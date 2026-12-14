@@ -70,6 +70,11 @@ abstract final class BackupCompatibility {
     // sleeve presentations and chart forecast editions (optional tables).
     // A build of version 53 or earlier refuses a version 54 backup cleanly.
     54,
+    // Sonus App Update 1.7 (F1-1): adds only the device-local analysis
+    // cache, which backups never carry, so a version 55 backup holds the
+    // same tables as a version 54 one. A build of version 54 or earlier
+    // refuses a version 55 backup cleanly.
+    55,
   };
 
   static bool canRestore(BackupManifest manifest) =>

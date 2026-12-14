@@ -71,6 +71,10 @@ abstract final class DatabaseTables {
   static const String chartForecastEntries = 'chart_forecast_entries';
   static const String editorialPosts = 'editorial_posts';
 
+  // Sonus App Update 1.7 Audio Lab, F1-1 (database version 55): the
+  // device-local analysis cache, keyed by audio content.
+  static const String audioAnalysis = 'audio_analysis';
+
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';
 
