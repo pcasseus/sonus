@@ -8,15 +8,22 @@ import '../../domain/models/app_destination.dart';
 /// (Home, Sonus 100, Library, Insights) can be current; Tracks, Playlists
 /// and Settings open as pushed pages and leave it unchanged.
 ///
-/// The seven-destination dock candidates (EXPR-1.5-ACCEPTANCE-CLOSURE
-/// navigation amendment) pass all seven as [pages]: each is then a page of
-/// the shell and can be current.
+/// The dock candidates without More (EXPR-1.5-ACCEPTANCE-CLOSURE
+/// navigation amendment) pass every dock destination as [pages]: each is
+/// then a page of the shell and can be current.
+///
+/// App Update 1.7 (N1, D1): Settings is never a page of the shell; it opens
+/// as a pushed page from the header. A requested [initialDestination] that
+/// is not one of [pages] (such as a remembered `settings` from before 1.7)
+/// starts on the first page, Home, instead.
 class AppShellController extends ChangeNotifier {
   AppShellController({
     AppDestination initialDestination = AppDestination.home,
     this.pages = AppDestination.primary,
-  }) : assert(pages.contains(initialDestination)),
-       _currentDestination = initialDestination;
+  }) : assert(pages.isNotEmpty),
+       _currentDestination = pages.contains(initialDestination)
+           ? initialDestination
+           : pages.first;
 
   /// The destinations that are pages of the shell, in page order.
   final List<AppDestination> pages;

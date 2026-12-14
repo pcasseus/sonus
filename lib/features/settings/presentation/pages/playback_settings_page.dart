@@ -7,8 +7,10 @@ import '../../../player/application/controllers/playback_preferences_controller.
 import '../../../player/domain/models/playback_repeat_mode.dart';
 import '../widgets/settings/settings_section.dart';
 
-/// Playback preferences Sonus can genuinely honour today, and the built-in
-/// behaviour that is not configurable.
+/// Audio & Playback (App Update 1.7, D1, F4-1): the playback preferences
+/// Sonus can genuinely honour today, and the built-in behaviour that is not
+/// configurable. The one home of automatic playback controls: Settings and
+/// the Full Player's menu both open this page.
 class PlaybackSettingsPage extends StatelessWidget {
   const PlaybackSettingsPage({super.key});
 
@@ -18,7 +20,7 @@ class PlaybackSettingsPage extends StatelessWidget {
 
     return Scaffold(
       key: const ValueKey<String>('playback-settings-page'),
-      appBar: AppBar(title: const Text('Playback')),
+      appBar: AppBar(title: const Text('Audio & Playback')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [

@@ -175,7 +175,10 @@ void main() {
       (384.0, 1.0, true),
       (384.0, 2.0, false),
       (360.0, 2.0, false),
-      (320.0, 1.0, false),
+      // N1: with six destinations every label fits 320 dp at 1x (seven
+      // did not); larger text still takes the fallback there.
+      (320.0, 1.0, true),
+      (320.0, 1.3, false),
     ]) {
       await _pump(tester, width: width, textScale: scale);
       expect(

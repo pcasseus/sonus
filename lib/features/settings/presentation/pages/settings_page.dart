@@ -269,7 +269,7 @@ class _PlaybackTile extends StatelessWidget {
     return SettingsNavTile(
       key: const ValueKey<String>('settings-playback'),
       icon: Icons.play_circle_outline_rounded,
-      title: 'Playback',
+      title: 'Audio & Playback',
       subtitle: remember
           ? 'Remembers shuffle and repeat.'
           : 'Shuffle and repeat, and how playback behaves.',

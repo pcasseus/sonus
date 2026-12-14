@@ -8,6 +8,9 @@
 // EXPR-1.5-ACCEPTANCE-CLOSURE (owner decision, Option A): the default dock
 // holds all seven destinations, and a swipe reaches each of them in dock
 // order, Settings last. The same checks run for both docks.
+//
+// App Update 1.7 (N1, D1): Settings left the dock for the header; the dock
+// holds six destinations and a swipe ends at Playlists.
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
@@ -103,7 +106,8 @@ void _tests(ShellChrome chrome) {
     await pumpShell(tester);
     final pager = tester.widget<PageView>(find.byType(PageView).first);
     final delegate = pager.childrenDelegate as SliverChildListDelegate;
-    expect(delegate.children.length, seven ? 7 : AppDestination.primary.length);
+    expect(delegate.children.length, seven ? 6 : AppDestination.primary.length);
+    expect(pages, isNot(contains(AppDestination.settings)));
   });
 
   testWidgets('a dock tap several destinations away: neither the dock nor '
@@ -159,18 +163,14 @@ void _tests(ShellChrome chrome) {
       expect(find.text('tracks'), findsNothing);
     });
   } else {
-    testWidgets('a swipe goes on from Insights to Tracks, Playlists and '
-        'Settings, in step with the dock, and never past Settings', (
+    testWidgets('a swipe goes on from Insights to Tracks and Playlists, in '
+        'step with the dock, and never past Playlists to Settings', (
       tester,
     ) async {
       await pumpShell(tester);
       await tapDock(tester, AppDestination.insights);
       await tester.pumpAndSettle();
-      for (final next in [
-        AppDestination.tracks,
-        AppDestination.playlists,
-        AppDestination.settings,
-      ]) {
+      for (final next in [AppDestination.tracks, AppDestination.playlists]) {
         final current = seen.last;
         await tester.fling(
           find.text(current.name),
@@ -182,24 +182,25 @@ void _tests(ShellChrome chrome) {
         expect(dockSelection(tester), dockKey(next));
         expect(seen.last, next);
       }
-      await tester.fling(find.text('settings'), const Offset(-300, 0), 1500);
+      await tester.fling(find.text('playlists'), const Offset(-300, 0), 1500);
       await tester.pumpAndSettle();
-      expect(shellPages(tester).page, pages.indexOf(AppDestination.settings));
-      expect(seen.last, AppDestination.settings);
+      expect(shellPages(tester).page, pages.indexOf(AppDestination.playlists));
+      expect(seen.last, AppDestination.playlists);
+      expect(find.text('settings'), findsNothing);
     });
 
-    testWidgets('a dock tap from Home to Settings passes through none of the '
+    testWidgets('a dock tap from Home to Playlists passes through none of the '
         'destinations between', (tester) async {
       await pumpShell(tester);
       final selections = <String>{};
-      await tapDock(tester, AppDestination.settings);
+      await tapDock(tester, AppDestination.playlists);
       for (var i = 0; i < 30; i++) {
         await tester.pump(const Duration(milliseconds: 16));
         selections.add(dockSelection(tester));
       }
-      expect(selections, {dockKey(AppDestination.settings)});
+      expect(selections, {dockKey(AppDestination.playlists)});
       await tester.pumpAndSettle();
-      expect(seen, [AppDestination.home, AppDestination.settings]);
+      expect(seen, [AppDestination.home, AppDestination.playlists]);
     });
   }
 

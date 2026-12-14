@@ -5,6 +5,9 @@
 // (Shift+Tab the other way), a focused dock tab shows a ring in every
 // contrast, Enter and Space choose it, and Now Playing and pushed pages
 // keep their own focus.
+//
+// App Update 1.7 (N1, D1): the top controls are Search, Audio Lab, Imports
+// and Settings, and Settings left the dock, which holds six tabs.
 import 'dart:async';
 
 import 'dart:ui' show Tristate;
@@ -158,7 +161,12 @@ void main() {
     'dock-destination-insights',
     'dock-destination-tracks',
     'dock-destination-playlists',
-    'dock-destination-settings',
+  ];
+  const top = [
+    'shell-search-button',
+    'shell-audio-lab-button',
+    'shell-import-button',
+    'shell-settings-button',
   ];
   // Previous and Next are disabled with one song queued, so they are not
   // stops.
@@ -169,11 +177,12 @@ void main() {
   ];
 
   testWidgets('the default dock is the compact seven-destination row '
-      '(EXPR-1.5-REFINEMENT)', (tester) async {
+      '(EXPR-1.5-REFINEMENT), six since N1', (tester) async {
     await pumpApp(tester);
     for (final key in dockTabs) {
       expect(_key(key), findsOneWidget, reason: key);
     }
+    expect(_key('dock-destination-settings'), findsNothing);
     expect(_key('dock-more'), findsNothing);
     expect(
       tester.widget<AppShellPage>(find.byType(AppShellPage)).chrome.name,
@@ -185,16 +194,15 @@ void main() {
       'again; Shift+Tab goes back the same way', (tester) async {
     await pumpApp(tester);
     final order = <String?>[];
-    for (var i = 0; i < 16; i++) {
+    for (var i = 0; i < 19; i++) {
       order.add(await tab(tester));
     }
-    final top = ['shell-search-button', 'shell-import-button'];
-    expect(order.take(2), top, reason: '$order');
-    expect(order[2], 'page-action-home', reason: '$order');
-    expect(order.sublist(3, 6), miniPlayer, reason: '$order');
-    expect(order.sublist(6, 13), dockTabs, reason: '$order');
+    expect(order.take(4), top, reason: '$order');
+    expect(order[4], 'page-action-home', reason: '$order');
+    expect(order.sublist(5, 8), miniPlayer, reason: '$order');
+    expect(order.sublist(8, 14), dockTabs, reason: '$order');
     // No trap: after the last tab, back to the top of the page.
-    expect(order.sublist(13, 15), top, reason: '$order');
+    expect(order.sublist(14, 18), top, reason: '$order');
 
     // Focus is on the page's control again. Shift+Tab goes back up to the
     // top, then from the top round into the dock's last tab.
@@ -204,16 +212,16 @@ void main() {
       back.add(await tab(tester, shift: true));
     }
     expect(back, [
+      'shell-settings-button',
       'shell-import-button',
+      'shell-audio-lab-button',
       'shell-search-button',
-      'dock-destination-settings',
       'dock-destination-playlists',
       'dock-destination-tracks',
-      'dock-destination-insights',
     ]);
     // And Shift+Tab from the dock's first tab goes back into the
     // mini-player.
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 4; i++) {
       await tab(tester, shift: true);
     }
     expect(_focused(), 'dock-destination-home');
@@ -225,15 +233,10 @@ void main() {
   ) async {
     await pumpApp(tester, playing: false);
     final order = <String?>[];
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 6; i++) {
       order.add(await tab(tester));
     }
-    expect(order, [
-      'shell-search-button',
-      'shell-import-button',
-      'page-action-home',
-      'dock-destination-home',
-    ]);
+    expect(order, [...top, 'page-action-home', 'dock-destination-home']);
   });
 
   for (final (name, key) in [

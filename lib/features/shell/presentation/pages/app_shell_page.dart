@@ -9,6 +9,7 @@ import '../../../../core/design/sonus_theme.dart';
 import '../../../../core/design/widgets/sonus_brand_mark.dart';
 import '../../../charts/presentation/pages/charts_page.dart';
 import '../../../analytics/presentation/pages/pulse_insights_page.dart';
+import '../../../audio_lab/presentation/pages/audio_lab_page.dart';
 import '../../../homecoming/presentation/home_experience/home_experience.dart';
 import '../../../import/presentation/pages/imports_page.dart';
 import '../../../library/presentation/pages/library_page.dart';
@@ -46,6 +47,12 @@ import '../widgets/sonus_dock.dart';
 /// reaching the end, or changing destination brings it back (NV-01). The
 /// Library never tucks it, since its roster sizes itself from the height
 /// left (NV-05).
+///
+/// App Update 1.7 (N1, owner decision D1): the top controls are Search,
+/// Audio Lab, Imports and Settings, in that order, and Settings left the
+/// dock, which keeps six destinations. Audio Lab and Settings open as pushed
+/// pages, never as dock destinations; a page that asks for Settings gets
+/// the pushed page too.
 class AppShellPage extends StatefulWidget {
   const AppShellPage({
     super.key,
@@ -76,6 +83,10 @@ class AppShellPage extends StatefulWidget {
   /// The route names of Search and Imports (EXPR-1.5-FINAL-POLISH).
   static const String searchRouteName = 'shell/search';
   static const String importsRouteName = 'shell/imports';
+
+  /// The route name of Audio Lab (App Update 1.7, N1). Settings keeps its
+  /// destination's route name, [routeNameOf] `settings`.
+  static const String audioLabRouteName = 'shell/audio-lab';
 
   @override
   State<AppShellPage> createState() => _AppShellPageState();
@@ -250,7 +261,8 @@ class _AppShellPageState extends State<AppShellPage> {
   }
 
   /// The destinations that are pages of the shell: the four primary ones,
-  /// or all seven in the seven-destination candidates.
+  /// or the dock's six in the candidates without More. Settings is never
+  /// one (N1, D1): [_selectDestination] pushes it.
   List<AppDestination> get _pages => widget.chrome.hasSevenDestinations
       ? SonusDockSeven.destinations
       : AppDestination.primary;
@@ -263,11 +275,11 @@ class _AppShellPageState extends State<AppShellPage> {
     _ => null,
   };
 
-  /// Seven-destination candidates: Tracks, Playlists and Settings were
-  /// pushed pages that Back closed, returning to the destination they were
-  /// opened from. As dock destinations they keep that: Back from one of
-  /// them returns to the primary destination it was reached from (Back on
-  /// a primary destination behaves as before).
+  /// Candidates without More: Tracks and Playlists were pushed pages that
+  /// Back closed, returning to the destination they were opened from. As
+  /// dock destinations they keep that: Back from one of them returns to
+  /// the primary destination it was reached from (Back on a primary
+  /// destination behaves as before).
   AppDestination? _returnTo;
 
   void _noteReturn(AppDestination next) {
@@ -375,6 +387,12 @@ class _AppShellPageState extends State<AppShellPage> {
     _pushOnce(AppShellPage.importsRouteName, (_) => const ImportsPage());
   }
 
+  void _openAudioLab() {
+    _pushOnce(AppShellPage.audioLabRouteName, (_) => const AudioLabPage());
+  }
+
+  void _openSettings() => _openSecondary(AppDestination.settings);
+
   /// EXPR-1.5-FINAL-POLISH: the routes the shell has pushed and that are
   /// still open, by name. A second request for one of them (a repeated or
   /// rapid tap, or a page asking for a destination already open) brings
@@ -424,14 +442,20 @@ class _AppShellPageState extends State<AppShellPage> {
       action();
     };
     return [
-      // With the overlay, Search and Imports are already one tap away at
-      // the top.
+      // With the overlay, Search, Audio Lab and Imports are already one tap
+      // away at the top.
       if (!widget.chrome.hasOverlay) ...[
         ShellDockTrayItem(
           key: 'dock-tray-search',
           label: 'Search',
           icon: Icons.search_rounded,
           onTap: closingThen(_openSearch),
+        ),
+        ShellDockTrayItem(
+          key: 'dock-tray-audio-lab',
+          label: 'Audio Lab',
+          icon: _audioLabIcon,
+          onTap: closingThen(_openAudioLab),
         ),
         ShellDockTrayItem(
           key: 'dock-tray-imports',
@@ -476,6 +500,16 @@ class _AppShellPageState extends State<AppShellPage> {
                   title: 'Search',
                   subtitle: 'Songs, albums and artists',
                   onTap: _openSearch,
+                ),
+              // These chromes have no top controls (N1).
+              if (widget.chrome == ShellChrome.moreLayer ||
+                  widget.chrome == ShellChrome.dockSearch)
+                _MoreAction(
+                  key: 'more-action-audio-lab',
+                  icon: _audioLabIcon,
+                  title: 'Audio Lab',
+                  subtitle: 'Creative tools for your songs',
+                  onTap: _openAudioLab,
                 ),
               if (widget.chrome == ShellChrome.moreLayer ||
                   widget.chrome == ShellChrome.dockSearch)
@@ -575,7 +609,7 @@ class _AppShellPageState extends State<AppShellPage> {
   }
 
   /// The slim header (B4): the tab strip that sat under it is gone, so the
-  /// pages start higher; Settings moved into More.
+  /// pages start higher. N1: Search, Audio Lab, Imports and Settings.
   PreferredSizeWidget _buildAppBar(BuildContext context, double fraction) {
     const toolbarHeight = SonusDockMetrics.headerHeight;
     _headerCollapse.recordApplied(fraction: fraction, extent: toolbarHeight);
@@ -595,10 +629,28 @@ class _AppShellPageState extends State<AppShellPage> {
         ),
         _collapsing(
           IconButton(
+            key: const ValueKey<String>('shell-audio-lab-button'),
+            tooltip: 'Audio Lab',
+            onPressed: _openAudioLab,
+            icon: const Icon(_audioLabIcon),
+          ),
+          fraction,
+        ),
+        _collapsing(
+          IconButton(
             key: const ValueKey<String>('shell-import-button'),
             tooltip: 'Imports',
             onPressed: _openImports,
             icon: const Icon(Icons.add_rounded),
+          ),
+          fraction,
+        ),
+        _collapsing(
+          IconButton(
+            key: const ValueKey<String>('shell-settings-button'),
+            tooltip: 'Settings',
+            onPressed: _openSettings,
+            icon: const Icon(_settingsIcon),
           ),
           fraction,
         ),
@@ -950,7 +1002,9 @@ class _AppShellPageState extends State<AppShellPage> {
                                               .abs())
                                       .clamp(0.0, 1.0),
                               onSearch: _openSearch,
+                              onAudioLab: _openAudioLab,
                               onImports: _openImports,
+                              onSettings: _openSettings,
                             ),
                           ),
                         ),
@@ -1110,7 +1164,6 @@ class _StandaloneDock extends StatelessWidget {
   }
 }
 
-/// More's sheet: Tracks, Playlists and Settings, each one tap away.
 /// An action More offers besides the destinations (Options A and B).
 class _MoreAction {
   const _MoreAction({
@@ -1128,6 +1181,7 @@ class _MoreAction {
   final VoidCallback onTap;
 }
 
+/// More's sheet: Tracks, Playlists and Settings, each one tap away.
 class _MoreSheet extends StatelessWidget {
   const _MoreSheet({
     required this.onOpen,
@@ -1245,8 +1299,9 @@ class _SonusAppTitle extends StatelessWidget {
   }
 }
 
-/// Option C: the waveform mark, Search and Imports floating over the page,
-/// with no strip behind them, each on its own 48 dp disc.
+/// Option C: the waveform mark, Search, Audio Lab, Imports and Settings
+/// (N1) floating over the page, with no strip behind them, each on its own
+/// 48 dp disc.
 ///
 /// EXPR-1.5-REFINEMENT: Home's discs on every destination. Over Home's
 /// cover the discs are at [artworkScrimOpacity]; over a plain page they are
@@ -1259,7 +1314,9 @@ class _TopOverlay extends StatelessWidget {
     required this.fraction,
     required this.overArtwork,
     required this.onSearch,
+    required this.onAudioLab,
     required this.onImports,
+    required this.onSettings,
     this.scrolledUnder = 0,
   });
 
@@ -1280,7 +1337,9 @@ class _TopOverlay extends StatelessWidget {
   /// need.
   final double overArtwork;
   final VoidCallback onSearch;
+  final VoidCallback onAudioLab;
   final VoidCallback onImports;
+  final VoidCallback onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -1310,6 +1369,17 @@ class _TopOverlay extends StatelessWidget {
       ),
       child: child,
     );
+    Widget button(String key, String tooltip, IconData icon, VoidCallback on) =>
+        control(
+          IconButton(
+            key: ValueKey<String>(key),
+            tooltip: tooltip,
+            onPressed: on,
+            color: colors.textPrimary,
+            icon: Icon(icon),
+          ),
+        );
+    const gap = SizedBox(width: 8);
 
     final row = SafeArea(
       bottom: false,
@@ -1338,24 +1408,34 @@ class _TopOverlay extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              control(
-                IconButton(
-                  key: const ValueKey<String>('shell-search-button'),
-                  tooltip: 'Search',
-                  onPressed: onSearch,
-                  color: colors.textPrimary,
-                  icon: const Icon(Icons.search_rounded),
-                ),
+              // N1: Search, Audio Lab, Imports, Settings; visual, focus and
+              // reading order alike.
+              button(
+                'shell-search-button',
+                'Search',
+                Icons.search_rounded,
+                onSearch,
               ),
-              const SizedBox(width: 8),
-              control(
-                IconButton(
-                  key: const ValueKey<String>('shell-import-button'),
-                  tooltip: 'Imports',
-                  onPressed: onImports,
-                  color: colors.textPrimary,
-                  icon: const Icon(Icons.add_rounded),
-                ),
+              gap,
+              button(
+                'shell-audio-lab-button',
+                'Audio Lab',
+                _audioLabIcon,
+                onAudioLab,
+              ),
+              gap,
+              button(
+                'shell-import-button',
+                'Imports',
+                Icons.add_rounded,
+                onImports,
+              ),
+              gap,
+              button(
+                'shell-settings-button',
+                'Settings',
+                _settingsIcon,
+                onSettings,
               ),
             ],
           ),
@@ -1365,6 +1445,12 @@ class _TopOverlay extends StatelessWidget {
     return _AppShellPageState._collapsing(row, fraction);
   }
 }
+
+/// Audio Lab's icon wherever the shell offers it (N1).
+const IconData _audioLabIcon = Icons.science_rounded;
+
+/// Settings' icon in the top controls: the one More shows for it.
+const IconData _settingsIcon = Icons.settings_rounded;
 
 /// Options A–C (EXPR-1.5-ACCEPTANCE-CLOSURE): on a full-bleed Home whose
 /// content has scrolled, the page colour over the status bar: [solid] dp

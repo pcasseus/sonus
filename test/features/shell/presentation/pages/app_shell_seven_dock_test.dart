@@ -1,8 +1,12 @@
 // EXPR-1.5-ACCEPTANCE-CLOSURE navigation amendment: the seven-destination
 // dock candidates (no More). Every destination is directly in the dock with
-// a 48 dp target, a tab role, its full name and "Tab n of 7"; nothing
+// a 48 dp target, a tab role, its full name and "Tab n of N"; nothing
 // overflows at 320 to 412 dp with 1x, 1.3x and 2x text; High contrast
 // keeps the dock's own treatment; destination state and Back hold.
+//
+// App Update 1.7 (N1, D1): Settings left the dock for the header, so the
+// candidates hold six destinations (Playlists is now the last) and a page
+// asking for Settings gets a pushed page (app_shell_header_actions_test).
 import 'dart:async';
 import 'dart:ui' show SemanticsRole, Tristate;
 
@@ -116,15 +120,19 @@ Future<void> _tapDock(WidgetTester tester, AppDestination destination) async {
 }
 
 void main() {
-  test('the controller: with all seven as pages, each can be current; by '
-      'default only the four primary ones', () {
+  test('the controller: with the dock destinations as pages, each can be '
+      'current, never Settings; by default only the four primary ones', () {
     final seven = AppShellController(pages: SonusDockSeven.destinations);
     addTearDown(seven.dispose);
-    seven.selectDestination(AppDestination.settings);
-    expect(seven.currentDestination, AppDestination.settings);
-    expect(seven.currentIndex, 6);
+    seven.selectDestination(AppDestination.playlists);
+    expect(seven.currentDestination, AppDestination.playlists);
+    expect(seven.currentIndex, 5);
     seven.selectIndex(4);
     expect(seven.currentDestination, AppDestination.tracks);
+    // N1: Settings is not a page of the shell.
+    seven.selectDestination(AppDestination.settings);
+    expect(seven.currentDestination, AppDestination.tracks);
+    expect(() => seven.selectIndex(6), throwsRangeError);
 
     final four = AppShellController();
     addTearDown(four.dispose);
@@ -172,7 +180,9 @@ void main() {
 
   for (final chrome in _candidates) {
     group(chrome.name, () {
-      testWidgets('all seven destinations, no More, no tray', (tester) async {
+      testWidgets('all six destinations, no Settings, no More, no tray', (
+        tester,
+      ) async {
         await _pump(tester, chrome: chrome);
         for (final destination in SonusDockSeven.destinations) {
           expect(
@@ -181,12 +191,16 @@ void main() {
             reason: destination.name,
           );
         }
+        expect(SonusDockSeven.destinations, hasLength(6));
+        expect(_key('dock-destination-settings'), findsNothing);
         expect(_key('dock-more'), findsNothing);
         expect(_key('dock-tray'), findsNothing);
         expect(_key('shell-more-sheet'), findsNothing);
-        // Search and Imports stay at the top.
+        // Search, Audio Lab, Imports and Settings are at the top (N1).
         expect(_key('shell-search-button'), findsOneWidget);
+        expect(_key('shell-audio-lab-button'), findsOneWidget);
         expect(_key('shell-import-button'), findsOneWidget);
+        expect(_key('shell-settings-button'), findsOneWidget);
       });
 
       for (final width in [320.0, 360.0, 384.0, 412.0]) {
@@ -196,9 +210,10 @@ void main() {
             tester,
           ) async {
             await _pump(tester, chrome: chrome, width: width, textScale: scale);
+            // Sonus 100 and the dock's last destination.
             for (final destination in [
               AppDestination.hot100,
-              AppDestination.settings,
+              AppDestination.playlists,
             ]) {
               await _tapDock(tester, destination);
               expect(tester.takeException(), isNull);
@@ -241,7 +256,7 @@ void main() {
         }
       }
 
-      testWidgets('screen readers: a tab bar of seven tabs, each with its '
+      testWidgets('screen readers: a tab bar of six tabs, each with its '
           'name, its place and its selected state', (tester) async {
         final handle = tester.ensureSemantics();
         await _pump(tester, chrome: chrome);
@@ -251,7 +266,7 @@ void main() {
           );
           final data = node.getSemanticsData();
           expect(data.role, SemanticsRole.tab, reason: destination.name);
-          expect(data.label, '${destination.label}\nTab ${i + 1} of 7');
+          expect(data.label, '${destination.label}\nTab ${i + 1} of 6');
           expect(
             data.flagsCollection.isSelected,
             destination == AppDestination.home
@@ -266,11 +281,11 @@ void main() {
           expect(tester.widget<Tooltip>(tooltip).message, destination.label);
         }
         // Tapping by the screen reader selects.
-        tester.semantics.tap(find.semantics.byLabel(RegExp(r'^Settings\n')));
+        tester.semantics.tap(find.semantics.byLabel(RegExp(r'^Playlists\n')));
         await tester.pumpAndSettle();
         expect(
           tester
-              .getSemantics(_key('dock-destination-settings'))
+              .getSemantics(_key('dock-destination-playlists'))
               .getSemanticsData()
               .flagsCollection
               .isSelected,
@@ -311,23 +326,21 @@ void main() {
         ).requestFocus();
         await tester.pump();
         final order = [focusedEntry()];
-        for (var i = 0; i < 6; i++) {
+        for (var i = 1; i < expected.length; i++) {
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
           await tester.pump();
           order.add(focusedEntry());
         }
         if (chrome == ShellChrome.sevenTwoTier) {
-          // The upper row (Tracks, Playlists, Settings) reads first.
+          // The upper row (Tracks, Playlists) reads first.
           expect(order, [...expected.sublist(4), ...expected.sublist(0, 4)]);
         } else {
           expect(order, expected);
         }
       });
 
-      testWidgets('each destination keeps its place; Back from Tracks, '
-          'Playlists or Settings returns to where it was opened from', (
-        tester,
-      ) async {
+      testWidgets('each destination keeps its place; Back from Tracks or '
+          'Playlists returns to where it was opened from', (tester) async {
         await _pump(tester, chrome: chrome);
         await _tapDock(tester, AppDestination.library);
         await tester.drag(_key('page-library'), const Offset(0, -600));
@@ -343,8 +356,8 @@ void main() {
             .pixels;
         expect(offset, greaterThan(0));
 
-        await _tapDock(tester, AppDestination.settings);
-        expect(_key('page-settings'), findsOneWidget);
+        await _tapDock(tester, AppDestination.playlists);
+        expect(_key('page-playlists'), findsOneWidget);
         // Not a pushed page: no back control, the dock stays.
         expect(find.byType(BackButton), findsNothing);
         expect(_key('dock-destination-library'), findsOneWidget);
@@ -392,8 +405,8 @@ void main() {
         expect(_key('dock-destination-home'), findsOneWidget);
       });
 
-      testWidgets('a page asking for Settings shows it in the dock, '
-          'not as a pushed page', (tester) async {
+      testWidgets('a page asking for Settings gets a pushed page with a '
+          'back control, not a dock destination (N1)', (tester) async {
         await _pump(tester, chrome: chrome);
         tester
             .element(_key('page-home'))
@@ -401,10 +414,16 @@ void main() {
             .requestDestination(AppDestination.settings);
         await tester.pumpAndSettle();
         expect(_key('page-settings'), findsOneWidget);
-        expect(_key('shell-secondary-settings'), findsNothing);
+        expect(_key('shell-secondary-settings'), findsOneWidget);
+        expect(find.byType(BackButton), findsOneWidget);
+        expect(_key('dock-destination-settings'), findsNothing);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(_key('page-settings'), findsNothing);
         expect(
           tester
-              .getSemantics(_key('dock-destination-settings'))
+              .getSemantics(_key('dock-destination-home'))
               .getSemanticsData()
               .flagsCollection
               .isSelected,

@@ -385,7 +385,8 @@ class _Playlists implements PlaylistService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// The seven root destinations, in dock order.
+/// The root destinations, in dock order. App Update 1.7 (N1, D1):
+/// Settings left the dock; it opens as a pushed page from the header.
 const List<AppDestination> rootShellOrder = [
   AppDestination.home,
   AppDestination.hot100,
@@ -393,7 +394,6 @@ const List<AppDestination> rootShellOrder = [
   AppDestination.insights,
   AppDestination.tracks,
   AppDestination.playlists,
-  AppDestination.settings,
 ];
 
 /// How far each destination is scrolled for its "scrolled" state.
@@ -404,7 +404,6 @@ const Map<AppDestination, double> rootShellScrolls = {
   AppDestination.insights: 300,
   AppDestination.tracks: 330,
   AppDestination.playlists: 150,
-  AppDestination.settings: 150,
 };
 
 Type rootShellPageType(AppDestination destination) => switch (destination) {

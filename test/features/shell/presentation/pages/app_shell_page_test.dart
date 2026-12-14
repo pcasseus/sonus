@@ -20,6 +20,14 @@ import 'package:sonus_next/features/shell/presentation/pages/app_shell_page.dart
 import 'package:sonus_next/features/shell/presentation/widgets/playback_host.dart';
 import 'package:sonus_next/features/shell/presentation/widgets/shell_top_inset.dart';
 
+/// The top controls, in their required order (App Update 1.7, N1, D1).
+const List<String> _headerControls = [
+  'shell-search-button',
+  'shell-audio-lab-button',
+  'shell-import-button',
+  'shell-settings-button',
+];
+
 void main() {
   /// The shell as the app hosts it: the playback slot is the app-level
   /// playback host's, below every route, with a song queued.
@@ -76,8 +84,11 @@ void main() {
     }
     expect(key('dock-more'), findsOneWidget);
     expect(find.byType(TabBar), findsNothing);
-    expect(key('shell-settings-button'), findsNothing, reason: 'in More');
+    // App Update 1.7 (N1, D1): Settings is a header action now (More
+    // keeps it too, for the chromes without top controls).
+    expect(key('shell-settings-button'), findsOneWidget, reason: 'N1 header');
     expect(key('shell-search-button'), findsOneWidget);
+    expect(key('shell-audio-lab-button'), findsOneWidget);
     expect(key('shell-import-button'), findsOneWidget);
     for (final label in ['Home', 'Sonus 100', 'Library', 'Insights', 'More']) {
       expect(
@@ -225,7 +236,7 @@ void main() {
   });
 
   testWidgets(
-    'the overlay (FP-10): the waveform S and both controls fit at 320px with 2x text, 48dp targets',
+    'the overlay (FP-10): the waveform S and all four controls fit at 320px with 2x text, 48dp targets',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 640);
@@ -251,7 +262,7 @@ void main() {
         find.byKey(const ValueKey<String>('sonus-app-mark')),
       );
       expect(mark.size, const Size(28, 28));
-      for (final control in ['shell-search-button', 'shell-import-button']) {
+      for (final control in _headerControls) {
         final size = tester.getSize(find.byKey(ValueKey<String>(control)));
         expect(size.width, greaterThanOrEqualTo(48), reason: control);
         expect(size.height, greaterThanOrEqualTo(48), reason: control);
@@ -275,7 +286,8 @@ void main() {
   // artwork for the S's coloured strokes; opaque and bordered in High
   // Contrast.
   for (final highContrast in [false, true]) {
-    testWidgets('the overlay: the waveform S, Search and Imports share one '
+    testWidgets('the overlay: the waveform S, Search, Audio Lab, Imports and '
+        'Settings share one '
         '48dp disc${highContrast ? ' (High contrast)' : ''}', (tester) async {
       await tester.pumpWidget(
         buildSubject(
@@ -298,7 +310,7 @@ void main() {
       }
 
       final (markSize, mark) = disc('sonus-app-mark');
-      for (final control in ['shell-search-button', 'shell-import-button']) {
+      for (final control in _headerControls) {
         final (size, decoration) = disc(control);
         expect(markSize, size, reason: control);
         expect(mark, decoration, reason: control);

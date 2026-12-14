@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sonus_next/features/shell/application/controllers/app_shell_controller.dart';
 import 'package:sonus_next/features/shell/domain/models/app_destination.dart';
+import 'package:sonus_next/features/shell/presentation/widgets/sonus_dock.dart';
 
 void main() {
   group('AppShellController', () {
@@ -19,6 +20,23 @@ void main() {
 
       expect(controller.currentDestination, AppDestination.library);
       expect(controller.currentIndex, 2, reason: 'third in the dock');
+    });
+
+    test('a restored destination that is not a page (Settings, which left '
+        'the dock in 1.7, N1) starts on Home instead', () {
+      for (final pages in [
+        AppDestination.primary,
+        SonusDockSeven.destinations,
+      ]) {
+        final controller = AppShellController(
+          initialDestination: AppDestination.settings,
+          pages: pages,
+        );
+        addTearDown(controller.dispose);
+
+        expect(controller.currentDestination, AppDestination.home);
+        expect(controller.currentIndex, 0);
+      }
     });
 
     test('selectDestination changes the active destination', () {

@@ -9,7 +9,7 @@
 // a hard edge where the roster's artwork atmosphere began, because the
 // shell placed every page, background and all, below the controls.
 //
-// The real shell, dock, mini-player and the seven real destinations
+// The real shell, dock, mini-player and the six real dock destinations
 // (test/support/root_shell_harness.dart) at the S26 Ultra's 384 x 832 dp,
 // at text 1.0 and 2.0. The content positions pinned below were measured at
 // 20c4247, before the fix (SHELL_GEOMETRY_RECORD=<file> writes them again).
@@ -19,6 +19,9 @@
 // the navigation row regained its 52 dp floor, 2 dp taller (EXPR-1.5-FINAL).
 // The Playlists pins were re-measured for App Update 1.6's playlist rows:
 // the header is unchanged; each row's text now starts beside its sleeve.
+// App Update 1.7 (N1, D1): Settings left the dock for the header, so it is
+// no longer a root page here and its pins were dropped; it opens as a
+// pushed page with an app bar, outside the floating controls.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -232,22 +235,6 @@ const Map<String, List<String>> _pinned = {
     'Chart Filler@106.80,162.16,198.00x24.00',
     '@328.00,171.16,24.00x24.00',
   ],
-  's26_t10_settings_rest': [
-    'Settings@20.00,112.00,235.52x39.00',
-    'Account@24.00,183.00,340.00x20.00',
-    'Account & Cloud@76.00,219.00,224.00x48.00',
-    '@36.00,261.00,24.00x24.00',
-    '@316.00,261.00,24.00x24.00',
-    'Sign-in is not configure@76.00,267.00,224.00x60.00',
-  ],
-  's26_t10_settings_scrolled': [
-    'Account@24.00,52.64,340.00x20.00',
-    'Account & Cloud@76.00,88.64,224.00x48.00',
-    '@36.00,130.64,24.00x24.00',
-    '@316.00,130.64,24.00x24.00',
-    'Sign-in is not configure@76.00,136.64,224.00x60.00',
-    'Experience@24.00,228.64,340.00x20.00',
-  ],
   's26_t20_home_rest': [
     'DECEMBER 2026 ISSUE@19.54,103.73,344.92x31.00',
     'SONUS@19.54,136.68,296.63x59.62',
@@ -351,22 +338,6 @@ const Map<String, List<String>> _pinned = {
     '@245.70,79.10,18.00x18.00',
     'Car@106.80,134.10,97.50x48.00',
     '@328.00,179.10,24.00x24.00',
-  ],
-  's26_t20_settings_rest': [
-    'Settings@20.00,112.00,344.00x56.20',
-    'Account@24.00,200.20,340.00x40.00',
-    'Account & Cloud@76.00,256.20,224.00x144.00',
-    'Sign-in is not configure@76.00,400.20,224.00x240.00',
-    '@36.00,436.20,24.00x24.00',
-    '@316.00,436.20,24.00x24.00',
-  ],
-  's26_t20_settings_scrolled': [
-    'Account@24.00,69.84,340.00x40.00',
-    'Account & Cloud@76.00,125.84,224.00x144.00',
-    'Sign-in is not configure@76.00,269.84,224.00x240.00',
-    '@36.00,305.84,24.00x24.00',
-    '@316.00,305.84,24.00x24.00',
-    'Experience@24.00,541.84,340.00x40.00',
   ],
 };
 

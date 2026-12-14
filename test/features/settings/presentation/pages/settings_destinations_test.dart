@@ -434,6 +434,36 @@ void main() {
   });
 
   group('Playback', () {
+    testWidgets('the tile and its page are named "Audio & Playback" (App '
+        'Update 1.7, D1, F4-1)', (tester) async {
+      final harness = await _Harness.create();
+      await tester.pumpWidget(
+        harness.app(const Scaffold(body: SettingsPage())),
+      );
+      await tester.pumpAndSettle();
+
+      final tile = find.byKey(_key('settings-playback'));
+      await tester.scrollUntilVisible(
+        tile,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.descendant(of: tile, matching: find.text('Audio & Playback')),
+        findsOneWidget,
+      );
+
+      await _openFromLanding(tester, 'settings-playback');
+      expect(find.byKey(_key('playback-settings-page')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Audio & Playback'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('remembering shuffle and repeat is a real, saved choice', (
       tester,
     ) async {

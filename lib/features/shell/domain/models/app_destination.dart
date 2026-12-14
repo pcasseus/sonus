@@ -5,6 +5,10 @@
 /// App Update 1.5 Expression, B4 (NV-01, NV-02): four of them are primary,
 /// shown by the floating dock and reached by a sideways swipe; the others
 /// open from More as pushed pages with a back control.
+///
+/// App Update 1.7 (N1, D1): Settings is never a dock destination; the
+/// header opens it as a pushed page. It stays in this enum because the
+/// names are permanent keys.
 enum AppDestination {
   home('Home'),
   hot100('Sonus 100'),

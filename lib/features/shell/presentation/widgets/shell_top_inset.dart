@@ -1,6 +1,11 @@
 import 'package:flutter/widgets.dart';
 
 /// How the shell presents its top (EXPR-1.5-FINAL-POLISH, header options).
+///
+/// App Update 1.7 (N1, D1): Settings left the dock. Wherever the top has
+/// controls, they are Search, Audio Lab, Imports and Settings, in that
+/// order; a chrome with no top controls offers Audio Lab in More, beside
+/// Settings. The "seven" candidates now hold six destinations.
 enum ShellChrome {
   /// The 52 dp header: waveform mark, wordmark, Search and Imports.
   header,

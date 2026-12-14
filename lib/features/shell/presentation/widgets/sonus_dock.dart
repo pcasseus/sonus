@@ -112,7 +112,7 @@ class SonusDockEntry {
   });
 
   /// In the seven-destination dock: the entry's place among [tabCount]
-  /// tabs (0-based), announced as "Tab n of 7" with its tab role.
+  /// tabs (0-based), announced as "Tab n of 6" with its tab role.
   final int? tabIndex;
   final int? tabCount;
 
@@ -582,9 +582,13 @@ class _DockEntryButton extends StatelessWidget {
 /// amendment): every destination directly in the dock, no More. The
 /// entries, pill, colours and label style are the dock's own; only the
 /// arrangement differs, per [SonusSevenDockLayout].
+///
+/// App Update 1.7 (N1, D1): Settings left the dock for the header, so the
+/// row holds six destinations; the "seven" names are kept from the
+/// candidates' history.
 abstract final class SonusDockSeven {
   /// The destinations, in dock order: the four primary destinations as
-  /// before, then Tracks, Playlists and Settings.
+  /// before, then Tracks and Playlists.
   static const List<AppDestination> destinations = [
     AppDestination.home,
     AppDestination.hot100,
@@ -592,7 +596,6 @@ abstract final class SonusDockSeven {
     AppDestination.insights,
     AppDestination.tracks,
     AppDestination.playlists,
-    AppDestination.settings,
   ];
 
   /// The selected pill's width: the icon and its padding.
@@ -601,10 +604,10 @@ abstract final class SonusDockSeven {
   /// The selected slot's smallest width: the pill and the entry's padding.
   static const double selectedMinWidth = pillWidth + 4;
 
-  /// The narrowest row that fits seven entries without scrolling: the
+  /// The narrowest row that fits every entry without scrolling: the
   /// selected one at [selectedMinWidth], the others at 48 dp.
-  static const double minRowWidth =
-      selectedMinWidth + 6 * SonusDockMetrics.minTarget;
+  static final double minRowWidth =
+      selectedMinWidth + (destinations.length - 1) * SonusDockMetrics.minTarget;
 }
 
 /// The seven destinations in the dock, arranged by [layout].
@@ -652,8 +655,8 @@ class SonusSevenDockRow extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Tracks, Playlists and Settings over the four primary
-            // destinations, which stay where they always were.
+            // Tracks and Playlists over the four primary destinations,
+            // which stay where they always were.
             SonusDockNavigationRow(
               key: const ValueKey<String>('dock-seven-upper'),
               alwaysLabelled: true,
