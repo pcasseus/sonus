@@ -10,12 +10,15 @@ import '../../../../core/design/widgets/sonus_artwork_atmosphere_builder.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
 import '../../../../core/lyrics/sqlite_lyrics_provenance_store.dart';
 import '../../application/controllers/playback_coordinator.dart';
+import '../../application/services/lyrics/lyrics_file_importer.dart';
 import '../../data/repositories/sqlite_lyrics_editing_repository.dart';
 import '../../domain/models/track_lyrics.dart';
 import '../../domain/repositories/lyrics_editing_repository.dart';
 import '../controllers/lyrics_controller.dart';
 import '../controllers/lyrics_state.dart';
 import '../controllers/playback_state_controller.dart';
+import '../services/file_picker_lyrics_file_picker.dart';
+import '../widgets/lyrics_edit_actions.dart';
 import '../widgets/lyrics_timing_bar.dart';
 
 class LyricsPage extends StatefulWidget {
@@ -28,13 +31,16 @@ class LyricsPage extends StatefulWidget {
 class _LyricsPageState extends State<LyricsPage> {
   /// Null where nothing can be saved (no library database); the editing
   /// controls are then not shown.
-  LyricsEditingRepository? _editing;
+  late final LyricsEditingRepository? _editing;
+  late final LyricsFilePicker _picker;
   bool _showTiming = false;
 
   @override
   void initState() {
     super.initState();
     _editing = _editingFor(context);
+    _picker =
+        context.read<LyricsFilePicker?>() ?? const FilePickerLyricsFilePicker();
     // Lyrics can be imported or changed while a song plays; opening the
     // page reads them again (unless a read is already under way).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -67,12 +73,26 @@ class _LyricsPageState extends State<LyricsPage> {
     final track = playbackState.queue.currentTrack;
     final lyricsState = lyricsController?.state;
     final editing = _editing;
-    final timedLyrics =
-        lyricsState?.status == LyricsStatus.loaded &&
-            (lyricsState?.lyrics?.hasSyncedLyrics ?? false)
-        ? lyricsState!.lyrics
+    final status = lyricsState?.status;
+    final shown = status == LyricsStatus.loaded ? lyricsState?.lyrics : null;
+    final timing =
+        editing != null && track != null && (shown?.hasSyncedLyrics ?? false)
+        ? shown
         : null;
-    final timing = editing != null && track != null ? timedLyrics : null;
+    final songId = lyricsState?.songId;
+    final editable =
+        status == LyricsStatus.loaded || status == LyricsStatus.empty;
+    final actions =
+        editing != null && track != null && songId != null && editable
+        ? LyricsEditActions(
+            songId: songId,
+            songTitle: track.displayTitle,
+            hasSyncedLyrics: shown?.hasSyncedLyrics ?? false,
+            editing: editing,
+            picker: _picker,
+            onSaved: lyricsController!.reload,
+          )
+        : null;
 
     return Scaffold(
       key: const ValueKey<String>('lyrics-page'),
@@ -107,6 +127,7 @@ class _LyricsPageState extends State<LyricsPage> {
               onPressed: () => setState(() => _showTiming = !_showTiming),
               icon: const Icon(Icons.av_timer_rounded),
             ),
+          if (actions != null) LyricsEditMenu(actions: actions),
         ],
       ),
       bottomNavigationBar: timing != null && _showTiming
@@ -134,6 +155,9 @@ class _LyricsPageState extends State<LyricsPage> {
                 state: lyricsController.state,
                 playbackPosition: playbackState.position,
                 accentColor: atmosphere.isTinted ? atmosphere.accent : null,
+                emptyActions: actions == null
+                    ? null
+                    : LyricsEmptyActions(actions: actions),
               ),
             ),
     );
@@ -145,17 +169,22 @@ class _LyricsBody extends StatelessWidget {
     required this.state,
     required this.playbackPosition,
     required this.accentColor,
+    this.emptyActions,
   });
 
   final LyricsState state;
   final Duration playbackPosition;
   final Color? accentColor;
 
-  static const _empty = SonusStateView(
-    key: ValueKey<String>('lyrics-empty'),
+  /// Ways to add lyrics, when they can be saved.
+  final Widget? emptyActions;
+
+  Widget get _empty => SonusStateView(
+    key: const ValueKey<String>('lyrics-empty'),
     icon: Icons.lyrics_outlined,
     title: 'No lyrics available',
     message: 'Lyrics have not been saved for this song yet.',
+    action: emptyActions,
   );
 
   @override
