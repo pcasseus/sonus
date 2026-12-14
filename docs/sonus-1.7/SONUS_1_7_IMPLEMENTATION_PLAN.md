@@ -1685,6 +1685,24 @@ engine and never see a deck.
    gapless boundary when the gain changes.
 10. F4 EQ: each preset on a loud master; listen for limiter pumping or distortion.
 
+**F6 rhythm analysis** (QA build with `--dart-define=SONUS_RHYTHM_ANALYSIS=true`; off in normal
+builds by owner decision 2026-12-14, see `SONUS_1_7_F6_ANALYSIS.md`)
+11. Cost: main-isolate time per chunk, UI jank and analysis speed during playback, with the flag
+    on and off (Q1); peak memory (Q2); heat over a 30-minute queue (Q3).
+12. Real-music accuracy and confidence calibration on 30+ owner tracks across genres, reported
+    separately from the synthetic results (Q4); downbeats and phrase starts checked by ear (Q5).
+13. Turning the flag on: cached songs are re-analysed exactly once when queued, nothing else
+    changes (Q6). Normal builds: no re-analysis at all.
+
+**AutoLyrics (AL1/AL2 and O5; nothing transcribes on a device yet)**
+14. Upgrade v56 to v57: `auto_lyrics_status` exists and is empty; nothing else changes.
+15. Import a song without lyrics: its status row appears; a rescan with an `.lrc` clears it.
+16. Backup and restore on the device: the backup holds no generated text; a restore keeps the
+    local generated text and status rows; a corrected generated text travels as the user's.
+17. Duplicate merge and permanent deletion with status rows present.
+18. Once an engine exists: alignment on owner songs that already have SYLT or `.lrc` lyrics,
+    phone transcripts compared with the host ones, O3 thresholds recalibrated.
+
 **Car and automotive** (after F3)
 - Bluetooth car head unit: play, pause, next and previous from the steering wheel; metadata
   and artwork; a transition mid-drive; a navigation prompt during a transition (duck or
