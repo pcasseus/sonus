@@ -16,6 +16,25 @@ import 'package:sonus_next/core/lyrics/auto_lyrics/work/auto_lyrics_work_queue.d
 import '../../../../support/library_seed.dart';
 import 'work_test_fakes.dart';
 
+/// Finishes without recording anything, as the alignment job does for a
+/// song with no audio file or one that no longer needs timing.
+class _SilentJob implements AutoLyricsWorkJob {
+  _SilentJob({this.onRun});
+
+  final Future<Object?> Function(String songId)? onRun;
+  final List<String> runs = [];
+
+  @override
+  Future<AutoLyricsWorkResult> run(
+    String songId,
+    AutoLyricsWorkToken token,
+  ) async {
+    runs.add(songId);
+    await onRun?.call(songId);
+    return AutoLyricsWorkResult.finished;
+  }
+}
+
 const _a = 'song-a';
 const _b = 'song-b';
 const _c = 'song-c';
@@ -357,8 +376,8 @@ void main() {
     expect(a.failureCode, isNull);
   });
 
-  test('cancel all stops the running song and records every song as '
-      'cancelled', () async {
+  test('cancel all stops the running song and returns every unfinished '
+      'song to waiting, with no outcome', () async {
     late final FakeStepJob job;
     job = FakeStepJob(
       store: store,
@@ -374,18 +393,64 @@ void main() {
     expect(queue.waiting, isEmpty);
     for (final id in [_a, _b, _c]) {
       final s = await status(id);
-      expect(s!.state, AutoLyricsState.failed, reason: id);
-      expect(s.failureCode, AutoLyricsWorkQueue.cancelledFailureCode);
-      expect(s.attempts, 1);
+      expect(s!.state, AutoLyricsState.none, reason: id);
+      expect(s.failureCode, isNull);
+      expect(s.attempts, 0);
     }
 
-    // Cancelled songs are outcomes: they are never queued again.
-    for (final id in [_a, _b, _c]) {
-      expect(await queue.enqueue(id), isFalse);
-    }
+    // Nothing restarts on its own, but the songs can be queued again.
     signals.set(allowedConditions);
     await settle();
     expect(job.runs, [_a]);
+    expect(await queue.enqueue(_b), isTrue);
+    await settle();
+    expect(job.runs, [_a, _b]);
+    expect(await state(_b), AutoLyricsState.withheld);
+  });
+
+  test(
+    'cancel all keeps an outcome the running job already recorded',
+    () async {
+      final job = FakeStepJob(store: store, steps: 1);
+      makeQueue(job);
+      await startWith([_a]);
+      await queue.cancelAll();
+      expect(await state(_a), AutoLyricsState.withheld);
+    },
+  );
+
+  group('a job that finishes without recording an outcome', () {
+    test('a song that still misses lyrics is recorded once as no result, '
+        'and never run again', () async {
+      final job = _SilentJob();
+      makeQueue(job);
+      await startWith([_a]);
+      final a = await status(_a);
+      expect(a!.state, AutoLyricsState.failed);
+      expect(a.failureCode, AutoLyricsWorkQueue.noResultFailureCode);
+      expect(a.attempts, 1);
+      expect(await queue.enqueue(_a), isFalse);
+      await settle();
+      expect(job.runs, [_a]);
+    });
+
+    test('a song that no longer misses lyrics loses its row', () async {
+      final job = _SilentJob(
+        onRun: (id) => db.update(
+          DatabaseTables.trackLyrics,
+          {
+            'synced_text': '[00:01.00]Invented line',
+            'synced_source': 'user',
+            'synced_user_edited_at': '2026-12-01T00:00:00.000Z',
+          },
+          where: 'song_id = ?',
+          whereArgs: [id],
+        ),
+      );
+      makeQueue(job);
+      await startWith([_a]);
+      expect(await status(_a), isNull);
+    });
   });
 
   group('outcomes are never re-run', () {

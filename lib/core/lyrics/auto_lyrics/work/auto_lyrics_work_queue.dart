@@ -9,8 +9,9 @@
 ///   keeps the queue; [AutoLyricsWorkQueue.resume] goes on with the same
 ///   song first. Losing a condition (unplugged, no longer idle) does the
 ///   same until the conditions hold again.
-/// - [AutoLyricsWorkQueue.cancel] and [AutoLyricsWorkQueue.cancelAll]
-///   record a waiting song as `failed` (`cancelled`), an outcome, so it is
+/// - [AutoLyricsWorkQueue.cancel] records a song as `failed`
+///   (`cancelled`); [AutoLyricsWorkQueue.cancelAll] instead returns every
+///   unfinished song to waiting (`none`). A cancelled song is an outcome, so it is
 ///   never started again automatically.
 /// - Only songs with a waiting status row (`none` or `pending`) are ever
 ///   queued, and the row is read again before the job starts: an outcome
@@ -73,6 +74,10 @@ class AutoLyricsWorkToken {
   final String songId;
   bool _cancelled = false;
 
+  /// Set by [AutoLyricsWorkQueue.cancelAll]: a stopped song returns to
+  /// waiting instead of being recorded as cancelled.
+  bool _release = false;
+
   /// Null while the job may go on. Reads the conditions live.
   AutoLyricsWorkStop? get stopReason =>
       _cancelled ? AutoLyricsWorkStop.cancelled : _queue._stopReason();
@@ -109,6 +114,11 @@ class AutoLyricsWorkQueue {
 
   /// `failure_code` of a job that threw without recording an outcome.
   static const String jobErrorFailureCode = 'jobError';
+
+  /// `failure_code` of a song a job finished with without recording an
+  /// outcome (for example, its audio file is gone) while it still misses
+  /// lyrics. Recorded once, so the song is not run again in a loop.
+  static const String noResultFailureCode = 'noResult';
 
   final SqliteAutoLyricsStatusStore statusStore;
   final DeviceWorkSignals signals;
@@ -198,14 +208,21 @@ class AutoLyricsWorkQueue {
     if (_waiting.remove(songId)) await _recordCancelled(songId);
   }
 
-  /// Cancels every waiting song and the running one.
+  /// Stops all work, as when AutoLyrics is turned off: the running job
+  /// stops at its next step, and every unfinished song returns to waiting
+  /// (`none`) with no outcome recorded, so it can be queued again later.
+  /// An outcome a job already recorded is kept.
   Future<void> cancelAll() async {
     final waiting = List.of(_waiting);
     _waiting.clear();
     final run = _current;
-    run?.token._cancelled = true;
+    if (run != null) {
+      run.token
+        .._cancelled = true
+        .._release = true;
+    }
     for (final songId in waiting) {
-      await _recordCancelled(songId);
+      await statusStore.releasePending(songId);
     }
     await run?.done.future;
   }
@@ -266,7 +283,7 @@ class AutoLyricsWorkQueue {
     // Only a waiting song runs: an outcome is never re-run, and a song
     // that lost its row no longer misses anything.
     if (status == null || status.state != AutoLyricsState.pending) return;
-    if (token._cancelled) return _recordCancelled(songId);
+    if (token._cancelled) return _stopCancelled(token);
     final job = _jobs[status.need];
     if (job == null) return;
     if (token.shouldStop) {
@@ -281,14 +298,33 @@ class AutoLyricsWorkQueue {
       _log('AutoLyrics job failed', error, stackTrace);
       return _recordFailed(songId, jobErrorFailureCode);
     }
-    if (result == AutoLyricsWorkResult.finished) return;
-    if (token._cancelled) return _recordCancelled(songId);
+    if (result == AutoLyricsWorkResult.finished) return _settle(songId);
+    if (token._cancelled) return _stopCancelled(token);
     _waiting.insert(0, songId);
     if (result == AutoLyricsWorkResult.unavailable) _held = true;
   }
 
   Future<void> _recordCancelled(String songId) =>
       _recordFailed(songId, cancelledFailureCode);
+
+  Future<void> _stopCancelled(AutoLyricsWorkToken token) async {
+    if (token._release) {
+      await statusStore.releasePending(token.songId);
+    } else {
+      await _recordCancelled(token.songId);
+    }
+  }
+
+  /// A job finished. If it recorded nothing and the song is still waiting,
+  /// detection runs again: a song that no longer misses lyrics loses its
+  /// row. One that still misses them is recorded once as [noResultFailureCode],
+  /// never left to run again in a loop.
+  Future<void> _settle(String songId) async {
+    final status = await statusStore.read(songId);
+    if (status == null || status.state != AutoLyricsState.pending) return;
+    await statusStore.detect([songId]);
+    await _recordFailed(songId, noResultFailureCode);
+  }
 
   /// Records a waiting song as failed; an outcome a job already recorded
   /// is kept as it is.
