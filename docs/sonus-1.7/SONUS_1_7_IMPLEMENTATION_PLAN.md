@@ -1601,6 +1601,57 @@ engine and never see a deck.
   QA item F3-5.
 - Transitions and overlap accounting are not part of F3 (F4/F5, gated by D3).
 
+### 18.3b F4 record: loudness levelling, EQ presets and the Sound settings (F4-1, F4-4, F4-5; host only)
+
+**Scope.**
+- **Done:** F4-1 (settings model and page), F4-4 (loudness) and F4-5 (EQ presets).
+- **Waiting:** F4-2 (crossfade and the gapless toggle) waits for the D3 accounting approval, and
+  F4-3 (silence trimming) waits for A6. Both are absent from the Settings page, and a guard test
+  keeps them out.
+- **Gapless:** native-engine playback is already gapless (F3); there is no toggle.
+
+**Behaviour.**
+- **Volume levelling:** off (the default), per song, or per album.
+  - Target: −14 LUFS.
+  - A boost is limited so the song's true peak stays at or below −1 dBTP.
+  - Gains are bounded to −15…+6 dB.
+  - Album gain combines the album edition's measured songs by energy and is limited by the
+    loudest true peak.
+  - A song that is not measured plays at its own level.
+- **Source of measurements:** the F1-1 analysis cache, read through the same binding and F1-2
+  resolver as the waveform, so a changed file is never levelled with an old measurement.
+- **How gains reach the deck:** a song's gain travels with it to the deck when known, so the
+  gapless advance switches level at the item change. A gain looked up later is applied at once
+  (20 ms smoothing).
+- **EQ presets:** seven presets on the mixer's three bands: Flat, More bass, Less bass, Vocals,
+  Brighter, Warmer and Low volume. All are within ±6 dB and smoothed by the mixer.
+- **Engine scope:** both settings exist only where the engine applies them (the native engine).
+  With the default just_audio engine the page is unchanged. The files are never changed.
+- **Preferences:** the document stays version 1 and the fields are additive, so older builds
+  and older files read each other.
+- **Bug fixed on the way:** turning "Remember shuffle and repeat" on or off rebuilt the
+  preferences and would have reset loudness and EQ. It now keeps them, and a test covers it.
+
+**Evidence (host).**
+- 20 tests in `test/features/player/f4`: the gain rules, presets, preferences, the controller,
+  and native-player gains over the simulated deck.
+- Settings: the guard is tightened (it also rejects the new labels with the default engine), and
+  a new test covers the native engine's Sound section.
+- Kotlin channel tests now cover item gains.
+
+**Wording awaiting approval:**
+- the section "Sound";
+- the controls "Volume levelling" (Off, Per song, Per album) and "Equaliser" (the seven preset
+  names above);
+- the three levelling explanations;
+- the footer about files never changing.
+
+**Device QA (added to §18.4):**
+- levelling between a loud and a quiet song;
+- album mode on a dynamic album;
+- the gain change at a gapless boundary (no audible step);
+- each EQ preset for distortion against the limiter.
+
 ### 18.4 Consolidated device QA backlog (running list; nothing here has passed)
 **Package 1** (from §16.4; not run, cancelled on 2026-12-14 before any check)
 - F1-2 items 1–11.
@@ -1630,6 +1681,9 @@ engine and never see a deck.
 7. Focus: a call (pause, then resume), another music app (pause for good), a navigation prompt
    (duck), unplugging (pause for good).
 8. Listening stats: one qualified play per song, as with just_audio (compare one album).
+9. F4 levelling: a loud and a quiet song in a row, per song and per album; no audible step at a
+   gapless boundary when the gain changes.
+10. F4 EQ: each preset on a loud master; listen for limiter pumping or distortion.
 
 **Car and automotive** (after F3)
 - Bluetooth car head unit: play, pause, next and previous from the steering wheel; metadata
