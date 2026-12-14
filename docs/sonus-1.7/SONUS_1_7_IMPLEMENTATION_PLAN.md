@@ -1551,6 +1551,56 @@ authorisation.
   native channel, plus transition-time cases (command mid-overlap, focus loss mid-overlap,
   noisy mid-overlap).
 
+### 18.3a F3 record: the native engine as the app's player (F3-1, F3-2, F3-4; host only)
+
+**Design.** The engine is one logical player. `NativeMixAudioPlayer` implements the existing
+`PlaybackAudioPlayer` contract, so `JustAudioPlaybackEngine` runs its hardened queue, shuffle,
+repeat, BUG-05/BUG-11 and restoration logic unchanged on top of it. The media session,
+notification, Android Auto browse, voice requests and listening accounting sit above that
+engine and never see a deck.
+- **Dart owns:** the queue, play order and repeat. It tells the native side "current + next"
+  through `MixDeckPlatform` (`sonus/mix_player` and its events channel). Queue entries carry
+  tokens, so a late event about a removed item is ignored.
+- **Native (`SonusMixPlayer`):** deck 0 of the `MixerBus` is an ExoPlayer whose playlist is
+  only [current, next], which gives a gapless advance. Repeat One uses ExoPlayer's own repeat.
+  Deck 1 is reserved for Fusion (F4/F5) and silent.
+- **Output:** it runs only while ExoPlayer plays the deck (the sink's play and pause), and it is
+  flushed on every deck flush (a seek or a new item), so the old audio is never heard after a
+  new one is asked for.
+- **Load bound:** a load that never becomes ready answers after 10 s so it cannot block the
+  command queue.
+- **F3-2, interruptions:** the engine owns focus and "becoming noisy" (`InterruptionPolicy`,
+  matching today's just_audio and audio_session behaviour):
+  - a call pauses, then resumes unless the listener paused meanwhile;
+  - a permanent loss pauses for good;
+  - a navigation prompt ducks (the system ducks on API 26+, and the engine ramps on older
+    versions);
+  - unplugging, a Bluetooth disconnect or a car disconnect pauses for good.
+- **Kill switch:** just_audio stays the default and the fallback. `playback_engine_selection.dart`
+  picks the native engine only with `--dart-define=SONUS_PLAYBACK_ENGINE=nativeMix` on Android.
+  A test checks that `tool/build-release.ps1` never passes it. Changing the default needs the
+  device validation below (D4).
+
+**Evidence (host).**
+- New Dart tests: 18 for the native player and channel, 4 for engine selection.
+- Kotlin: 117 unit tests, 0 failures, including 8 for the interruption policy and 3 for channel
+  parsing.
+- Host CPU: 25.7× real time. An earlier run under heavy host load (88%) measured 12.1× and
+  failed the 20× floor; the floor was not lowered.
+- **Regression transplant (F3-4):** with `--dart-define=SONUS_NATIVE_MIX_TRANSPLANT=true`, every
+  `SimulatedJustAudioPlayer` delegates to `NativeMixAudioPlayer` over a simulated native deck.
+  `test/features/player`, `test/features/analytics` and `test/features/shell` ran with
+  **1,740 passed, 0 failed** (`C:\Projects\Sonus\test_runs\2026-12-14-f3-transplant-1`).
+  The same suites pass without the define.
+
+**Known limits and open items.**
+- Normal speed only.
+- There is no runtime fallback if the native engine fails to start; it reports an error
+  instead. A fallback is needed before any default switch.
+- Seek and the new-item flush rely on the AudioTrack head resetting on flush. This is device
+  QA item F3-5.
+- Transitions and overlap accounting are not part of F3 (F4/F5, gated by D3).
+
 ### 18.4 Consolidated device QA backlog (running list; nothing here has passed)
 **Package 1** (from §16.4; not run, cancelled on 2026-12-14 before any check)
 - F1-2 items 1–11.
@@ -1568,6 +1618,18 @@ authorisation.
    engine pauses.
 7. Screen off and app in the background during the soak (debug harness only, so no media
    session; noted as a limitation).
+
+**F3 native engine** (QA build with `--dart-define=SONUS_PLAYBACK_ENGINE=nativeMix`)
+1. Album playback: gapless advance between tracks of a gapless album; no click at the boundary.
+2. Queue, shuffle, Repeat One and Repeat All, Next and Previous, and queue edits while playing.
+   The notification and lock screen match the app.
+3. Pause and resume with no lost audio; screen off and background for 30 minutes.
+4. Restore after the app is killed: same song and position, paused.
+5. Seek: nothing of the old position is heard (AudioTrack flush and head reset).
+6. A missing file and a revoked `content://` permission: the error, then the next song.
+7. Focus: a call (pause, then resume), another music app (pause for good), a navigation prompt
+   (duck), unplugging (pause for good).
+8. Listening stats: one qualified play per song, as with just_audio (compare one album).
 
 **Car and automotive** (after F3)
 - Bluetooth car head unit: play, pause, next and previous from the steering wheel; metadata
