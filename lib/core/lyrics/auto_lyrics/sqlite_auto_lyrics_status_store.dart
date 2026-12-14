@@ -39,6 +39,20 @@ class AutoLyricsDetectionSummary {
       );
 }
 
+/// One page of [SqliteAutoLyricsStatusStore.detectPage].
+class AutoLyricsDetectionPage {
+  const AutoLyricsDetectionPage({
+    required this.lastSongId,
+    required this.songs,
+    required this.summary,
+  });
+
+  /// The last song examined; null when there were none left.
+  final String? lastSongId;
+  final int songs;
+  final AutoLyricsDetectionSummary summary;
+}
+
 /// The `auto_lyrics_status` table (Sonus 1.7 AutoLyrics, AL1). Writes go
 /// through [AppDatabase.transaction], so they wait for a restore.
 class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
@@ -133,6 +147,56 @@ class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
         }
         return summary;
       });
+
+  /// Missing-lyrics detection for at most [limit] songs whose id sorts
+  /// after [afterSongId] (from the first song when null), in id order and
+  /// one transaction: one page of the resumable inventory scan
+  /// ([AutoLyricsInventoryScan]). Reads lyrics rows only; no audio is
+  /// touched. [AutoLyricsDetectionPage.lastSongId] is null when there were
+  /// no more songs.
+  Future<AutoLyricsDetectionPage> detectPage({
+    required String? afterSongId,
+    required int limit,
+  }) {
+    if (limit < 1) throw ArgumentError.value(limit, 'limit');
+    return appDatabase.transaction((txn) async {
+      final songs = [
+        for (final row in await txn.query(
+          DatabaseTables.songs,
+          columns: ['id'],
+          where: afterSongId == null ? null : 'id > ?',
+          whereArgs: afterSongId == null ? null : [afterSongId],
+          orderBy: 'id',
+          limit: limit,
+        ))
+          row['id']! as String,
+      ];
+      if (songs.isEmpty) {
+        return const AutoLyricsDetectionPage(
+          lastSongId: null,
+          songs: 0,
+          summary: AutoLyricsDetectionSummary(),
+        );
+      }
+      final lyrics = {
+        for (final row in await txn.query(
+          DatabaseTables.trackLyrics,
+          where: 'song_id IN (${List.filled(songs.length, '?').join(', ')})',
+          whereArgs: songs,
+        ))
+          row['song_id']: row,
+      };
+      var summary = const AutoLyricsDetectionSummary();
+      for (final id in songs) {
+        summary += await _detectOne(txn, id, lyrics[id]);
+      }
+      return AutoLyricsDetectionPage(
+        lastSongId: songs.last,
+        songs: songs.length,
+        summary: summary,
+      );
+    });
+  }
 
   Future<AutoLyricsDetectionSummary> _detectOne(
     DatabaseExecutor db,
