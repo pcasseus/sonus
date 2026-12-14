@@ -32,6 +32,10 @@ enum AutoLyricsAlignmentOutcome {
   /// The lyrics changed while the engine ran (new text, or better
   /// synchronised lyrics arrived): nothing was stored; detection ran again.
   superseded,
+
+  /// Asked to stop (`shouldStop`) before anything was recorded: nothing was
+  /// stored and the status is unchanged, so the song can run again.
+  interrupted,
 }
 
 /// Sonus 1.7 AutoLyrics, AL2: times one song's trusted plain text and
@@ -56,7 +60,15 @@ class AutoLyricsAlignmentJob {
   final LyricsAligner aligner;
   final DateTime Function() _now;
 
-  Future<AutoLyricsAlignmentOutcome> run(String songId) async {
+  /// Aligns [songId]. [shouldStop] is asked before recognition starts and
+  /// again before anything is stored (the engine itself cannot be stopped
+  /// mid-recognition yet); when it answers true the run ends as
+  /// [AutoLyricsAlignmentOutcome.interrupted] and records nothing.
+  Future<AutoLyricsAlignmentOutcome> run(
+    String songId, {
+    bool Function()? shouldStop,
+  }) async {
+    bool stopping() => shouldStop?.call() ?? false;
     if (!asr.isAvailable) return AutoLyricsAlignmentOutcome.engineUnavailable;
     final db = await appDatabase.database;
     final lyrics = await SqliteLyricsProvenanceStore.readIn(db, songId);
@@ -76,6 +88,7 @@ class AutoLyricsAlignmentJob {
     if (binding.isEmpty) return AutoLyricsAlignmentOutcome.noAudio;
     final signature = binding.single['audio_signature'] as String?;
     final textHash = SqliteAutoLyricsStatusStore.textHash(text);
+    if (stopping()) return AutoLyricsAlignmentOutcome.interrupted;
 
     final AsrTranscript transcript;
     try {
@@ -97,6 +110,7 @@ class AutoLyricsAlignmentJob {
       );
       rethrow;
     }
+    if (stopping()) return AutoLyricsAlignmentOutcome.interrupted;
 
     final result = aligner.align(
       lyricsText: text,

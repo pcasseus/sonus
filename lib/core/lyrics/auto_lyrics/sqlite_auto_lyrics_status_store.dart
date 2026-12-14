@@ -268,6 +268,23 @@ class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
         return count > 0;
       });
 
+  /// Returns a queued song to waiting (`pending` to `none`), as when all
+  /// AutoLyrics work is stopped: no outcome is recorded, so the song can be
+  /// queued again later. False when it was not queued.
+  Future<bool> releasePending(String songId) =>
+      appDatabase.transaction((txn) async {
+        final count = await txn.update(
+          _table,
+          {
+            'state': AutoLyricsState.none.name,
+            'updated_at': _now().toUtc().toIso8601String(),
+          },
+          where: 'song_id = ? AND state = ?',
+          whereArgs: [songId, AutoLyricsState.pending.name],
+        );
+        return count > 0;
+      });
+
   /// Records an outcome that stored no text: withheld as unreliable,
   /// failed ([failureCode] required) or skipped as instrumental. A song
   /// with no row is recorded with [need].
