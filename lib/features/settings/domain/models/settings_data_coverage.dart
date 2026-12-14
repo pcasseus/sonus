@@ -133,7 +133,7 @@ abstract final class SettingsDataCoverage {
     // BUG-09: the same approved label; it is part of the same record.
     DatabaseTables.deletedAudioSignatures:
         'What you permanently deleted, so it never comes back',
-    // App Update 1.7 F1-1: proposed wording, pending owner approval.
+    // App Update 1.7 F1-1: wording approved by the owner (2026-12-13).
     DatabaseTables.audioAnalysis:
         'Audio analysis of your music (loudness, silence and waveforms)',
     DatabaseTables.albumReleaseClassifications:
