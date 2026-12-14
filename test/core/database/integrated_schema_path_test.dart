@@ -57,6 +57,7 @@ const _added = {
   ],
   55: [DatabaseTables.audioAnalysis],
   56: [DatabaseTables.audioEdits, DatabaseTables.songMarks],
+  57: [DatabaseTables.autoLyricsStatus],
 };
 final _allAdded = [for (final tables in _added.values) ...tables];
 
@@ -194,8 +195,8 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 56);
-      expect(await _userVersion(db), 56);
+      expect(AppDatabase.databaseVersion, 57);
+      expect(await _userVersion(db), 57);
       expect(await _checksums(db), before);
       for (final table in _allAdded) {
         expect(await db.query(table), isEmpty, reason: table);
@@ -255,7 +256,7 @@ void main() {
       );
       try {
         final db = await app.database;
-        expect(await _userVersion(db), 56);
+        expect(await _userVersion(db), 57);
         for (final table in _allAdded) {
           expect(await db.query(table), isEmpty, reason: table);
         }

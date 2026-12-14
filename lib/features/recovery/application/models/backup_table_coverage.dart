@@ -386,6 +386,13 @@ abstract final class BackupCoverageContract {
       table: DatabaseTables.audioAnalysis,
       policy: BackupTablePolicy.deviceLocal,
     ),
+    // Sonus 1.7 AutoLyrics, AL1 (version 57): what AutoLyrics found and did
+    // on this device. Never backed up, and a restore leaves it as it is,
+    // like the generated text it describes (owner decision O5).
+    BackupTableCoverage(
+      table: DatabaseTables.autoLyricsStatus,
+      policy: BackupTablePolicy.deviceLocal,
+    ),
     // When this database's chart history began (version 46): internal
     // bookkeeping, never described to users and never taken from a backup
     // (a restore starts it again at the restore). Not sync state, so it is

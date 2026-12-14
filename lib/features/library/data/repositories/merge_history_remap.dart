@@ -111,6 +111,42 @@ class MergeHistoryRemap {
     }
   }
 
+  /// Sonus 1.7 AutoLyrics (AL1): moves a merged duplicate's AutoLyrics
+  /// status (device-local) to the song that stayed ([songs]: duplicate →
+  /// kept), before the duplicate is removed. The kept song's own status
+  /// wins; the duplicate's is then dropped. Detection runs again on the
+  /// next import or library pass, so a moved status that no longer fits is
+  /// corrected there (an outcome records the audio and text it used).
+  static Future<void> repointAutoLyrics(
+    DatabaseExecutor db, {
+    required Map<String, String> songs,
+  }) async {
+    for (final MapEntry(key: merged, value: kept) in songs.entries) {
+      if (merged == kept) continue;
+      final keptRow = await db.query(
+        DatabaseTables.autoLyricsStatus,
+        columns: ['song_id'],
+        where: 'song_id = ?',
+        whereArgs: [kept],
+        limit: 1,
+      );
+      if (keptRow.isNotEmpty) {
+        await db.delete(
+          DatabaseTables.autoLyricsStatus,
+          where: 'song_id = ?',
+          whereArgs: [merged],
+        );
+      } else {
+        await db.update(
+          DatabaseTables.autoLyricsStatus,
+          {'song_id': kept},
+          where: 'song_id = ?',
+          whereArgs: [merged],
+        );
+      }
+    }
+  }
+
   /// Moves this device's listening from the merged ids to the kept ones.
   static Future<void> repointHistory(
     DatabaseExecutor db, {

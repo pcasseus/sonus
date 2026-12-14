@@ -100,7 +100,7 @@ void main() {
         });
       },
     );
-    expect(contents.backup.manifest.databaseVersion, 56);
+    expect(contents.backup.manifest.databaseVersion, 57);
     await restore(contents.backup);
 
     final a = (await lyrics())['song-a']!;

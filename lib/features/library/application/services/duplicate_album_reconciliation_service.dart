@@ -323,6 +323,9 @@ class DuplicateAlbumReconciliationService {
         songs: {drop: keep},
         stamp: stamp,
       );
+      // Sonus 1.7 AutoLyrics (AL1): the status follows the recording
+      // unless the kept song has its own.
+      await MergeHistoryRemap.repointAutoLyrics(txn, songs: {drop: keep});
 
       // Playlists: the kept song takes the duplicate's place, once.
       final items = await txn.query(

@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
 
 import 'package:sonus_next/core/database/library_mutation_coordinator.dart';
+import 'package:sonus_next/core/lyrics/auto_lyrics/auto_lyrics_detection.dart';
 import 'package:sonus_next/core/identity/text_normalizer.dart';
 import 'package:sonus_next/features/import/application/services/atomic_library_importer.dart';
 import 'package:sonus_next/features/import/application/services/file_identity_service.dart';
@@ -47,12 +48,18 @@ class LibraryImportService {
     this.lyricsIngestionService,
     this.possibleRecordingStore,
     this.fileIdentityService,
+    this.missingLyricsDetection,
   });
 
   final MetadataResolver metadataResolver;
   final AtomicLibraryImporter atomicImporter;
   final MediaFileBindingRepository? mediaFileBindingRepository;
   final LyricsIngestionService? lyricsIngestionService;
+
+  /// Sonus 1.7 AutoLyrics (AL1): records, after its lyrics were read,
+  /// whether an imported song misses usable synchronised lyrics. Null:
+  /// nothing is recorded.
+  final MissingLyricsDetection? missingLyricsDetection;
 
   /// Where possible different recordings wait for the user's decision.
   final PossibleRecordingStore? possibleRecordingStore;
@@ -428,6 +435,43 @@ class LibraryImportService {
   );
 
   Future<ImportResult> _ingestLyrics(
+    ImportCandidate candidate,
+    ImportResult result,
+  ) async {
+    await _readLyrics(candidate, result);
+    await _detectMissingLyrics(result);
+    return result;
+  }
+
+  /// AL1: after the song's own lyrics were read. Device-local bookkeeping
+  /// only; it never fails an import.
+  Future<void> _detectMissingLyrics(ImportResult result) async {
+    final detection = missingLyricsDetection;
+    final songId = result.songId?.trim();
+    if (detection == null ||
+        songId == null ||
+        songId.isEmpty ||
+        result.failed ||
+        result.skipReason == ImportSkipReason.deletedFromLibrary) {
+      return;
+    }
+    try {
+      await detection.detect([songId]);
+    } on LibraryMutationUnavailable {
+      // A restore refused the write; the batch stops, as for lyrics.
+      rethrow;
+    } catch (error) {
+      // The song is imported; detection runs again with the next import
+      // or library pass.
+      developer.log(
+        'Missing-lyrics detection failed for an imported song: '
+        '${error.runtimeType}',
+        name: 'sonus.auto_lyrics',
+      );
+    }
+  }
+
+  Future<ImportResult> _readLyrics(
     ImportCandidate candidate,
     ImportResult result,
   ) async {

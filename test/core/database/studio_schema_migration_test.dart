@@ -90,6 +90,8 @@ Map<String, Object?> _mark(
 /// Drops what versions after [version] added, so a current database looks
 /// like an older one.
 Future<void> _rollBackTo(Database db, int version) async {
+  // Version 57 (Sonus 1.7 AutoLyrics AL1).
+  await db.execute('DROP TABLE ${DatabaseTables.autoLyricsStatus}');
   for (final table in _tables) {
     await db.execute('DROP TABLE $table');
   }
@@ -110,10 +112,10 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 56);
+      expect(AppDatabase.databaseVersion, 57);
       expect(
         (await db.rawQuery('PRAGMA user_version')).single['user_version'],
-        56,
+        57,
       );
       for (final table in _tables) {
         expect(await db.query(table), isEmpty, reason: table);
@@ -177,7 +179,7 @@ void main() {
           final udb = await upgraded.database;
           expect(
             (await udb.rawQuery('PRAGMA user_version')).single['user_version'],
-            56,
+            57,
           );
           final after = await snapshotDatabase(udb);
           for (final table in _tables) {
@@ -186,6 +188,7 @@ void main() {
           if (from < 55) {
             expect(after.remove(DatabaseTables.audioAnalysis), isEmpty);
           }
+          expect(after.remove(DatabaseTables.autoLyricsStatus), isEmpty);
           expect(after, before);
           final fresh = AppDatabase(
             databaseFactory: databaseFactoryFfi,

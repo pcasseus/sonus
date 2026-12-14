@@ -155,8 +155,8 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 56);
-      expect(await _userVersion(db), 56);
+      expect(AppDatabase.databaseVersion, 57);
+      expect(await _userVersion(db), 57);
       for (final table in _newTables) {
         expect(await db.query(table), isEmpty, reason: table);
       }
@@ -194,7 +194,7 @@ void main() {
     );
     try {
       final db = await upgraded.database;
-      expect(await _userVersion(db), 56);
+      expect(await _userVersion(db), 57);
       final after = await _checksums(db);
       for (final table in [
         ..._newTables,
@@ -218,6 +218,9 @@ void main() {
         // Highlights, empty.
         DatabaseTables.audioEdits,
         DatabaseTables.songMarks,
+        // Version 57 (Sonus 1.7 AutoLyrics AL1): the AutoLyrics status,
+        // empty.
+        DatabaseTables.autoLyricsStatus,
       ]) {
         expect(after.remove(table)!.$1, 0, reason: table);
       }
@@ -242,7 +245,7 @@ void main() {
           databasePath: file,
         );
         final reopened = await upgraded.database;
-        expect(await _userVersion(reopened), 56);
+        expect(await _userVersion(reopened), 57);
         expect(await _checksums(reopened), withStyles);
         await upgraded.close();
       }

@@ -103,8 +103,10 @@ void main() {
       // App Update 1.7 S1: two optional tables (Audio Edits, Song
       // Highlights), proven below.
       56,
+      // Sonus 1.7 AutoLyrics AL1: the device-local AutoLyrics status only.
+      57,
     });
-    expect(AppDatabase.databaseVersion, 56);
+    expect(AppDatabase.databaseVersion, 57);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -167,7 +169,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 56);
+      expect(await userVersion(await v48.database), 57);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -251,7 +253,7 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 56);
+      expect(await userVersion(db), 57);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);
@@ -292,6 +294,9 @@ void main() {
         // Highlights, empty.
         DatabaseTables.audioEdits,
         DatabaseTables.songMarks,
+        // Migration 57 (Sonus 1.7 AutoLyrics AL1) adds the AutoLyrics
+        // status, empty.
+        DatabaseTables.autoLyricsStatus,
       ]) {
         expect(rowsAfter[table], isEmpty, reason: table);
       }
@@ -375,6 +380,7 @@ void main() {
         ..remove(DatabaseTables.audioAnalysis)
         ..remove(DatabaseTables.audioEdits)
         ..remove(DatabaseTables.songMarks)
+        ..remove(DatabaseTables.autoLyricsStatus)
         ..remove(DatabaseTables.chartHistoryOrigin)
         ..remove(DatabaseTables.libraryDeletionLedger)
         ..remove(DatabaseTables.libraryDeletionJournal)

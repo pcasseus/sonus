@@ -31,6 +31,7 @@ import 'schema/chart_correction_effects_schema.dart';
 import 'schema/intelligence_schema.dart';
 import 'schema/audio_analysis_schema.dart';
 import 'schema/studio_schema.dart';
+import 'schema/auto_lyrics_schema.dart';
 
 abstract final class DatabaseMigrations {
   static Future<void> migrate(
@@ -666,6 +667,16 @@ abstract final class DatabaseMigrations {
         // version 56 database opened by an older build is unsupported
         // (install-device.ps1 refuses downgrades).
         await StudioSchema.create(db);
+        return;
+
+      case 57:
+        // Sonus 1.7 AutoLyrics, AL1: the per-song AutoLyrics status
+        // (`auto_lyrics_status`). One new, empty, device-local table and
+        // its index; every existing row and table is untouched. Never
+        // backed up or synced. No downgrade handler: a version 57 database
+        // opened by an older build is unsupported (install-device.ps1
+        // refuses downgrades).
+        await AutoLyricsSchema.create(db);
         return;
 
       default:

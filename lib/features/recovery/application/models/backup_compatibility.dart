@@ -79,6 +79,12 @@ abstract final class BackupCompatibility {
     // (optional tables). A build of version 55 or earlier refuses a
     // version 56 backup cleanly.
     56,
+    // Sonus 1.7 AutoLyrics (AL1): adds only the device-local AutoLyrics
+    // status, which backups never carry, so a version 57 backup holds the
+    // same tables as a version 56 one (generated lyrics text, also
+    // device-local, is never in one: O5). A build of version 56 or earlier
+    // refuses a version 57 backup cleanly.
+    57,
   };
 
   static bool canRestore(BackupManifest manifest) =>

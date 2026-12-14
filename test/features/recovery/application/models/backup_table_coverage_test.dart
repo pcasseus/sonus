@@ -9,7 +9,7 @@ void main() {
     final tables = BackupCoverageContract.tables;
     final names = tables.map((entry) => entry.table).toSet();
 
-    expect(tables.length, 63);
+    expect(tables.length, 64);
     expect(names.length, tables.length);
     expect(names.every((name) => name.trim().isNotEmpty), isTrue);
   });
@@ -165,6 +165,7 @@ void main() {
       DatabaseTables.libraryDeletionJournal,
       DatabaseTables.deletedAudioSignatures,
       DatabaseTables.audioAnalysis,
+      DatabaseTables.autoLyricsStatus,
     });
   });
 
