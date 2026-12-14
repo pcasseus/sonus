@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 
 import 'package:sonus_next/core/audio/analysis/audio_analysis_models.dart';
+import 'package:sonus_next/core/audio/analysis/rhythm/rhythm_models.dart';
 
 const _source = AnalysedSource(
   mime: 'audio/mpeg',
@@ -82,6 +83,7 @@ AudioAnalysis completeAnalysis({
   DecodeCompleteness? completenessValue,
   PeakAnalysis? peaksValue,
   LoudnessAnalysis? loudnessValue,
+  RhythmAnalysis? rhythmValue,
   Set<AnalysisLimitation> limitations = const {},
 }) => AudioAnalysis(
   status: status,
@@ -94,6 +96,7 @@ AudioAnalysis completeAnalysis({
   peaks: peaksValue ?? peaks(),
   energy: energy(),
   waveform: waveform(),
+  rhythm: rhythmValue,
   limitations: limitations,
 );
 
@@ -115,4 +118,35 @@ AudioAnalysis incompleteAnalysis() => completeAnalysis(
 AudioAnalysis failedAnalysis(String code) => AudioAnalysis(
   status: AudioAnalysisStatus.failed,
   failure: AudioAnalysisFailure(code, 'The source could not be analysed.'),
+);
+
+/// An F6 rhythm result: 120 BPM, 8 beats, 2 downbeats, 1 phrase boundary.
+RhythmAnalysis rhythm({double tempoConfidence = 0.93}) => RhythmAnalysis(
+  tempo: TempoEstimate(
+    bpm: 120.04,
+    confidence: tempoConfidence,
+    periodicity: 0.8,
+    stability: 1,
+    octaveContrast: 1.2,
+    competitorRatio: 0.3,
+    levelMargin: 0.5,
+    beatAlignment: 9,
+  ),
+  beats: BeatGrid(
+    times: Float64List.fromList([
+      -0.0004, 0.5, 1.0004, 1.5, 2.0, 2.5, 3.0, 3.4996, //
+    ]),
+    strengths: Float32List.fromList([1, 1, 0.5, 1, 1, 0.25, 1, 1]),
+    confidence: 0.81,
+  ),
+  downbeats: DownbeatGrid(
+    beatsPerBar: 4,
+    beatIndices: Int32List.fromList([0, 4]),
+    times: Float64List.fromList([-0.0004, 2.0]),
+    strengths: Float32List.fromList([0.9, 0.7]),
+    confidence: 0.77,
+  ),
+  phrases: const [
+    PhraseBoundary(time: 2.0, bar: 1, barsSincePrevious: 0, confidence: 0.6),
+  ],
 );

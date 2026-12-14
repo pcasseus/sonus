@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../analysis/audio_analysis_models.dart';
+import '../analysis/rhythm/rhythm_models.dart';
 import '../decoding/audio_decode_models.dart';
 import 'analysis_curve_codec.dart';
 import 'audio_content_identity.dart';
@@ -90,6 +91,11 @@ class CachedAudioAnalysis {
     this.energyCurve,
     this.loudnessCurve,
     this.waveform,
+    this.tempoBpm,
+    this.tempoConfidence,
+    this.beats,
+    this.downbeats,
+    this.phraseBoundaries,
     this.limitations = const [],
     this.reliabilityFlags = const {},
     this.diagnosticsJson,
@@ -132,6 +138,19 @@ class CachedAudioAnalysis {
   final LevelCurve? energyCurve;
   final LevelCurve? loudnessCurve;
   final WaveformCurve? waveform;
+
+  /// F6 rhythm (experimental; gate every use on its confidence). Tempo is
+  /// kept whenever it was estimated. Beats, downbeats and phrases are
+  /// times on the decoded timeline, so they are dropped when the decoder
+  /// skipped audio mid-stream. All rhythm is dropped when the mono stream
+  /// cancelled (the onsets were measured on it). Phrases are stored (maybe
+  /// empty) whenever downbeats are: an empty list means none was clear,
+  /// NULL means unknown.
+  final double? tempoBpm;
+  final double? tempoConfidence;
+  final RhythmEventList? beats;
+  final RhythmEventList? downbeats;
+  final RhythmEventList? phraseBoundaries;
 
   /// F0-2 limitation keys, sorted. Unknown keys from a newer build are kept
   /// as text.
@@ -280,6 +299,11 @@ abstract final class CachedAnalysisMapper {
     final peaks = analysis.peaks;
     final energy = analysis.energy;
     final waveform = analysis.waveform;
+    final rhythm = _keptRhythm(analysis, flags);
+    final tempo = rhythm?.tempo;
+    final timed =
+        rhythm != null &&
+        !analysis.limitations.contains(AnalysisLimitation.timestampGaps);
     return Cacheable(
       CachedAudioAnalysis(
         signature: identity?.signature ?? '',
@@ -323,12 +347,95 @@ abstract final class CachedAnalysisMapper {
                 waveform.minimums,
                 waveform.maximums,
               ),
+        tempoBpm: tempo == null ? null : _finite(tempo.bpm),
+        tempoConfidence: tempo == null ? null : _unit(tempo.confidence),
+        beats: timed ? beatEvents(rhythm.beats) : null,
+        downbeats: timed ? downbeatEvents(rhythm.downbeats) : null,
+        phraseBoundaries: timed && rhythm.downbeats != null
+            ? phraseEvents(rhythm.phrases, rhythm.downbeats!.confidence)
+            : null,
         limitations: [for (final l in analysis.limitations) l.key]..sort(),
         reliabilityFlags: flags,
         diagnosticsJson: jsonEncode(completeness.toJson()),
       ),
     );
   }
+
+  /// The rhythm worth keeping: none when the onsets came from a mono
+  /// stream that cancelled.
+  static RhythmAnalysis? _keptRhythm(
+    AudioAnalysis analysis,
+    Set<AnalysisReliabilityFlag> flags,
+  ) {
+    if (flags.contains(AnalysisReliabilityFlag.monoCancellationSuspected)) {
+      return null;
+    }
+    final tempo = analysis.rhythm?.tempo;
+    if (tempo == null || !tempo.bpm.isFinite || tempo.bpm <= 0) return null;
+    return analysis.rhythm;
+  }
+
+  static RhythmEventList? beatEvents(BeatGrid? beats) => beats == null
+      ? null
+      : _events(
+          RhythmEventKind.beats,
+          beats.confidence,
+          beats.times,
+          beats.strengths,
+        );
+
+  static RhythmEventList? downbeatEvents(DownbeatGrid? downbeats) =>
+      downbeats == null
+      ? null
+      : _events(
+          RhythmEventKind.downbeats,
+          downbeats.confidence,
+          downbeats.times,
+          downbeats.strengths,
+          beatsPerBar: downbeats.beatsPerBar,
+        );
+
+  static RhythmEventList phraseEvents(
+    List<PhraseBoundary> phrases,
+    double confidence,
+  ) => _events(
+    RhythmEventKind.phraseBoundaries,
+    confidence,
+    [for (final p in phrases) p.time],
+    [for (final p in phrases) p.confidence],
+    tags: [for (final p in phrases) p.barsSincePrevious],
+  );
+
+  static RhythmEventList _events(
+    RhythmEventKind kind,
+    double confidence,
+    List<double> seconds,
+    List<double> strengths, {
+    int beatsPerBar = 0,
+    List<int>? tags,
+  }) {
+    final times = Int32List(seconds.length);
+    var previous = 0;
+    for (var i = 0; i < seconds.length; i++) {
+      // Never before zero, never decreasing (refinement may nudge a beat).
+      final ms = (seconds[i] * 1000).round();
+      previous = ms < previous ? previous : ms;
+      times[i] = previous;
+    }
+    return RhythmEventList(
+      kind: kind,
+      confidence: _unit(confidence),
+      beatsPerBar: beatsPerBar,
+      timesMs: times,
+      strengths: Uint8List.fromList([
+        for (final s in strengths) (_unit(s) * 255).round(),
+      ]),
+      tags: Uint8List.fromList(tags ?? List.filled(seconds.length, 0)),
+    );
+  }
+
+  static double _unit(double value) =>
+      value.isNaN ? 0 : value.clamp(0, 1).toDouble();
 
   /// What lowers trust in [analysis]'s boundaries and values.
   static Set<AnalysisReliabilityFlag> reliabilityFlagsOf(
