@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../decoding/audio_decode_models.dart';
 import 'rhythm/rhythm_models.dart';
+import 'rhythm/rhythm_parameters.dart';
 
 // App Update 1.7 Audio Lab, F0-2: the immutable result of analysing one
 // recording. Nothing here touches playback, the library or listening
@@ -501,11 +502,15 @@ class AudioAnalysis {
   ///
   /// - 1: F0-2 (silence, loudness, peaks, energy, waveform).
   /// - 2: F6-1..F6-3 add the rhythm analysis (tempo, beats, downbeats,
-  ///   phrases). Every earlier measurement is computed exactly as in 1;
-  ///   cached version-1 rows are stale, so each recording is analysed
-  ///   again the next time it is queued (D6: current and upcoming tracks
-  ///   only) and gains its rhythm.
-  static const int currentVersion = 2;
+  ///   phrases). Every earlier measurement is computed exactly as in 1.
+  ///
+  /// Version 2 applies only to builds that activate the rhythm analysis
+  /// ([rhythmAnalysisActivated]); there, cached version-1 rows are stale,
+  /// so each recording is analysed again the next time it is queued (D6:
+  /// current and upcoming tracks only) and gains its rhythm. Every other
+  /// build stays on 1 and keeps its cache exactly as before (owner
+  /// decision, 2026-12-14).
+  static const int currentVersion = rhythmAnalysisActivated ? 2 : 1;
 
   final int version;
   final AudioAnalysisStatus status;

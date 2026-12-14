@@ -12,7 +12,7 @@ OnsetFeatures onsetsOf(
   Float32List samples, {
   int rate = 11025,
   int chunk = 4096,
-  RhythmParameters parameters = const RhythmParameters(),
+  RhythmParameters parameters = const RhythmParameters(enabled: true),
 }) {
   final accumulator = OnsetAccumulator(rate, parameters);
   for (var i = 0; i < samples.length; i += chunk) {
@@ -27,7 +27,7 @@ OnsetFeatures onsetsOf(
 RhythmAnalysis rhythmOf(
   Float32List samples, {
   int rate = 11025,
-  RhythmParameters parameters = const RhythmParameters(),
+  RhythmParameters parameters = const RhythmParameters(enabled: true),
 }) => computeRhythm(
   onsetsOf(samples, rate: rate, parameters: parameters),
   parameters,

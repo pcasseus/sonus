@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -409,13 +410,33 @@ void main() {
     final track = renderTrack(const TrackSpec(bpm: 120, seconds: 30));
     List<AudioDecodeEvent> script(String _) =>
         _decode(track.samples, durationMs: 30000);
+    // The rhythm analysis is off by default (owner, 2026-12-14); these
+    // tests exercise it through the controlled activation path.
+    const on = AnalysisParameters(rhythm: RhythmParameters(enabled: true));
+
+    test('off by default: the analysis is exactly as before F6', () async {
+      expect(rhythmAnalysisActivated, isFalse);
+      expect(AudioAnalysis.currentVersion, 1);
+      expect(const AnalysisParameters().rhythm.enabled, isFalse);
+      final result = await AudioAnalysisService(
+        _FakeDecoder(script),
+        runner: runAnalysisInline,
+      ).analyse('/a').result;
+      expect(result.version, 1);
+      expect(result.rhythm, isNull);
+    });
+
+    test('release builds never activate the rhythm analysis', () {
+      final script = File('tool/build-release.ps1').readAsStringSync();
+      expect(script, isNot(contains('SONUS_RHYTHM_ANALYSIS')));
+    });
 
     test('a groove gets its tempo, beats and downbeats', () async {
       final result = await AudioAnalysisService(
         _FakeDecoder(script),
         runner: runAnalysisInline,
-      ).analyse('/a').result;
-      expect(result.version, 2);
+      ).analyse('/a', parameters: on).result;
+      expect(result.version, AudioAnalysis.currentVersion);
       final rhythm = result.rhythm!;
       expect(rhythm.tempo!.bpm, closeTo(120, 0.6));
       expect(fMeasure(rhythm.beats!.times, track.beats), greaterThan(0.97));
@@ -442,11 +463,11 @@ void main() {
     test('the background isolate and inline agree on the rhythm', () async {
       final isolate = await AudioAnalysisService(
         _FakeDecoder(script),
-      ).analyse('/a').result;
+      ).analyse('/a', parameters: on).result;
       final inline = await AudioAnalysisService(
         _FakeDecoder(script),
         runner: runAnalysisInline,
-      ).analyse('/a').result;
+      ).analyse('/a', parameters: on).result;
       expect(isolate.rhythm!.toJson(), inline.rhythm!.toJson());
       expect(isolate.rhythm!.beats!.times, inline.rhythm!.beats!.times);
     });
@@ -455,7 +476,7 @@ void main() {
       final result = await AudioAnalysisService(
         _FakeDecoder((_) => _decode(_programme())),
         runner: runAnalysisInline,
-      ).analyse('/a').result;
+      ).analyse('/a', parameters: on).result;
       expect(result.status, AudioAnalysisStatus.complete);
       expect(result.rhythm!.tempo, isNull);
     });

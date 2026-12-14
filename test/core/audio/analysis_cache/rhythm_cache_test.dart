@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sonus_next/core/audio/analysis/audio_analysis_models.dart';
+import 'package:sonus_next/core/audio/analysis/rhythm/rhythm_parameters.dart';
 import 'package:sonus_next/core/audio/analysis/rhythm/rhythm_models.dart';
 import 'package:sonus_next/core/audio/analysis_cache/analysis_cache_repository.dart';
 import 'package:sonus_next/core/audio/analysis_cache/analysis_curve_codec.dart';
@@ -287,20 +288,24 @@ void main() {
       );
     });
 
-    test('a cached row from version 1 (before rhythm) is stale', () async {
+    test('a cached row from another algorithm version is stale', () async {
       await cache.store(
         _identity,
         completeAnalysis(rhythmValue: rhythm()),
         analysedAt: _at,
       );
       final db = await app.database;
-      await db.update(DatabaseTables.audioAnalysis, {'analysis_version': 1});
+      await db.update(DatabaseTables.audioAnalysis, {
+        'analysis_version': AudioAnalysis.currentVersion + 1,
+      });
       final lookup = await cache.lookup(_identity);
       expect(
         (lookup as AnalysisCacheStale).reason,
         AnalysisCacheStaleReason.otherAlgorithmVersion,
       );
-      expect(AudioAnalysis.currentVersion, 2);
+      // Version 2 only where the rhythm analysis is activated; every
+      // other build keeps version 1 and its existing cache.
+      expect(AudioAnalysis.currentVersion, rhythmAnalysisActivated ? 2 : 1);
     });
   });
 }

@@ -199,9 +199,16 @@ A row is unreadable, and therefore stale, when it has:
 
 ### 3.5 Version bump and its effect
 
-- **`AudioAnalysis.currentVersion` is 2**, under the existing rule: bump on any algorithm or
-  default change.
-- **Effect:**
+- **Owner decision (2026-12-14): the rhythm analysis is off in normal builds** until its
+  real-world performance and main-thread cost are validated on the phone (§8 Q1–Q3).
+  - The controlled activation path is the build flag `--dart-define=SONUS_RHYTHM_ANALYSIS=true`
+    (`rhythmAnalysisActivated`), for QA builds only. `tool/build-release.ps1` never sets it.
+  - Without the flag, `RhythmParameters.enabled` is false, no onset envelope is computed, and
+    **`AudioAnalysis.currentVersion` stays 1**: the analysis and the cache behave exactly as
+    before F6, and nothing is re-analysed.
+- **With the flag, `AudioAnalysis.currentVersion` is 2**, under the existing rule: bump on any
+  algorithm or default change.
+- **Effect with the flag:**
   - every cached version-1 row is **stale** on lookup;
   - each recording is decoded and analysed again **the next time it is queued** (D6: current and
     upcoming tracks only; nothing scans the library);
@@ -209,7 +216,7 @@ A row is unreadable, and therefore stale, when it has:
 - **Cost:** one extra decode per previously cached song, spread over normal listening.
   Silence, loudness, peaks and curves come out identical.
 - **Session-only results** (non-MP3) were never stored, so they are unaffected.
-- **Two tests pinned version 1** and were updated exactly to 2:
+- **Two tests pin version 1** (normal builds); they are unchanged from before F6:
   - `completeness_test.dart` "the summary JSON is plain data";
   - `decode_measurement_plan_test.dart` "an analysis record carries the result…".
 
@@ -416,12 +423,18 @@ pending).
 | Downbeats (F6-3) | Computed and cached when confident | Precise when reported (63/64, 0 wrong), coverage about 47 % | **Stays off** for any consumer until real-music evaluation |
 | Phrase boundaries (F6-3) | Computed and cached when downbeats exist | 48/48 on synthetic sections | **Stays off** for any consumer (phrase-aligned entry, outro trimming) until listening-evaluated |
 
-The analysis itself is **on by default** (`RhythmParameters.enabled = true`), because:
-- it changes nothing audible;
-- it costs about 17 ms of host CPU per audio minute;
-- its results must exist before they can be evaluated.
+The analysis itself is **off in normal builds** (owner decision, 2026-12-14): it runs only in
+builds made with `--dart-define=SONUS_RHYTHM_ANALYSIS=true`, until device QA Q1–Q3 validate its
+real-world performance and main-thread cost. Normal builds keep the previous analysis and cache
+behaviour exactly (version 1, no re-analysis).
 
-Switching it off is a single parameter. The owner may prefer it off until device QA Q1–Q3 pass.
+**Synthetic versus real music:** every accuracy figure in §4 comes from synthetic signals. No
+real-song accuracy has been measured yet. Real-music checks use appropriately licensed fixtures
+only, kept outside the repository, and are reported separately from the synthetic results.
+
+**Experimental gate (owner, 2026-12-14):** a tempo confidence of at least 0.8 may gate `beatMix`
+once F6-4 is authorised. It is an experimental gate, not evidence that beat-matched transitions
+are release-ready.
 
 ---
 
@@ -448,14 +461,11 @@ Switching it off is a single parameter. The owner may prefer it off until device
 
 ## 9. Open questions for the owner
 
-1. Should the rhythm analysis run by default before Q1–Q3 pass on the phone, or ship with
-   `enabled: false` until then? It is on by default in this branch.
-2. Is the version bump's one-time re-analysis of cached songs acceptable now, or should it be
-   batched with the next analysis change? Both cost one decode per song when it is next queued.
+1. *Answered 2026-12-14:* off in normal playback until Q1–Q3 pass; a build flag activates it.
+2. *Answered by 1:* normal builds keep version 1, so nothing is re-analysed until activation.
 3. Which royalty-free or public-domain material may be used for a host-only real-music check?
    It would be fetched by the owner, kept outside the repository and never committed.
-4. When F6-4 is authorised: what tempo-confidence threshold should gate `beatMix`? 0.8 is
-   suggested from §4.4.
+4. *Answered 2026-12-14:* 0.8, as an experimental gate only.
 
 ---
 

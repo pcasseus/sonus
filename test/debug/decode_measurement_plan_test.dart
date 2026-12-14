@@ -361,7 +361,7 @@ void main() {
         expect(record['realtimeFactor'], closeTo(50, 0.01));
         expect(record['computeTimeMs'], isA<double>());
         final analysis = record['analysis']! as Map<String, Object?>;
-        expect(analysis['version'], 2);
+        expect(analysis['version'], 1);
         // The fake decoder sends no levels: the record says so.
         expect(analysis['limitations'], contains('levels_unavailable'));
         expect(jsonEncode(record), isA<String>());

@@ -3,10 +3,22 @@
 // with it. The values and how they were chosen are recorded in
 // docs/sonus-1.7/SONUS_1_7_F6_ANALYSIS.md.
 
+/// Whether this build runs the rhythm analysis while music plays.
+///
+/// Off by default (owner decision, 2026-12-14): it stays off in normal
+/// playback until its real-world cost on the main thread has been validated
+/// on the phone. The controlled activation path is a build flag,
+/// `--dart-define=SONUS_RHYTHM_ANALYSIS=true`, for QA builds. While it is
+/// off, the analysis and its cache behave exactly as before F6
+/// ([AudioAnalysis.currentVersion] stays 1, so nothing is re-analysed).
+const bool rhythmAnalysisActivated = bool.fromEnvironment(
+  'SONUS_RHYTHM_ANALYSIS',
+);
+
 /// Onset envelope, tempo, beat, downbeat and phrase settings.
 class RhythmParameters {
   const RhythmParameters({
-    this.enabled = true,
+    this.enabled = rhythmAnalysisActivated,
     this.framesPerSecond = 50,
     this.windowSeconds = 0.04,
     this.floorDb = -100,
