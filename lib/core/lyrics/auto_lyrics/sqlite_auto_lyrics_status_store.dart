@@ -134,17 +134,24 @@ class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
         return summary;
       });
 
-  /// Records the need for one song. Outcomes (generated, withheld, failed,
-  /// skipped) are kept as they are, so nothing is retried in a loop; a
-  /// waiting song that no longer misses anything loses its row.
   Future<AutoLyricsDetectionSummary> _detectOne(
     DatabaseExecutor db,
     String songId,
     Map<String, Object?>? lyrics,
+  ) => detectIn(db, songId, lyrics, _now().toUtc().toIso8601String());
+
+  /// Records the need for one song inside [db]'s transaction. Outcomes
+  /// (generated, withheld, failed, skipped) are kept as they are, so
+  /// nothing is retried in a loop; a waiting song that no longer misses
+  /// anything loses its row.
+  static Future<AutoLyricsDetectionSummary> detectIn(
+    DatabaseExecutor db,
+    String songId,
+    Map<String, Object?>? lyrics,
+    String stamp,
   ) async {
     final need = MissingLyricsDetector.needFor(lyrics);
     final existing = await readIn(db, songId);
-    final stamp = _now().toUtc().toIso8601String();
     if (existing != null && existing.state.isOutcome) {
       return const AutoLyricsDetectionSummary(examined: 1);
     }

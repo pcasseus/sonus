@@ -174,7 +174,8 @@ class AutoLyricsStatus {
     'state': state.name,
     'need': need.name,
     'method': method?.name,
-    'quality_tier': method?.tier.level,
+    // Only a stored result has a tier.
+    'quality_tier': qualityTier?.level,
     'confidence': confidence,
     'lines_total': linesTotal,
     'lines_timed': linesTimed,
