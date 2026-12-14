@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'rhythm/rhythm_parameters.dart';
+
 // App Update 1.7 Audio Lab, F0-2: every tunable of the analysis, explicit so
 // tests can pin it and a future cache can record which values produced a
 // result. Changing a default changes results: bump
@@ -136,6 +138,7 @@ class AnalysisParameters {
     this.silence = const SilenceParameters(),
     this.loudness = const LoudnessParameters(),
     this.completeness = const CompletenessParameters(),
+    this.rhythm = const RhythmParameters(),
     this.targetSampleRate = 11025,
     this.measureLevels = true,
   });
@@ -143,6 +146,9 @@ class AnalysisParameters {
   final SilenceParameters silence;
   final LoudnessParameters loudness;
   final CompletenessParameters completeness;
+
+  /// Onset envelope, tempo, beats, downbeats and phrases (F6).
+  final RhythmParameters rhythm;
 
   /// The rate of the mono analysis stream (11025 or 22050 Hz).
   final int targetSampleRate;
@@ -155,6 +161,7 @@ class AnalysisParameters {
     'silence': silence.toJson(),
     'loudness': loudness.toJson(),
     'completeness': completeness.toJson(),
+    'rhythm': rhythm.toJson(),
     'targetSampleRate': targetSampleRate,
     'measureLevels': measureLevels,
   };

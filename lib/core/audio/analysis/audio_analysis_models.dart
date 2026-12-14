@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../decoding/audio_decode_models.dart';
+import 'rhythm/rhythm_models.dart';
 
 // App Update 1.7 Audio Lab, F0-2: the immutable result of analysing one
 // recording. Nothing here touches playback, the library or listening
@@ -490,13 +491,21 @@ class AudioAnalysis {
     this.peaks,
     this.energy,
     this.waveform,
+    this.rhythm,
     this.limitations = const {},
     this.failure,
   });
 
   /// The algorithm version. Bump it whenever an algorithm or default
   /// parameter changes, so cached results are recomputed.
-  static const int currentVersion = 1;
+  ///
+  /// - 1: F0-2 (silence, loudness, peaks, energy, waveform).
+  /// - 2: F6-1..F6-3 add the rhythm analysis (tempo, beats, downbeats,
+  ///   phrases). Every earlier measurement is computed exactly as in 1;
+  ///   cached version-1 rows are stale, so each recording is analysed
+  ///   again the next time it is queued (D6: current and upcoming tracks
+  ///   only) and gains its rhythm.
+  static const int currentVersion = 2;
 
   final int version;
   final AudioAnalysisStatus status;
@@ -510,6 +519,9 @@ class AudioAnalysis {
   final PeakAnalysis? peaks;
   final EnergyCurve? energy;
   final WaveformPeaks? waveform;
+
+  /// F6 rhythm (experimental); null when it was not computed.
+  final RhythmAnalysis? rhythm;
   final Set<AnalysisLimitation> limitations;
   final AudioAnalysisFailure? failure;
 
@@ -530,6 +542,7 @@ class AudioAnalysis {
     'peaks': peaks?.toJson(),
     'energy': energy?.toJson(),
     'waveform': waveform?.toJson(),
+    'rhythm': rhythm?.toJson(),
     'limitations': [for (final l in limitations) l.key]..sort(),
     'failure': failure?.toJson(),
   };

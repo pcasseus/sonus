@@ -328,7 +328,7 @@ void main() {
         stats(441000),
       ).toJson();
       expect(json['status'], 'complete');
-      expect(json['version'], 1);
+      expect(json['version'], 2);
       expect((json['completeness']! as Map)['check'], 'matches');
       expect((json['peaks']! as Map)['truePeakDbtp'], isA<double>());
     });

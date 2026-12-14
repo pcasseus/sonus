@@ -7,6 +7,7 @@ import 'analysis_accumulators.dart';
 import 'analysis_computations.dart';
 import 'analysis_parameters.dart';
 import 'audio_analysis_models.dart';
+import 'rhythm/onset_accumulator.dart';
 
 /// Runs the final computation of an analysis. The default runs it in a
 /// background isolate; tests may run it inline.
@@ -30,8 +31,11 @@ Future<AudioAnalysis> runAnalysisInline(
 /// Threading: decode events arrive on the root isolate (Flutter delivers
 /// platform channel events there). Each chunk is folded into small window
 /// statistics at once, so the PCM is never kept; that costs well under a
-/// millisecond per second of audio. The final computation (silence,
-/// gating, loudness range, curves) runs in a background isolate.
+/// millisecond per second of audio. The F6 onset envelope adds one
+/// 512-point FFT per 20 ms of audio (measured on the host in the F6
+/// report; a phone figure is a device QA item). The final computation
+/// (silence, gating, loudness range, curves, tempo, beats, downbeats and
+/// phrases) runs in a background isolate.
 ///
 /// Concurrency: the native decoder runs at most two decodes; further calls
 /// fail with `busy` until one ends. Queueing belongs to the caller (F1-2).
@@ -72,6 +76,7 @@ class AudioAnalysisJob {
   AudioSourceInfo? _info;
   MonoWindowAccumulator? _windows;
   LevelAccumulator? _levels;
+  OnsetAccumulator? _onsets;
   bool _cancelRequested = false;
 
   /// Set by the decode's terminal event. The decode stream closes right
@@ -150,8 +155,12 @@ class AudioAnalysisJob {
         _info = info;
         _windows = MonoWindowAccumulator(info.targetSampleRate);
         _levels = LevelAccumulator();
+        _onsets = _parameters.rhythm.enabled
+            ? OnsetAccumulator(info.targetSampleRate, _parameters.rhythm)
+            : null;
       case AudioDecodeChunk(:final samples):
         _windows?.add(samples);
+        _onsets?.add(samples);
       case AudioDecodeLevels():
         _levels?.add(event);
       case AudioDecodeCompleted(:final stats):
@@ -186,12 +195,14 @@ class AudioAnalysisJob {
       return;
     }
     windows.finish();
+    final onsets = _onsets?..finish();
     final snapshot = AnalysisSnapshot(
       parameters: _parameters,
       info: info,
       stats: stats,
       windows: windows.snapshot(),
       levels: _levels?.snapshot(),
+      onsets: onsets?.snapshot(),
     );
     _release();
     final watch = Stopwatch()..start();
@@ -224,6 +235,7 @@ class AudioAnalysisJob {
   void _release() {
     _windows = null;
     _levels = null;
+    _onsets = null;
   }
 }
 
