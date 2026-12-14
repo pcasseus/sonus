@@ -16,7 +16,7 @@ import '../../../../core/lyrics/lyrics_provenance.dart';
 ///   it never clears a text. A record carrying the marker is merged text by
 ///   text with [LyricsPrecedence.replaces], so it can never replace the
 ///   listener's edit or a better source either. Display-only provider text
-///   in any record is ignored.
+///   and generated text (Sonus 1.7, O5) in any record are ignored.
 abstract final class LyricsArchiveSyncGate {
   /// Off until every client that can sync this account understands
   /// provenance. Opening it is a release decision, not a code default.
@@ -32,12 +32,12 @@ abstract final class LyricsArchiveSyncGate {
     return value is num && value >= provenanceSchema;
   }
 
-  /// The archive payload for one stored row: display-only text removed,
-  /// unset provenance left out (so a legacy row's payload, and fingerprint,
-  /// are exactly what earlier builds produced), and the marker added when
-  /// any provenance remains. Null when nothing may leave the device.
+  /// The archive payload for one stored row: display-only and generated
+  /// text removed ([LyricsRows.isDeviceLocal]), unset provenance left out
+  /// (so a legacy row's payload, and fingerprint, are exactly what earlier
+  /// builds produced), and the marker added when any provenance remains. Null when nothing may leave the device.
   static Map<String, Object?>? payloadFor(Map<String, Object?> row) {
-    final portable = LyricsRows.hasDisplayOnly(row)
+    final portable = LyricsRows.hasDeviceLocal(row)
         ? LyricsRows.portable(row)
         : row;
     if (portable == null) return null;

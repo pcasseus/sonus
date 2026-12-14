@@ -129,6 +129,27 @@ void main() {
       expect(await collected(), isNull, reason: 'nothing portable is left');
     });
 
+    test('generated text never leaves the device (Sonus 1.7, O5)', () async {
+      await setLyrics({
+        'synced_text': '[00:01.00]Timed by Sonus',
+        'synced_source': 'generated',
+        'synced_confidence': 0.8,
+      });
+      final payload = (await collected())!.payload;
+      expect(payload['plain_text'], 'Lyrics a');
+      expect(payload['synced_text'], isNull);
+      expect(payload.containsKey('synced_source'), isFalse);
+      expect(payload.containsKey('synced_confidence'), isFalse);
+      expect(payload.values, isNot(contains('[00:01.00]Timed by Sonus')));
+
+      await setLyrics({
+        'plain_text': 'Heard by Sonus',
+        'plain_source': 'generated',
+        'plain_confidence': 0.6,
+      });
+      expect(await collected(), isNull, reason: 'nothing portable is left');
+    });
+
     test('the service uploads no lyrics record and records no lyrics '
         'removal', () async {
       final cloud = InMemoryCloudArchive();
@@ -276,6 +297,25 @@ void main() {
       expect(row['plain_text'], isNull);
       expect(row['synced_text'], '[00:01.00]Free');
       expect(row['provider_licence'], isNull);
+    });
+
+    test('generated text is never stored from another device (Sonus 1.7, '
+        'O5)', () async {
+      await (await app.database).delete(DatabaseTables.trackLyrics);
+      await apply(
+        marked({
+          'plain_text': 'Heard elsewhere',
+          'plain_source': 'generated',
+          'plain_confidence': 0.9,
+          'synced_text': '[00:01.00]Free',
+          'synced_source': 'embedded',
+        }),
+      );
+      final row = await lyrics();
+      expect(row['plain_text'], isNull);
+      expect(row['plain_source'], isNull);
+      expect(row['plain_confidence'], isNull);
+      expect(row['synced_text'], '[00:01.00]Free');
     });
   });
 }

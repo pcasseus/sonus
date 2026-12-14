@@ -296,4 +296,96 @@ void main() {
       expect(LyricsRows.portable(row), row);
     });
   });
+
+  // Sonus 1.7 AutoLyrics, owner decision O5 (2026-12-14): generated text
+  // stays on this device unless separately authorised.
+  group('portable form: generated text (O5)', () {
+    test('is device-local; every other source is not', () {
+      for (final source in LyricsSource.values) {
+        final row = _row(plain: 'Text', plainSource: source.name);
+        expect(
+          LyricsRows.isDeviceLocal(row, LyricsTextKind.plain),
+          source == LyricsSource.generated,
+          reason: source.name,
+        );
+      }
+      expect(LyricsRows.hasDeviceLocal(_row(plain: 'Legacy')), isFalse);
+    });
+
+    test('is blanked with its confidence; other text stays', () {
+      final row = {
+        ..._row(
+          plain: 'Words from the file',
+          plainSource: 'embedded',
+          synced: '[00:01.00]Timed by Sonus',
+          syncedSource: 'generated',
+        ),
+        'synced_confidence': 0.7,
+        'synced_updated_at': _t1,
+        'language': 'en',
+      };
+      final portable = LyricsRows.portable(row)!;
+      expect(portable['plain_text'], 'Words from the file');
+      expect(portable['plain_source'], 'embedded');
+      expect(portable['synced_text'], isNull);
+      expect(portable['synced_source'], isNull);
+      expect(portable['synced_confidence'], isNull);
+      expect(portable['synced_updated_at'], isNull);
+      expect(portable.values, isNot(contains('[00:01.00]Timed by Sonus')));
+      // Only display-only provider text clears the provider details.
+      expect(portable['language'], 'en');
+    });
+
+    test('a row with only generated text has no portable form', () {
+      expect(
+        LyricsRows.portable(
+          _row(plain: 'Guess', plainSource: 'generated', synced: '[00:01]G')
+            ..['synced_source'] = 'generated',
+        ),
+        isNull,
+      );
+    });
+
+    test('a row with generated text and a listener offset keeps the '
+        'offset', () {
+      final row = {
+        ..._row(synced: '[00:01.00]Guess', syncedSource: 'generated'),
+        'offset_ms': 150,
+        'offset_user_edited_at': _t2,
+      };
+      final portable = LyricsRows.portable(row)!;
+      expect(portable['synced_text'], isNull);
+      expect(portable['offset_ms'], 150);
+    });
+
+    test("the listener's correction of generated text is a user edit and "
+        'stays portable', () {
+      final row = _row(
+        synced: '[00:01.00]Corrected',
+        syncedSource: 'user',
+        syncedEdited: _t2,
+      );
+      expect(LyricsRows.hasDeviceLocal(row), isFalse);
+      expect(LyricsRows.portable(row), row);
+    });
+
+    test('cacheable provider text next to generated text keeps its '
+        'provider details', () {
+      final row = {
+        ..._row(
+          plain: 'Licensed',
+          plainSource: 'provider',
+          synced: '[00:01.00]Timed',
+          syncedSource: 'generated',
+          licence: 'cacheable',
+        ),
+        'provider': 'p',
+      };
+      final portable = LyricsRows.portable(row)!;
+      expect(portable['plain_text'], 'Licensed');
+      expect(portable['provider'], 'p');
+      expect(portable['provider_licence'], 'cacheable');
+      expect(portable['synced_text'], isNull);
+    });
+  });
 }

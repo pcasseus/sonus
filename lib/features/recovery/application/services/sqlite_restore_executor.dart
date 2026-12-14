@@ -166,12 +166,18 @@ class SqliteRestoreExecutor {
     final filtered = ledgerFilter.apply(
       _withLaterColumns(backup.payload.tables),
     );
-    final tables = filtered.tables;
+    final (:tables, :droppedLyricsRows) = _withoutDeviceLocalLyrics(
+      filtered.tables,
+    );
     final expectedCounts = {
       for (final MapEntry(:key, :value) in backup.manifest.rowCounts.entries)
         if (!typographyTables.contains(key))
           key: value - (filtered.removed[key] ?? 0),
     };
+    if (droppedLyricsRows > 0) {
+      expectedCounts[DatabaseTables.trackLyrics] =
+          (expectedCounts[DatabaseTables.trackLyrics] ?? 0) - droppedLyricsRows;
+    }
     final keys = <String, List<String>>{
       for (final coverage in BackupCoverageContract.portableTables)
         coverage.table: await RestorePlanner.primaryKeyColumns(
@@ -192,7 +198,9 @@ class SqliteRestoreExecutor {
 
     // App Update 1.3: the listener's lyrics edits made here survive a
     // restore unless the backup holds a more recent edit of the same text.
-    final lyricsEdits = await _localLyricsEdits(transaction);
+    // Sonus 1.7 (O5): so does text generated here, where the backup has no
+    // text of that kind (generated text ranks lowest).
+    final lyricsToKeep = await _localLyricsToKeep(transaction);
 
     // 1. Dependent tables reference anchors; clear them children first.
     for (final table in [...dependentTables, ...restoredOptional].reversed) {
@@ -262,7 +270,7 @@ class SqliteRestoreExecutor {
       await batch.commit(noResult: true);
     }
     await _restoreTypography(transaction, tables);
-    final keptLyricsRows = await _keepLyricsEdits(transaction, lyricsEdits);
+    final keptLyricsRows = await _keepLocalLyrics(transaction, lyricsToKeep);
     expectedCounts[DatabaseTables.trackLyrics] =
         (expectedCounts[DatabaseTables.trackLyrics] ?? 0) + keptLyricsRows;
     await afterPhase?.call(RestorePhase.insertDependentTables);
@@ -281,7 +289,30 @@ class SqliteRestoreExecutor {
     await afterPhase?.call(RestorePhase.verifyIntegrity);
   }
 
-  static Future<List<Map<String, Object?>>> _localLyricsEdits(
+  /// The backup's lyrics without device-local text
+  /// ([LyricsRows.isDeviceLocal]): a backup made by an earlier build may
+  /// hold generated text, which is never restored (Sonus 1.7, O5). A row
+  /// with nothing else is left out and counted.
+  static ({
+    Map<String, List<Map<String, Object?>>> tables,
+    int droppedLyricsRows,
+  })
+  _withoutDeviceLocalLyrics(Map<String, List<Map<String, Object?>>> tables) {
+    final rows = tables[DatabaseTables.trackLyrics];
+    if (rows == null || !rows.any(LyricsRows.hasDeviceLocal)) {
+      return (tables: tables, droppedLyricsRows: 0);
+    }
+    final kept = [
+      for (final row in rows)
+        if (!LyricsRows.hasDeviceLocal(row)) row else ?LyricsRows.portable(row),
+    ];
+    return (
+      tables: {...tables, DatabaseTables.trackLyrics: kept},
+      droppedLyricsRows: rows.length - kept.length,
+    );
+  }
+
+  static Future<List<Map<String, Object?>>> _localLyricsToKeep(
     Transaction transaction,
   ) async => [
     for (final row in await transaction.query(
@@ -289,15 +320,19 @@ class SqliteRestoreExecutor {
       where:
           'plain_user_edited_at IS NOT NULL OR '
           'synced_user_edited_at IS NOT NULL OR '
-          'offset_user_edited_at IS NOT NULL',
+          'offset_user_edited_at IS NOT NULL OR '
+          'plain_source = ? OR synced_source = ?',
+      whereArgs: [LyricsSource.generated.name, LyricsSource.generated.name],
     ))
       {...row},
   ];
 
-  /// Puts each local listener edit back over the restored row, text by
-  /// text ([LyricsPrecedence.replaces]); returns how many rows it added
-  /// for songs the backup has no lyrics for.
-  static Future<int> _keepLyricsEdits(
+  /// Puts each local listener edit, and each text generated here, back
+  /// over the restored row, text by text ([LyricsPrecedence.replaces]):
+  /// an edit wins unless the backup holds a more recent one; generated
+  /// text only fills a text the backup lacks. Returns how many rows it
+  /// added for songs the backup has no lyrics for.
+  static Future<int> _keepLocalLyrics(
     Transaction transaction,
     List<Map<String, Object?>> edits,
   ) async {
@@ -315,7 +350,8 @@ class SqliteRestoreExecutor {
       final edited = <String, Object?>{
         'created_at': local['created_at'],
         for (final kind in LyricsTextKind.values)
-          if (LyricsText.fromRow(local, kind).isUserEdit)
+          if (LyricsText.fromRow(local, kind).isUserEdit ||
+              LyricsRows.isGenerated(local, kind))
             for (final column in kind.columns) column: local[column],
         if (local[LyricsColumns.offsetUserEditedAt] != null) ...{
           LyricsColumns.offsetMs: local[LyricsColumns.offsetMs],

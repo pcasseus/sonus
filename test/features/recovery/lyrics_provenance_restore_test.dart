@@ -1,5 +1,5 @@
 // App Update 1.3 (database version 48): backups carry lyrics provenance,
-// never display-only provider text; older (v47) backups restore as legacy;
+// never display-only provider text (nor, from Sonus 1.7, generated text); older (v47) backups restore as legacy;
 // and a restore never replaces the listener's lyrics edit made here with
 // the backup's automatic text. Disposable data only.
 import 'dart:io';
@@ -89,9 +89,11 @@ void main() {
           'plain_source': 'user',
           'plain_user_edited_at': _edited,
           'plain_updated_at': _edited,
-          'synced_text': '[00:01.00]Guess',
-          'synced_source': 'generated',
-          'synced_confidence': 0.4,
+          // Generated text (and so its confidence) never travels: Sonus
+          // 1.7, O5. See 'generated text is device-local' below.
+          'synced_text': '[00:01.00]Timed',
+          'synced_source': 'sidecarLrc',
+          'synced_updated_at': _edited,
           'offset_ms': -250,
           'offset_user_edited_at': _edited,
           'language': 'en',
@@ -105,8 +107,9 @@ void main() {
     expect(a['plain_text'], 'Lyrics a');
     expect(a['plain_source'], 'user');
     expect(a['plain_user_edited_at'], _edited);
-    expect(a['synced_source'], 'generated');
-    expect(a['synced_confidence'], 0.4);
+    expect(a['synced_text'], '[00:01.00]Timed');
+    expect(a['synced_source'], 'sidecarLrc');
+    expect(a['synced_updated_at'], _edited);
     expect(a['offset_ms'], -250);
     expect(a['language'], 'en');
   });
@@ -142,6 +145,130 @@ void main() {
     } finally {
       await source.close();
     }
+  });
+
+  group('generated text is device-local (Sonus 1.7, O5)', () {
+    Future<void> seedGenerated(DatabaseExecutor db) async {
+      await library(db);
+      await setLyrics(db, 'song-a', {
+        'synced_text': '[00:01.00]Timed by Sonus',
+        'synced_source': 'generated',
+        'synced_confidence': 0.8,
+        'synced_updated_at': _edited,
+      });
+      await setLyrics(db, 'song-b', {
+        'plain_text': 'Heard by Sonus',
+        'plain_source': 'generated',
+        'plain_confidence': 0.6,
+      });
+    }
+
+    test('is never exported', () async {
+      final source = fileAppDatabase(root, 'source.db');
+      try {
+        await seedGenerated(await source.database);
+
+        final exported = await SqliteBackupExporter(
+          appDatabase: source,
+        ).export();
+        final rows = exported.payload.tables[DatabaseTables.trackLyrics]!;
+        expect(rows, hasLength(1), reason: "song-b's row had nothing else");
+        final a = rows.single;
+        expect(a['song_id'], 'song-a');
+        expect(a['plain_text'], 'Lyrics a');
+        expect(a['synced_text'], isNull);
+        expect(a['synced_source'], isNull);
+        expect(a['synced_confidence'], isNull);
+        expect(exported.manifest.rowCounts[DatabaseTables.trackLyrics], 1);
+      } finally {
+        await source.close();
+      }
+    });
+
+    test("is never restored from a backup that holds it (an earlier "
+        "build's)", () async {
+      final current = (await verifiedFixtureContents(
+        directory: root,
+        seed: library,
+      )).backup;
+      // As a build before O5 would have exported it.
+      final rows = [
+        for (final row in current.payload.tables[DatabaseTables.trackLyrics]!)
+          switch (row['song_id']) {
+            'song-a' => {
+              ...row,
+              'synced_text': '[00:01.00]Timed elsewhere',
+              'synced_source': 'generated',
+              'synced_confidence': 0.9,
+            },
+            _ => {
+              ...row,
+              'plain_text': 'Heard elsewhere',
+              'plain_source': 'generated',
+              'plain_confidence': 0.5,
+            },
+          },
+      ];
+      final backup = DecodedBackup(
+        manifest: current.manifest,
+        payload: BackupDataPayload(
+          tables: {...current.payload.tables, DatabaseTables.trackLyrics: rows},
+        ),
+      );
+
+      await restore(backup);
+
+      final restored = await lyrics();
+      expect(restored.keys, {'song-a'}, reason: "song-b's row had only that");
+      expect(restored['song-a']!['plain_text'], 'Lyrics a');
+      expect(restored['song-a']!['synced_text'], isNull);
+      expect(restored['song-a']!['synced_source'], isNull);
+      expect(restored['song-a']!['synced_confidence'], isNull);
+    });
+
+    test('made here stays where the backup has no text of that kind; '
+        'backup text wins otherwise', () async {
+      final backup = (await verifiedFixtureContents(
+        directory: root,
+        seed: (db) async {
+          await library(db);
+          await db.delete(
+            DatabaseTables.trackLyrics,
+            where: 'song_id = ?',
+            whereArgs: ['song-b'],
+          );
+        },
+      )).backup;
+      final db = await target.database;
+      await library(db);
+      await setLyrics(db, 'song-a', {
+        'plain_text': 'Generated a',
+        'plain_source': 'generated',
+        'plain_confidence': 0.4,
+        'synced_text': '[00:01.00]Generated a',
+        'synced_source': 'generated',
+        'synced_confidence': 0.7,
+      });
+      await setLyrics(db, 'song-b', {
+        'plain_text': 'Generated b',
+        'plain_source': 'generated',
+        'plain_confidence': 0.6,
+      });
+
+      await restore(backup);
+
+      final rows = await lyrics();
+      // The backup's own (legacy) plain text outranks generated text.
+      expect(rows['song-a']!['plain_text'], 'Lyrics a');
+      expect(rows['song-a']!['plain_source'], isNull);
+      expect(rows['song-a']!['plain_confidence'], isNull);
+      expect(rows['song-a']!['synced_text'], '[00:01.00]Generated a');
+      expect(rows['song-a']!['synced_source'], 'generated');
+      expect(rows['song-a']!['synced_confidence'], 0.7);
+      // The backup had no lyrics for song-b.
+      expect(rows['song-b']!['plain_text'], 'Generated b');
+      expect(rows['song-b']!['plain_confidence'], 0.6);
+    });
   });
 
   test('a version 47 backup restores its lyrics as legacy', () async {

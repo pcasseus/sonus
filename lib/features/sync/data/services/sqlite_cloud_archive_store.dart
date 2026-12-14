@@ -60,8 +60,8 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
       ...await _corrections(db),
       // CHART-ADMIN PHASE 3: after the corrections they belong to.
       ...await _correctionAudit(db),
-      // Display-only text never leaves the device; unset provenance is
-      // left out (see LyricsArchiveSyncGate.payloadFor).
+      // Display-only and generated text never leave the device; unset
+      // provenance is left out (see LyricsArchiveSyncGate.payloadFor).
       for (final row in await db.query(DatabaseTables.trackLyrics))
         if (LyricsArchiveSyncGate.payloadFor(row) case final payload?)
           _record(CloudArchiveKind.lyrics, row['song_id']! as String, payload),
@@ -1187,8 +1187,9 @@ class SqliteCloudArchiveStore implements CloudArchiveLocalStore {
       if (local != null && LyricsRows.hasProvenance(local)) return;
       incoming = LyricsRows.withoutProvenance(payload);
     }
-    // Display-only text is never stored from another device.
-    if (LyricsRows.hasDisplayOnly(incoming)) {
+    // Display-only and generated text are never stored from another
+    // device.
+    if (LyricsRows.hasDeviceLocal(incoming)) {
       final portable = LyricsRows.portable(incoming);
       if (portable == null) return;
       incoming = portable;
