@@ -4,8 +4,10 @@ import 'package:flutter/rendering.dart';
 import '../../sonus_theme.dart';
 import '../sonus_state_view.dart';
 
-/// One lyric line. [start] is null for unsynchronised lyrics. Players map
-/// their parsed lines (timings unchanged) to this.
+/// One lyric line. [start] is null for unsynchronised lyrics, and for a
+/// line of synchronised lyrics that has no time of its own (an uncertain
+/// generated line, a section label). Players map their parsed lines
+/// (timings unchanged) to this.
 @immutable
 class SonusLyricLine {
   const SonusLyricLine({required this.text, this.start});
@@ -20,6 +22,8 @@ class SonusLyricLine {
 /// Scrolling by hand pauses following; "Back to current line" resumes it.
 /// With reduced motion the view jumps instead of gliding. Unsynchronised
 /// lyrics show as plain text with no highlight; no lines shows a message.
+/// Synchronised lyrics may include lines with no time: they show in place,
+/// are never the current line and cannot be tapped.
 /// Timing comes only from [lines] and [position]: nothing is re-timed.
 class SonusLyricsView extends StatefulWidget {
   const SonusLyricsView({
@@ -66,8 +70,10 @@ class _SonusLyricsViewState extends State<SonusLyricsView> {
   bool _following = true;
   int _shownActive = -1;
 
-  bool get _synced =>
-      widget.lines.isNotEmpty && widget.lines.every((l) => l.start != null);
+  /// Any timed line makes the lyrics synchronised. Lyrics are either fully
+  /// timed or one untimed block, except generated timing shown with its
+  /// plain text (Sonus 1.7 AutoLyrics), whose untimed lines stay in place.
+  bool get _synced => widget.lines.any((l) => l.start != null);
 
   /// The last line whose start has passed, or -1 before the first line.
   int get _active {
@@ -76,7 +82,9 @@ class _SonusLyricsViewState extends State<SonusLyricsView> {
     if (given != null) return given;
     var active = -1;
     for (var i = 0; i < widget.lines.length; i++) {
-      if (widget.lines[i].start! <= widget.position) {
+      final start = widget.lines[i].start;
+      if (start == null) continue;
+      if (start <= widget.position) {
         active = i;
       } else {
         break;
@@ -185,7 +193,10 @@ class _SonusLyricsViewState extends State<SonusLyricsView> {
                     : _LineState.upcoming,
                 style: base,
                 accent: accent,
-                onTap: _synced && widget.onSeek != null
+                onTap:
+                    _synced &&
+                        widget.onSeek != null &&
+                        widget.lines[i].start != null
                     ? () => widget.onSeek!(widget.lines[i].start!)
                     : null,
               ),

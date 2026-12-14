@@ -904,6 +904,51 @@ void main() {
       expect(find.text('No lyrics for this song'), findsOneWidget);
     });
 
+    testWidgets('lines with no time stay in place among synced lines: never '
+        'current, never tappable (AutoLyrics, owner decision 2026-12-14)', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      Duration? sought;
+      const mixed = [
+        SonusLyricLine(text: '[Verse 1]'),
+        SonusLyricLine(text: 'Timed one', start: Duration(seconds: 4)),
+        SonusLyricLine(text: 'Untimed middle'),
+        SonusLyricLine(text: 'Timed two', start: Duration(seconds: 12)),
+      ];
+      await pump(
+        tester,
+        SonusLyricsView(
+          lines: mixed,
+          position: const Duration(seconds: 9),
+          onSeek: (value) => sought = value,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final line in mixed) {
+        expect(find.text(line.text), findsOneWidget);
+      }
+      // The current line is the last timed line that has started.
+      expect(
+        tester.getSemantics(find.text('Timed one')).flagsCollection.isSelected,
+        Tristate.isTrue,
+      );
+      expect(
+        tester
+            .getSemantics(find.text('Untimed middle'))
+            .flagsCollection
+            .isSelected,
+        isNot(Tristate.isTrue),
+      );
+
+      await tester.tap(find.text('Untimed middle'));
+      expect(sought, isNull);
+      await tester.tap(find.text('Timed two'));
+      expect(sought, const Duration(seconds: 12));
+      handle.dispose();
+    });
+
     testWidgets('fits 320dp at 2x text', (tester) async {
       await pump(
         tester,

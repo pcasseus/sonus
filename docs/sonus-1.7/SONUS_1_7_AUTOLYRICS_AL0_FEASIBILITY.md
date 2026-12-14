@@ -622,3 +622,18 @@ These supersede the proposals in §10 where they differ.
 
 The Windows host measurements in §3 are host numbers. They are never to be presented as phone benchmarks.
 
+
+## 13. Owner decisions, round 2 (2026-12-14), and how they are applied
+
+| Decision | Applied |
+|---|---|
+| A listener's correction of generated lyrics stays portable through authorised backups and sync. | `LyricsRows.isDeviceLocal` is about the source only: a corrected text has the source `user` and travels like any user edit. |
+| Provider lyrics and the source priority are never overwritten automatically while D5 is open. | `MissingLyricsDetector` never asks for timing or transcription over provider text; `LyricsRows.merge` keeps the source ranking for every generated result. |
+| Lyrics the listener deliberately cleared are never regenerated automatically. | A cleared text is final for detection: no status row, no job. |
+| Uncertain lyrics stay as unsynchronised text instead of being discarded. | The generated synced text starts with a `[sonus-aligned:v1/<fingerprint>/<lines>]` tag naming the timed lines of the plain text. The player (`AlignedLyricsText.merge`) shows every line of the plain text in order, timing only those lines; an untimed line is shown in place, is never the current line and cannot be tapped. If the plain text changed after alignment, the player shows the timed lines alone, as before. |
+| Section labels and repeat indicators are kept without invented timestamps. | They are lines of the plain text, shown in place with no time. |
+| When AutoLyrics is first enabled, a deferred, resumable inventory of existing songs may run; no transcription batch starts automatically. | `AutoLyricsInventoryScan`: `begin()` only records the request; `resume()` examines songs a page (200) at a time in id order, saves its place after every page (device-local SharedPreferences), can pause between pages and never repeats a finished scan. It only records needs. Wiring it to an AutoLyrics setting waits for that setting (AL4/AL5, wording for approval). |
+| Keep the stricter synchronisation thresholds until wider evidence. | `LyricsAlignmentThresholds.v1` is unchanged. |
+| The Settings wording "Generated lyrics and their status" is approved. | Already in the backup-coverage list. |
+
+Visible draft labelling (O4) for generated lines is AL5 work: its wording and design are proposed for approval before it ships.

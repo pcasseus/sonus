@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/database/database_tables.dart';
+import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/aligned_lyrics_text.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/asr_word_timestamps.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/auto_lyrics_alignment_job.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/lyrics_aligner.dart';
@@ -119,10 +120,14 @@ void main() {
     expect(row['plain_source'], 'embedded');
     expect(row['synced_source'], 'generated');
     expect(row['synced_confidence'], closeTo(0.8, 1e-9));
+    final stored = (row['synced_text']! as String).split('\n');
+    // The header names the timed lines of the trusted text it was aligned
+    // to, so uncertain lines stay visible without a time.
     expect(
-      (row['synced_text']! as String).split('\n').first,
-      '[00:10.00]${_lines.first}',
+      stored.first,
+      startsWith('[sonus-aligned:v1/${AlignedLyricsText.fingerprint(_text)}/'),
     );
+    expect(stored[1], '[00:10.00]${_lines.first}');
     // Generated text stays on this device (O5).
     expect(LyricsRows.hasDeviceLocal(row), isTrue);
 
