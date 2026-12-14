@@ -1098,6 +1098,131 @@ F2 and later are not authorised. No phone was used.
 - the feel of the timing bar during playback;
 - TalkBack.
 
+
+### 16.3 N1 Navigation and the Audio Lab workspace; Full Player shortcut
+
+**Header and dock**
+- **Header order:** Search → Audio Lab → Imports → Settings, in every chrome with top controls
+  (the overlay discs and the legacy AppBar).
+  - The controls are 48 dp discs with tooltips, in a keyboard order that matches.
+  - Audio Lab uses `science_rounded`; `multitrack_audio` would duplicate the forbidden
+    `graphic_eq` brand glyph.
+- **Dock:** six destinations: home, hot100, insights, tracks, library, playlists.
+  `AppDestination.settings` stays in the enum, because enum names are permanent page-storage
+  keys.
+
+**Opening pages**
+- **Settings** opens as a pushed page (`_pushOnce('shell/settings')`, the route More already
+  used).
+  - A page that requests the Settings destination gets that same pushed page.
+  - Back returns to the destination it was opened from. Playback and the mini-player are
+    untouched.
+- **Restored destination:** a `settings` initial destination, as remembered before 1.7, starts
+  on Home (`AppShellController`). There is no persisted shell destination today.
+- **Audio Lab** (`lib/features/audio_lab/presentation/pages/audio_lab_page.dart`) opens as a
+  pushed page (`shell/audio-lab`); it is never a dock destination.
+  - **Contents:** a title, an honest intro, and four tool cards that are not tappable, each
+    marked "Coming later":
+    - Audio Edits
+    - Song Highlights
+    - Lyrics Studio
+    - Transitions
+  - **Footer:** a pointer to Settings → Audio & Playback for automatic playback. No playback
+    controls live in Audio Lab.
+
+**Audio & Playback**
+- **Rename:** the Settings tile and `PlaybackSettingsPage` are now titled "Audio & Playback".
+  The preferences model, store and controller are unchanged.
+- **No new controls:** no Fusion, EQ, crossfade, gapless or silence trimming. The guard test
+  "offers no controls the player cannot honour" is unchanged.
+- **Full Player shortcut:** the `_NowPlayingMenu` item "Audio & Playback" pushes the same
+  `PlaybackSettingsPage`. Back returns to the player, and no playback command is issued.
+
+**Tests**
+- New: header actions, the Audio Lab page, and the shortcut.
+- Updated narrowly:
+  - seven → six dock;
+  - the Settings header disc is now present;
+  - Tab orders;
+  - the 320 dp fit, with a new 1.3× fallback case;
+  - root-shell fixtures;
+  - three non-protected 1.5 render tests.
+
+**Protected visual baselines: owner approval required.** The header and dock change fails the
+navigation, home and roster goldens and geometry, and the manifest check. The now_playing
+baselines and legacy Moments goldens are not affected. Nothing was regenerated. Updating them
+needs `tool/protected_manifest_tool.dart update --approval "…"` and regenerated baselines.
+**The N1 commits are therefore held locally, not pushed, until that approval.** They sit on
+local branch `pkg1-n1-on-97deb27` (3b510e8), rebased on the pushed 97deb27.
+- Comparison images for all 25 changed goldens (master, test and diff images) are in
+  `C:\Projects\Sonus\test_runs\2026-12-14-pkg1-n1-golden-diffs-by-screen\`: navigation 9,
+  home 9, roster 7.
+- With N1 included, the full suite ran 11,989 passed, 47 skipped and 89 failed. Every failure
+  is a protected golden or geometry check for those three screens (45 in
+  `test/visual_baselines`, 44 in their pixel-strict mirror in `test/visual_lab/expression_b2`),
+  plus the manifest. Analysis was clean.
+
+**F1-2 and the protected manifest.** `lib/app/sonus_app.dart` is a shared dependency of the
+protected screens. Its F1-2 wiring has no visual effect: every protected golden, tolerant and
+strict, passes unchanged. It was recorded in the manifest per the baselines README (97deb27).
+
+**Known follow-ups**
+- A pushed Settings page shows both the AppBar title and its own large heading. This is the
+  existing More-push pattern.
+- In the overlay chromes, Settings appears in both the header and More.
+- The Full Player hides the Lyrics capsule for a song with no lyrics. So L3's "Add lyrics" and
+  "Import from file" can only be reached once the Lyrics page is open. Showing the capsule for
+  songs without lyrics changes the protected Full Player layout and needs a wording and visual
+  decision.
+
+### 16.4 Proposed device QA session (needs explicit authorisation)
+
+**Install.**
+- The isolated QA build is made with `tool/build-qa.ps1`: package `com.sonus.sonus_next.qa`,
+  "Sonus QA", profile mode, no account settings (refused otherwise), so it cannot reach the
+  cloud.
+- It installs beside the production Sonus, which is not touched, updated, force-stopped or
+  reconfigured.
+- It uses QA-imported copies of a few test files only.
+- No system or display settings change, and there are no rotation changes. Launch is with
+  `am start`.
+
+**F1-2 background analysis**
+1. Play an MP3 queue in the foreground. After about 3 s the current, then the next, recording is
+   analysed. The cache rows appear in the QA app's database, read with `run-as`.
+2. Lock the screen while playing. Analysis still completes for the next track.
+3. Background the app (Home) while playing. Same result.
+4. Destroy the activity (Back out of the root, or recents swipe-to-close only if playback
+   continues) while playing. Analysis continues; this checks the engine-bound decode channel.
+5. Skip quickly through 5 tracks. Only the settled pair is analysed, and the abandoned jobs
+   are cancelled (logcat `sonus.track_analysis`; the decoder `cancelled` events).
+6. Replay the same songs. No new decode happens: the result is a cache hit.
+7. A FLAC or M4A file. It is analysed uncached, and the Samsung FLAC ending stays partial and
+   unconfirmed.
+8. A `content://` (SAF-imported) track, with and without an activity.
+9. Pause for more than 10 minutes mid-analysis. Check for throttling or a freeze, and that it
+   resumes or cancels cleanly.
+10. Check for playback interference: no audible glitches or underruns during analysis, and
+    CPU and battery during 30 minutes of playback.
+11. A missing file (deleted QA copy) and a corrupt file. The results are `unavailable` and
+    `failed`; nothing crashes.
+
+**Lyrics L1–L3**
+12. Timing bar: ±0.1/0.5 s and Reset during playback. The current line follows, tap-to-seek
+    lands on the shown line, and the value persists after restart.
+13. Import `.lrc` and `.txt` through the Android picker, from Downloads and from a SAF
+    location. `.lrc` files must be visible. Then import a bad file.
+14. The editor: keyboard, scrolling, save, clear and discard on a real device. TalkBack
+    announcements.
+
+**N1 navigation**
+15. The header with four discs at 360/384 dp and with large text. TalkBack and keyboard focus
+    order.
+16. Settings and Audio Lab pushed over a playing song. Android Back and gesture Back return
+    correctly, and the mini-player stays.
+17. Full Player → Audio & Playback → Back while playing. Playback is uninterrupted.
+18. Audio Lab in high-contrast and Daylight themes.
+
 ---
 
 ## Baseline at audit time (commit 0190dd9)
