@@ -507,6 +507,17 @@ and are why Layer 2 is a ship gate.
    never alter files, and never create qualified plays from previews.
 6. **Lyrics.** The offset is applied and adjustable; per-song import, editing and export work;
    provenance precedence is respected.
+6b. **Car playback (release requirement, owner 2026-12-14; §18.3).**
+   - **Must keep working with the native engine, Fusion and the audio enhancements:**
+     - Bluetooth car audio;
+     - Android Auto controls and browsing;
+     - steering-wheel and external media buttons;
+     - wired and USB output;
+     - focus changes from navigation, calls and assistants;
+     - route changes and disconnections.
+   - **One logical player:** Android Auto never sees two decks or conflicting states. During a
+     Fusion transition, queue navigation, metadata, commands, focus and accounting stay correct.
+   - **No driver-facing editing controls.**
 6a. **AutoLyrics (core requirement R-AL, owner 2026-12-14; §17).** After an ordinary MP3
    import, with AutoLyrics enabled, a song without lyrics gets synchronised lyrics in the Full
    Player with **no manual preparation**: no finding, typing, importing or timing by the
@@ -1389,6 +1400,182 @@ decisions on:
 
 Desktop measurements come first; device measurements are proposed as one QA session needing
 authorisation.
+
+## 18. Full development (owner authorisation 2026-12-14) and F2 record
+
+### 18.1 Working arrangement
+- **Authorisation (owner, 2026-12-14):** the whole approved 1.7 roadmap, in continuous
+  milestones:
+  - F2–F6;
+  - Audio Lab tools S1–S4 (plus F8 where the engine supports it);
+  - AutoLyrics AL0–AL7.
+- **Decision gates still apply:**
+  - D3 accounting must be approved before anything that depends on it, including F4/F5
+    overlap counting, edits honoured in playback (A7) and non-counting previews inside the
+    queue (A8);
+  - switching the default playback engine needs device validation;
+  - no uploads and no paid services;
+  - no destructive migrations, and no change to package identity or signing.
+- **The phone is off-limits** until the owner authorises a consolidated QA session (§18.4).
+- **Parallel workstreams:**
+  - Studio S1–S4: worktree `pkg2-studio`. It owns schema v56; no other workstream changes the
+    schema meanwhile.
+  - AutoLyrics AL0: worktree `pkg2-autolyrics-al0`, report only.
+  - Fusion engine: on this branch.
+
+### 18.2 F2 record: native two-deck mixing proof of concept (F2-1, F2-2)
+**Code** (`android/app/src/main/kotlin/com/sonus/sonus_next/mix/`)
+- **`MixerBus`.** One stereo float timeline. Every action names a bus frame (decks start and
+  stop, gain ramps, EQ, loudness) and is applied at that exact frame, independent of block size.
+  - Per-sample gain automation (`GainRamp`/`GainSchedule`; curves `linear`, `equalPower` and
+    `exponential` are permanent keys);
+  - a per-deck three-band EQ (RBJ biquads, coefficients interpolated, so no zipper);
+  - per-deck loudness gain (20 ms smoothing);
+  - a stereo-linked true-peak lookahead limiter on the master (`TruePeakLimiter`: 4×
+    oversampled peak detection, held-minimum plus moving-average gain, exponential release,
+    exact pass-through below the ceiling).
+- **`PcmRing`.** A single-producer/single-consumer ring per deck. Back-pressure: ExoPlayer's
+  `handleBuffer` returns false while the ring is full. Flushes on seek are race-safe.
+- **`DeckPcmIngest` and `DeckAudioSink`.** ExoPlayer keeps extraction, decoding, gapless
+  metadata, seeking, SAF and errors. The sink:
+  - converts 16/24/32-bit and float PCM to stereo float;
+  - trims encoder delay and padding exactly;
+  - resamples to the bus rate when they differ (`StreamingResampler`: 64-tap Kaiser windowed
+    sinc, exact timeline);
+  - reports the deck's heard position (mixer read index minus output latency) as ExoPlayer's
+    clock.
+- **`AudioTrackOutput` and `MixRenderThread`.** One float AudioTrack at the device's native
+  rate, with a buffer of platform minimum × 4, rendered in 1,024-frame blocks at audio
+  priority. Pausing stops the bus timeline.
+- **`SonusMixEngine` and `MixPocChannel`** (`sonus/mix_poc`):
+  - two decks with focus disabled per deck; the engine owns focus once;
+  - pre-roll (both decks ready, ≥250 ms buffered), then the scripted transition;
+  - optional bass swap at the midpoint;
+  - soak mode (repeat for N minutes);
+  - stats: deck B start error, deck and output underruns, limiter reduction, render CPU time,
+    heap and battery.
+- **Debug harness:** `lib/debug/mix_poc/` (separate entry point, refuses release builds; test
+  guard: nothing outside `lib/debug` imports it).
+- **Not wired** to the queue, the media session, analytics or the library database.
+- **Dependency:** `androidx.media3:media3-exoplayer:1.4.1` is declared directly. It is the
+  version just_audio already ships, so no new library enters the APK.
+
+**Host evidence** (JVM tests: 33 new, 106 Kotlin tests in all, 0 failures; Dart debug tests 23,
+0 failures)
+- **Sample accuracy:** the same crossfade rendered in blocks of 1,024, 333 and 1 frame is
+  bit-identical. Every output sample equals A·g_out + B·g_in to 1e-6. Deck B's first frame
+  lands exactly on the planned bus frame (start error 0 frames) when pre-rolled. A late deck's
+  lateness is measured, not hidden.
+- **Equal power:** cos² + sin² = 1 within 1e-5 across the ramp. All curves are continuous and
+  monotonic.
+- **Resampler:** 44.1→48 kHz 1 kHz tone THD+N < −80 dB; passband within 0.1 dB to 18 kHz;
+  48→44.1 kHz with 23 kHz content gives aliasing < −60 dB; exact output length and timing.
+- **EQ:** designed and measured responses match to 0.05 dB. Flat EQ is bit-exact
+  pass-through. A −40 dB bass kill moves with no sample step above the signal's own slope.
+- **Limiter:** quiet material is bit-exact (only delayed). An fs/4 inter-sample-over test
+  signal is held to ≤ −0.7 dBTP at a −1 dBTP ceiling (measured with independent 16×
+  interpolation). A hot two-deck sum is limited with no hard clipping.
+- **Ingest:** mono to stereo; gapless trim exact to the frame; back-pressure without loss;
+  positions map ring frames to media time across a seek; 44.1 kHz deck to 48 kHz bus with
+  exact timing.
+- **Real-time pacing:** two producer threads with random decode stalls (up to 60 ms) and one
+  real-time consumer, 3 s with one-second rings: 0 deck underruns, deck B start error 0.
+- **Host CPU:** 20 s of two resampled decks, EQ moving, gain automation and limiter took
+  ingest 342 ms and render 377 ms, 27.8× real time (3.6% of one host core). The phone cost is
+  unmeasured.
+- **Offline listening renders** (32-bit float WAV), in
+  `C:\Projects\Sonus\test_runs\2026-12-14-f2-offline-evidence\`: an equal-power crossfade
+  and a crossfade with bass swap at the midpoint (generated material). Both pass an automatic
+  click check (second difference).
+
+**F2 exit criteria: status**
+- **Zero underruns on the phone at the normal buffer size:** **unverified (phone).** Host
+  pacing passes.
+- **Gain automation per sample:** met (host, bit-exact tests).
+- **Deck start alignment of 1 ms or better in the mixer timeline:** met in the mixer
+  timeline (0 frames when pre-rolled). On the phone it depends on pre-roll, which the harness
+  measures (`deckBStartErrorMs`).
+- **CPU, memory, a 30-minute battery loop, audible zipper or clicks with real music:**
+  **unverified (phone).**
+
+**Review before F3 (owner instruction: architecture, automated tests, offline evidence)**
+- **Architecture:** matches feasibility §4 (C2). ExoPlayer remains responsible for decoding
+  and gapless, and the bus for timing.
+- **No fundamental correctness defect is known on the host.**
+- **Risks carried into F3:**
+  1. ExoPlayer's renderer calls the sink's `configure` per stream for gapless playlists. The
+     trim logic follows that contract, but a real-album gapless check is device QA.
+  2. Positions use AudioTrack's playback head (a timestamp-based refinement is an F3 task).
+  3. Resampling cost on the phone (the 64-tap filter runs only for decks whose rate differs
+     from the output rate).
+  4. A deck's ExoPlayer clock stalls while the bus is paused; this is intended, and needs an
+     F3 check against the coordinator's position expectations.
+
+  These are F3 integration tasks, not blockers. F3 proceeds with `JustAudioPlaybackEngine` as
+  the default and the fallback. Switching the default needs device validation (D4 gate).
+
+### 18.3 Car playback compatibility (release requirement, owner 2026-12-14)
+**Audit of what exists (2026-12-14, before any playback architecture change)**
+- **Above the engine** (`lib/features/player/application/services/media_session/`): the media
+  session and Android Auto.
+  - `SonusAudioHandler` (audio_service `BaseAudioHandler`) maps the coordinator's single
+    `PlaybackState` to the media session (`media_session_state_mapper.dart`).
+  - Android Auto browsing is read-only: `media_browse_catalog.dart` and
+    `media_browse_library.dart`, with `MediaBrowserService` exported and
+    `automotive_app_desc.xml` declared (SN-45).
+  - Voice and assistant requests go through `voice_request_resolver.dart`.
+  - Media buttons (steering wheel, headsets) arrive through the `MEDIA_BUTTON` receiver.
+  - Artwork for car hosts is served through `artwork_content_uris.dart`.
+- **All of this sits above `PlaybackEngine`.** A `NativeMixPlaybackEngine` that implements
+  the same interface and emits one logical `PlaybackState` keeps every one of them unchanged.
+  This is the existing architecture, so no new automotive engine is needed.
+- **Inside the current engine, and therefore owned by F3-2 in the native engine:**
+  - audio focus and interruptions (navigation prompts, calls, assistants). Today `audio_session`
+    is configured `music()` and just_audio handles interruptions and ducking.
+  - becoming-noisy and route changes (Bluetooth or wired disconnect pauses).
+
+**Requirements for F3 onward**
+- One logical player and one media session; decks are invisible to the session, notification
+  and Android Auto.
+- During a transition:
+  - the reported current item flips once, at the handoff point;
+  - next and previous act on the logical queue;
+  - metadata never shows the incoming track early or twice;
+  - pause pauses both decks;
+  - a focus loss pauses or ducks the whole engine;
+  - a disconnect pauses the whole engine.
+- Accounting during overlap follows the D3 decision only.
+- No driver-facing editing UI (Audio Lab is never shown in Android Auto, per §10).
+- **Automated coverage:** F3-4 transplants the existing media-session, voice and browse,
+  system-controls and listening-hardening tests onto the native engine through a simulated
+  native channel, plus transition-time cases (command mid-overlap, focus loss mid-overlap,
+  noisy mid-overlap).
+
+### 18.4 Consolidated device QA backlog (running list; nothing here has passed)
+**Package 1** (from §16.4; not run, cancelled on 2026-12-14 before any check)
+- F1-2 items 1–11.
+- Lyrics items 12–14, plus the Full Player Lyrics empty state with Import and Add.
+- N1 items 15–18.
+
+**F2 mixing proof of concept** (QA build, debug harness `lib/debug/mix_poc/mix_poc_main.dart`)
+1. Two MP3s at 44.1 kHz on the 48 kHz output: an 8 s equal-power transition. Record deck B
+   start error, output and deck underruns, and listen for clicks or zipper.
+2. Bass swap variant.
+3. Mixed rates (44.1 + 48 kHz) and a FLAC.
+4. A `content://` (SAF) source.
+5. 30-minute soak: underruns, render CPU, heap and battery delta.
+6. Focus: a notification sound, a navigation prompt and a call during playback. The whole
+   engine pauses.
+7. Screen off and app in the background during the soak (debug harness only, so no media
+   session; noted as a limitation).
+
+**Car and automotive** (after F3)
+- Bluetooth car head unit: play, pause, next and previous from the steering wheel; metadata
+  and artwork; a transition mid-drive; a navigation prompt during a transition (duck or
+  pause); a call during a transition; a Bluetooth disconnect mid-transition.
+- Android Auto: browse, play from the catalogue, voice "play X", queue next and previous
+  during a transition, no doubled or flickering metadata.
+- Wired and USB output: playback, unplug pauses.
 
 ## Baseline at audit time (commit 0190dd9)
 
