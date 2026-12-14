@@ -8,6 +8,7 @@ import android.system.OsConstants
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.SonusForegroundRelease
 import com.sonus.sonus_next.audiodecode.AudioDecodeChannel
+import com.sonus.sonus_next.mix.MixPocChannel
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -76,6 +77,11 @@ class MainActivity : AudioServiceActivity() {
         // activity: it holds the application context only, and is created
         // again only for a new engine.
         bindAudioDecode(flutterEngine.dartExecutor.binaryMessenger)
+
+        // App Update 1.7 Audio Lab (F2-1): the two-deck mixing proof of
+        // concept, used only by the debug harness. Engine-bound like the
+        // decode channel; it creates nothing until the harness starts it.
+        bindMixPoc(flutterEngine.dartExecutor.binaryMessenger)
 
         // Uses no activity, so it is deliberately left registered in
         // cleanUpFlutterEngine: a session can end while no activity exists.
@@ -203,6 +209,15 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun bindMixPoc(messenger: BinaryMessenger) {
+        synchronized(AudioDecodeBinding) {
+            if (AudioDecodeBinding.mixMessenger === messenger) return
+            AudioDecodeBinding.mixPoc?.dispose()
+            AudioDecodeBinding.mixPoc = MixPocChannel(applicationContext, messenger)
+            AudioDecodeBinding.mixMessenger = messenger
+        }
+    }
+
     /**
      * The one audio decode channel of the process, and the engine messenger
      * it serves. A new activity on the same engine keeps it (and its running
@@ -211,5 +226,9 @@ class MainActivity : AudioServiceActivity() {
     private object AudioDecodeBinding {
         var messenger: BinaryMessenger? = null
         var channel: AudioDecodeChannel? = null
+
+        // F2-1: the mixing proof of concept's channel, bound the same way.
+        var mixMessenger: BinaryMessenger? = null
+        var mixPoc: MixPocChannel? = null
     }
 }

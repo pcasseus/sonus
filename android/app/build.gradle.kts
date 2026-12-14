@@ -44,6 +44,15 @@ android {
         }
     }
 
+    testOptions {
+        unitTests.all { test ->
+            // App Update 1.7 F2: offline mixer renders (WAV evidence) are
+            // written only when asked: -PsonusMixEvidenceDir=<folder>.
+            project.findProperty("sonusMixEvidenceDir")?.let {
+                test.systemProperty("sonus.mixEvidenceDir", it.toString())
+            }
+        }
+    }
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -67,4 +76,10 @@ dependencies {
     // App Update 1.7 Audio Lab (F0-1): JVM unit tests for the audio decode
     // pipeline (src/test). Test-only; nothing is added to the app itself.
     testImplementation("junit:junit:4.13.2")
+
+    // App Update 1.7 (F2, plan §1 / feasibility C2): the two-deck mix engine
+    // builds ExoPlayer decks with its own AudioSink, so the app compiles
+    // against Media3 directly. Pinned to the 1.4.1 that just_audio already
+    // ships in this build, so no new library enters the APK.
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
 }
