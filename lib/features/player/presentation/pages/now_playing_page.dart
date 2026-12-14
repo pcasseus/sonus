@@ -10,6 +10,7 @@ import '../../../../core/design/widgets/profile/sonus_immersive_profile.dart';
 import '../../../../core/design/widgets/playback/sonus_now_playing_view.dart';
 import '../../../../core/design/widgets/playback/sonus_playback_controls.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
+import '../../../settings/presentation/pages/playback_settings_page.dart';
 import '../../application/controllers/playback_coordinator.dart';
 import '../../domain/models/playback_repeat_mode.dart';
 import '../../domain/models/playback_state.dart';
@@ -419,7 +420,7 @@ class _ArtworkTonesState extends State<_ArtworkTones> {
   }
 }
 
-enum _NowPlayingAction { endSession }
+enum _NowPlayingAction { audioAndPlayback, endSession }
 
 /// Now Playing's overflow menu. End session stops playback and closes the
 /// system player (notification, lock screen, car) but keeps the queue and
@@ -437,11 +438,30 @@ class _NowPlayingMenu extends StatelessWidget {
       icon: const Icon(Icons.more_vert_rounded),
       onSelected: (action) {
         switch (action) {
+          // App Update 1.7 (D1, F4-1): the same Settings page, not a
+          // separate Full Player settings system; Back returns here.
+          case _NowPlayingAction.audioAndPlayback:
+            unawaited(
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const PlaybackSettingsPage(),
+                ),
+              ),
+            );
           case _NowPlayingAction.endSession:
             unawaited(coordinator.stop());
         }
       },
       itemBuilder: (context) => const [
+        PopupMenuItem<_NowPlayingAction>(
+          key: ValueKey<String>('now-playing-audio-playback'),
+          value: _NowPlayingAction.audioAndPlayback,
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.tune_rounded),
+            title: Text('Audio & Playback'),
+          ),
+        ),
         PopupMenuItem<_NowPlayingAction>(
           key: ValueKey<String>('now-playing-end-session'),
           value: _NowPlayingAction.endSession,
