@@ -1129,4 +1129,49 @@ void main() {
     expect(await styled(), {'song:glow', 'album:lights'});
     expect(await count(DatabaseTables.typographyAssets), 1);
   });
+
+  test(
+    'App Update 1.7 S1: a deleted song takes its Audio Edits and Song '
+    'Highlights (live and removed) with it; other songs keep theirs',
+    () async {
+      await seedWorld();
+      Future<void> studio(String id, String song, {String? deletedAt}) async {
+        await db.insert(DatabaseTables.audioEdits, {
+          'id': 'edit_$id',
+          'song_id': song,
+          'name': 'Radio cut',
+          'end_ms': 60000,
+          'created_at': stamp,
+          'updated_at': stamp,
+          'deleted_at': deletedAt,
+        });
+        await db.insert(DatabaseTables.songMarks, {
+          'id': 'mark_$id',
+          'song_id': song,
+          'start_ms': 1000,
+          'created_at': stamp,
+          'updated_at': stamp,
+          'deleted_at': deletedAt,
+        });
+      }
+
+      await studio('bonus', 'bonus');
+      await studio('bonus_old', 'bonus', deletedAt: stamp);
+      await studio('glow', 'glow');
+
+      await service.delete(
+        await service.preview(
+          const PermanentDeletionTarget.edition('nova_dlx'),
+        ),
+      );
+
+      for (final table in [
+        DatabaseTables.audioEdits,
+        DatabaseTables.songMarks,
+      ]) {
+        final left = await db.query(table);
+        expect([for (final r in left) r['song_id']], ['glow'], reason: table);
+      }
+    },
+  );
 }

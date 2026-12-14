@@ -57,6 +57,9 @@ abstract final class SettingsDataCoverage {
     'Sonus Cover Archive',
     // Profile Title Typography: kept on this device and in local backups.
     'Title styles, fonts and wordmarks',
+    // App Update 1.7 S1: kept on this device and in local backups
+    // (wording pending owner review).
+    'Song Highlights and Audio Edits',
     'Appearance and playback preferences',
   ];
 
@@ -120,6 +123,10 @@ abstract final class SettingsDataCoverage {
     DatabaseTables.chartForecastSnapshots: 'Personal charts and chart moments',
     DatabaseTables.chartForecastEntries: 'Personal charts and chart moments',
     DatabaseTables.editorialPosts: 'Personal charts and chart moments',
+    // App Update 1.7 S1 (database version 56; wording pending owner
+    // review, D2 names).
+    DatabaseTables.audioEdits: 'Song Highlights and Audio Edits',
+    DatabaseTables.songMarks: 'Song Highlights and Audio Edits',
     DatabaseTables.mediaFileBindings:
         'Locations of your audio files on this device',
     DatabaseTables.importBatches: 'Import history and music folders',

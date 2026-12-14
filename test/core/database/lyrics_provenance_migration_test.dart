@@ -61,10 +61,10 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 55);
+      expect(AppDatabase.databaseVersion, 56);
       expect(
         (await db.rawQuery('PRAGMA user_version')).single['user_version'],
-        55,
+        56,
       );
       final columns = {for (final c in await _columns(db)) c['name']: c};
       for (final name in LyricsProvenanceSchema.columnNames) {

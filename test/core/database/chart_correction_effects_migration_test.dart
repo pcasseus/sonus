@@ -102,7 +102,7 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 55);
+      expect(AppDatabase.databaseVersion, 56);
       for (final table in _newTables) {
         expect(await db.query(table), isEmpty, reason: table);
       }

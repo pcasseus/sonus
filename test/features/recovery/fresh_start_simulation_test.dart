@@ -617,6 +617,35 @@ void main() {
       'updated_at': '2026-12-09T10:00:00.000Z',
     });
 
+    // App Update 1.7 S1: an Audio Edit and a Song Highlight.
+    await db.insert(DatabaseTables.audioEdits, {
+      'id': 'edit_1',
+      'song_id': excludedSong,
+      'name': 'Radio cut',
+      'start_ms': 1200,
+      'end_ms': 150000,
+      'fade_in_ms': 500,
+      'fade_out_ms': 3000,
+      'fade_in_curve': 'linear',
+      'fade_out_curve': 'equalPower',
+      'gain_db': -1.5,
+      'source_signature': 'v1:5000:aaa',
+      'is_default': 1,
+      'created_at': '2026-12-14T09:00:00.000Z',
+      'updated_at': '2026-12-14T09:00:00.000Z',
+    });
+    await db.insert(DatabaseTables.songMarks, {
+      'id': 'mark_1',
+      'song_id': excludedSong,
+      'start_ms': 62000,
+      'end_ms': 90500,
+      'title': 'The bridge',
+      'note': 'Goosebumps',
+      'is_preferred_preview': 1,
+      'created_at': '2026-12-14T09:00:00.000Z',
+      'updated_at': '2026-12-14T09:00:00.000Z',
+    });
+
     // Step 5: soundtrack collaborators and user edits.
     await db.insert(DatabaseTables.albumReleaseClassifications, {
       'album_id': soundtrack,
@@ -971,6 +1000,9 @@ void main() {
         DatabaseTables.chartForecastSnapshots,
         DatabaseTables.chartForecastEntries,
         DatabaseTables.editorialPosts,
+        // App Update 1.7 S1.
+        DatabaseTables.audioEdits,
+        DatabaseTables.songMarks,
       ]) {
         final restored = await dbB.query(table);
         expect(restored, await dbA.query(table), reason: table);

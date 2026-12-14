@@ -9,7 +9,7 @@ void main() {
     final tables = BackupCoverageContract.tables;
     final names = tables.map((entry) => entry.table).toSet();
 
-    expect(tables.length, 61);
+    expect(tables.length, 63);
     expect(names.length, tables.length);
     expect(names.every((name) => name.trim().isNotEmpty), isTrue);
   });
@@ -19,7 +19,7 @@ void main() {
         .map((entry) => entry.table)
         .toSet();
 
-    expect(names.length, 41);
+    expect(names.length, 43);
 
     expect(
       names,
@@ -75,6 +75,9 @@ void main() {
         DatabaseTables.chartForecastSnapshots,
         DatabaseTables.chartForecastEntries,
         DatabaseTables.editorialPosts,
+        // App Update 1.7 S1 (version 56): Audio Edits and Song Highlights.
+        DatabaseTables.audioEdits,
+        DatabaseTables.songMarks,
       ]),
     );
   });
@@ -116,6 +119,9 @@ void main() {
         DatabaseTables.chartForecastSnapshots,
         DatabaseTables.chartForecastEntries,
         DatabaseTables.editorialPosts,
+        // App Update 1.7 S1 (version 56): Audio Edits and Song Highlights.
+        DatabaseTables.audioEdits,
+        DatabaseTables.songMarks,
       },
     );
     expect(

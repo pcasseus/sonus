@@ -311,6 +311,19 @@ abstract final class BackupCoverageContract {
       policy: BackupTablePolicy.portableData,
       requiredInEveryBackup: false,
     ),
+    // Sonus App Update 1.7 Audio Lab, S1 (database version 56): Audio Edits
+    // and Song Highlights. Local only, never synced in 1.7. Backups made
+    // before restore without them (this device keeps its own).
+    BackupTableCoverage(
+      table: DatabaseTables.audioEdits,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
+    BackupTableCoverage(
+      table: DatabaseTables.songMarks,
+      policy: BackupTablePolicy.portableData,
+      requiredInEveryBackup: false,
+    ),
 
     // Never restore as another device's active sync/ownership state.
     BackupTableCoverage(

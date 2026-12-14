@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 
 import '../../application/services/song_single_presentation_service.dart';
 import '../../../../core/design/sonus_theme.dart';
+import '../../../audio_lab/application/audio_lab_studio.dart';
+import '../../../audio_lab/presentation/pages/studio_song_picker_page.dart';
 import '../../../../core/design/widgets/sonus_artwork_image.dart';
 import '../../../../core/design/widgets/sonus_form_section.dart';
 import '../../../../core/design/sonus_text_scale.dart';
@@ -410,6 +412,33 @@ class _TrackStudioPageState extends State<TrackStudioPage> {
                       ),
                   ],
                 ),
+                // App Update 1.7 S3/S4: this song's Song Highlights and
+                // Audio Edits, only where Audio Lab's studio is provided.
+                if (AudioLabStudio.maybeOf(context) case final studio?) ...[
+                  const SizedBox(height: 16),
+                  SonusFormSection(
+                    title: 'Audio Lab',
+                    icon: Icons.graphic_eq_rounded,
+                    padding: const EdgeInsets.only(bottom: 6),
+                    children: [
+                      for (final tool in StudioTool.values)
+                        ListTile(
+                          key: ValueKey<String>('track-studio-${tool.name}'),
+                          leading: Icon(tool.icon),
+                          title: Text(tool.title),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => unawaited(
+                            openStudioTool(
+                              context,
+                              studio: studio,
+                              tool: tool,
+                              songId: widget.track.songId,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 16),
 
                 SonusFormSection(

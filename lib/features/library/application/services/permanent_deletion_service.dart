@@ -543,6 +543,12 @@ class PermanentDeletionService {
         );
       }
     }
+    // App Update 1.7 S1: the Audio Edits and Song Highlights of every
+    // deleted song (also ON DELETE CASCADE; removed here so it never
+    // depends on it). Metadata only: no audio file is touched.
+    for (final table in [DatabaseTables.audioEdits, DatabaseTables.songMarks]) {
+      await _deleteIn(txn, table, 'song_id', impact.songIds);
+    }
     for (final id in impact.artistIds) {
       await txn.delete(
         DatabaseTables.artworkCrops,

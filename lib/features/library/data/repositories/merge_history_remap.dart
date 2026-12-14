@@ -70,6 +70,47 @@ class MergeHistoryRemap {
     };
   }
 
+  /// Sonus App Update 1.7 S1: moves a merged duplicate's Audio Edits and
+  /// Song Highlights to the song that stayed ([songs]: duplicate → kept),
+  /// before the duplicate is removed. Nothing is copied or lost. The kept
+  /// song's own default edit and preferred preview stay; a moved one gives
+  /// its flag up when the kept song already has one (one per song).
+  static Future<void> repointStudio(
+    DatabaseExecutor db, {
+    required Map<String, String> songs,
+    required String stamp,
+  }) async {
+    for (final (table, flag) in [
+      (DatabaseTables.audioEdits, 'is_default'),
+      (DatabaseTables.songMarks, 'is_preferred_preview'),
+    ]) {
+      for (final MapEntry(key: merged, value: kept) in songs.entries) {
+        if (merged == kept) continue;
+        final keptFlag = await db.query(
+          table,
+          columns: ['id'],
+          where: 'song_id = ? AND $flag = 1 AND deleted_at IS NULL',
+          whereArgs: [kept],
+          limit: 1,
+        );
+        if (keptFlag.isNotEmpty) {
+          await db.update(
+            table,
+            {flag: 0, 'updated_at': stamp},
+            where: 'song_id = ? AND $flag = 1',
+            whereArgs: [merged],
+          );
+        }
+        await db.update(
+          table,
+          {'song_id': kept},
+          where: 'song_id = ?',
+          whereArgs: [merged],
+        );
+      }
+    }
+  }
+
   /// Moves this device's listening from the merged ids to the kept ones.
   static Future<void> repointHistory(
     DatabaseExecutor db, {

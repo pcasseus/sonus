@@ -316,6 +316,14 @@ class DuplicateAlbumReconciliationService {
         );
       }
 
+      // App Update 1.7 S1: Audio Edits and Song Highlights follow the
+      // recording too, like its listening.
+      await MergeHistoryRemap.repointStudio(
+        txn,
+        songs: {drop: keep},
+        stamp: stamp,
+      );
+
       // Playlists: the kept song takes the duplicate's place, once.
       final items = await txn.query(
         DatabaseTables.playlistItems,
