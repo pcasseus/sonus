@@ -285,6 +285,23 @@ class SqliteStudioSongDirectory implements StudioSongDirectory {
     };
   }
 
+  @override
+  Future<String?> primarySignature(String songId) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      DatabaseTables.mediaFileBindings,
+      columns: ['audio_signature'],
+      where: 'song_id = ?',
+      whereArgs: [songId],
+      orderBy: 'is_available DESC, last_seen_at DESC, updated_at DESC, id',
+      limit: 1,
+    );
+    final signature = rows.isEmpty
+        ? null
+        : rows.single['audio_signature'] as String?;
+    return signature == null || signature.isEmpty ? null : signature;
+  }
+
   static StudioSong _song(Map<String, Object?> row) {
     final seconds = row['duration_seconds'] as int? ?? 0;
     return StudioSong(

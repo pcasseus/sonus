@@ -98,4 +98,9 @@ abstract interface class StudioSongDirectory {
 
   /// The `audio_signature` of each of [songId]'s files that has one.
   Future<Set<String>> currentSignatures(String songId);
+
+  /// The signature of the file Sonus plays for [songId] (an available file
+  /// first, then the most recently seen), or null when it has none. What a
+  /// new Audio Edit records as its source.
+  Future<String?> primarySignature(String songId);
 }

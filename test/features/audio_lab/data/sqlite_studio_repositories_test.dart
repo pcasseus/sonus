@@ -385,5 +385,32 @@ void main() {
       });
       expect(await directory.currentSignatures('song-one'), {'v1:5000:aaa'});
     });
+
+    test('a new edit records the signature of the file Sonus plays: an '
+        'available file first', () async {
+      final directory = SqliteStudioSongDirectory(app);
+      expect(await directory.primarySignature('song-one'), isNull);
+      await seedMediaBinding(db, key: 'one');
+      expect(await directory.primarySignature('song-one'), isNull);
+      await db.update(DatabaseTables.mediaFileBindings, {
+        'audio_signature': 'v1:5000:aaa',
+        'is_available': 0,
+      });
+      await db.insert(DatabaseTables.mediaFileBindings, {
+        'id': 'binding-one-b',
+        'song_id': 'song-one',
+        'file_path': '/music/one-b.mp3',
+        'normalized_path': '/music/one-b.mp3',
+        'is_available': 1,
+        'audio_signature': 'v1:6000:bbb',
+        'created_at': '2026-12-01T00:00:00.000Z',
+        'updated_at': '2026-12-01T00:00:00.000Z',
+      });
+      expect(await directory.primarySignature('song-one'), 'v1:6000:bbb');
+      expect(await directory.currentSignatures('song-one'), {
+        'v1:5000:aaa',
+        'v1:6000:bbb',
+      });
+    });
   });
 }
