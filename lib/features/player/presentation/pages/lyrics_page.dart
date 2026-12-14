@@ -1,16 +1,22 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/database/app_database.dart';
 import '../../../../core/design/widgets/playback/sonus_lyrics_view.dart';
 import '../../../../core/design/widgets/sonus_artwork_atmosphere_builder.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
+import '../../../../core/lyrics/sqlite_lyrics_provenance_store.dart';
 import '../../application/controllers/playback_coordinator.dart';
+import '../../data/repositories/sqlite_lyrics_editing_repository.dart';
 import '../../domain/models/track_lyrics.dart';
+import '../../domain/repositories/lyrics_editing_repository.dart';
 import '../controllers/lyrics_controller.dart';
 import '../controllers/lyrics_state.dart';
 import '../controllers/playback_state_controller.dart';
+import '../widgets/lyrics_timing_bar.dart';
 
 class LyricsPage extends StatefulWidget {
   const LyricsPage({super.key});
@@ -20,9 +26,15 @@ class LyricsPage extends StatefulWidget {
 }
 
 class _LyricsPageState extends State<LyricsPage> {
+  /// Null where nothing can be saved (no library database); the editing
+  /// controls are then not shown.
+  LyricsEditingRepository? _editing;
+  bool _showTiming = false;
+
   @override
   void initState() {
     super.initState();
+    _editing = _editingFor(context);
     // Lyrics can be imported or changed while a song plays; opening the
     // page reads them again (unless a read is already under way).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -35,11 +47,32 @@ class _LyricsPageState extends State<LyricsPage> {
     });
   }
 
+  /// A provided repository (tests), otherwise one over the library
+  /// database's provenance store.
+  static LyricsEditingRepository? _editingFor(BuildContext context) {
+    final provided = context.read<LyricsEditingRepository?>();
+    if (provided != null) return provided;
+    final database = context.read<AppDatabase?>();
+    return database == null
+        ? null
+        : SqliteLyricsEditingRepository(
+            SqliteLyricsProvenanceStore(appDatabase: database),
+          );
+  }
+
   @override
   Widget build(BuildContext context) {
     final playbackState = context.watch<PlaybackStateController>().state;
     final lyricsController = context.watch<LyricsController?>();
     final track = playbackState.queue.currentTrack;
+    final lyricsState = lyricsController?.state;
+    final editing = _editing;
+    final timedLyrics =
+        lyricsState?.status == LyricsStatus.loaded &&
+            (lyricsState?.lyrics?.hasSyncedLyrics ?? false)
+        ? lyricsState!.lyrics
+        : null;
+    final timing = editing != null && track != null ? timedLyrics : null;
 
     return Scaffold(
       key: const ValueKey<String>('lyrics-page'),
@@ -65,7 +98,25 @@ class _LyricsPageState extends State<LyricsPage> {
           ],
         ),
         centerTitle: true,
+        actions: [
+          if (timing != null)
+            IconButton(
+              key: const ValueKey<String>('lyrics-timing-toggle'),
+              tooltip: _showTiming ? 'Hide timing' : 'Adjust timing',
+              isSelected: _showTiming,
+              onPressed: () => setState(() => _showTiming = !_showTiming),
+              icon: const Icon(Icons.av_timer_rounded),
+            ),
+        ],
       ),
+      bottomNavigationBar: timing != null && _showTiming
+          ? _LyricsTiming(
+              songId: timing.songId,
+              stored: timing.offset,
+              editing: editing!,
+              onSaved: () => lyricsController!.reload(),
+            )
+          : null,
       body: track == null
           ? const SonusStateView(
               key: ValueKey<String>('lyrics-no-track'),
@@ -208,6 +259,75 @@ class _LyricsLinesState extends State<_LyricsLines> {
       onSeek: (position) {
         unawaited(coordinator.seek(position));
       },
+    );
+  }
+}
+
+/// The timing bar for one song: shows the chosen offset at once and saves
+/// each change in order, reading the lyrics again after each save so the
+/// lines move with it.
+class _LyricsTiming extends StatefulWidget {
+  const _LyricsTiming({
+    required this.songId,
+    required this.stored,
+    required this.editing,
+    required this.onSaved,
+  });
+
+  final String songId;
+
+  /// The offset of the lyrics on screen.
+  final Duration stored;
+  final LyricsEditingRepository editing;
+  final Future<void> Function() onSaved;
+
+  @override
+  State<_LyricsTiming> createState() => _LyricsTimingState();
+}
+
+class _LyricsTimingState extends State<_LyricsTiming> {
+  /// The latest choice while it is being saved.
+  Duration? _pending;
+  Future<void> _writes = Future<void>.value();
+
+  @override
+  void didUpdateWidget(covariant _LyricsTiming oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.songId != widget.songId) _pending = null;
+  }
+
+  void _change(Duration offset) {
+    setState(() => _pending = offset);
+    final songId = widget.songId;
+    _writes = _writes.then((_) => _save(songId, offset));
+  }
+
+  Future<void> _save(String songId, Duration offset) async {
+    try {
+      await widget.editing.setOffset(songId, offset);
+      await widget.onSaved();
+    } on Object catch (error, stackTrace) {
+      developer.log(
+        'Lyrics timing could not be saved (${error.runtimeType})',
+        name: 'sonus.lyrics',
+        level: 900,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) return;
+      setState(() => _pending = null);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Could not save the timing.')),
+      );
+      return;
+    }
+    if (mounted && _pending == offset) setState(() => _pending = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LyricsTimingBar(
+      offset: _pending ?? widget.stored,
+      onChanged: _change,
     );
   }
 }
