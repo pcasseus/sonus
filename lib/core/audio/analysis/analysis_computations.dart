@@ -5,6 +5,8 @@ import '../decoding/audio_decode_models.dart';
 import 'analysis_accumulators.dart';
 import 'analysis_parameters.dart';
 import 'audio_analysis_models.dart';
+import 'rhythm/onset_accumulator.dart';
+import 'rhythm/rhythm_analysis.dart';
 
 // App Update 1.7 Audio Lab, F0-2: the analysis algorithms, as pure
 // functions over finished accumulator data. Safe to run in any isolate.
@@ -372,6 +374,7 @@ class AnalysisSnapshot {
     required this.stats,
     required this.windows,
     required this.levels,
+    this.onsets,
   });
 
   final AnalysisParameters parameters;
@@ -379,6 +382,9 @@ class AnalysisSnapshot {
   final AudioDecodeStats stats;
   final MonoWindows windows;
   final LevelSegments? levels;
+
+  /// The F6 onset features; null when the rhythm analysis is off.
+  final OnsetFeatures? onsets;
 }
 
 /// Computes the result of a completed decode.
@@ -464,6 +470,9 @@ AudioAnalysis finaliseAnalysis(AnalysisSnapshot snapshot) {
     ),
     energy: computeEnergyCurve(windows),
     waveform: computeWaveform(windows),
+    rhythm: snapshot.onsets == null
+        ? null
+        : computeRhythm(snapshot.onsets!, parameters.rhythm),
     limitations: Set.unmodifiable(limitations),
   );
 }

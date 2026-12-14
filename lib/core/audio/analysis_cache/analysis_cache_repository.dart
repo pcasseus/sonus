@@ -220,6 +220,11 @@ abstract final class CachedAnalysisRowMapper {
             entry.waveform!.minimums,
             entry.waveform!.maximums,
           ),
+    'tempo_bpm': entry.tempoBpm,
+    'tempo_confidence': entry.tempoConfidence,
+    'beat_grid': _events(entry.beats),
+    'downbeat_offsets': _events(entry.downbeats),
+    'phrase_boundaries': _events(entry.phraseBoundaries),
     'limitations': entry.limitations.join(','),
     'reliability_flags': ([
       for (final flag in entry.reliabilityFlags) flag.key,
@@ -242,6 +247,15 @@ abstract final class CachedAnalysisRowMapper {
       throw const FormatException('A level curve is in the wrong column.');
     }
     final waveformBytes = row['waveform_peaks'];
+    final beats = _decodeEvents(row['beat_grid'], RhythmEventKind.beats);
+    final downbeats = _decodeEvents(
+      row['downbeat_offsets'],
+      RhythmEventKind.downbeats,
+    );
+    final phrases = _decodeEvents(
+      row['phrase_boundaries'],
+      RhythmEventKind.phraseBoundaries,
+    );
     final entry = CachedAudioAnalysis(
       signature: _string(row, 'audio_signature')!,
       fullHash: _string(row, 'audio_full_hash'),
@@ -268,6 +282,11 @@ abstract final class CachedAnalysisRowMapper {
       waveform: waveformBytes == null
           ? null
           : AnalysisCurveCodec.decodeWaveform(_bytes(waveformBytes)),
+      tempoBpm: _double(row, 'tempo_bpm'),
+      tempoConfidence: _double(row, 'tempo_confidence'),
+      beats: beats,
+      downbeats: downbeats,
+      phraseBoundaries: phrases,
       limitations: _list(row['limitations']),
       reliabilityFlags: _flags(row['reliability_flags']),
       diagnosticsJson: _string(row, 'diagnostics_json'),
@@ -300,8 +319,22 @@ abstract final class CachedAnalysisRowMapper {
         (entry.leadingSilenceMs != null ||
             entry.integratedLufs != null ||
             entry.energyCurve != null ||
-            entry.waveform != null)) {
+            entry.waveform != null ||
+            entry.tempoBpm != null ||
+            entry.beats != null)) {
       throw const FormatException('A failed result holds measurements.');
+    }
+    final bpm = entry.tempoBpm;
+    final confidence = entry.tempoConfidence;
+    if (bpm != null && bpm <= 0 ||
+        confidence != null && (confidence < 0 || confidence > 1)) {
+      throw const FormatException('Tempo out of range.');
+    }
+    if ((entry.beats != null || entry.downbeats != null) && bpm == null) {
+      throw const FormatException('Beats without a tempo.');
+    }
+    if (entry.phraseBoundaries != null && entry.downbeats == null) {
+      throw const FormatException('Phrases without downbeats.');
     }
   }
 
@@ -312,6 +345,20 @@ abstract final class CachedAnalysisRowMapper {
           curve.pointsPerSecond,
           curve.values,
         );
+
+  static Uint8List? _events(RhythmEventList? events) =>
+      events == null ? null : AnalysisCurveCodec.encodeEvents(events);
+
+  static RhythmEventList? _decodeEvents(Object? value, RhythmEventKind kind) {
+    if (value == null) return null;
+    final events = AnalysisCurveCodec.decodeEvents(_bytes(value));
+    if (events.kind != kind) {
+      throw const FormatException(
+        'A rhythm event list is in the wrong column.',
+      );
+    }
+    return events;
+  }
 
   static LevelCurve? _decodeLevels(Object? value) =>
       value == null ? null : AnalysisCurveCodec.decodeLevels(_bytes(value));
