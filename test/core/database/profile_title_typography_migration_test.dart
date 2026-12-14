@@ -155,8 +155,8 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 55);
-      expect(await _userVersion(db), 55);
+      expect(AppDatabase.databaseVersion, 56);
+      expect(await _userVersion(db), 56);
       for (final table in _newTables) {
         expect(await db.query(table), isEmpty, reason: table);
       }
@@ -194,7 +194,7 @@ void main() {
     );
     try {
       final db = await upgraded.database;
-      expect(await _userVersion(db), 55);
+      expect(await _userVersion(db), 56);
       final after = await _checksums(db);
       for (final table in [
         ..._newTables,
@@ -214,6 +214,10 @@ void main() {
         DatabaseTables.editorialPosts,
         // Version 55 (App Update 1.7 F1-1): the analysis cache, empty.
         DatabaseTables.audioAnalysis,
+        // Version 56 (App Update 1.7 S1): Audio Edits and Song
+        // Highlights, empty.
+        DatabaseTables.audioEdits,
+        DatabaseTables.songMarks,
       ]) {
         expect(after.remove(table)!.$1, 0, reason: table);
       }
@@ -238,7 +242,7 @@ void main() {
           databasePath: file,
         );
         final reopened = await upgraded.database;
-        expect(await _userVersion(reopened), 55);
+        expect(await _userVersion(reopened), 56);
         expect(await _checksums(reopened), withStyles);
         await upgraded.close();
       }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'restore_ledger_filter.dart';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/app_database.dart';
@@ -116,6 +117,10 @@ class SqliteRestoreExecutor {
     DatabaseTables.chartForecastSnapshots,
     DatabaseTables.chartForecastEntries,
     DatabaseTables.editorialPosts,
+    // Sonus App Update 1.7 Audio Lab, S1 (database version 56): Audio
+    // Edits and Song Highlights, after the songs they belong to.
+    DatabaseTables.audioEdits,
+    DatabaseTables.songMarks,
   ];
 
   /// Profile Title Typography (database version 51), optional and merged

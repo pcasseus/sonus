@@ -75,6 +75,11 @@ abstract final class DatabaseTables {
   // device-local analysis cache, keyed by audio content.
   static const String audioAnalysis = 'audio_analysis';
 
+  // Sonus App Update 1.7 Audio Lab, S1 (database version 56): Audio Edits
+  // and Song Highlights (D2 names). Portable in local backups, never synced.
+  static const String audioEdits = 'audio_edits';
+  static const String songMarks = 'song_marks';
+
   static const String playlists = 'playlists';
   static const String playlistItems = 'playlist_items';
 

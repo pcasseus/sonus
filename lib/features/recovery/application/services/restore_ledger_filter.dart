@@ -340,6 +340,21 @@ class RestoreLedgerFilter {
       return {...row, 'song_id': song};
     });
 
+    // Sonus App Update 1.7 S1: Audio Edits and Song Highlights follow their
+    // song like listening history (deleted songs' rows leave, merged ones
+    // point at the song that stayed), keeping one default edit and one
+    // preferred preview per song. Only rows of songs the restore keeps
+    // remain, so none can point at a missing song.
+    final keptSongs = {
+      for (final row in out[DatabaseTables.songs] ?? const []) row['id'],
+    };
+    for (final (table, flag) in [
+      (DatabaseTables.audioEdits, 'is_default'),
+      (DatabaseTables.songMarks, 'is_preferred_preview'),
+    ]) {
+      keep(table, _studioRow(tables[table], flag, keptSongs));
+    }
+
     final classified = <Object?>{};
     keep(DatabaseTables.albumReleaseClassifications, (row) {
       final album = _follow('albums', row['album_id']);
@@ -365,5 +380,39 @@ class RestoreLedgerFilter {
     });
 
     return (tables: out, removed: removed);
+  }
+
+  /// The filter for one studio table's [rows]: a merged song's row moves
+  /// to the song that stayed; a row of a user-deleted song, or of a song
+  /// not among [keptSongs], leaves. [flag] (one live row per song) stays
+  /// with the kept song's own row when it has one, otherwise with the first
+  /// row moved to it.
+  Map<String, Object?>? Function(Map<String, Object?> row) _studioRow(
+    List<Map<String, Object?>>? rows,
+    String flag,
+    Set<Object?> keptSongs,
+  ) {
+    bool flagged(Map<String, Object?> row) =>
+        row[flag] == 1 && row['deleted_at'] == null;
+    final ownFlag = {
+      for (final row in rows ?? const <Map<String, Object?>>[])
+        if (flagged(row) && _follow('songs', row['song_id']) == row['song_id'])
+          row['song_id'],
+    };
+    final flaggedSongs = <Object?>{};
+    return (row) {
+      if (_deletedByUser('song', row['song_id'])) return null;
+      final song = _follow('songs', row['song_id']);
+      if (!keptSongs.contains(song)) return null;
+      if (song == row['song_id'] && _chains.isEmpty) return row;
+      final next = {...row, 'song_id': song};
+      if (flagged(row)) {
+        final moved = song != row['song_id'];
+        if ((moved && ownFlag.contains(song)) || !flaggedSongs.add(song)) {
+          next[flag] = 0;
+        }
+      }
+      return next;
+    };
   }
 }

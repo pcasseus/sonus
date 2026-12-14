@@ -100,8 +100,11 @@ void main() {
       54,
       // App Update 1.7 F1-1: the device-local analysis cache only.
       55,
+      // App Update 1.7 S1: two optional tables (Audio Edits, Song
+      // Highlights), proven below.
+      56,
     });
-    expect(AppDatabase.databaseVersion, 55);
+    expect(AppDatabase.databaseVersion, 56);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -164,7 +167,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 55);
+      expect(await userVersion(await v48.database), 56);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -248,7 +251,7 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 55);
+      expect(await userVersion(db), 56);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);
@@ -285,6 +288,10 @@ void main() {
         DatabaseTables.editorialPosts,
         // Migration 55 (App Update 1.7 F1-1) adds the analysis cache, empty.
         DatabaseTables.audioAnalysis,
+        // Migration 56 (App Update 1.7 S1) adds Audio Edits and Song
+        // Highlights, empty.
+        DatabaseTables.audioEdits,
+        DatabaseTables.songMarks,
       ]) {
         expect(rowsAfter[table], isEmpty, reason: table);
       }
@@ -366,6 +373,8 @@ void main() {
         ..remove(DatabaseTables.chartForecastEntries)
         ..remove(DatabaseTables.editorialPosts)
         ..remove(DatabaseTables.audioAnalysis)
+        ..remove(DatabaseTables.audioEdits)
+        ..remove(DatabaseTables.songMarks)
         ..remove(DatabaseTables.chartHistoryOrigin)
         ..remove(DatabaseTables.libraryDeletionLedger)
         ..remove(DatabaseTables.libraryDeletionJournal)

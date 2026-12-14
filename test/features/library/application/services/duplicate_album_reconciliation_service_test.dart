@@ -518,6 +518,71 @@ void main() {
     expect(rows, {'song_album_a_1': '2026', 'song_album_a_2': '2025'});
   });
 
+  // App Update 1.7 S1: Audio Edits and Song Highlights follow the kept
+  // songs; nothing is lost or copied, and the kept song keeps its own
+  // default edit and preferred preview.
+  test('Audio Edits and Song Highlights follow the kept songs', () async {
+    await seedAlbum(
+      'album_a',
+      createdAt: '2026-10-01T00:00:00Z',
+      folder: '/a',
+      playable: true,
+    );
+    await seedAlbum(
+      'album_b',
+      createdAt: '2026-10-02T00:00:00Z',
+      folder: '/b',
+      playable: true,
+    );
+    const created = '2026-10-03T00:00:00Z';
+    Future<void> edit(String id, String song, {bool isDefault = false}) =>
+        db.insert(DatabaseTables.audioEdits, {
+          'id': id,
+          'song_id': song,
+          'name': id,
+          'is_default': isDefault ? 1 : 0,
+          'created_at': created,
+          'updated_at': created,
+        });
+    Future<void> mark(String id, String song, {bool preferred = false}) =>
+        db.insert(DatabaseTables.songMarks, {
+          'id': id,
+          'song_id': song,
+          'start_ms': 1000,
+          'is_preferred_preview': preferred ? 1 : 0,
+          'created_at': created,
+          'updated_at': created,
+        });
+    // Song 1: both copies have a default edit and a preferred preview.
+    await edit('edit_a1', 'song_album_a_1', isDefault: true);
+    await edit('edit_b1', 'song_album_b_1', isDefault: true);
+    await mark('mark_a1', 'song_album_a_1', preferred: true);
+    await mark('mark_b1', 'song_album_b_1', preferred: true);
+    // Song 2: only the duplicate has any.
+    await edit('edit_b2', 'song_album_b_2', isDefault: true);
+    await mark('mark_b2', 'song_album_b_2', preferred: true);
+
+    await service.reconcile();
+
+    Future<Map<Object?, (Object?, Object?)>> rows(
+      String table,
+      String flag,
+    ) async => {
+      for (final row in await db.query(table))
+        row['id']: (row['song_id'], row[flag]),
+    };
+    expect(await rows(DatabaseTables.audioEdits, 'is_default'), {
+      'edit_a1': ('song_album_a_1', 1),
+      'edit_b1': ('song_album_a_1', 0),
+      'edit_b2': ('song_album_a_2', 1),
+    });
+    expect(await rows(DatabaseTables.songMarks, 'is_preferred_preview'), {
+      'mark_a1': ('song_album_a_1', 1),
+      'mark_b1': ('song_album_a_1', 0),
+      'mark_b2': ('song_album_a_2', 1),
+    });
+  });
+
   // App Update 1.3 (user decision 2026-11-16): a published new-release
   // story follows the kept song, as its Moments do; when the kept song has
   // its own, the duplicate's is kept under its old id, never deleted.

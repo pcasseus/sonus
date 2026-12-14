@@ -156,6 +156,8 @@ void main() {
       54,
       // App Update 1.7 F1-1: the device-local analysis cache only.
       55,
+      // App Update 1.7 S1: Audio Edits and Song Highlights.
+      56,
     });
     expect(
       BackupCompatibility.restorableDatabaseVersions,

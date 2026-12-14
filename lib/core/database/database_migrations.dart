@@ -30,6 +30,7 @@ import 'schema/media_file_signature_schema.dart';
 import 'schema/chart_correction_effects_schema.dart';
 import 'schema/intelligence_schema.dart';
 import 'schema/audio_analysis_schema.dart';
+import 'schema/studio_schema.dart';
 
 abstract final class DatabaseMigrations {
   static Future<void> migrate(
@@ -655,6 +656,16 @@ abstract final class DatabaseMigrations {
         // No downgrade handler: a version 55 database opened by an older
         // build is unsupported (install-device.ps1 refuses downgrades).
         await AudioAnalysisSchema.create(db);
+        return;
+
+      case 56:
+        // Sonus App Update 1.7 Audio Lab, S1: Audio Edits and Song
+        // Highlights (`audio_edits`, `song_marks`). Two new, empty tables
+        // and their indexes; every existing row and table is untouched.
+        // Portable in local backups, never synced. No downgrade handler: a
+        // version 56 database opened by an older build is unsupported
+        // (install-device.ps1 refuses downgrades).
+        await StudioSchema.create(db);
         return;
 
       default:

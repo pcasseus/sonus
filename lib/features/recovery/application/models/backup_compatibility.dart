@@ -75,6 +75,10 @@ abstract final class BackupCompatibility {
     // same tables as a version 54 one. A build of version 54 or earlier
     // refuses a version 55 backup cleanly.
     55,
+    // Sonus App Update 1.7 (S1): adds Audio Edits and Song Highlights
+    // (optional tables). A build of version 55 or earlier refuses a
+    // version 56 backup cleanly.
+    56,
   };
 
   static bool canRestore(BackupManifest manifest) =>
