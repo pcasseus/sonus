@@ -1390,6 +1390,59 @@ decisions on:
 Desktop measurements come first; device measurements are proposed as one QA session needing
 authorisation.
 
+## 18. Development Package 2: Audio Lab Studio, S1-S4 (record)
+
+Branch `pkg2-studio` (from `40588a6`), local commits only. Not installed or
+checked on a device.
+
+**S1: schema v56 (`audio_edits`, `song_marks`).** Additive; no downgrade.
+- Both tables reference `songs` with `ON DELETE CASCADE` and are soft-deleted
+  (`deleted_at`). Unique partial indexes allow one live default edit and one
+  live preferred preview per song. Fade curves are the permanent keys
+  `linear`, `equalPower` and `exponential`. Gain is stored between -60 and
+  +24 dB; the editor allows -24 to +12 dB.
+- `sort_order` on `song_marks` is reserved (null); highlights are listed by
+  time.
+- Backups: portable data, optional in every backup, restorable from v56.
+  Local only: never synced (Settings coverage label "Song Highlights and Audio
+  Edits", wording pending owner review).
+- Restore: rows of user-deleted songs are dropped; rows of merged songs
+  follow the merge, and a kept song's own default or preview wins.
+- Duplicate merges repoint both tables to the kept song
+  (`MergeHistoryRemap.repointStudio`); permanent deletion removes them.
+
+**S2: waveform.** Read from the F1-1 cache through the F1-2 track source
+resolver. Audio Lab never analyses or schedules analysis: the analysis service
+lives inside the playback scope and its scheduler cancels other requests, so a
+one-off request would need a playback-scope change. Without a waveform Audio
+Lab says why. For example, a song not yet analysed is analysed while it plays;
+non-MP3 or changed files cannot be cached. Every waveform gesture has a
+numeric alternative: adjustable steppers with 48 dp buttons and typed values.
+
+**S3: Song Highlights.** Points and passages per song, with an optional title
+and note and one preferred preview. They can be edited and removed (soft
+delete).
+
+**S4: Audio Edits.** Named edits per song with trim, fades with curves, gain
+and one default. Each edit records the source file's audio signature when it
+is created, and Sonus warns when the song's current files no longer match it.
+Edits are metadata only: no audio file is written.
+- The default flag is stored and shown only. Normal playback honours it only
+  after A7 (D3) is approved and F3 lands.
+
+**Previews.** `StudioPreviewPlayer` is a separate, non-counting interface. It
+never goes through `PlaybackCoordinator` or analytics (proposed A8). The
+production binding is unavailable and says "Previews arrive with the new
+playback engine."
+
+**Entry points.**
+- Audio Lab: the Song Highlights and Audio Edits cards open a song list. They
+  replace those tools' "Coming later" cards.
+- Track Studio: an "Audio Lab" section, shown only where the library scope
+  provides the studio.
+
+No protected-manifest file was edited.
+
 ## Baseline at audit time (commit 0190dd9)
 
 - `flutter pub get`: OK.
