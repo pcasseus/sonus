@@ -13,6 +13,7 @@ import 'package:sonus_next/features/import/application/lyrics/id3_lyrics_reader.
 import 'package:sonus_next/features/import/application/services/lyrics_ingestion_service.dart';
 import 'package:sonus_next/features/import/domain/models/import_candidate.dart';
 import 'package:sonus_next/features/import/domain/services/lyrics_source_reader.dart';
+import 'package:sonus_next/features/player/data/daos/track_lyrics_dao.dart';
 
 import '../../support/recovery_fixtures.dart';
 
@@ -127,6 +128,24 @@ void main() {
     expect(stored['plain_user_edited_at'], isNotNull);
     expect(stored['synced_text'], '[00:01.00]Tag');
     expect(stored['offset_ms'], 300);
+  });
+
+  test('the stored offset is applied when lyrics are read for display, '
+      'and the text stays as stored (1.7 L1)', () async {
+    const text = '[offset:+200]\n[00:10.00]One\n[00:20.00]Two';
+    await auto(synced: text, source: LyricsSource.sidecarLrc);
+    await store.setUserOffset('song-a', const Duration(milliseconds: 300));
+
+    final lyrics = await TrackLyricsDao(
+      await app.database,
+    ).findBySongId('song-a');
+
+    expect(lyrics!.offset, const Duration(milliseconds: 300));
+    expect(lyrics.syncedLines.map((l) => l.timestamp), [
+      const Duration(milliseconds: 9500),
+      const Duration(milliseconds: 19500),
+    ]);
+    expect((await row())['synced_text'], text);
   });
 
   test('a worse source never replaces a better one', () async {

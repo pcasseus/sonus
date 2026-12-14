@@ -195,7 +195,9 @@ class SqliteLyricsProvenanceStore implements LyricsProvenanceWriter {
     });
   }
 
-  /// The listener's timing correction, applied on read.
+  /// The listener's timing correction, applied on read. A positive
+  /// [offset] shows synchronised lines earlier, as an LRC `[offset:]` tag
+  /// does, and adds to any such tag in the text.
   Future<void> setUserOffset(String songId, Duration offset) {
     final ms = offset.inMilliseconds;
     if (ms.abs() > 600000) {

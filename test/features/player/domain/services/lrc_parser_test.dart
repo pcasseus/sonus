@@ -106,6 +106,35 @@ Untimed lyric
 
       expect(lines.single.timestamp, const Duration(seconds: 10));
     });
+
+    group('the listener\'s offset (1.7 L1)', () {
+      test('uses the tag\'s sign: positive shows lines earlier', () {
+        final lines = LrcParser.parse(
+          '[00:10.00]Line\n',
+          offset: const Duration(milliseconds: 400),
+        );
+
+        expect(lines.single.timestamp, const Duration(milliseconds: 9600));
+      });
+
+      test('adds to the tag in the text', () {
+        final lines = LrcParser.parse(
+          '[offset:+500]\n[00:10.00]Line\n',
+          offset: const Duration(milliseconds: -200),
+        );
+
+        expect(lines.single.timestamp, const Duration(milliseconds: 9700));
+      });
+
+      test('is clamped at the start once, after the tag', () {
+        final lines = LrcParser.parse(
+          '[offset:+2000]\n[00:01.00]Intro\n',
+          offset: const Duration(milliseconds: -1500),
+        );
+
+        expect(lines.single.timestamp, const Duration(milliseconds: 500));
+      });
+    });
   });
 
   test('lines sharing a timestamp keep their file order (SN-44)', () {

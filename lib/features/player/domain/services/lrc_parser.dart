@@ -25,9 +25,20 @@ abstract final class LrcParser {
         .trim();
   }
 
-  static List<LyricLine> parse(String source) {
+  /// The file's lines in time order, each shown at its timestamp minus the
+  /// file's own `[offset:]` tag and [offset].
+  ///
+  /// [offset] is the listener's stored correction (`offset_ms`, App Update
+  /// 1.7 L1). It uses the tag's sign (a positive offset shows every line
+  /// earlier) and adds to the tag rather than replacing it: the correction
+  /// is made against the lyrics as the file times them, and the text is
+  /// never rewritten. A line is clamped at the start once, after both.
+  static List<LyricLine> parse(
+    String source, {
+    Duration offset = Duration.zero,
+  }) {
     final lines = <LyricLine>[];
-    var offset = Duration.zero;
+    var tagOffset = Duration.zero;
     // Lines produced by the most recent timed line.
     List<int> continuing = const [];
 
@@ -35,7 +46,7 @@ abstract final class LrcParser {
       final offsetMatch = _offsetPattern.firstMatch(rawLine);
 
       if (offsetMatch != null) {
-        offset = Duration(milliseconds: int.parse(offsetMatch.group(1)!));
+        tagOffset = Duration(milliseconds: int.parse(offsetMatch.group(1)!));
         continue;
       }
 
@@ -100,7 +111,7 @@ abstract final class LrcParser {
           });
 
     return List<LyricLine>.unmodifiable([
-      for (final entry in ordered) _shifted(entry.line, offset),
+      for (final entry in ordered) _shifted(entry.line, tagOffset + offset),
     ]);
   }
 
