@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/database/app_database.dart';
+import '../../../audio_lab/application/audio_lab_studio.dart';
 import '../../../../core/privacy/online_lookup_consent.dart';
 import '../../../artwork/application/services/artwork_assignment_service.dart';
 import '../../../artwork/application/services/artwork_file_picker.dart';
@@ -105,6 +106,9 @@ class _LibraryQueryScopeState extends State<LibraryQueryScope> {
   /// loaded once.
   late final SqliteProfileTitleStyleRepository _profileTitleStyles;
 
+  /// App Update 1.7 S2-S4: Audio Lab's Song Highlights and Audio Edits.
+  late final AudioLabStudio _audioLabStudio;
+
   @override
   void initState() {
     super.initState();
@@ -112,6 +116,7 @@ class _LibraryQueryScopeState extends State<LibraryQueryScope> {
     _ownsDatabase = widget.database == null;
     _database = widget.database ?? AppDatabase();
     _profileTitleStyles = SqliteProfileTitleStyleRepository(_database);
+    _audioLabStudio = AudioLabStudio.forDatabase(_database);
     // Title styles are presentation only: if they cannot be read, every
     // title is simply drawn as the default.
     unawaited(_profileTitleStyles.load().catchError((Object _) {}));
@@ -295,6 +300,8 @@ class _LibraryQueryScopeState extends State<LibraryQueryScope> {
           value: LibraryNavigationMemory.shared,
         ),
         Provider<AppDatabase>.value(value: _database),
+        // App Update 1.7 S2-S4: read by Audio Lab and the Track Studio entry.
+        Provider<AudioLabStudio?>.value(value: _audioLabStudio),
         Provider<LibraryQueryRepository?>.value(value: _repository),
         Provider<LibrarySearchRepository?>.value(value: _searchRepository),
         Provider<ArtworkAssignmentService?>.value(

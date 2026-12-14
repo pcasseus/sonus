@@ -3,19 +3,27 @@
 // coming later, none of them a control; no automatic playback settings
 // (those live in Settings → Audio & Playback, D1); every theme at 320 dp
 // with 2x text, without overflow.
+// S3/S4: Song Highlights and Audio Edits open from here (choose a song),
+// replacing their "Coming later" cards; without a studio they say they
+// cannot be opened and are not controls.
 import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
 import 'package:sonus_next/core/design/sonus_theme_id.dart';
+import 'package:sonus_next/features/audio_lab/application/audio_lab_studio.dart';
+import 'package:sonus_next/features/audio_lab/domain/song_mark.dart';
 import 'package:sonus_next/features/audio_lab/presentation/pages/audio_lab_page.dart';
+
+import '../../support/studio_fakes.dart';
 
 Finder _key(String value) => find.byKey(ValueKey<String>(value));
 
 Widget _app({
   SonusAppearanceSpec spec = const SonusAppearanceSpec(),
   double textScale = 1,
+  AudioLabStudio? studio,
 }) => MaterialApp(
   theme: SonusThemeFactory.build(spec),
   builder: (context, child) => MediaQuery(
@@ -24,7 +32,7 @@ Widget _app({
     ).copyWith(textScaler: TextScaler.linear(textScale)),
     child: child!,
   ),
-  home: const AudioLabPage(),
+  home: AudioLabPage(studio: studio),
 );
 
 void main() {
@@ -39,7 +47,7 @@ void main() {
     expect(title.getSemanticsData().flagsCollection.isHeader, isTrue);
     expect(find.text('Audio Lab'), findsOneWidget);
     expect(
-      find.textContaining('nothing here changes your music yet'),
+      find.textContaining('your audio files are never changed'),
       findsOneWidget,
     );
     handle.dispose();
@@ -54,8 +62,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(AudioLabPage.upcomingTools.map((t) => t.title), [
-      'Audio Edits',
-      'Song Highlights',
       'Lyrics Studio',
       'Transitions',
     ]);
@@ -84,6 +90,95 @@ void main() {
           reason: '${tool.title}: $type',
         );
       }
+    }
+    handle.dispose();
+  });
+
+  testWidgets('Song Highlights and Audio Edits open a song list from the '
+      'studio', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.binding.setSurfaceSize(const Size(384, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fake = FakeStudio();
+    await fake.marks.create(
+      testSong.id,
+      const SongMarkDraft(startMs: 1000, title: 'Intro'),
+    );
+    await tester.pumpWidget(_app(studio: fake.studio));
+    await tester.pumpAndSettle();
+
+    expect(AudioLabPage.availableTools.map((t) => t.$1.title), [
+      'Song Highlights',
+      'Audio Edits',
+    ]);
+    final card = _key('audio-lab-tool-song-highlights');
+    expect(
+      find.descendant(of: card, matching: find.text('Coming later')),
+      findsNothing,
+    );
+    final data = tester
+        .getSemantics(
+          find.descendant(of: card, matching: find.text('Song Highlights')),
+        )
+        .getSemanticsData();
+    expect(data.flagsCollection.isButton, isTrue);
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    expect(tester.getSize(card).height, greaterThanOrEqualTo(48));
+
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    expect(_key('studio-song-picker'), findsOneWidget);
+    // Songs with highlights come first, with their count.
+    expect(_key('studio-song-with-${testSong.id}'), findsOneWidget);
+    expect(find.text('JVKE · 1 highlight'), findsWidgets);
+    expect(_key('studio-song-with-${otherSong.id}'), findsNothing);
+    expect(_key('studio-song-all-${otherSong.id}'), findsOneWidget);
+
+    await tester.enterText(_key('studio-song-search'), 'orch');
+    await tester.pump();
+    expect(_key('studio-song-all-${testSong.id}'), findsNothing);
+    expect(_key('studio-song-all-${otherSong.id}'), findsOneWidget);
+
+    await tester.tap(_key('studio-song-all-${otherSong.id}'));
+    await tester.pumpAndSettle();
+    expect(_key('song-highlights-page'), findsOneWidget);
+    expect(find.text('Apple Tree'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(_key('audio-lab-tool-audio-edits'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('studio-song-all-${testSong.id}'));
+    await tester.pumpAndSettle();
+    expect(_key('audio-edits-page'), findsOneWidget);
+    handle.dispose();
+  });
+
+  testWidgets('without a studio, the tools say they cannot be opened here '
+      'and are not controls', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.binding.setSurfaceSize(const Size(384, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+
+    for (final (tool, _) in AudioLabPage.availableTools) {
+      final card = _key(tool.key);
+      expect(
+        find.descendant(of: card, matching: find.text("Can't be opened here.")),
+        findsOneWidget,
+      );
+      final data = tester
+          .getSemantics(
+            find.descendant(of: card, matching: find.text(tool.title)),
+          )
+          .getSemanticsData();
+      expect(data.hasAction(SemanticsAction.tap), isFalse, reason: tool.title);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      expect(_key('studio-song-picker'), findsNothing);
     }
     handle.dispose();
   });
@@ -144,6 +239,7 @@ void main() {
           matching: find.byType(Scrollable),
         );
         for (final key in [
+          for (final (tool, _) in AudioLabPage.availableTools) tool.key,
           for (final tool in AudioLabPage.upcomingTools) tool.key,
           'audio-lab-playback-pointer',
         ]) {
