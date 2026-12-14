@@ -1052,6 +1052,52 @@ F2 and later are not authorised. No phone was used.
   scheduler, isolation guard) and the `PlaybackScope` wiring test;
 - the F0/F1 audio and debug suites, re-run.
 
+
+### 16.2 L1–L3 Lyrics
+
+**L1: the stored offset is applied (defect fix).**
+- `TrackLyricsRowMapper` reads `offset_ms` and passes it to `LrcParser.parse(offset:)`.
+  Values out of range, or not integers, are ignored.
+- **Sign:** it uses LRC's sign: a positive value shows lines earlier.
+- **Combination:** it adds to the file's own `[offset:]` tag. Each line is clamped at zero once,
+  after both.
+- The stored text is never rewritten.
+- **Known consequence:** a later import or edit of the synced text keeps the stored offset. That
+  is existing store behaviour, unchanged.
+
+**L2: timing controls on the Lyrics page.**
+- An "Adjust timing" bar for synced lyrics only, with ±0.1 s and ±0.5 s steps, Reset, and the
+  current value announced.
+- It is persisted only through the existing `setUserOffset`.
+- Saves run in order, and the lyrics are re-read after each save, so the current line,
+  auto-follow and tap-to-seek use the shifted times.
+- A failed save is reported and falls back to the stored value.
+
+**L3: per-song import and a manual editor.**
+- **Import.** "Import from file" (.lrc/.txt) uses the existing `file_picker` and
+  `LyricsTextDecoder`.
+  - It refuses files over 512 KiB, binary, empty, and `.lrc` files with no timed lines.
+  - Content decides whether the text is synced or plain.
+- **Editor.** The "Edit lyrics" editor edits plain text and synced LRC text, with
+  timed-line validation.
+  - It saves through `saveUserEdit` (source `user`); only changed texts are saved.
+  - Clearing asks for confirmation and stays cleared after rescans.
+  - Display-only provider text is never loaded into the editor, so it cannot become portable
+    user text.
+- **Untouched:** no audio or sidecar file is written. The cloud upload gate, sync and the schema
+  are unchanged.
+- **Wiring.** The Lyrics page builds its editing repository from the `AppDatabase` provider. If
+  there is no database, the controls are hidden.
+
+**Tests:** 43 new or extended. Lyrics integration regression on the branch: 2,945 passed
+(player, lyrics, import, recovery, sync, database).
+
+**Device-dependent:**
+- the Android picker showing `.lrc` files, and reading `content://` documents;
+- the editor's keyboard and scrolling;
+- the feel of the timing bar during playback;
+- TalkBack.
+
 ---
 
 ## Baseline at audit time (commit 0190dd9)
