@@ -1,4 +1,5 @@
 import '../../../../core/lyrics/auto_lyrics/alignment/aligned_lyrics_text.dart';
+import '../../../../core/lyrics/lyrics_provenance.dart';
 import 'lyric_line.dart';
 
 class TrackLyrics {
@@ -8,6 +9,9 @@ class TrackLyrics {
     this.syncedLines = const <LyricLine>[],
     this.offset = Duration.zero,
     this.alignedText,
+    this.plainSource,
+    this.syncedSource,
+    this.syncedIsTranscribed = false,
   });
 
   final String songId;
@@ -25,6 +29,16 @@ class TrackLyrics {
   /// every line of [plainText] in order, the timed ones pointing into
   /// [syncedLines]. Null for every other lyrics, which show as before.
   final List<AlignedTextLine>? alignedText;
+
+  /// Where [plainText] came from (null: not recorded, legacy).
+  final LyricsSource? plainSource;
+
+  /// Where the synchronised text came from (null: not recorded, legacy).
+  final LyricsSource? syncedSource;
+
+  /// The synchronised text is Sonus's draft transcription (Sonus 1.7 AL3,
+  /// `[sonus-transcribed:…]`): generated words, not only generated timing.
+  final bool syncedIsTranscribed;
 
   bool get hasPlainLyrics => plainText?.trim().isNotEmpty ?? false;
 

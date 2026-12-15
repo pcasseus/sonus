@@ -36,9 +36,15 @@ class SonusLyricsView extends StatefulWidget {
     this.scrollKey,
     this.lineKeyPrefix,
     this.plainTextKey,
+    this.header,
   });
 
   final List<SonusLyricLine> lines;
+
+  /// Shown above the first line, scrolling with the lyrics (Sonus 1.7
+  /// AL5: the generated-lyrics label). Not a line: never current, never
+  /// tapped to seek.
+  final Widget? header;
   final Duration position;
 
   /// The current line as the player defines it, when it has its own rule;
@@ -177,6 +183,7 @@ class _SonusLyricsViewState extends State<SonusLyricsView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            ?widget.header,
             for (var i = 0; i < widget.lines.length; i++)
               _LyricLine(
                 key: _keyFor(i),

@@ -86,32 +86,64 @@ class LyricsEditActions {
   };
 }
 
-/// The Lyrics page's menu: edit or import.
+/// One more entry of the Lyrics page's menu (Sonus 1.7 AL5: regenerate or
+/// remove generated lyrics).
+class LyricsMenuExtra {
+  const LyricsMenuExtra({
+    required this.id,
+    required this.label,
+    required this.onSelected,
+  });
+
+  /// Keys the entry as `lyrics-menu-<id>`.
+  final String id;
+  final String label;
+  final void Function(BuildContext context) onSelected;
+}
+
+/// The Lyrics page's menu: edit or import, then any [extras].
 class LyricsEditMenu extends StatelessWidget {
-  const LyricsEditMenu({super.key, required this.actions});
+  const LyricsEditMenu({
+    super.key,
+    required this.actions,
+    this.extras = const [],
+  });
 
   final LyricsEditActions actions;
+  final List<LyricsMenuExtra> extras;
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<_LyricsMenuItem>(
+    return PopupMenuButton<Object>(
       key: const ValueKey<String>('lyrics-menu'),
       tooltip: 'Lyrics options',
-      onSelected: (item) => unawaited(switch (item) {
-        _LyricsMenuItem.edit => actions.openEditor(context),
-        _LyricsMenuItem.import => actions.importFile(context),
-      }),
-      itemBuilder: (_) => const [
-        PopupMenuItem(
+      onSelected: (item) {
+        switch (item) {
+          case _LyricsMenuItem.edit:
+            unawaited(actions.openEditor(context));
+          case _LyricsMenuItem.import:
+            unawaited(actions.importFile(context));
+          case LyricsMenuExtra():
+            item.onSelected(context);
+        }
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(
           key: ValueKey<String>('lyrics-menu-edit'),
           value: _LyricsMenuItem.edit,
           child: Text('Edit lyrics'),
         ),
-        PopupMenuItem(
+        const PopupMenuItem(
           key: ValueKey<String>('lyrics-menu-import'),
           value: _LyricsMenuItem.import,
           child: Text('Import from file'),
         ),
+        for (final extra in extras)
+          PopupMenuItem(
+            key: ValueKey<String>('lyrics-menu-${extra.id}'),
+            value: extra,
+            child: Text(extra.label),
+          ),
       ],
     );
   }

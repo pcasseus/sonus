@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../../player/presentation/widgets/auto_lyrics/auto_lyrics_wording.dart';
 import '../../../recovery/presentation/pages/backup_restore_page.dart';
 import '../../domain/models/settings_data_coverage.dart';
 import '../widgets/settings/settings_section.dart';
+import 'auto_lyrics_settings_page.dart';
 import 'metadata_intelligence_settings_page.dart';
 
 /// Where Sonus keeps each kind of data, what backups and cloud sync cover,
@@ -12,6 +14,8 @@ class DataPrivacyPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Sonus 1.7 AL5: only where AutoLyrics exists (Android).
+    final autoLyrics = maybeAutoLyrics(context, listen: false) != null;
     return Scaffold(
       key: const ValueKey<String>('data-privacy-page'),
       appBar: AppBar(title: const Text('Your data & privacy')),
@@ -86,6 +90,21 @@ class DataPrivacyPage extends StatelessWidget {
               ),
             ],
           ),
+          if (autoLyrics)
+            SettingsSection(
+              key: const ValueKey<String>('data-privacy-lyrics'),
+              title: 'Lyrics',
+              children: [
+                SettingsNavTile(
+                  key: const ValueKey<String>('data-privacy-auto-lyrics'),
+                  icon: Icons.auto_awesome,
+                  title: AutoLyricsWording.settingsEntryTitle,
+                  subtitle: AutoLyricsWording.settingsEntrySubtitle,
+                  onTap: () =>
+                      pushSettingsPage(context, const AutoLyricsSettingsPage()),
+                ),
+              ],
+            ),
           SettingsSection(
             title: 'Online services',
             children: [
