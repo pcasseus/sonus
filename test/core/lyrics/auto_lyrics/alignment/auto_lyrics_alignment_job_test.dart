@@ -249,6 +249,21 @@ void main() {
     expect((await lyrics())['synced_text'], isNull);
   });
 
+  test('a recording the engine cannot read is recorded as failed with the '
+      "engine's reason, without throwing", () async {
+    final asr = _FakeAsr(
+      _sung(),
+      error: const AsrEngineFailure('audioUndecodable'),
+    );
+    expect(await job(asr).run('song-one'), AutoLyricsAlignmentOutcome.failed);
+    final s = (await status())!;
+    expect(s.state, AutoLyricsState.failed);
+    expect(s.failureCode, 'audioUndecodable');
+    expect(s.isTimedOut, isFalse);
+    expect(s.canRetryOnRequest, isTrue);
+    expect((await lyrics())['synced_text'], isNull);
+  });
+
   test('running again replaces only its own generated text', () async {
     await job(_FakeAsr(_sung(p: 0.6))).run('song-one');
     final outcome = await job(_FakeAsr(_sung(p: 0.9))).run('song-one');

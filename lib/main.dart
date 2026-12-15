@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'app/sonus_app.dart';
 import 'core/design/sonus_font_licenses.dart';
+import 'core/lyrics/auto_lyrics/engine/auto_lyrics_engine_licenses.dart';
 import 'features/account/application/config/account_bootstrapper.dart';
 import 'features/account/application/config/account_environment_config.dart';
 import 'features/homecoming/presentation/typography/homecoming_font_licenses.dart';
@@ -18,6 +19,9 @@ Future<void> main() async {
   // The bundled Fraunces font's licence (SIL OFL 1.1) on the licences page.
   registerHomecomingFontLicenses();
   registerSonusFontLicenses();
+  // Sonus 1.7 AL3: the on-device recogniser (whisper.cpp, ggml) and the
+  // Whisper model notices (MIT).
+  registerAutoLyricsEngineLicenses();
 
   // App Update 1.5 (B2-D3): decide once whether this is a new installation
   // (Sonus Signal) before anything below can create Sonus settings or the

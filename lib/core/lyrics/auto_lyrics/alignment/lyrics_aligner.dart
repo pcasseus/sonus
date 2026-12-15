@@ -319,10 +319,13 @@ class LyricsAligner {
     'chorus',
   ];
 
-  /// Normalised recognised words; square-bracketed tags always, and
-  /// parenthesised or starred groups that describe sound, dropped.
-  static List<_Heard> _heardWords(List<AsrWord> words) {
-    final out = <_Heard>[];
+  /// For each recognised word, whether it belongs to a sound tag:
+  /// square-bracketed tags always (`[MUSIC]`, `[BLANK_AUDIO]`), and
+  /// parenthesised or starred groups that describe sound ("(upbeat music)",
+  /// "*laughs*"). Parenthesised words that are not about sound (backing
+  /// vocals) are kept. Shared with AL3 transcription.
+  static List<bool> soundTagMask(List<AsrWord> words) {
+    final mask = List.filled(words.length, false);
     var i = 0;
     while (i < words.length) {
       final raw = words[i].text.trim();
@@ -347,17 +350,30 @@ class LyricsAligner {
             for (var k = i; k <= j; k++) words[k].text,
           ].join(' ').toLowerCase();
           if (opener == '[' || _soundWords.any(group.contains)) {
+            for (var k = i; k <= j; k++) {
+              mask[k] = true;
+            }
             i = j + 1;
             continue;
           }
         }
       }
-      for (final piece in normaliseWords(raw)) {
+      i++;
+    }
+    return mask;
+  }
+
+  /// Normalised recognised words, without sound tags ([soundTagMask]).
+  static List<_Heard> _heardWords(List<AsrWord> words) {
+    final mask = soundTagMask(words);
+    final out = <_Heard>[];
+    for (var i = 0; i < words.length; i++) {
+      if (mask[i]) continue;
+      for (final piece in normaliseWords(words[i].text.trim())) {
         out.add(
           _Heard(piece, words[i].start, _probability(words[i].probability)),
         );
       }
-      i++;
     }
     return out;
   }

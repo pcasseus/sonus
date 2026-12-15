@@ -651,7 +651,7 @@ verified** until device QA, and no platform binding of the device signals exists
 | Outcomes never retried; a cancelled song is an outcome; stopping all returns songs to waiting | Yes | same |
 | **Per-song run budget**: 5 min wall time per run; the job and the engine are asked to stop and nothing partial is stored. A timeout is a **distinct, retryable reason** (`timeLimit`, `AutoLyricsStatus.isTimedOut`), not a transcription failure. It is never retried automatically (no retry policy is approved); the listener's explicit retry (`requestRetry`) queues it again. Existing lyrics and results are untouched | Yes | `work/auto_lyrics_work_budget.dart`, queue, status store |
 | **Cool-down**: 2 min after every job; 15 min after a time limit; not cut short by resume | Yes | same |
-| **Cooperative engine cancellation**: `AsrRequest.shouldStop`, checked by the engine between windows (whisper.cpp abort callback), ending in `AsrCancelled` with nothing stored | Contract and job: yes. Engine side: with the native binding (AL3) | `alignment/asr_word_timestamps.dart`, `alignment/auto_lyrics_alignment_job.dart` |
+| **Cooperative engine cancellation**: `AsrRequest.shouldStop`, checked by the engine between windows (whisper.cpp abort callback), ending in `AsrCancelled` with nothing stored | Yes: the whisper.cpp engine stops through its abort callback; host-tested (0.42 s after the request). See `SONUS_1_7_AUTOLYRICS_AL3_ENGINE.md` | `alignment/asr_word_timestamps.dart`, `alignment/auto_lyrics_alignment_job.dart` |
 
 The timeout is stored as `state = failed` with `failure_code = timeLimit` because the `state` CHECK
 (schema v57) has no separate value and adding one needs a table-rebuild migration, which is gated.

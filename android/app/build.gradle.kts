@@ -23,6 +23,24 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Sonus 1.7 AutoLyrics (AL3): the on-device recogniser,
+        // libsonus_asr.so (whisper.cpp, CPU only; src/main/cpp). Built for
+        // 64-bit ARM phones and the x86_64 emulator only: on any other ABI
+        // the library is absent and AutoLyrics has no engine.
+        externalNativeBuild {
+            cmake {
+                abiFilters("arm64-v8a", "x86_64")
+                targets("sonus_asr")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     // Two installs of Sonus (App Update 1.2 device QA):
