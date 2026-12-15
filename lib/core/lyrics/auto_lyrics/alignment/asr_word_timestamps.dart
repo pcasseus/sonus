@@ -45,6 +45,7 @@ class AsrRequest {
     required this.songId,
     required this.audioPath,
     this.languageHint = 'en',
+    this.shouldStop,
   });
 
   final String songId;
@@ -53,6 +54,22 @@ class AsrRequest {
   /// records it.
   final String audioPath;
   final String languageHint;
+
+  /// Cooperative cancellation. An engine must ask this between its units
+  /// of work (for whisper.cpp, each decoding window, through its abort
+  /// callback) and, once it answers true, stop promptly, release what it
+  /// holds and throw [AsrCancelled]. Nothing recognised so far is returned.
+  final bool Function()? shouldStop;
+}
+
+/// Thrown by [AsrWordTimestampProvider.transcribe] when
+/// [AsrRequest.shouldStop] asked the engine to stop. It is not a failure:
+/// the caller records nothing.
+class AsrCancelled implements Exception {
+  const AsrCancelled();
+
+  @override
+  String toString() => 'AsrCancelled';
 }
 
 /// Thrown by [AsrWordTimestampProvider.transcribe] when no engine is
@@ -70,7 +87,8 @@ abstract interface class AsrWordTimestampProvider {
   bool get isAvailable;
 
   /// Recognises [request]'s recording on this device. Throws
-  /// [AsrEngineUnavailable] when not [isAvailable].
+  /// [AsrEngineUnavailable] when not [isAvailable], and [AsrCancelled] when
+  /// [AsrRequest.shouldStop] asked it to stop.
   Future<AsrTranscript> transcribe(AsrRequest request);
 }
 
