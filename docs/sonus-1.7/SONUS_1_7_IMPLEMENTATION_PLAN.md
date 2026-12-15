@@ -1764,6 +1764,176 @@ playback engine."
 
 No protected-manifest file was edited.
 
+## 20. F4-2/F4-3/F5 planning record (Development Package 7, 2026-12-15)
+
+Branch `pkg7-fusion-planning` (from `285605e0`), local commits only. Authorised by the owner
+decisions of 2026-12-15 (`SONUS_1_7_DECISIONS_D3_A6_AL5.md` §7). **Planning only:** pure Dart
+rules with unit tests. Nothing here is connected to the engine, settings, preferences, UI,
+schema or listening accounting. Not run on a device. **Musical quality is unverified until
+listening QA (F5-4).**
+
+### 20.1 What was built
+
+All under `lib/features/player/`:
+
+| Piece | File | Role |
+|---|---|---|
+| Inputs | `domain/transitions/transition_facts.dart` | `TrackAnalysisFacts`, `TrackTransitionFacts`, `TransitionPairFacts`, `PlaybackBounds`, `AlbumContinuity`: plain data, null = unknown |
+| S-A6 | `domain/transitions/silence_window_policy.dart` | `SilenceWindowPolicy.windowFor(track, skipSilence:)` → `PlaybackWindow`; `protectionOf`, `ineligibilityOf`, `mayTrim` |
+| Protection | `domain/transitions/transition_protection.dart` | `AlbumContinuityClassifier`, `LiveRecordingClassifier`, `PairProtectionClassifier` |
+| C | `domain/transitions/transition_curves.dart` | Mirrors the native `GainRamp` curves; `crossoverOffset` = first ms where in-gain ≥ out-gain |
+| Crossfade | `domain/transitions/crossfade_planner.dart` | `CrossfadePlanner.plan(pair, CrossfadeSettings)` (F4-2) |
+| Fusion | `domain/transitions/fusion_planner.dart` (+ `fusion_parameters.dart`, `fusion_sides.dart`, `energy_profile.dart`, `transition_edges.dart`) | `FusionPlanner.plan/decide(pair, FusionSettings)` (F5-1/F5-2) |
+| Facts | `application/services/transitions/transition_facts_resolver.dart` (+ `transition_analysis_mapper.dart`) | `TransitionFactsResolver.resolvePair(current, next, sameEntry:)`: read-only, cache + library |
+
+The `transition_plan.dart` contract is unchanged.
+
+### 20.2 S-A6 rules as implemented
+
+- **Off** → `PlaybackWindow.full()`. An **Audio Edit** always plays its own bounds (reason
+  `protected`), switch on or off.
+- **Protected** (reason `protected`, full file): "Keep silence", live, continuous album,
+  **album continuity unknown**, shorter than 30 s.
+- **Not eligible** (reason `notEligible`, full file): no analysis; not `complete`; not
+  `silence_trusted`; another analysis version; identity not verified (file changed since its
+  scan, or a session-only result); any reliability flag; declared or decoded duration unknown;
+  durations apart by more than min(1 %, 1 s); either silence unknown.
+- **Trim:** leading acts at ≥ 0.5 s and ≤ 5 s of detected silence, start = first sound − 0.2 s;
+  trailing acts at ≥ 1.0 s and ≤ 15 s, end = last sound + 0.5 s. Detected silence above the
+  maximum → nothing at that end. Ramps 5 ms / 20 ms unless the trimmed region is known digital.
+  Internal gaps are never boundaries (hidden tracks are untouched; a > 15 s tail is kept).
+
+### 20.3 Protection rules
+
+- **Continuous boundary:** both sides trusted, one side sounds at the edge (≤ 50 ms of silence)
+  and the joined gap is ≤ 300 ms. An edition is continuous if any consecutive boundary is;
+  **unknown** if any boundary is unknown and none is continuous; otherwise not continuous. A
+  one-track edition is not continuous.
+- **Pair protection** (gapless, no trimming): only when the next song directly follows the
+  current one in the album's own order (so shuffle and out-of-order play are not protected), and
+  the album (or the pair's own boundary) is continuous, or both are live. Fusion also protects a
+  consecutive pair whose boundary is unknown; the conventional crossfade does not.
+- **Live:** titles only: the song's `live` characteristic or version label; `(…live…)` /
+  `[…live…]`; ` - Live…`; a title starting "Live at/in/from"; "Unplugged"; "in Concert". "Live
+  Forever", "Alive", "Live and Let Die" are not live. **No crowd-noise heuristic:** F0-2 measures
+  level, not content, so it cannot tell crowd noise from music.
+- **Gapless metadata:** the library imports no gapless tag today, so the resolver passes false.
+
+### 20.4 Crossfade (F4-2)
+
+Fixed user duration, equal-power both sides, kind `fade`, origin `crossfade`, exit at the
+outgoing window end (S-A6 window when the switch is on), entry at the incoming window start. C =
+half the overlap. Guards: no overlap when either song is < 30 s; the overlap is **shortened** to
+⅓ of the shorter played length; protected pairs, Repeat One and a zero duration play gapless
+(`cut` when the windows left out silence). It never drops content.
+
+### 20.5 Fusion v1 (F5-1/F5-2)
+
+**Pipeline.** Analyze (per side: confidence, energy profile, last sound, hard ending, hidden
+track, audible tail) → candidates (always gapless-or-cut and the personality's short fade; blends
+of 6/8/10/12 s up to the personality maximum) → evaluate (guards, then a score) → select (the
+best accepted blend scoring ≥ −6; else the fade if accepted; else gapless/cut). Ties go to the
+shorter overlap, then the smaller drop: deterministic. Kinds: gapless, cut, fade, blend; no
+beatMix, and **F6 rhythm data is not read** (it stays off by default).
+
+**Confidence.** `trusted` = S-A6-eligible with energy, loudness and true peak; `measured` = an
+energy curve but not trusted (partial, the incomplete FLAC tail, session-only); `none`.
+Blends need `trusted` on both sides; a fade needs `measured` on the outgoing side; with `none`
+on the outgoing side Fusion plays gapless/cut.
+
+**Bounds.** Max overlap Subtle 4 s, Balanced 8 s, Bold 12 s. Fades 2 / 3 / 4 s. R-13: no overlap
+when either song (or its played window) is < 30 s; every overlap ≤ ⅓ of either played length.
+
+**Guards** (each rejects a candidate; nothing ever escalates):
+- hard ending (the closing section quieter than body − 10 dB lasts < 1 s, or the ending is not
+  visible) → no fade, no blend: the ending is preserved;
+- hidden track (a ≥ 10 s run below body − 40 dB followed by sound in the second half) → no
+  overlap at all;
+- an intentional pause (≥ 1.5 s below body − 40 dB, then sound) inside the overlap → rejected;
+- a blend must cover the tail: the outgoing level from the overlap start to C ≤ body − 6 dB;
+- loudness: heard (integrated + levelling gain) difference ≤ 6 LU for a blend;
+- energy continuity: the heard mix (power sum through the curves) may not dip more than 9 dB
+  below the quieter of its two ends;
+- predicted peak (per 100 ms: each song's true peak scaled by its local energy relative to its
+  loudest point, through the gains) ≤ max(−1 dBTP, the louder song's own heard true peak) +
+  0.5 dB; for a fade only when both levels are known;
+- live recordings and Audio Edits get conservative bounds: at most the Subtle fade, no blend.
+
+**Content drop (§7.2).** A blend exits as late as possible while the outgoing song is still
+audible (≥ body − 30 dB) half-way from the overlap start to C. Only if that requires leaving
+before the window end is content dropped, and then only audio already below body − 30 dB at the
+very end of a fade-out tail. The drop must be ≤ `fusionDropCeiling` (Subtle zero; Balanced
+min(5 s, 2 %); Bold min(10 s, 5 %)), and is allowed at all only when S-A6 could trim the song's
+silence (`mayTrim`), its trailing silence is ≤ 15 s and it has no hidden track. A blend that
+would exceed the ceiling is rejected; shorter blends, the fade, and gapless/cut follow. Every
+plan records `droppedContent`, `trimmedTrailing` (all trusted silence not played, including after
+an early exit) and `trimmedLeading`.
+
+**Repeat One:** no self-transition; gapless/cut using the listener's own "Skip silence" switch.
+
+### 20.6 Interpretations (for owner review)
+
+1. **Fusion and silence:** with Fusion on, Fusion leaves out trusted leading and trailing silence
+   at a transition under S-A6's rules and protections **even when "Skip silence" is off**. It
+   never removes silence S-A6 would keep (protected, ineligible, below the minimum, above the
+   maximum). The switch still governs Repeat One and non-transition playback.
+2. **Unknown album continuity is protected** for S-A6 (whole album untrimmed until every
+   boundary is known) and for Fusion pairs in album order. Because analysis is just-in-time,
+   album tracks will rarely be trimmed until the whole edition has been analysed. Fusion content
+   drops follow S-A6 eligibility, so they are equally rare on such albums. Crossfade acts only
+   on known continuity (it does not need analysis).
+3. **"Above the maximum"** compares the detected silence (not the trim) with 5 s / 15 s.
+4. **Digital silence** is read from the energy curve (all whole 100 ms points at −120 dBFS):
+   the cache does not store F0-2's per-edge digital flag. Unknown keeps the ramp.
+5. **Predicted peak ≤ −1 dBTP** is applied as "no higher than −1 dBTP or the louder song's own
+   peak (+0.5 dB)": modern masters peak near 0 dBTP, so the literal rule would forbid almost
+   every overlap without levelling. The engine's limiter remains the backstop.
+6. **Session-only analysis** (non-MP3) is never identity-verified: S-A6 does not trim it and
+   Fusion uses at most a fade at its end.
+7. **Audio Edits** are treated like live recordings in Fusion (at most the Subtle fade, no
+   drop): the edit's end is the listener's chosen ending.
+8. Gapless and cut plans at the file end use the best known duration as `outgoingExit`; the
+   resolver prefers the engine's duration, then the analysis's declared length, then the
+   library's whole seconds, and returns null (play as today) when none is known.
+
+### 20.7 Tests and evidence
+
+Targeted only (no full suite), `--concurrency=1`, logs in
+`C:\Projects\Sonus\test_runs\2026-12-15-pkg7-fusion-planning\`:
+
+| File | Tests |
+|---|---|
+| `test/features/player/domain/transitions/silence_window_policy_test.dart` | 24 |
+| `test/features/player/domain/transitions/transition_protection_test.dart` | 17 |
+| `test/features/player/domain/transitions/crossfade_planner_test.dart` | 15 |
+| `test/features/player/domain/transitions/fusion_planner_test.dart` | 28 (18-row evaluation matrix + 10 guards) |
+| `test/features/player/domain/transitions/transition_planner_property_test.dart` | 3 (3 × 4,000 seeded random pairs) |
+| `test/features/player/application/services/transitions/transition_facts_resolver_test.dart` | 13 |
+
+New: 100 tests. With the existing `transition_plan_test.dart` (7) and the F1-2 track analysis
+tests (53) as neighbours: **160 passed, 0 failed** (`01-targeted-tests.log`). `flutter analyze`:
+no issues (`02-flutter-analyze.log`).
+
+The matrix covers hard ending, long fade-out (each personality), trailing silence, hidden track,
+continuous album, live album in and out of order, short tracks, incomplete FLAC tail (fade-out
+and still-loud), missing analysis on either side, loud→quiet, quiet→loud and quiet→loud with
+levelling, asserting kind, overlap, exit, entry, drop and C. The property tests assert, over
+random profiles: drop ≤ ceiling (zero for Subtle and for songs S-A6 may not trim), R-13, the
+personality maximum, entry never after the trusted first sound, blends only with trusted
+analysis, C at the curves' crossing, kinds consistent with overlap, and determinism.
+
+### 20.8 Not done / unverified
+
+- **Not wired:** the engine does not call the planners yet; no setting exists (S-A6 stays off by
+  default); no ending record is written (D3 workstream).
+- **Unverified:** every threshold in `FusionParameters` and the continuity/live heuristics are
+  engineering judgements on synthetic profiles. Musical quality, clicks at window edges and
+  real-library behaviour need offline renders and device listening QA (F5-4, S-A6 §2.8).
+- Album continuity costs one file check and cache lookup per edition track until it is decided;
+  the resolver remembers decided albums (`invalidate()` after a rescan or merge).
+- No crowd-noise live detection; no gapless tag import; Repeat-All one-entry queues must be passed
+  as `sameEntry` by the caller.
+
 ## Baseline at audit time (commit 0190dd9)
 
 - `flutter pub get`: OK.
