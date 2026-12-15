@@ -8,6 +8,7 @@ import android.system.OsConstants
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.SonusForegroundRelease
 import com.sonus.sonus_next.audiodecode.AudioDecodeChannel
+import com.sonus.sonus_next.autolyrics.AutoLyricsAsrChannel
 import com.sonus.sonus_next.mix.MixPlayerChannel
 import com.sonus.sonus_next.mix.MixPocChannel
 import io.flutter.embedding.engine.FlutterEngine
@@ -83,6 +84,9 @@ class MainActivity : AudioServiceActivity() {
         // concept, used only by the debug harness. Engine-bound like the
         // decode channel; it creates nothing until the harness starts it.
         bindMixPoc(flutterEngine.dartExecutor.binaryMessenger)
+        // Sonus 1.7 AL3: the on-device recogniser (AutoLyrics). Nothing runs
+        // until Dart asks; like decoding, it needs no activity.
+        bindAutoLyricsAsr(flutterEngine.dartExecutor.binaryMessenger)
 
         // Uses no activity, so it is deliberately left registered in
         // cleanUpFlutterEngine: a session can end while no activity exists.
@@ -221,6 +225,15 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun bindAutoLyricsAsr(messenger: BinaryMessenger) {
+        synchronized(AudioDecodeBinding) {
+            if (AudioDecodeBinding.asrMessenger === messenger) return
+            AudioDecodeBinding.asr?.dispose()
+            AudioDecodeBinding.asr = AutoLyricsAsrChannel(applicationContext, messenger)
+            AudioDecodeBinding.asrMessenger = messenger
+        }
+    }
+
     /**
      * The one audio decode channel of the process, and the engine messenger
      * it serves. A new activity on the same engine keeps it (and its running
@@ -234,5 +247,9 @@ class MainActivity : AudioServiceActivity() {
         var mixMessenger: BinaryMessenger? = null
         var mixPoc: MixPocChannel? = null
         var mixPlayer: MixPlayerChannel? = null
+
+        // AL3: the AutoLyrics recogniser's channel, bound the same way.
+        var asrMessenger: BinaryMessenger? = null
+        var asr: AutoLyricsAsrChannel? = null
     }
 }

@@ -70,7 +70,11 @@ though the model is downloaded separately.
 
 1. The Apache/MIT mismatch on the Hugging Face card (follow OpenAI's MIT).
 2. SHA-1 unconfirmed; SHA-256 plus size are the pinned values.
-3. The NDK's OpenMP and C++ runtime linkage is to be inspected in the first AL3 build.
+3. ~~The NDK's OpenMP and C++ runtime linkage is to be inspected in the first AL3 build.~~ Checked in
+   the first AL3 build (2026-12-15, NDK 28.2): `libsonus_asr.so` needs only `liblog`, `libm`, `libdl`
+   and `libc`; no OpenMP runtime is linked (`GGML_OPENMP=OFF`), and the C++ runtime is LLVM libc++
+   linked statically (Apache-2.0 WITH LLVM-exception, no notice required for binaries). See
+   `SONUS_1_7_AUTOLYRICS_AL3_ENGINE.md` section 7.
 4. Hugging Face availability and limits can change.
 5. Copyright in the transcribed lyrics themselves is separate from these licences; generated
    lyrics stay device-local (O5).

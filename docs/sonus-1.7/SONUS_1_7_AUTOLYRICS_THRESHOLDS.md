@@ -72,9 +72,12 @@ Rules without a number:
   anchored word share × mean engine probability of the anchored words. **The confidence is not used
   as a gate** and is stored for display and later calibration only (see §4).
 
-### 2.2 Transcription (AL3), not implemented
+### 2.2 Transcription (AL3), implemented as provisional v1
 
-These are the AL0 proposals for draft transcription. They are not in code yet. Their AL0 host
+These are the AL0 proposals for draft transcription. Since 2026-12-15 they are in code as
+`TranscriptionThresholds.v1` (`lib/core/lyrics/auto_lyrics/transcription/transcription_gate.dart`),
+with one engineering addition (at least 10 recognised words), and are still **not approved** (O3).
+Their behaviour on AL0's host transcripts is in `SONUS_1_7_AUTOLYRICS_AL3_ENGINE.md` section 6. Their AL0 host
 behaviour (AL0 report §3.6, `small.en`, 20 songs) is:
 
 | Proposal | AL0 host behaviour |

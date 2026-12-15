@@ -104,6 +104,15 @@ class AutoLyricsAlignmentJob {
       return AutoLyricsAlignmentOutcome.engineUnavailable;
     } on AsrCancelled {
       return AutoLyricsAlignmentOutcome.interrupted;
+    } on AsrEngineFailure catch (failure) {
+      await _record(
+        songId,
+        state: AutoLyricsState.failed,
+        failureCode: failure.failureCode,
+        signature: signature,
+        textHash: textHash,
+      );
+      return AutoLyricsAlignmentOutcome.failed;
     } catch (error) {
       await _record(
         songId,

@@ -3,11 +3,13 @@
 ///
 /// Sonus only ever runs recognition on this device (owner decisions O1,
 /// O7): no implementation may upload audio or lyrics, call a network
-/// service or use a paid API. The intended engine is whisper.cpp with the
-/// `small.en` model (O1, approved conditionally), through a native binding
-/// that is separate, later work. Until it exists the production binding is
-/// [UnavailableAsrWordTimestampProvider]: nothing is recognised, and
-/// AutoLyrics records nothing for a song.
+/// service or use a paid API. The engine is whisper.cpp with the `small.en`
+/// model (O1, approved conditionally): `WhisperCppAsrProvider` (AL3,
+/// `../engine/`), which recognises nothing until a verified model is
+/// installed. [UnavailableAsrWordTimestampProvider] stands for a device with
+/// no engine: nothing is recognised, and AutoLyrics records nothing for a
+/// song. Another engine or model can replace whisper.cpp by implementing
+/// [AsrWordTimestampProvider].
 library;
 
 /// One recognised word, as the engine heard it.
@@ -26,12 +28,46 @@ class AsrWord {
   final double? probability;
 }
 
+/// One stretch of recognised speech, as the engine segmented it (for
+/// whisper.cpp, one decoded segment, usually a sung phrase).
+class AsrSegment {
+  const AsrSegment({
+    required this.start,
+    required this.end,
+    required this.text,
+    required this.words,
+    this.noSpeechProbability,
+  });
+
+  final Duration start;
+  final Duration end;
+
+  /// The segment's text as the engine wrote it.
+  final String text;
+
+  /// The segment's words, in time order.
+  final List<AsrWord> words;
+
+  /// The engine's probability that the stretch holds no speech, when it
+  /// has one. Not a validated measure.
+  final double? noSpeechProbability;
+}
+
 /// What an engine recognised in one recording.
 class AsrTranscript {
-  const AsrTranscript({required this.words, required this.engine});
+  const AsrTranscript({
+    required this.words,
+    required this.engine,
+    this.segments = const [],
+  });
 
   /// In time order.
   final List<AsrWord> words;
+
+  /// The same words grouped into the engine's segments, when the engine
+  /// reports them (empty otherwise). Transcription (AL3) builds its lines
+  /// from them.
+  final List<AsrSegment> segments;
 
   /// The engine and model that produced it (for example
   /// `whisper.cpp small.en q5_1`), recorded with every result.
@@ -81,6 +117,24 @@ class AsrEngineUnavailable implements Exception {
   String toString() => 'AsrEngineUnavailable';
 }
 
+/// Thrown by [AsrWordTimestampProvider.transcribe] when the engine ran but
+/// could not recognise this recording (its audio could not be read or
+/// decoded, it is too long, or the engine failed on it). The caller records
+/// the song as failed with [failureCode]; nothing recognised is returned.
+///
+/// A problem with the engine itself (no engine, no verified model) is
+/// [AsrEngineUnavailable] instead: no song is blamed for it.
+class AsrEngineFailure implements Exception {
+  const AsrEngineFailure(this.failureCode);
+
+  /// `audioUnavailable`, `audioUndecodable`, `audioTooLong` or
+  /// `engineError`: stored as the status `failure_code`.
+  final String failureCode;
+
+  @override
+  String toString() => 'AsrEngineFailure($failureCode)';
+}
+
 /// Recognises the words of a recording, with their start times.
 abstract interface class AsrWordTimestampProvider {
   /// Whether an engine (runtime and model) is installed and usable now.
@@ -92,8 +146,7 @@ abstract interface class AsrWordTimestampProvider {
   Future<AsrTranscript> transcribe(AsrRequest request);
 }
 
-/// The production binding until the native engine (whisper.cpp) is built:
-/// no engine, nothing recognised. AutoLyrics records no outcome for a song
+/// A device with no engine: nothing recognised. AutoLyrics records no outcome for a song
 /// it could not run, so nothing is blocked once the engine arrives.
 class UnavailableAsrWordTimestampProvider implements AsrWordTimestampProvider {
   const UnavailableAsrWordTimestampProvider();
