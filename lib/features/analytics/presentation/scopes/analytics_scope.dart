@@ -19,6 +19,7 @@ import '../../data/repositories/sqlite_playback_session_ending_repository.dart';
 import '../../data/repositories/sqlite_playback_session_repository.dart';
 import '../../data/repositories/sqlite_qualified_play_repository.dart';
 import '../../domain/repositories/playback_listening_segment_repository.dart';
+import '../../domain/repositories/playback_session_ending_repository.dart';
 import '../../domain/repositories/playback_session_repository.dart';
 import '../../domain/repositories/qualified_play_repository.dart';
 
@@ -46,9 +47,13 @@ class AnalyticsRuntime {
     required this.listeningSegments,
     required this.qualifiedPlays,
     required this.controller,
+    this.endings,
   });
 
   final PlaybackSessionRepository playbackSessions;
+
+  /// Sonus 1.7 D3: device-local listening-session ending records.
+  final PlaybackSessionEndingRepository? endings;
   final PlaybackListeningSegmentRepository listeningSegments;
   final QualifiedPlayRepository qualifiedPlays;
   final PlaybackAnalyticsController controller;
@@ -112,12 +117,13 @@ class AnalyticsRuntime {
       now: now,
     );
 
+    final endings = SqlitePlaybackSessionEndingRepository(database);
     final controller = PlaybackAnalyticsController(
       playbackCoordinator: playbackCoordinator,
       tracker: tracker,
       // Sonus 1.7 D3: device-local ending records, written only while a
       // transition setting is on (or a handoff ends a session).
-      endings: SqlitePlaybackSessionEndingRepository(database),
+      endings: endings,
       now: now,
       userIdProvider: userIdProvider,
       // Recording failures were kept silently; they are logged (type
@@ -135,6 +141,7 @@ class AnalyticsRuntime {
       listeningSegments: listeningSegments,
       qualifiedPlays: qualifiedPlays,
       controller: controller,
+      endings: endings,
     );
   }
 
@@ -233,6 +240,9 @@ class _AnalyticsScopeState extends State<AnalyticsScope> {
         ),
         Provider<QualifiedPlayRepository?>.value(
           value: runtime?.qualifiedPlays,
+        ),
+        Provider<PlaybackSessionEndingRepository?>.value(
+          value: runtime?.endings,
         ),
         Provider<PlaybackAnalyticsController?>.value(
           value: runtime?.controller,

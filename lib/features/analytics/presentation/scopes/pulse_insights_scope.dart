@@ -21,6 +21,7 @@ import '../../application/services/pulse/pulse_listening_records.dart';
 import '../../application/services/year_in_sonus/year_in_sonus_service.dart';
 import '../../data/pulse_preferences_store.dart';
 import '../../data/repositories/sqlite_pulse_listening_records.dart';
+import '../../domain/repositories/playback_session_ending_repository.dart';
 import '../../domain/repositories/playback_listening_segment_repository.dart';
 import '../../domain/repositories/playback_session_repository.dart';
 import '../../domain/repositories/qualified_play_repository.dart';
@@ -105,6 +106,7 @@ class _PulseInsightsScopeState extends State<PulseInsightsScope> {
     final behavior = AnalyticsBehaviorMetricsService(
       playbackSessions: playbackSessions,
       qualifiedPlays: qualifiedPlays,
+      endings: _endingsOf(context),
     );
     final service = PulseInsightsService(
       records: _LazyRecords(database),
@@ -219,6 +221,16 @@ Future<Map<String, int>> Function()? _lifetimeAdjustmentsOf(
 ) {
   try {
     return context.read<ChartCorrectionService?>()?.lifetimeAdjustments;
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
+
+/// Sonus 1.7 D3: the ending records, when the analytics scope provides
+/// them (absent in older trees and tests: every completion then counts).
+PlaybackSessionEndingRepository? _endingsOf(BuildContext context) {
+  try {
+    return context.read<PlaybackSessionEndingRepository?>();
   } on ProviderNotFoundException {
     return null;
   }
