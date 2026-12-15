@@ -1,9 +1,12 @@
 # Sonus 1.7 — Decision document: D3, A6 and AL5
 
 Prepared 2026-12-14 against `app-update-1.7-audio-lab` at `0407554c` (batched regression
-12,429 passed / 47 skipped / 0 failed). **Proposal for owner approval. Nothing here is
-implemented, and no listening-accounting, silence or lyrics-label behaviour changes until the
-owner approves it.**
+12,429 passed / 47 skipped / 0 failed).
+
+> **Owner decision, 2026-12-15: approved with revisions. §7 is binding and overrides anything
+> below that it contradicts.** In particular, Next before C is an ordinary skip of the
+> outgoing song (not Q5's recommendation), and the Fusion content-drop limits are the
+> conservative ones in §7.2, not §1.4's.
 
 This document supersedes the open questions in `SONUS_1_7_IMPLEMENTATION_PLAN.md` §4.6
 (Q1–Q5) by answering each with a recommendation. It keeps the §4.3 rules A1–A11. The new
@@ -142,7 +145,7 @@ Each row asserts: sessions written, `end_reason`, `ending_kind`, credited time, 
 | T1 | Fusion off, full play A → B | Identical rows to today (R-12 equivalence, whole analytics suite) |
 | T2 | Blend 8 s, A played 3:00 then handoff | A: `completed`/`fusionHandoff`, credited to C, qualified; B: session from C |
 | T3 | Same, B skipped 10 s after C | B: `skipped`, 10 s, not qualified, skip count +1; A unchanged |
-| T4 | Next before C | A: `completed`/`fusionHandoff`; B primary at once; skip count +0 |
+| T4 | Next before C | **Revised (§7.1):** A: `skipped`/`userSkip`; B primary at once; skip count +1; A qualified only if its credited time met the threshold |
 | T5 | Next after C | B: `skipped`; A unchanged |
 | T6 | Previous before C | Transition cancelled; no B rows; A per today's Previous |
 | T7 | Previous after C, back to A | B: `skipped`; A: new session |
@@ -368,3 +371,67 @@ Everything else in this document is engineering detail that follows from these.
 Work continuing meanwhile (no approval needed): whisper.cpp and `small.en` licence
 investigation, AutoLyrics safeguards (work scheduling conditions per O6, regeneration guards),
 Audio Lab work outside accounting, and maintenance of the existing engines. No phone access.
+
+---
+
+## 7. Owner decisions (2026-12-15): binding
+
+### 7.1 D3: approved with corrections
+- Single credit timeline: exactly one song is credited at any moment, and credit flips at C.
+  Qualification thresholds and chart accounting are unchanged.
+- An automatic Fusion or crossfade handoff is never recorded as a listener skip
+  (`end_reason = completed`, `ending_kind = fusionHandoff` / `crossfadeHandoff`).
+- **Manual Next before C keeps today's manual-skip meaning for the outgoing song**: its session
+  ends `skipped` (`ending_kind = userSkip`), and the incoming song becomes primary at once.
+  This replaces the §1.3 row and Q5. Test T4 is revised accordingly.
+- Manual Next after C is an ordinary skip of the incoming song (unchanged).
+- **A handoff is not a qualified stream.** Qualification comes only from credited time against
+  the existing thresholds; reaching C does not qualify a song by itself.
+- Nothing (overlap, preview, silence, analysis, preload) may inflate credited time.
+- Fusion and crossfade off: behaviour identical to today.
+- Short songs and Audio Edits keep the existing qualification rules (R-2, R-8, R-13).
+- Ending records are device-local in 1.7, in a new table (additive migration only).
+- T1–T33 become executable tests before implementation, plus regression cases for: Next before
+  C, qualification at an automatic handoff, and interrupted transitions.
+
+### 7.2 Fusion content-drop limits: revised
+Non-silent audio intentionally omitted from the outgoing song by an automatic transition:
+
+| Personality | Ceiling |
+|---|---|
+| Subtle | Trusted trailing silence only (no musical content) |
+| Balanced | min(5 s, 2 % of the recording) |
+| Bold | min(10 s, 5 % of the recording) |
+
+- A ceiling, never a target: the planner removes as little as the transition needs.
+- Meaningful endings, intentional pauses and continuous-album transitions are preserved.
+- A plan that would exceed the ceiling uses a shorter overlap, otherwise gapless.
+- §1.4's 10 s / 5 % (Balanced) and 20 s / 10 % (Bold) remain research candidates only.
+
+### 7.3 S-A6: approved as proposed (§2)
+Thresholds, margins, maximum trims, ramps and protected categories as in §2.2–§2.6. **Off by
+default.** Files are never modified; nothing is trimmed on incomplete or unreliable analysis.
+Real-device listening QA is required before the feature is production-ready.
+
+### 7.4 AL5: approved
+The wording in §3.2–§3.3, with these revisions:
+- `skippedInstrumental`: **No sung words recognised** (replaces "No singing detected").
+- Time limit reached (`failed`, `timeLimit`): **Generating took too long. You can try again.**
+- Over the audio-length limit: **This song is too long to generate lyrics for.**
+
+Draft labels do not relax the accuracy requirement: the ~31 % word error rate and the accepted
+67 % example are not acceptable final-quality evidence (O4 stands). Manual correction stays
+optional, never a prerequisite.
+
+### 7.5 Model hosting: approved
+Hugging Face, with the model file pinned to an immutable revision. Requirements: explicit
+consent before downloading; size and SHA-256 verified; licence notices kept; no bundled model;
+no paid hosting or recurring cost; no audio upload; transcription works offline once downloaded;
+the model can be removed and downloaded again; hosting stays configurable; network failures and
+unavailable downloads are handled gracefully.
+
+### 7.6 Scope
+These decisions authorise F4-2, F4-3, F5 (Fusion planning and engine transitions), AL5 and the
+model download. `just_audio` stays the default engine until the native engine is verified on a
+device. No phone use, no merge into `main`, no PR, no production deployment. Musical quality and
+device behaviour are reported as unverified until tested.
