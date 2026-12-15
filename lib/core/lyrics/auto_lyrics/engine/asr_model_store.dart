@@ -36,8 +36,18 @@ enum AsrModelDownloadResult {
   /// Not enough free storage for the file and a safety margin.
   notEnoughSpace,
 
-  /// The server or the network failed.
+  /// The network failed: no connection, the connection dropped, or no data
+  /// arrived for [AsrModelStore.stallTimeout].
   networkError,
+
+  /// The server answered that the file is not there (HTTP 404 or 410).
+  fileUnavailable,
+
+  /// The server answered with another error (any status but 200).
+  serverError,
+
+  /// The file could not be written on the device.
+  storageError,
 
   /// The file did not match its pinned size or SHA-256 and was deleted.
   integrityFailed,
@@ -60,6 +70,8 @@ class AsrModelStore {
     http.Client Function()? client,
     this.freeBytes,
     this.isOnUnmeteredNetwork,
+    this.pollInterval = const Duration(milliseconds: 200),
+    this.stallTimeout = const Duration(seconds: 60),
   }) : _client = client ?? http.Client.new;
 
   /// Space kept free beyond the model itself.
@@ -76,6 +88,14 @@ class AsrModelStore {
 
   /// Whether the device is on an unmetered network (Wi-Fi), when known.
   final Future<bool> Function()? isOnUnmeteredNetwork;
+
+  /// How often a running download asks `shouldStop`, so a stop is honoured
+  /// even while no data arrives.
+  final Duration pollInterval;
+
+  /// A download that receives nothing for this long (connecting included)
+  /// ends as [AsrModelDownloadResult.networkError].
+  final Duration stallTimeout;
 
   Future<Directory> folder() async => Directory(
     p.join((await supportDirectory()).path, 'auto_lyrics', 'models'),
@@ -106,7 +126,9 @@ class AsrModelStore {
   /// network is unmetered (or [allowMetered]) and there is room. The file is
   /// written to `<name>.part`, hashed as it arrives, and renamed into place
   /// only when its size and SHA-256 match; otherwise it is deleted.
-  /// [shouldStop] is asked between chunks.
+  /// [shouldStop] is asked for every chunk and every [pollInterval], so a
+  /// stop is honoured while waiting for the server too. Whatever the
+  /// outcome, only [AsrModelDownloadResult.installed] leaves a file.
   Future<AsrModelDownloadResult> download(
     AsrModelDescriptor model, {
     required bool consented,
@@ -131,34 +153,76 @@ class AsrModelStore {
     final target = await fileFor(model);
     final part = File('${target.path}.part');
     final client = _client();
+    bool stopping() => shouldStop?.call() ?? false;
+
+    // Ends the download early: a stop, or no data for [stallTimeout].
+    final interrupt = Completer<AsrModelDownloadResult>();
+    final quiet = Stopwatch()..start();
+    final watch = Timer.periodic(pollInterval, (_) {
+      if (interrupt.isCompleted) return;
+      if (stopping()) {
+        interrupt.complete(AsrModelDownloadResult.cancelled);
+      } else if (quiet.elapsed >= stallTimeout) {
+        interrupt.complete(AsrModelDownloadResult.networkError);
+      }
+    });
+
     IOSink? sink;
+    StreamSubscription<List<int>>? subscription;
     var result = AsrModelDownloadResult.networkError;
     try {
-      final response = await client.send(http.Request('GET', url));
-      if (response.statusCode != 200) return result;
+      if (stopping()) return result = AsrModelDownloadResult.cancelled;
+      final answer = await Future.any<Object>([
+        client.send(http.Request('GET', url)),
+        interrupt.future,
+      ]);
+      if (answer is AsrModelDownloadResult) return result = answer;
+      final response = answer as http.StreamedResponse;
+      quiet.reset();
+      if (response.statusCode != 200) {
+        return result = response.statusCode == 404 || response.statusCode == 410
+            ? AsrModelDownloadResult.fileUnavailable
+            : AsrModelDownloadResult.serverError;
+      }
       final declared = response.contentLength;
       if (declared != null && declared != model.sizeBytes) {
         return result = AsrModelDownloadResult.integrityFailed;
       }
       final digest = _DigestSink();
       final hasher = sha256.startChunkedConversion(digest);
-      sink = part.openWrite();
+      final out = sink = part.openWrite();
       var received = 0;
-      await for (final chunk in response.stream) {
-        if (shouldStop?.call() ?? false) {
-          return result = AsrModelDownloadResult.cancelled;
-        }
-        received += chunk.length;
-        if (received > model.sizeBytes) {
-          return result = AsrModelDownloadResult.integrityFailed;
-        }
-        hasher.add(chunk);
-        sink.add(chunk);
-        onProgress?.call(received, model.sizeBytes);
+      final ended = Completer<AsrModelDownloadResult?>();
+      void end(AsrModelDownloadResult? value) {
+        if (!ended.isCompleted) ended.complete(value);
       }
+
+      subscription = response.stream.listen(
+        (chunk) {
+          if (ended.isCompleted) return;
+          quiet.reset();
+          if (stopping()) return end(AsrModelDownloadResult.cancelled);
+          received += chunk.length;
+          if (received > model.sizeBytes) {
+            return end(AsrModelDownloadResult.integrityFailed);
+          }
+          hasher.add(chunk);
+          out.add(chunk);
+          onProgress?.call(received, model.sizeBytes);
+        },
+        onError: (Object error) => end(
+          error is FileSystemException
+              ? AsrModelDownloadResult.storageError
+              : AsrModelDownloadResult.networkError,
+        ),
+        onDone: () => end(null),
+        cancelOnError: true,
+      );
+      final early = await Future.any([ended.future, interrupt.future]);
+      if (early != null) return result = early;
       hasher.close();
-      await sink.flush();
-      await sink.close();
+      await out.flush();
+      await out.close();
       sink = null;
       if (received != model.sizeBytes ||
           digest.value?.toString() != model.sha256) {
@@ -167,13 +231,21 @@ class AsrModelStore {
       if (await target.exists()) await target.delete();
       await part.rename(target.path);
       return result = AsrModelDownloadResult.installed;
+    } on FileSystemException {
+      return result = AsrModelDownloadResult.storageError;
     } on IOException {
       return result = AsrModelDownloadResult.networkError;
     } on http.ClientException {
       return result = AsrModelDownloadResult.networkError;
     } finally {
+      watch.cancel();
+      await subscription?.cancel();
       client.close();
-      await sink?.close();
+      try {
+        await sink?.close();
+      } on FileSystemException {
+        // The write already failed; the partial file is deleted below.
+      }
       if (result != AsrModelDownloadResult.installed && await part.exists()) {
         await part.delete();
       }

@@ -210,6 +210,24 @@ void main() {
     expect(queue.runningSongId, isNull);
   });
 
+  test('a song the listener asks for goes to the front of the waiting '
+      'songs, and still waits for the O6 conditions', () async {
+    signals.set(allowedConditions.copyWith(charging: false));
+    final job = FakeStepJob(store: store);
+    makeQueue(job);
+    await startWith([_a, _b]);
+    expect(await queue.enqueue(_c, first: true), isTrue);
+    expect(queue.waiting, [_c, _a, _b]);
+    expect(await queue.enqueue(_b, first: true), isTrue);
+    expect(queue.waiting, [_b, _c, _a]);
+    await settle();
+    expect(job.runs, isEmpty, reason: 'not charging: nothing runs');
+
+    signals.set(allowedConditions);
+    await settle();
+    expect(job.runs, [_b, _c, _a]);
+  });
+
   test('songs queued while one runs wait for it', () async {
     final job = FakeStepJob(store: store);
     makeQueue(job);

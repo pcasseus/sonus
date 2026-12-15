@@ -202,9 +202,21 @@ class AutoLyricsWorkQueue {
   /// Queues [songId] when its status row is waiting (`none`, which becomes
   /// `pending`, or `pending`). False for a song with no row or with an
   /// outcome: those are never queued.
-  Future<bool> enqueue(String songId) async {
+  ///
+  /// [first] puts the song at the front of the waiting songs (the
+  /// listener asked for it: "Generate now", "Try again"). It still runs
+  /// only when the policy allows work, after the song already running.
+  Future<bool> enqueue(String songId, {bool first = false}) async {
     if (_disposed) return false;
-    if (runningSongId == songId || _waiting.contains(songId)) return true;
+    if (runningSongId == songId) return true;
+    if (_waiting.contains(songId)) {
+      if (first) {
+        _waiting
+          ..remove(songId)
+          ..insert(0, songId);
+      }
+      return true;
+    }
     final status = await statusStore.read(songId);
     if (status == null) return false;
     if (status.state == AutoLyricsState.none) {
@@ -214,7 +226,7 @@ class AutoLyricsWorkQueue {
     }
     if (_disposed) return false;
     if (runningSongId != songId && !_waiting.contains(songId)) {
-      _waiting.add(songId);
+      first ? _waiting.insert(0, songId) : _waiting.add(songId);
     }
     _kick();
     return true;

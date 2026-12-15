@@ -5,6 +5,8 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../database/app_database.dart';
 import '../../database/database_tables.dart';
+import '../lyrics_provenance.dart';
+import '../sqlite_lyrics_provenance_store.dart';
 import 'auto_lyrics_detection.dart';
 import 'auto_lyrics_status.dart';
 import 'missing_lyrics_detector.dart';
@@ -322,6 +324,83 @@ class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
         );
         return true;
       });
+
+  /// Songs that wait for AutoLyrics (`none` or `pending`), at most
+  /// [limit]: songs already queued first (`pending`, for example stopped
+  /// when the app closed), then the most recently detected, so new imports
+  /// come before the older library. Read only.
+  Future<List<String>> waitingSongIds({required int limit}) async {
+    if (limit < 1) throw ArgumentError.value(limit, 'limit');
+    final db = await appDatabase.database;
+    final rows = await db.query(
+      _table,
+      columns: ['song_id'],
+      where: 'state IN (?, ?)',
+      whereArgs: [AutoLyricsState.none.name, AutoLyricsState.pending.name],
+      orderBy:
+          "CASE state WHEN '${AutoLyricsState.pending.name}' THEN 0 ELSE 1 END, "
+          'detected_at DESC, song_id',
+      limit: limit,
+    );
+    return [for (final row in rows) row['song_id']! as String];
+  }
+
+  /// Only on the listener's explicit request ("Regenerate lyrics",
+  /// "Regenerate timing", AL5): removes the song's generated lyrics and
+  /// returns it to waiting (`none`), keeping its attempt count, so it can
+  /// be queued again.
+  ///
+  /// Allowed only while the result is still Sonus's own: the status is
+  /// `generated` and the synced text's source is still `generated` (for a
+  /// transcription, the plain text too, or it is empty). Lyrics the
+  /// listener edited, cleared or replaced, and every other source, are
+  /// never touched (AL5 §3.5). Only generated texts are removed; a
+  /// listener's text, the timing correction and the provider details stay.
+  /// False when nothing was changed.
+  Future<bool> requestRegeneration(String songId) => appDatabase.transaction((
+    txn,
+  ) async {
+    final existing = await readIn(txn, songId);
+    if (existing == null || existing.state != AutoLyricsState.generated) {
+      return false;
+    }
+    final row = await SqliteLyricsProvenanceStore.readIn(txn, songId);
+    if (row == null || !LyricsRows.isGenerated(row, LyricsTextKind.synced)) {
+      return false;
+    }
+    final plain = LyricsText.fromRow(row, LyricsTextKind.plain);
+    if (existing.method == AutoLyricsMethod.transcription &&
+        plain.hasText &&
+        !LyricsRows.isGenerated(row, LyricsTextKind.plain)) {
+      return false;
+    }
+    final stamp = _now().toUtc().toIso8601String();
+    final updated = {...row, 'updated_at': stamp};
+    for (final kind in LyricsTextKind.values) {
+      if (!LyricsRows.isGenerated(row, kind)) continue;
+      for (final column in kind.columns) {
+        updated[column] = null;
+      }
+    }
+    await SqliteLyricsProvenanceStore.writeIn(txn, updated, exists: true);
+    final need = MissingLyricsDetector.needFor(updated);
+    if (need == null) {
+      await txn.delete(_table, where: 'song_id = ?', whereArgs: [songId]);
+      return false;
+    }
+    await writeIn(
+      txn,
+      AutoLyricsStatus(
+        songId: songId,
+        state: AutoLyricsState.none,
+        need: need,
+        detectedAt: existing.detectedAt,
+        updatedAt: stamp,
+        attempts: existing.attempts,
+      ),
+    );
+    return true;
+  });
 
   /// Records an outcome that stored no text: withheld as unreliable,
   /// failed ([failureCode] required) or skipped as instrumental. A song

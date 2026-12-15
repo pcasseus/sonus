@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/events/library_change_signal.dart';
+import '../../../../core/lyrics/auto_lyrics/auto_lyrics_service.dart';
 import '../../../library/application/repositories/library_query_repository.dart';
 import '../../../library/application/services/library_organization_service.dart';
 import '../../../playlists/application/services/playlist_service.dart';
@@ -12,6 +14,7 @@ import '../../application/controllers/playback_coordinator.dart';
 import '../../application/controllers/playback_display_refresher.dart';
 import '../../application/controllers/playback_preferences_controller.dart';
 import '../../application/controllers/playback_restoration_controller.dart';
+import '../../application/services/auto_lyrics/device_auto_lyrics.dart';
 import '../../application/services/media_session/media_browse_catalog.dart';
 import '../../application/services/media_session/media_browse_library.dart';
 import '../../application/services/media_session/sonus_audio_handler.dart';
@@ -46,6 +49,7 @@ class PlaybackScope extends StatefulWidget {
     this.changes,
     this.trackAnalysis,
     this.playbackLoudness,
+    this.autoLyrics,
   });
 
   final Widget child;
@@ -74,6 +78,14 @@ class PlaybackScope extends StatefulWidget {
   /// F4-4: songs' measured loudness, for an engine that levels loudness.
   final PlaybackLoudnessSource Function(AppDatabase database)? playbackLoudness;
 
+  /// Sonus 1.7 AL5: AutoLyrics on the library database (off until the
+  /// listener turns it on). Null takes the platform's: the device's on
+  /// Android, which has the native recogniser, and none elsewhere (tests).
+  ///
+  /// Chosen here rather than passed in by `SonusApp`, whose file is a
+  /// shared dependency of the protected screens (visual baselines).
+  final AutoLyricsServiceFactory? autoLyrics;
+
   @override
   State<PlaybackScope> createState() => _PlaybackScopeState();
 }
@@ -99,6 +111,8 @@ class _PlaybackScopeState extends State<PlaybackScope>
   TrackLyricsRepository? _lyricsRepository;
   LyricsController? _lyricsController;
   PlaybackAnalysisScheduler? _analysisScheduler;
+  AutoLyricsService? _autoLyrics;
+  AutoLyricsConditionsBinding? _autoLyricsConditions;
   int _initializationVersion = 0;
 
   @override
@@ -175,6 +189,7 @@ class _PlaybackScopeState extends State<PlaybackScope>
 
     _database = database;
     _startTrackAnalysis(database);
+    _startAutoLyrics(database);
 
     final version = ++_initializationVersion;
 
@@ -209,6 +224,35 @@ class _PlaybackScopeState extends State<PlaybackScope>
           ? () => (engine as ShuffleOrderPlayback).shuffleOrder
           : null,
     );
+  }
+
+  /// AutoLyrics follows the current database; the previous one, if any,
+  /// stops (its running song stays waiting).
+  void _startAutoLyrics(AppDatabase database) {
+    _stopAutoLyrics();
+    final factory =
+        widget.autoLyrics ??
+        (Platform.isAndroid ? deviceAutoLyricsService : null);
+    if (factory == null) return;
+    final service = factory(database);
+    _autoLyrics = service;
+    _autoLyricsConditions = AutoLyricsConditionsBinding(
+      signals: service.signals,
+      playback: _coordinator.states,
+      currentPlayback: _coordinator.currentState,
+    );
+    unawaited(service.start());
+  }
+
+  void _stopAutoLyrics() {
+    _autoLyricsConditions?.dispose();
+    _autoLyricsConditions = null;
+    final previous = _autoLyrics;
+    _autoLyrics = null;
+    if (previous != null) {
+      // After this frame: widgets still listening let go of it first.
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
   }
 
   /// Queued songs follow edits made to them while they are queued.
@@ -320,6 +364,7 @@ class _PlaybackScopeState extends State<PlaybackScope>
         ChangeNotifierProvider<LyricsController?>.value(
           value: _lyricsController,
         ),
+        ChangeNotifierProvider<AutoLyricsService?>.value(value: _autoLyrics),
       ],
       child: widget.child,
     );
@@ -331,6 +376,8 @@ class _PlaybackScopeState extends State<PlaybackScope>
     final analysis = _analysisScheduler;
     _analysisScheduler = null;
     if (analysis != null) unawaited(analysis.dispose());
+    _autoLyricsConditions?.dispose();
+    _autoLyrics?.dispose();
     _displayRefresher?.dispose();
     _lyricsController?.dispose();
     // Only unbinds if no newer scope has attached (restore reloads mount

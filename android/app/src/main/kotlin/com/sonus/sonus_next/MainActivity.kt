@@ -9,6 +9,7 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.SonusForegroundRelease
 import com.sonus.sonus_next.audiodecode.AudioDecodeChannel
 import com.sonus.sonus_next.autolyrics.AutoLyricsAsrChannel
+import com.sonus.sonus_next.autolyrics.DevicePowerChannel
 import com.sonus.sonus_next.mix.MixPlayerChannel
 import com.sonus.sonus_next.mix.MixPocChannel
 import io.flutter.embedding.engine.FlutterEngine
@@ -87,6 +88,9 @@ class MainActivity : AudioServiceActivity() {
         // Sonus 1.7 AL3: the on-device recogniser (AutoLyrics). Nothing runs
         // until Dart asks; like decoding, it needs no activity.
         bindAutoLyricsAsr(flutterEngine.dartExecutor.binaryMessenger)
+        // Sonus 1.7 AL5: charging, power save and thermal status for the
+        // AutoLyrics work conditions (O6). Engine-bound like the recogniser.
+        bindDevicePower(flutterEngine.dartExecutor.binaryMessenger)
 
         // Uses no activity, so it is deliberately left registered in
         // cleanUpFlutterEngine: a session can end while no activity exists.
@@ -234,6 +238,15 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun bindDevicePower(messenger: BinaryMessenger) {
+        synchronized(AudioDecodeBinding) {
+            if (AudioDecodeBinding.powerMessenger === messenger) return
+            AudioDecodeBinding.power?.dispose()
+            AudioDecodeBinding.power = DevicePowerChannel(applicationContext, messenger)
+            AudioDecodeBinding.powerMessenger = messenger
+        }
+    }
+
     /**
      * The one audio decode channel of the process, and the engine messenger
      * it serves. A new activity on the same engine keeps it (and its running
@@ -251,5 +264,9 @@ class MainActivity : AudioServiceActivity() {
         // AL3: the AutoLyrics recogniser's channel, bound the same way.
         var asrMessenger: BinaryMessenger? = null
         var asr: AutoLyricsAsrChannel? = null
+
+        // AL5: the AutoLyrics power reports, bound the same way.
+        var powerMessenger: BinaryMessenger? = null
+        var power: DevicePowerChannel? = null
     }
 }

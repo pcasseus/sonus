@@ -8,6 +8,9 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/design/widgets/playback/sonus_lyrics_view.dart';
 import '../../../../core/design/widgets/sonus_artwork_atmosphere_builder.dart';
 import '../../../../core/design/widgets/sonus_state_view.dart';
+import '../../../../core/lyrics/auto_lyrics/auto_lyrics_service.dart';
+import '../../../../core/lyrics/auto_lyrics/auto_lyrics_status.dart';
+import '../../../../core/lyrics/lyrics_provenance.dart';
 import '../../../../core/lyrics/sqlite_lyrics_provenance_store.dart';
 import '../../application/controllers/playback_coordinator.dart';
 import '../../application/services/lyrics/lyrics_file_importer.dart';
@@ -19,6 +22,9 @@ import '../controllers/lyrics_controller.dart';
 import '../controllers/lyrics_state.dart';
 import '../controllers/playback_state_controller.dart';
 import '../services/file_picker_lyrics_file_picker.dart';
+import '../widgets/auto_lyrics/auto_lyrics_lyrics_states.dart';
+import '../widgets/auto_lyrics/auto_lyrics_wording.dart';
+import '../widgets/auto_lyrics/generated_lyrics_label.dart';
 import '../widgets/lyrics_edit_actions.dart';
 import '../widgets/lyrics_timing_bar.dart';
 
@@ -44,6 +50,13 @@ class _LyricsPageState extends State<LyricsPage> {
   late final LyricsFilePicker _picker;
   bool _showTiming = false;
 
+  // Sonus 1.7 AL5: the AutoLyrics status of the song on screen.
+  AutoLyricsService? _autoLyrics;
+  StreamSubscription<String>? _autoChanges;
+  String? _statusSongId;
+  AutoLyricsStatus? _autoStatus;
+  bool _statusLoaded = false;
+
   @override
   void initState() {
     super.initState();
@@ -62,6 +75,178 @@ class _LyricsPageState extends State<LyricsPage> {
     });
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final service = Provider.of<AutoLyricsService?>(context);
+    if (identical(service, _autoLyrics)) return;
+    unawaited(_autoChanges?.cancel());
+    _autoLyrics = service;
+    _autoChanges = service?.songChanges.listen((songId) {
+      if (!mounted || songId != _statusSongId) return;
+      unawaited(_loadStatus(songId));
+      final controller = context.read<LyricsController?>();
+      if (controller != null) unawaited(controller.reload());
+    });
+    _statusSongId = null;
+  }
+
+  @override
+  void dispose() {
+    unawaited(_autoChanges?.cancel());
+    super.dispose();
+  }
+
+  /// Follows the song on screen: its status is read when it changes.
+  void _followStatus(String? songId) {
+    if (songId == _statusSongId) return;
+    _statusSongId = songId;
+    _autoStatus = null;
+    _statusLoaded = false;
+    if (songId != null && _autoLyrics != null) unawaited(_loadStatus(songId));
+  }
+
+  Future<void> _loadStatus(String songId) async {
+    final service = _autoLyrics;
+    if (service == null) return;
+    AutoLyricsStatus? status;
+    try {
+      status = await service.statusOf(songId);
+    } on Object catch (error, stackTrace) {
+      developer.log(
+        'AutoLyrics status could not be read (${error.runtimeType})',
+        name: 'sonus.lyrics',
+        level: 900,
+        stackTrace: stackTrace,
+      );
+    }
+    if (!mounted || songId != _statusSongId) return;
+    setState(() {
+      _autoStatus = status;
+      _statusLoaded = true;
+    });
+  }
+
+  /// Runs one AutoLyrics request, then shows the result.
+  Future<void> _request(Future<Object?> Function(String songId) action) async {
+    final songId = _statusSongId;
+    if (songId == null) return;
+    try {
+      await action(songId);
+    } on Object catch (error, stackTrace) {
+      developer.log(
+        'AutoLyrics request failed (${error.runtimeType})',
+        name: 'sonus.lyrics',
+        level: 900,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text(AutoLyricsWording.reasonGeneric)),
+        );
+      }
+    }
+    if (mounted && songId == _statusSongId) await _loadStatus(songId);
+  }
+
+  /// "Regenerate", after the listener confirmed.
+  Future<void> _regenerate(AutoLyricsService service) async {
+    final confirmed = await _confirm(
+      context,
+      key: 'lyrics-regenerate-confirm',
+      message: AutoLyricsWording.regenerateConfirm,
+      action: AutoLyricsWording.replace,
+    );
+    if (!confirmed || !mounted) return;
+    final songId = _statusSongId;
+    if (songId == null) return;
+    var done = false;
+    await _request((id) async => done = await service.regenerate(id));
+    if (!mounted) return;
+    await context.read<LyricsController?>()?.reload();
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          done
+              ? AutoLyricsWording.regenerating
+              : AutoLyricsWording.notChangedAnymore,
+        ),
+      ),
+    );
+  }
+
+  /// "Remove lyrics" / "Remove timing": the listener clears the generated
+  /// text, so AutoLyrics never fills it again (AL5 §3.5).
+  Future<void> _removeGenerated(
+    LyricsEditActions actions,
+    GeneratedLyricsKind kind,
+  ) async {
+    final confirmed = await _confirm(
+      context,
+      key: 'lyrics-remove-confirm',
+      message: kind.isTimingOnly
+          ? AutoLyricsWording.removeTimingConfirm
+          : AutoLyricsWording.removeLyricsConfirm,
+      action: AutoLyricsWording.remove,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await actions.editing.saveText(
+        actions.songId,
+        LyricsTextKind.synced,
+        null,
+      );
+      if (!kind.isTimingOnly) {
+        await actions.editing.saveText(
+          actions.songId,
+          LyricsTextKind.plain,
+          null,
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      developer.log(
+        'Generated lyrics could not be removed (${error.runtimeType})',
+        name: 'sonus.lyrics',
+        level: 900,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text(AutoLyricsWording.reasonGeneric)),
+        );
+      }
+    }
+    await actions.onSaved();
+  }
+
+  static Future<bool> _confirm(
+    BuildContext context, {
+    required String key,
+    required String message,
+    required String action,
+  }) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          key: ValueKey<String>(key),
+          content: Text(message),
+          actions: [
+            TextButton(
+              key: ValueKey<String>('$key-cancel'),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text(AutoLyricsWording.cancel),
+            ),
+            TextButton(
+              key: ValueKey<String>('$key-accept'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
   /// A provided repository (tests), otherwise one over the library
   /// database's provenance store.
   static LyricsEditingRepository? _editingFor(BuildContext context) {
@@ -73,6 +258,45 @@ class _LyricsPageState extends State<LyricsPage> {
         : SqliteLyricsEditingRepository(
             SqliteLyricsProvenanceStore(appDatabase: database),
           );
+  }
+
+  /// The AutoLyrics state for a song without lyrics, while AutoLyrics is
+  /// on; null for the ordinary empty state. A loading view until the
+  /// song's status is known, so the page does not flash between them.
+  Widget? _autoEmptyState(
+    AutoLyricsService? service,
+    String? songId,
+    LyricsEditActions? actions,
+  ) {
+    if (service == null || !service.enabled || songId == null) return null;
+    if (!_statusLoaded) {
+      return const SonusStateView.loading(
+        key: ValueKey<String>('lyrics-auto-loading'),
+      );
+    }
+    final status = _autoStatus;
+    final kind = AutoLyricsEmptyKind.of(
+      status,
+      running: service.isRunning(songId),
+    );
+    if (kind == null || status == null) return null;
+    final editor = actions;
+    return AutoLyricsEmptyState(
+      kind: kind,
+      status: status,
+      modelReady: service.model.isReady,
+      actions: AutoLyricsEmptyActions(
+        cancel: () => unawaited(_request(service.cancel)),
+        generateNow: () => unawaited(_request(service.generateNow)),
+        tryAgain: () => unawaited(_request(service.tryAgain)),
+        addLyrics: editor == null
+            ? null
+            : () => unawaited(editor.openEditor(context)),
+        importFromFile: editor == null
+            ? null
+            : () => unawaited(editor.importFile(context)),
+      ),
+    );
   }
 
   @override
@@ -91,17 +315,45 @@ class _LyricsPageState extends State<LyricsPage> {
     final songId = lyricsState?.songId;
     final editable =
         status == LyricsStatus.loaded || status == LyricsStatus.empty;
+    final autoLyrics = context.watch<AutoLyricsService?>();
+    _followStatus(songId);
+    final generated = shown == null ? null : GeneratedLyricsKind.of(shown);
     final actions =
         editing != null && track != null && songId != null && editable
         ? LyricsEditActions(
             songId: songId,
             songTitle: track.displayTitle,
-            hasSyncedLyrics: shown?.hasSyncedLyrics ?? false,
+            // Draft timing is not the listener's synced lyrics.
+            hasSyncedLyrics:
+                (shown?.hasSyncedLyrics ?? false) &&
+                !(shown?.syncedIsTranscribed ?? false),
             editing: editing,
             picker: _picker,
             onSaved: lyricsController!.reload,
           )
         : null;
+    final extras = <LyricsMenuExtra>[
+      if (generated != null &&
+          autoLyrics != null &&
+          autoLyrics.enabled &&
+          _autoStatus?.state == AutoLyricsState.generated)
+        LyricsMenuExtra(
+          id: 'regenerate',
+          label: generated.isTimingOnly
+              ? AutoLyricsWording.regenerateTiming
+              : AutoLyricsWording.regenerateLyrics,
+          onSelected: (_) => unawaited(_regenerate(autoLyrics)),
+        ),
+      if (generated != null && actions != null)
+        LyricsMenuExtra(
+          id: 'remove-generated',
+          label: generated.isTimingOnly
+              ? AutoLyricsWording.removeTiming
+              : AutoLyricsWording.removeLyrics,
+          onSelected: (_) => unawaited(_removeGenerated(actions, generated)),
+        ),
+    ];
+    final autoEmpty = _autoEmptyState(autoLyrics, songId, actions);
 
     return Scaffold(
       key: const ValueKey<String>('lyrics-page'),
@@ -136,7 +388,7 @@ class _LyricsPageState extends State<LyricsPage> {
               onPressed: () => setState(() => _showTiming = !_showTiming),
               icon: const Icon(Icons.av_timer_rounded),
             ),
-          if (actions != null) LyricsEditMenu(actions: actions),
+          if (actions != null) LyricsEditMenu(actions: actions, extras: extras),
         ],
       ),
       bottomNavigationBar: timing != null && _showTiming
@@ -167,6 +419,10 @@ class _LyricsPageState extends State<LyricsPage> {
                 emptyActions: actions == null
                     ? null
                     : LyricsEmptyActions(actions: actions),
+                autoEmpty: autoEmpty,
+                header: generated == null
+                    ? null
+                    : GeneratedLyricsLabel(kind: generated),
               ),
             ),
     );
@@ -179,6 +435,8 @@ class _LyricsBody extends StatelessWidget {
     required this.playbackPosition,
     required this.accentColor,
     this.emptyActions,
+    this.autoEmpty,
+    this.header,
   });
 
   final LyricsState state;
@@ -188,7 +446,15 @@ class _LyricsBody extends StatelessWidget {
   /// Ways to add lyrics, when they can be saved.
   final Widget? emptyActions;
 
-  Widget get _empty => SonusStateView(
+  /// Sonus 1.7 AL5: what AutoLyrics shows instead of the empty state.
+  final Widget? autoEmpty;
+
+  /// Sonus 1.7 AL5: the generated-lyrics label, above the lines.
+  final Widget? header;
+
+  Widget get _empty => autoEmpty ?? _plainEmpty;
+
+  Widget get _plainEmpty => SonusStateView(
     key: const ValueKey<String>('lyrics-empty'),
     icon: Icons.lyrics_outlined,
     title: 'No lyrics available',
@@ -233,6 +499,7 @@ class _LyricsBody extends StatelessWidget {
           lyrics: lyrics,
           playbackPosition: playbackPosition,
           accentColor: accentColor,
+          header: header,
         );
     }
   }
@@ -246,11 +513,13 @@ class _LyricsLines extends StatefulWidget {
     required this.lyrics,
     required this.playbackPosition,
     required this.accentColor,
+    this.header,
   });
 
   final TrackLyrics lyrics;
   final Duration playbackPosition;
   final Color? accentColor;
+  final Widget? header;
 
   @override
   State<_LyricsLines> createState() => _LyricsLinesState();
@@ -310,6 +579,7 @@ class _LyricsLinesState extends State<_LyricsLines> {
       position: widget.playbackPosition,
       activeIndex: synced ? _shownIndex(lyrics, active) : null,
       accentColor: widget.accentColor,
+      header: widget.header,
       scrollKey: ValueKey<String>(
         synced ? 'synced-lyrics-list' : 'plain-lyrics-scroll',
       ),

@@ -1,6 +1,7 @@
 /// Sonus 1.7 AutoLyrics, AL3: the recognition models Sonus can use, each
-/// pinned by exact size and SHA-256 (owner decision O9), and where they may
-/// be downloaded from (an open owner decision).
+/// pinned by exact size and SHA-256 (owner decision O9), and where they are
+/// downloaded from (Hugging Face at a pinned revision, owner decision of
+/// 2026-12-15).
 library;
 
 /// One installable model file.
@@ -76,17 +77,19 @@ abstract final class AsrModelCatalog {
 
 /// Where model files are downloaded from.
 ///
-/// **The location is an open owner decision** (Hugging Face directly, or
-/// self-hosting, which may cost money). Until it is made, the production
-/// value is [undecided] and nothing is downloaded. A build can be pointed at
-/// a location without a code change through the
-/// `SONUS_ASR_MODEL_BASE_URL` define (an `https` folder URL ending in `/`);
-/// whatever the location, every file is checked against its pinned size and
-/// SHA-256 before it is kept.
+/// **Owner decision (2026-12-15, AL5 §7.5):** Hugging Face, with every file
+/// pinned to an immutable revision ([huggingFaceDefault]), is the default.
+/// It stays configurable: a build can point at another location without a
+/// code change through the `SONUS_ASR_MODEL_BASE_URL` define (an `https`
+/// folder URL ending in `/`). Whatever the location, every file is checked
+/// against its pinned size and SHA-256 before it is kept, and again on the
+/// device before every load. Nothing is bundled; nothing is downloaded
+/// without the listener's consent.
 class AsrModelHosting {
   const AsrModelHosting._(this.baseUri);
 
-  /// No location: downloads are refused.
+  /// No location: downloads are refused (tests, and builds that switch the
+  /// download off).
   const AsrModelHosting.undecided() : baseUri = null;
 
   /// A location: an `https` folder. Anything else is refused.
@@ -102,16 +105,23 @@ class AsrModelHosting {
     return AsrModelHosting._(baseUri);
   }
 
-  /// The build's location: [undecided] unless the define names one.
-  factory AsrModelHosting.fromEnvironment() {
-    const configured = String.fromEnvironment('SONUS_ASR_MODEL_BASE_URL');
-    if (configured.isEmpty) return const AsrModelHosting.undecided();
-    return AsrModelHosting.at(Uri.parse(configured));
-  }
+  /// The build's location: the define when it names one, otherwise the
+  /// approved default, [huggingFaceDefault].
+  factory AsrModelHosting.fromEnvironment() => AsrModelHosting.forDefine(
+    const String.fromEnvironment('SONUS_ASR_MODEL_BASE_URL'),
+  );
 
-  /// A candidate the owner may approve, kept here so its exact form is on
-  /// record. Pinned to a commit, never `main`. **Not used** unless chosen.
-  static final Uri huggingFaceCandidate = Uri.parse(
+  /// [fromEnvironment] for a given define value (empty: not set).
+  factory AsrModelHosting.forDefine(String configured) => configured.isEmpty
+      ? AsrModelHosting.at(huggingFaceDefault)
+      : AsrModelHosting.at(Uri.parse(configured));
+
+  /// The approved default (owner decision, 2026-12-15): the
+  /// `ggerganov/whisper.cpp` repository on Hugging Face, pinned to commit
+  /// `5359861c739e955e79d9a303bcbc70fb988958b1`, never `main`, so the file
+  /// behind the URL cannot change. Free, no account; Hugging Face sees the
+  /// device's IP address when the file is fetched, and no audio or lyrics.
+  static final Uri huggingFaceDefault = Uri.parse(
     'https://huggingface.co/ggerganov/whisper.cpp/resolve/'
     '5359861c739e955e79d9a303bcbc70fb988958b1/',
   );

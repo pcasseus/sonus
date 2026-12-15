@@ -1,4 +1,5 @@
 import '../../../../core/lyrics/auto_lyrics/alignment/aligned_lyrics_text.dart';
+import '../../../../core/lyrics/auto_lyrics/transcription/transcribed_lyrics_text.dart';
 import '../../../../core/lyrics/lyrics_provenance.dart';
 import '../../domain/models/lyric_line.dart';
 import '../../domain/models/track_lyrics.dart';
@@ -21,8 +22,14 @@ class TrackLyricsRowMapper {
         ? const <LyricLine>[]
         : LrcParser.parse(syncedText, offset: offset);
 
+    final syncedSource = LyricsText.fromRow(row, LyricsTextKind.synced).source;
     return TrackLyrics(
       songId: row['song_id']! as String,
+      plainSource: LyricsText.fromRow(row, LyricsTextKind.plain).source,
+      syncedSource: syncedSource,
+      syncedIsTranscribed:
+          syncedSource == LyricsSource.generated &&
+          TranscribedLyricsText.isTranscribed(syncedText),
       plainText: plainText,
       syncedLines: syncedLines,
       offset: offset,

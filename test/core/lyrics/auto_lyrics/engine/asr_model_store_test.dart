@@ -1,6 +1,7 @@
 // Sonus 1.7 AutoLyrics, AL3 (O9): the model catalog, the hosting setting
 // and the verified, consented model download. A mocked HTTP client and a
 // temporary folder only; nothing is fetched.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -88,10 +89,27 @@ void main() {
       expect(AsrModelCatalog.smallEnF16.sha256, startsWith('c6138d6d'));
     });
 
-    test('the location is undecided unless the build names one', () {
+    test('the default location is the approved Hugging Face revision '
+        '(owner decision, 2026-12-15) unless the build names one', () {
       final hosting = AsrModelHosting.fromEnvironment();
-      expect(hosting.isDecided, isFalse);
-      expect(hosting.urlFor(_model), isNull);
+      expect(hosting.isDecided, isTrue);
+      expect(hosting.baseUri, AsrModelHosting.huggingFaceDefault);
+      expect(
+        AsrModelHosting.forDefine('').baseUri,
+        AsrModelHosting.huggingFaceDefault,
+      );
+    });
+
+    test('a build define overrides the default location', () {
+      final hosting = AsrModelHosting.forDefine('https://mirror.example/m/');
+      expect(
+        hosting.urlFor(_model).toString(),
+        'https://mirror.example/m/test-model.bin',
+      );
+      expect(
+        () => AsrModelHosting.forDefine('http://mirror.example/m/'),
+        throwsArgumentError,
+      );
     });
 
     test('a location must be an https folder', () {
@@ -114,11 +132,12 @@ void main() {
       );
     });
 
-    test('the recorded Hugging Face candidate is pinned to a commit', () {
+    test('the Hugging Face default is pinned to a commit, never main', () {
       final url = AsrModelHosting.at(
-        AsrModelHosting.huggingFaceCandidate,
+        AsrModelHosting.huggingFaceDefault,
       ).urlFor(AsrModelCatalog.defaultModel).toString();
       expect(url, isNot(contains('/main/')));
+      expect(url, startsWith('https://huggingface.co/ggerganov/whisper.cpp/'));
       expect(
         url,
         endsWith(
@@ -245,13 +264,125 @@ void main() {
     expect(await filesInModelFolder(s), isEmpty);
   });
 
-  test('a server error installs nothing', () async {
-    final s = store(client: serving(const [], status: 404));
+  test('a missing file (404, 410) is reported as unavailable', () async {
+    for (final status in [404, 410]) {
+      final s = store(client: serving(const [], status: status));
+      expect(
+        await s.download(_model, consented: true),
+        AsrModelDownloadResult.fileUnavailable,
+        reason: '$status',
+      );
+      expect(await filesInModelFolder(s), isEmpty);
+    }
+  });
+
+  test('another server error is reported as a server error', () async {
+    for (final status in [403, 500, 503]) {
+      final s = store(client: serving(_bytes, status: status));
+      expect(
+        await s.download(_model, consented: true),
+        AsrModelDownloadResult.serverError,
+        reason: '$status',
+      );
+      expect(await filesInModelFolder(s), isEmpty);
+    }
+  });
+
+  test('a connection failure is a network error and keeps nothing', () async {
+    final s = store(
+      client: MockClient((_) async => throw http.ClientException('offline')),
+    );
     expect(
       await s.download(_model, consented: true),
       AsrModelDownloadResult.networkError,
     );
     expect(await filesInModelFolder(s), isEmpty);
+  });
+
+  test('a connection that drops mid-file deletes the partial file', () async {
+    final s = store(
+      client: MockClient.streaming((request, _) async {
+        Stream<List<int>> body() async* {
+          yield _bytes.sublist(0, 5);
+          throw const SocketException('connection reset');
+        }
+
+        return http.StreamedResponse(body(), 200);
+      }),
+    );
+    expect(
+      await s.download(_model, consented: true),
+      AsrModelDownloadResult.networkError,
+    );
+    expect(await filesInModelFolder(s), isEmpty);
+  });
+
+  MockClient hanging({List<int> first = const []}) =>
+      MockClient.streaming((request, _) async {
+        final controller = StreamController<List<int>>();
+        if (first.isNotEmpty) controller.add(first);
+        // Never closes: the server stopped sending.
+        return http.StreamedResponse(controller.stream, 200);
+      });
+
+  test('a stop is honoured while no data arrives, and deletes the '
+      'partial file', () async {
+    var stop = false;
+    final s = AsrModelStore(
+      supportDirectory: () async => root,
+      hosting: _hosting,
+      client: () => hanging(first: _bytes.sublist(0, 4)),
+      pollInterval: const Duration(milliseconds: 10),
+    );
+    final download = s.download(
+      _model,
+      consented: true,
+      shouldStop: () => stop,
+      onProgress: (_, _) => stop = true,
+    );
+    expect(await download, AsrModelDownloadResult.cancelled);
+    expect(await filesInModelFolder(s), isEmpty);
+  });
+
+  test('a download that stalls ends as a network error', () async {
+    final s = AsrModelStore(
+      supportDirectory: () async => root,
+      hosting: _hosting,
+      client: () => hanging(first: _bytes.sublist(0, 4)),
+      pollInterval: const Duration(milliseconds: 10),
+      stallTimeout: const Duration(milliseconds: 50),
+    );
+    expect(
+      await s.download(_model, consented: true),
+      AsrModelDownloadResult.networkError,
+    );
+    expect(await filesInModelFolder(s), isEmpty);
+  });
+
+  test('a file that cannot be written is a storage error', () async {
+    final s = store(client: serving(_bytes));
+    // A folder where the partial file would go: every write fails.
+    final part = File('${(await s.fileFor(_model)).path}.part');
+    await Directory(part.path).create(recursive: true);
+    expect(
+      await s.download(_model, consented: true),
+      AsrModelDownloadResult.storageError,
+    );
+    expect(await s.stateOf(_model), AsrModelInstallState.notInstalled);
+  });
+
+  test('a download after Remove installs the model again', () async {
+    final s = store(client: serving(_bytes));
+    expect(
+      await s.download(_model, consented: true),
+      AsrModelDownloadResult.installed,
+    );
+    await s.delete(_model);
+    expect(
+      await s.download(_model, consented: true),
+      AsrModelDownloadResult.installed,
+    );
+    expect(await s.stateOf(_model), AsrModelInstallState.installed);
   });
 
   test('a stop between chunks deletes the partial file', () async {
