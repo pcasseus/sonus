@@ -112,6 +112,10 @@ class CachedAudioAnalysis {
   final CachedAnalysisStatus status;
   final DateTime analysedAt;
 
+  /// Whether this row was made by the current analysis algorithm, so
+  /// readers outside the analysis code need not import it.
+  bool get isCurrentVersion => analysisVersion == AudioAnalysis.currentVersion;
+
   final String? mime;
   final String? decoderName;
   final int? sampleRate;
@@ -489,4 +493,11 @@ abstract final class CachedAnalysisMapper {
   static String _limit(String message) => message.length <= failureMessageLimit
       ? message
       : message.substring(0, failureMessageLimit);
+}
+
+/// Analysis constants that readers of cached rows need, so code outside the
+/// analysis (planning, playback) never imports the F0-2 core itself.
+abstract final class CachedAnalysisLevels {
+  /// The energy curve's floor: a point at or below it is digital silence.
+  static const double energyFloorDbfs = EnergyCurve.floorDbfs;
 }

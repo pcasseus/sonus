@@ -103,7 +103,9 @@ void main() {
     expect(c.failure, isNull);
     final folder = Directory('${root.path}/auto_lyrics/models');
     expect(folder.listSync(), isEmpty);
-    await body.close();
+    // Not awaited: when Cancel wins before the download listens, nobody
+    // ever listens to this stream and its close would never complete.
+    unawaited(body.close());
   });
 
   test('a failure is kept with its reason until the next try', () async {

@@ -1,4 +1,3 @@
-import '../../../../../core/audio/analysis/audio_analysis_models.dart';
 import '../../../../../core/audio/analysis_cache/cached_audio_analysis.dart';
 import '../../../domain/transitions/transition_facts.dart';
 
@@ -19,7 +18,7 @@ abstract final class TransitionAnalysisMapper {
     return TrackAnalysisFacts(
       complete: entry.status == CachedAnalysisStatus.complete,
       silenceTrusted: entry.silenceTrusted,
-      currentVersion: entry.analysisVersion == AudioAnalysis.currentVersion,
+      currentVersion: entry.isCurrentVersion,
       identityVerified: identityVerified,
       declaredDuration: _ms(entry.declaredDurationMs),
       decodedDuration: decoded,
@@ -49,7 +48,7 @@ abstract final class TransitionAnalysisMapper {
     final last = to.inMilliseconds ~/ 100;
     if (last <= first) return null;
     for (var i = first; i < last && i < energy.length; i++) {
-      if (energy[i] > EnergyCurve.floorDbfs) return false;
+      if (energy[i] > CachedAnalysisLevels.energyFloorDbfs) return false;
     }
     return true;
   }

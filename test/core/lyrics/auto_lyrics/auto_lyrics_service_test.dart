@@ -107,10 +107,24 @@ void main() {
   void deviceAllows() =>
       service.signals.update(charging: true, idle: true, playing: false);
 
+  /// Waits until the service is quiet. The status store is a real
+  /// database whose I/O completes outside the microtask queue, so a fixed
+  /// number of event-queue rounds is not enough under load: each round also
+  /// yields real time, and settling needs three rounds in a row with no
+  /// change in what the tests observe (bounded, so a fault still fails).
   Future<void> settle() async {
-    for (var i = 0; i < 5; i++) {
+    String fingerprint() =>
+        '${job.runs.length}|${service.queue.waiting.length}|'
+        '${service.enabled}|${service.model.phase}';
+    var last = '';
+    var quiet = 0;
+    for (var i = 0; i < 200 && quiet < 3; i++) {
       await pumpEventQueue();
       await service.queue.settled;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final now = fingerprint();
+      quiet = now == last ? quiet + 1 : 0;
+      last = now;
     }
   }
 
