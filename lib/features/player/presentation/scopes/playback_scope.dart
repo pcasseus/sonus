@@ -21,6 +21,7 @@ import '../../data/daos/track_lyrics_dao.dart';
 import '../../data/engines/just_audio_playback_engine.dart';
 import '../../data/engines/playback_engine_selection.dart';
 import '../../domain/services/playback_audio_effects.dart';
+import '../../domain/services/playback_transitions.dart';
 import '../../domain/services/playback_loudness_source.dart';
 import '../../data/repositories/sqlite_track_lyrics_repository.dart';
 import '../../data/services/playback_preferences_store.dart';
@@ -115,6 +116,7 @@ class _PlaybackScopeState extends State<PlaybackScope>
       store: widget.preferencesStore ?? PlaybackPreferencesStore(),
       coordinator: _coordinator,
       effects: _audioEffects,
+      transitions: _transitions,
     );
     _preferencesLoaded = _preferencesController.load();
     _restoration = PlaybackRestorationController(
@@ -185,6 +187,13 @@ class _PlaybackScopeState extends State<PlaybackScope>
   PlaybackAudioEffects? get _audioEffects {
     final engine = _engine;
     return engine is JustAudioPlaybackEngine ? engine.audioEffects : null;
+  }
+
+  /// The engine's crossfade, Fusion and skip silence, if it has them (the
+  /// native engine).
+  PlaybackTransitions? get _transitions {
+    final engine = _engine;
+    return engine is JustAudioPlaybackEngine ? engine.transitions : null;
   }
 
   /// Analysis follows the playing queue, on the current database.

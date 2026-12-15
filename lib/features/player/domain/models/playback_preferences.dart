@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../transitions/playback_transition_settings.dart';
+import '../transitions/transition_plan.dart';
 import 'audio_effects.dart';
 import 'playback_repeat_mode.dart';
 
@@ -8,8 +10,9 @@ import 'playback_repeat_mode.dart';
 /// When [rememberShuffleAndRepeat] is on, [shuffleEnabled] and [repeatMode]
 /// hold the last modes the listener chose and are restored at launch.
 ///
-/// App Update 1.7 (F4) adds [loudnessMode] and [eqPreset]; a file written
-/// before them reads them as their defaults without reporting an issue.
+/// App Update 1.7 (F4) adds [loudnessMode] and [eqPreset], and (F4-2, F4-3,
+/// F5) [transitions]; a file written before them reads them as their
+/// defaults (everything off) without reporting an issue.
 @immutable
 class PlaybackPreferences {
   const PlaybackPreferences({
@@ -18,6 +21,7 @@ class PlaybackPreferences {
     this.repeatMode = PlaybackRepeatMode.off,
     this.loudnessMode = LoudnessMode.off,
     this.eqPreset = EqPreset.flat,
+    this.transitions = PlaybackTransitionSettings.off,
   });
 
   /// Stays 1: fields are only ever added, and older builds ignore fields
@@ -34,6 +38,17 @@ class PlaybackPreferences {
   /// F4-5; applied by the native engine only.
   final EqPreset eqPreset;
 
+  /// F4-2 crossfade, F5 Fusion and F4-3 skip silence; all off by default
+  /// and applied by the native engine only.
+  final PlaybackTransitionSettings transitions;
+
+  /// Persisted names; must never change once released.
+  static const Map<FusionPersonality, String> fusionPersonalityKeys = {
+    FusionPersonality.subtle: 'subtle',
+    FusionPersonality.balanced: 'balanced',
+    FusionPersonality.bold: 'bold',
+  };
+
   /// Persisted names; must never change once released.
   static const Map<PlaybackRepeatMode, String> repeatModeKeys = {
     PlaybackRepeatMode.off: 'off',
@@ -47,6 +62,7 @@ class PlaybackPreferences {
     PlaybackRepeatMode? repeatMode,
     LoudnessMode? loudnessMode,
     EqPreset? eqPreset,
+    PlaybackTransitionSettings? transitions,
   }) {
     return PlaybackPreferences(
       rememberShuffleAndRepeat:
@@ -55,6 +71,7 @@ class PlaybackPreferences {
       repeatMode: repeatMode ?? this.repeatMode,
       loudnessMode: loudnessMode ?? this.loudnessMode,
       eqPreset: eqPreset ?? this.eqPreset,
+      transitions: transitions ?? this.transitions,
     );
   }
 
@@ -65,6 +82,16 @@ class PlaybackPreferences {
     'repeatMode': repeatModeKeys[repeatMode]!,
     'loudnessMode': AudioEffectKeys.loudness[loudnessMode]!,
     'eqPreset': AudioEffectKeys.eq[eqPreset]!,
+    // Written only once the listener changes one, so a document of someone
+    // who never does stays exactly as before 1.7.
+    if (transitions != PlaybackTransitionSettings.off) ...{
+      'crossfadeEnabled': transitions.crossfadeEnabled,
+      'crossfadeSeconds': transitions.crossfadeDuration.inSeconds,
+      'fusionEnabled': transitions.fusionEnabled,
+      'fusionPersonality':
+          fusionPersonalityKeys[transitions.fusionPersonality]!,
+      'skipSilence': transitions.skipSilence,
+    },
   };
 
   /// Reads [json] field by field. A missing or invalid field falls back to
@@ -97,6 +124,7 @@ class PlaybackPreferences {
       issues,
     );
     final eq = _optionalKey(json, 'eqPreset', AudioEffectKeys.eq, issues);
+    final transitions = _transitionsFromJson(json, issues);
 
     return PlaybackPreferences(
       rememberShuffleAndRepeat: remember is bool
@@ -106,6 +134,51 @@ class PlaybackPreferences {
       repeatMode: repeat ?? defaults.repeatMode,
       loudnessMode: loudness ?? defaults.loudnessMode,
       eqPreset: eq ?? defaults.eqPreset,
+      transitions: transitions,
+    );
+  }
+
+  /// The 1.7 transition fields, each optional: absent is the default (off),
+  /// invalid is reported and falls back to its default.
+  static PlaybackTransitionSettings _transitionsFromJson(
+    Map<String, Object?> json,
+    List<String> issues,
+  ) {
+    const off = PlaybackTransitionSettings.off;
+    bool flag(String field, bool fallback) {
+      if (!json.containsKey(field)) return fallback;
+      final raw = json[field];
+      if (raw is bool) return raw;
+      issues.add(field);
+      return fallback;
+    }
+
+    var crossfade = off.crossfadeDuration;
+    if (json.containsKey('crossfadeSeconds')) {
+      final raw = json['crossfadeSeconds'];
+      final duration = raw is int ? Duration(seconds: raw) : null;
+      if (duration != null &&
+          duration >= PlaybackTransitionSettings.minCrossfadeDuration &&
+          duration <= PlaybackTransitionSettings.maxCrossfadeDuration) {
+        crossfade = duration;
+      } else {
+        issues.add('crossfadeSeconds');
+      }
+    }
+
+    return PlaybackTransitionSettings(
+      crossfadeEnabled: flag('crossfadeEnabled', off.crossfadeEnabled),
+      crossfadeDuration: crossfade,
+      fusionEnabled: flag('fusionEnabled', off.fusionEnabled),
+      fusionPersonality:
+          _optionalKey(
+            json,
+            'fusionPersonality',
+            fusionPersonalityKeys,
+            issues,
+          ) ??
+          off.fusionPersonality,
+      skipSilence: flag('skipSilence', off.skipSilence),
     );
   }
 
@@ -131,7 +204,8 @@ class PlaybackPreferences {
       other.shuffleEnabled == shuffleEnabled &&
       other.repeatMode == repeatMode &&
       other.loudnessMode == loudnessMode &&
-      other.eqPreset == eqPreset;
+      other.eqPreset == eqPreset &&
+      other.transitions == transitions;
 
   @override
   int get hashCode => Object.hash(
@@ -140,5 +214,6 @@ class PlaybackPreferences {
     repeatMode,
     loudnessMode,
     eqPreset,
+    transitions,
   );
 }
