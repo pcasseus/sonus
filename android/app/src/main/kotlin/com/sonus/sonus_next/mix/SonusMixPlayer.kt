@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -512,6 +513,13 @@ class SonusMixPlayer(
         t.scheduled = scheduled
         scheduled.commands().forEach { bus.post(it) }
         t.deck.exo.playWhenReady = primary.exo.playWhenReady
+        // Device QA diagnostics (times and kinds only, no song data).
+        Log.i(
+            QA_TAG,
+            "start kind=${t.plan.kind} origin=${t.plan.origin} overlapMs=${t.plan.overlapMs} " +
+                "crossoverMs=${t.plan.crossoverOffsetMs} leadFrames=${startFrame - bus.framesRendered} " +
+                "preRollFrames=${bus.decks[t.deck.index].ring.availableFrames} rate=$sampleRate",
+        )
         emit(mapOf("type" to "transitionStarted", "from" to t.outToken, "token" to t.incoming.token))
     }
 
@@ -526,6 +534,7 @@ class SonusMixPlayer(
         windows.keys.retainAll(setOf(t.incoming.token))
         main.removeCallbacks(ticker)
         if (primary.exo.isPlaying) main.post(ticker)
+        Log.i(QA_TAG, "crossover heardMs=${primary.positionMs()} exitInFrames=${releaseAt - bus.framesRendered}")
         emit(
             mapOf(
                 "type" to "crossover",
@@ -569,6 +578,7 @@ class SonusMixPlayer(
             if (index + 1 < exo.mediaItemCount) exo.removeMediaItems(index + 1, exo.mediaItemCount)
             exo.addMediaItem(t.incoming.toMediaItem())
         }
+        Log.i(QA_TAG, "cancel reason=$reason armed=${t.armed}")
         emit(mapOf("type" to "transitionCancelled", "token" to t.incoming.token, "reason" to reason))
     }
 
@@ -769,6 +779,9 @@ class SonusMixPlayer(
 
     companion object {
         const val PRIMARY_DECK = 0
+
+        /** Logcat tag of the transition diagnostics read in device QA. */
+        const val QA_TAG = "SonusTransition"
         const val POSITION_INTERVAL_MS = 200L
         const val DRIVE_INTERVAL_MS = 20L
         const val DUCK_GAIN = 0.2f

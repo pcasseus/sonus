@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../../domain/models/audio_effects.dart';
@@ -624,6 +625,7 @@ class NativeMixAudioPlayer
     _deckPlan = plan;
     _deckNextWindow = window;
     _deckDecorated = plan != null || window != null;
+    _logPlanForQa(plan, window);
     await _platform.setNext(
       following == null ? null : _itemOf(following),
       plan: plan,
@@ -930,6 +932,27 @@ class _Overlap {
   final TransitionPlan plan;
   final PlaybackWindow outgoingWindow;
   final PlaybackWindow incomingWindow;
+}
+
+/// Device QA diagnostics: the plan sent to the deck, in times and kinds
+/// only (no song data). Not printed in release builds.
+void _logPlanForQa(TransitionPlan? plan, PlaybackWindow? window) {
+  if (kReleaseMode || (plan == null && window == null)) return;
+  final parts = <String>[
+    if (plan != null) ...[
+      'kind=${plan.kind.name}',
+      'origin=${plan.origin.name}',
+      'overlapMs=${plan.overlap.inMilliseconds}',
+      'crossoverMs=${plan.crossoverOffset.inMilliseconds}',
+      'droppedMs=${plan.droppedContent.inMilliseconds}',
+      'trimTrailMs=${plan.trimmedTrailing.inMilliseconds}',
+      'trimLeadMs=${plan.trimmedLeading.inMilliseconds}',
+    ],
+    if (window != null)
+      'nextWindow=${window.start.inMilliseconds}..'
+          '${window.end?.inMilliseconds}/${window.reason.name}',
+  ];
+  debugPrint('SONUS_TRANSITION_PLAN ${parts.join(' ')}');
 }
 
 class _Entry {
