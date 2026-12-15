@@ -27,9 +27,10 @@ and production-quality automatic lyrics (tier 3) are still **not met**.
 interface, and a model is one `AsrModelDescriptor` entry. AL2 alignment and AL3 transcription use
 the same provider.
 
-**Not enabled.** Nothing in the app creates the work queue, downloads a model or calls the
-recogniser. Turning AutoLyrics on is AL4/AL5 work: the setting, the consent and download screen,
-and the draft labelling all need owner approval of the wording (AL5).
+**Enabled by AL5 (2026-12-15), off by default.** At AL3 nothing in the app created the work queue,
+downloaded a model or called the recogniser. AL5 (`SONUS_1_7_AUTOLYRICS_AL5.md`) adds the setting
+(off by default), the consent and download screen, the labels, and the composition that runs the
+queue with this engine once the listener turns AutoLyrics on and downloads the model.
 
 ## 2. On the device only
 
@@ -39,7 +40,7 @@ and the draft labelling all need owner approval of the wording (AL5).
 - The engine runs in-process on the CPU. No code path opens a network connection except the model
   download (section 3), which fetches a model file and sends no audio or lyrics.
 
-## 3. The model: pinned, verified, hosting open
+## 3. The model: pinned, verified, hosted on Hugging Face (decided)
 
 | Model | File | Size | SHA-256 |
 |---|---|---|---|
@@ -54,16 +55,23 @@ q5_1 file AL0 downloaded matches them.
   unavailable; no song is blamed. A verified file is remembered by path, size and modification
   time, so it is hashed once per change.
 - **Download (O9)** (`AsrModelStore.download`):
-  - refused while the location is undecided, without the listener's consent, on a metered network
-    (unless allowed), or without room for the file plus 200 MB;
+  - refused without a location, without the listener's consent, on a metered network (unless the
+    listener allows mobile data), or without room for the file plus 200 MB;
   - written to `<name>.part` and hashed as it arrives;
-  - kept only if size and SHA-256 match, otherwise deleted; a stop also deletes it;
-  - the model can be deleted from the store.
-- **Hosting stays open (owner decision).** The production value is `AsrModelHosting.undecided()`:
-  nothing is downloaded. A build can point at a location without a code change with
-  `--dart-define=SONUS_ASR_MODEL_BASE_URL=https://…/`. Only an `https` folder with no credentials or
-  query is accepted. The Hugging Face candidate is recorded in code, pinned to commit `5359861c…`,
-  and is not used unless chosen.
+  - kept only if size and SHA-256 match, otherwise deleted; a stop, a dropped connection, an HTTP
+    error, a stall (60 s with no data) or a write failure also deletes it;
+  - outcomes are distinct (AL5): `networkError`, `fileUnavailable` (HTTP 404/410), `serverError`
+    (any other status), `storageError`, `notEnoughSpace`, `meteredNetwork`, `integrityFailed`,
+    `cancelled`; a stop is honoured within 200 ms even while no data arrives;
+  - the model can be deleted from the store and downloaded again.
+- **Hosting: decided (owner, 2026-12-15, decision doc §7.5).** The default is Hugging Face,
+  `https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/`,
+  an immutable commit, never `main` (`AsrModelHosting.huggingFaceDefault`). It stays configurable:
+  `--dart-define=SONUS_ASR_MODEL_BASE_URL=https://…/` overrides it without a code change. Only an
+  `https` folder with no credentials or query is accepted. Free, no account, no recurring cost;
+  Hugging Face sees the device's IP address when the file is fetched (stated in the consent
+  dialog), and no audio or lyrics. `AsrModelHosting.undecided()` remains for tests and builds that
+  switch the download off.
 - Models live in the app-private support folder (`auto_lyrics/models`), outside backups and sync.
 
 ## 4. Cancellation, time limit and the O6 safeguards
@@ -158,10 +166,11 @@ Host evidence: `research/autolyrics-al3/` (`host-runs/`, build logs, gate result
 - Speed, peak memory, heat and battery on the phone (AL0 section 9 benchmark). The time budget
   values stay provisional until then.
 - That the APK's library loads on the phone, and that results match the host.
-- Background execution, `DeviceWorkSignals` platform binding and WorkManager: no binding exists
-  yet. **Background transcription on the phone is not verified.**
+- Background execution and WorkManager: AL5 adds a `DeviceWorkSignals` binding (power from
+  `sonus/device_power`, idle from the app lifecycle, playback from the coordinator), but no
+  WorkManager job. **Background transcription on the phone is not verified.**
 - Decoding of the owner's real files to 16 kHz (the JVM test covers the resampler only).
-- The download from a real host (hosting is undecided).
+- The download from the real host (Hugging Face): never performed; tests use fakes only.
 
 ## 9. Licences
 
@@ -175,5 +184,6 @@ CPU-only, with no OpenMP, llamafile or KleidiAI, as the licence review requires.
 
 ## 10. Still owner decisions
 
-Model hosting; AL5 wording and labelling (including "no words recognised"); enabling AutoLyrics and
-the backlog; O3 threshold approval; device QA.
+Model hosting and AL5 wording were decided on 2026-12-15 (AL5 built, see
+`SONUS_1_7_AUTOLYRICS_AL5.md`). Still open: the AL5 wording that record lists for review, "Generate
+now" outside the O6 conditions, O3 threshold approval, device QA.
