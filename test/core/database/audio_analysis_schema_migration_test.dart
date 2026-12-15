@@ -62,10 +62,10 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 57);
+      expect(AppDatabase.databaseVersion, 58);
       expect(
         (await db.rawQuery('PRAGMA user_version')).single['user_version'],
-        57,
+        58,
       );
       expect(await db.query(_table), isEmpty);
       expect(await _schema(db), hasLength(2), reason: 'table and index');

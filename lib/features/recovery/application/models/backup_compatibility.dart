@@ -85,6 +85,11 @@ abstract final class BackupCompatibility {
     // device-local, is never in one: O5). A build of version 56 or earlier
     // refuses a version 57 backup cleanly.
     57,
+    // Sonus 1.7 D3: adds only the device-local listening-session ending
+    // records, which backups never carry, so a version 58 backup holds the
+    // same tables as a version 57 one. A build of version 57 or earlier
+    // refuses a version 58 backup cleanly.
+    58,
   };
 
   static bool canRestore(BackupManifest manifest) =>

@@ -393,6 +393,15 @@ abstract final class BackupCoverageContract {
       table: DatabaseTables.autoLyricsStatus,
       policy: BackupTablePolicy.deviceLocal,
     ),
+    // Sonus 1.7 D3 (version 58): how listening sessions ended while a
+    // transition setting was on. Diagnostics of this device's engine, never
+    // backed up (owner decision Q4, 2026-12-15). A restore replaces the
+    // listening history, and records of replaced sessions go with them
+    // (ON DELETE CASCADE).
+    BackupTableCoverage(
+      table: DatabaseTables.playbackSessionEndings,
+      policy: BackupTablePolicy.deviceLocal,
+    ),
     // When this database's chart history began (version 46): internal
     // bookkeeping, never described to users and never taken from a backup
     // (a restore starts it again at the restore). Not sync state, so it is

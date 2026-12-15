@@ -146,6 +146,9 @@ abstract final class SettingsDataCoverage {
     // Sonus 1.7 AutoLyrics AL1: proposed wording, pending owner approval.
     // Generated lyrics stay on this device too (O5).
     DatabaseTables.autoLyricsStatus: 'Generated lyrics and their status',
+    // Sonus 1.7 D3: proposed wording, pending owner review.
+    DatabaseTables.playbackSessionEndings:
+        'How songs ended while crossfade, Fusion or skip silence was on',
     DatabaseTables.albumReleaseClassifications:
         'Soundtrack and collaborator organization',
     DatabaseTables.artistProjectAssignments:

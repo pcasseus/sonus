@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import '../../../player/application/controllers/playback_preferences_controller.dart';
 import '../../../player/domain/models/audio_effects.dart';
 import '../../../player/domain/models/playback_repeat_mode.dart';
+import '../../../player/domain/transitions/playback_transition_settings.dart';
+import '../../../player/domain/transitions/transition_plan.dart';
 import '../widgets/settings/settings_section.dart';
 
 /// Audio & Playback (App Update 1.7, D1, F4-1): the playback preferences
@@ -114,9 +116,106 @@ class _SoundSection extends StatelessWidget {
               ? (preset) => unawaited(controller.setEqPreset(preset))
               : null,
         ),
+        // F4-2, F5, F4-3: only where the engine plays them (the native
+        // engine); never with the default engine.
+        if (controller.supportsTransitions)
+          ..._transitionTiles(preferences.transitions, enabled),
       ],
     );
   }
+
+  List<Widget> _transitionTiles(
+    PlaybackTransitionSettings transitions,
+    bool enabled,
+  ) {
+    void set(PlaybackTransitionSettings next) =>
+        unawaited(controller.setTransitions(next));
+
+    return [
+      SwitchListTile(
+        key: const ValueKey<String>('playback-crossfade'),
+        title: const Text('Crossfade'),
+        subtitle: const Text('Each song fades into the next.'),
+        value: transitions.crossfadeEnabled,
+        onChanged: enabled
+            ? (on) => set(transitions.copyWith(crossfadeEnabled: on))
+            : null,
+      ),
+      if (transitions.crossfadeEnabled && !transitions.fusionEnabled)
+        _ChoiceTile<_CrossfadeLength>(
+          keyPrefix: 'playback-crossfade-length',
+          title: 'Crossfade length',
+          subtitle: 'How long two songs overlap.',
+          values: _CrossfadeLength.values,
+          selected: _CrossfadeLength.of(transitions.crossfadeDuration),
+          label: (length) => '${length.seconds} s',
+          onSelected: enabled
+              ? (length) => set(
+                  transitions.copyWith(
+                    crossfadeDuration: Duration(seconds: length.seconds),
+                  ),
+                )
+              : null,
+        ),
+      SwitchListTile(
+        key: const ValueKey<String>('playback-fusion'),
+        title: const Text('Fusion'),
+        subtitle: const Text(
+          'Sonus chooses how each song flows into the next. When Fusion is '
+          'on, it is used instead of crossfade.',
+        ),
+        value: transitions.fusionEnabled,
+        onChanged: enabled
+            ? (on) => set(transitions.copyWith(fusionEnabled: on))
+            : null,
+      ),
+      if (transitions.fusionEnabled)
+        _ChoiceTile<FusionPersonality>(
+          keyPrefix: 'playback-fusion-personality',
+          title: 'Fusion style',
+          subtitle: _personalityExplanation(transitions.fusionPersonality),
+          values: FusionPersonality.values,
+          selected: transitions.fusionPersonality,
+          label: _personalityLabel,
+          onSelected: enabled
+              ? (personality) =>
+                    set(transitions.copyWith(fusionPersonality: personality))
+              : null,
+        ),
+      SwitchListTile(
+        key: const ValueKey<String>('playback-skip-silence'),
+        // Owner-approved wording (2026-12-15).
+        title: const Text('Skip silence at the start and end of songs'),
+        subtitle: const Text(
+          'Only where Sonus has fully checked the song. Albums that play '
+          'continuously are never changed. Your files aren\'t modified.',
+        ),
+        value: transitions.skipSilence,
+        onChanged: enabled
+            ? (on) => set(transitions.copyWith(skipSilence: on))
+            : null,
+      ),
+    ];
+  }
+
+  static String _personalityLabel(FusionPersonality personality) =>
+      switch (personality) {
+        FusionPersonality.subtle => 'Subtle',
+        FusionPersonality.balanced => 'Balanced',
+        FusionPersonality.bold => 'Bold',
+      };
+
+  static String _personalityExplanation(FusionPersonality personality) =>
+      switch (personality) {
+        FusionPersonality.subtle =>
+          'Gentle transitions that never leave out any of a song.',
+        FusionPersonality.balanced =>
+          'Smooth transitions that may leave out a few seconds at the very '
+              'end of a song.',
+        FusionPersonality.bold =>
+          'Bolder transitions that may leave out a little more at the end of '
+              'a song.',
+      };
 
   static String _loudnessLabel(LoudnessMode mode) => switch (mode) {
     LoudnessMode.off => 'Off',
@@ -143,6 +242,30 @@ class _SoundSection extends StatelessWidget {
     EqPreset.warm => 'Warmer',
     EqPreset.loudness => 'Low volume',
   };
+}
+
+/// The crossfade lengths offered (F4-2).
+enum _CrossfadeLength {
+  three(3),
+  six(6),
+  nine(9),
+  twelve(12);
+
+  const _CrossfadeLength(this.seconds);
+
+  final int seconds;
+
+  /// The closest offered length to [duration].
+  static _CrossfadeLength of(Duration duration) {
+    var best = six;
+    for (final length in values) {
+      if ((length.seconds - duration.inSeconds).abs() <
+          (best.seconds - duration.inSeconds).abs()) {
+        best = length;
+      }
+    }
+    return best;
+  }
 }
 
 class _ChoiceTile<T> extends StatelessWidget {

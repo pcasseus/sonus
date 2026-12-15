@@ -105,8 +105,10 @@ void main() {
       56,
       // Sonus 1.7 AutoLyrics AL1: the device-local AutoLyrics status only.
       57,
+      // Sonus 1.7 D3: the device-local listening-session endings only.
+      58,
     });
-    expect(AppDatabase.databaseVersion, 57);
+    expect(AppDatabase.databaseVersion, 58);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -169,7 +171,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 57);
+      expect(await userVersion(await v48.database), 58);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -253,7 +255,7 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 57);
+      expect(await userVersion(db), 58);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);
@@ -297,6 +299,9 @@ void main() {
         // Migration 57 (Sonus 1.7 AutoLyrics AL1) adds the AutoLyrics
         // status, empty.
         DatabaseTables.autoLyricsStatus,
+        // Migration 58 (Sonus 1.7 D3) adds the listening-session endings,
+        // empty.
+        DatabaseTables.playbackSessionEndings,
       ]) {
         expect(rowsAfter[table], isEmpty, reason: table);
       }
@@ -381,6 +386,7 @@ void main() {
         ..remove(DatabaseTables.audioEdits)
         ..remove(DatabaseTables.songMarks)
         ..remove(DatabaseTables.autoLyricsStatus)
+        ..remove(DatabaseTables.playbackSessionEndings)
         ..remove(DatabaseTables.chartHistoryOrigin)
         ..remove(DatabaseTables.libraryDeletionLedger)
         ..remove(DatabaseTables.libraryDeletionJournal)

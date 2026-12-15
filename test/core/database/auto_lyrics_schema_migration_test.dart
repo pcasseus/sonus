@@ -78,10 +78,10 @@ void main() {
       );
       try {
         final db = await app.database;
-        expect(AppDatabase.databaseVersion, 57);
+        expect(AppDatabase.databaseVersion, 58);
         expect(
           (await db.rawQuery('PRAGMA user_version')).single['user_version'],
-          57,
+          58,
         );
         expect(await db.query(_table), isEmpty);
         expect(await _schema(db), hasLength(2), reason: 'table and index');
@@ -126,6 +126,8 @@ void main() {
       await seedConnectedLibrary(db, key: 'one');
       await seedMediaBinding(db, key: 'one');
       await db.execute('DROP TABLE $_table');
+      // Version 58 (Sonus 1.7 D3) is rolled back too.
+      await db.execute('DROP TABLE ${DatabaseTables.playbackSessionEndings}');
       await db.execute('PRAGMA user_version = 56');
       final before = await snapshotDatabase(db);
       expect(before[DatabaseTables.songs], isNotEmpty);
@@ -140,10 +142,11 @@ void main() {
         final udb = await upgraded.database;
         expect(
           (await udb.rawQuery('PRAGMA user_version')).single['user_version'],
-          57,
+          58,
         );
         final after = await snapshotDatabase(udb);
         expect(after.remove(_table), isEmpty);
+        expect(after.remove(DatabaseTables.playbackSessionEndings), isEmpty);
         expect(after, before);
       } finally {
         await upgraded.close();

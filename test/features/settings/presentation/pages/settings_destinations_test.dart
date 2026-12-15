@@ -6,6 +6,11 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sonus_next/features/player/domain/models/audio_effects.dart';
 import 'package:sonus_next/features/player/domain/services/playback_audio_effects.dart';
 import 'package:sonus_next/features/player/domain/services/playback_loudness_source.dart';
+import 'package:sonus_next/features/player/domain/services/playback_transitions.dart';
+import 'package:sonus_next/features/player/domain/transitions/playback_handoff.dart';
+import 'package:sonus_next/features/player/domain/transitions/playback_transition_planner.dart';
+import 'package:sonus_next/features/player/domain/transitions/playback_transition_settings.dart';
+import 'package:sonus_next/features/player/domain/transitions/transition_plan.dart';
 import 'package:sonus_next/core/build/sonus_build_info.dart';
 import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/design/sonus_theme_factory.dart';
@@ -64,6 +69,7 @@ class _Harness {
   static Future<_Harness> create({
     bool withLibrary = true,
     PlaybackAudioEffects? effects,
+    PlaybackTransitions? transitions,
   }) async {
     SharedPreferences.setMockInitialValues({});
 
@@ -77,6 +83,7 @@ class _Harness {
       ),
       coordinator: PlaybackCoordinator(engine: engine),
       effects: effects,
+      transitions: transitions,
     );
     await playback.load();
     final metadata = MetadataIntelligenceSettingsController();
@@ -501,6 +508,8 @@ void main() {
         'Equaliser',
         'Crossfade',
         'Gapless',
+        'Fusion',
+        'silence',
         'ReplayGain',
         'Normalization',
         'levelling',
@@ -519,8 +528,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(_key('playback-sound-section')), findsOneWidget);
-      // Crossfade and gapless wait for the D3 accounting rules.
+      // Transitions are offered only by an engine that plays them.
       expect(find.textContaining('Crossfade'), findsNothing);
+      expect(find.textContaining('Fusion'), findsNothing);
+      expect(find.textContaining('silence'), findsNothing);
       expect(find.textContaining('Gapless'), findsNothing);
 
       await tester.scrollUntilVisible(
@@ -546,6 +557,97 @@ void main() {
       );
       expect(chip.selected, isTrue);
       expect(chip.showCheckmark, isTrue);
+    });
+
+    testWidgets('with an engine that plays transitions, crossfade, Fusion '
+        'and skip silence are real, saved choices, off by default (F4-2, '
+        'F5, F4-3)', (tester) async {
+      final transitions = _RecordingTransitions();
+      final harness = await _Harness.create(
+        effects: _RecordingEffects(),
+        transitions: transitions,
+      );
+      await tester.pumpWidget(harness.app(const PlaybackSettingsPage()));
+      await tester.pumpAndSettle();
+
+      expect(transitions.applied.single, PlaybackTransitionSettings.off);
+      expect(find.textContaining('Gapless'), findsNothing);
+
+      final silence = find.byKey(_key('playback-skip-silence'));
+      await tester.scrollUntilVisible(silence, 100);
+      expect(
+        find.text('Skip silence at the start and end of songs'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Only where Sonus has fully checked the song. Albums that play '
+          'continuously are never changed. Your files aren\'t modified.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<SwitchListTile>(silence).value, isFalse);
+      await tester.ensureVisible(silence);
+      await tester.pumpAndSettle();
+      await tester.tap(silence);
+      await tester.pumpAndSettle();
+      expect(harness.playback.preferences.transitions.skipSilence, isTrue);
+      expect(transitions.applied.last.skipSilence, isTrue);
+
+      final crossfade = find.byKey(_key('playback-crossfade'));
+      await tester.scrollUntilVisible(crossfade, -100);
+      expect(tester.widget<SwitchListTile>(crossfade).value, isFalse);
+      expect(find.byKey(_key('playback-crossfade-length-nine')), findsNothing);
+      await tester.ensureVisible(crossfade);
+      await tester.pumpAndSettle();
+      await tester.tap(crossfade);
+      await tester.pumpAndSettle();
+      final nine = find.byKey(_key('playback-crossfade-length-nine'));
+      await tester.scrollUntilVisible(nine, 100);
+      await tester.ensureVisible(nine);
+      await tester.pumpAndSettle();
+      await tester.tap(nine);
+      await tester.pumpAndSettle();
+      expect(
+        harness.playback.preferences.transitions.crossfadeDuration,
+        const Duration(seconds: 9),
+      );
+
+      final fusion = find.byKey(_key('playback-fusion'));
+      await tester.scrollUntilVisible(fusion, 100);
+      await tester.ensureVisible(fusion);
+      await tester.pumpAndSettle();
+      await tester.tap(fusion);
+      await tester.pumpAndSettle();
+      final bold = find.byKey(_key('playback-fusion-personality-bold'));
+      await tester.scrollUntilVisible(bold, 100);
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.byKey(_key('playback-fusion-personality-balanced')),
+            )
+            .selected,
+        isTrue,
+        reason: 'Balanced is the default style',
+      );
+      await tester.ensureVisible(bold);
+      await tester.pumpAndSettle();
+      await tester.tap(bold);
+      await tester.pumpAndSettle();
+      expect(
+        transitions.applied.last,
+        const PlaybackTransitionSettings(
+          crossfadeEnabled: true,
+          crossfadeDuration: Duration(seconds: 9),
+          fusionEnabled: true,
+          fusionPersonality: FusionPersonality.bold,
+          skipSilence: true,
+        ),
+      );
+      expect(
+        harness.playback.preferences.transitions,
+        transitions.applied.last,
+      );
     });
 
     testWidgets('explains when playback settings are unavailable', (
@@ -1006,4 +1108,28 @@ class _RecordingEffects implements PlaybackAudioEffects {
 
   @override
   void attachLoudnessSource(PlaybackLoudnessSource source) {}
+}
+
+class _RecordingTransitions implements PlaybackTransitions {
+  final applied = <PlaybackTransitionSettings>[];
+
+  @override
+  void attachTransitionPlanner(PlaybackTransitionPlanner planner) {}
+
+  @override
+  void attachQueueDurations(Duration? Function(int index) durationAt) {}
+
+  @override
+  Future<void> setTransitionSettings(
+    PlaybackTransitionSettings settings,
+  ) async => applied.add(settings);
+
+  @override
+  bool get transitionAccounting => applied.lastOrNull?.anyEnabled ?? false;
+
+  @override
+  PlaybackWindow? windowAt(int index) => null;
+
+  @override
+  PlaybackHandoff? takeHandoff(int index) => null;
 }

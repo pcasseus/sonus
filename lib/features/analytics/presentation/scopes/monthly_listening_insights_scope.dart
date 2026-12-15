@@ -16,6 +16,7 @@ import '../../application/services/monthly_insights/monthly_entity_listening_dur
 import '../../application/services/monthly_insights/monthly_listening_distribution_service.dart';
 import '../../application/services/monthly_insights/monthly_listening_insights_enrichment_service.dart';
 import '../../application/services/monthly_insights/monthly_listening_insights_service.dart';
+import '../../domain/repositories/playback_session_ending_repository.dart';
 import '../../domain/repositories/playback_listening_segment_repository.dart';
 import '../../domain/repositories/playback_session_repository.dart';
 import '../../domain/repositories/qualified_play_repository.dart';
@@ -116,6 +117,7 @@ class _MonthlyListeningInsightsScopeState
       behaviorMetrics: AnalyticsBehaviorMetricsService(
         playbackSessions: playbackSessions,
         qualifiedPlays: qualifiedPlays,
+        endings: _endingsOf(context),
       ),
       rankings: AnalyticsEntityRankingService(
         qualifiedPlays: qualifiedPlays,
@@ -179,6 +181,16 @@ Future<Map<String, int>> Function()? _lifetimeAdjustmentsOf(
 ) {
   try {
     return context.read<ChartCorrectionService?>()?.lifetimeAdjustments;
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
+
+/// Sonus 1.7 D3: the ending records, when the analytics scope provides
+/// them (absent in older trees and tests: every completion then counts).
+PlaybackSessionEndingRepository? _endingsOf(BuildContext context) {
+  try {
+    return context.read<PlaybackSessionEndingRepository?>();
   } on ProviderNotFoundException {
     return null;
   }

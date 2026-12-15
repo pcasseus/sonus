@@ -9,6 +9,8 @@ import '../../domain/models/playback_preferences.dart';
 import '../../domain/models/playback_repeat_mode.dart';
 import '../../domain/models/playback_state.dart';
 import '../../domain/services/playback_audio_effects.dart';
+import '../../domain/services/playback_transitions.dart';
+import '../../domain/transitions/playback_transition_settings.dart';
 import 'playback_coordinator.dart';
 
 typedef PlaybackPreferencesLogger = void Function(String message, {int level});
@@ -24,6 +26,7 @@ class PlaybackPreferencesController extends ChangeNotifier {
     required this._store,
     required this._coordinator,
     this._effects,
+    this._transitions,
     PlaybackPreferencesLogger? log,
   }) : _log = log ?? _developerLog {
     _subscription = _coordinator.states.listen(_handleState);
@@ -39,6 +42,14 @@ class PlaybackPreferencesController extends ChangeNotifier {
   /// Whether the engine can apply [setLoudnessMode] and [setEqPreset];
   /// Settings offers them only then.
   bool get supportsAudioEffects => _effects != null;
+
+  /// The engine's crossfade, Fusion and skip silence (F4-2, F5, F4-3),
+  /// when it has them (the native engine only).
+  final PlaybackTransitions? _transitions;
+
+  /// Whether the engine can apply [setTransitions]; Settings offers
+  /// crossfade, Fusion and skip silence only then.
+  bool get supportsTransitions => _transitions != null;
 
   late final StreamSubscription<PlaybackState> _subscription;
   PlaybackPreferences _preferences = const PlaybackPreferences();
@@ -95,6 +106,7 @@ class PlaybackPreferencesController extends ChangeNotifier {
     }
 
     await _applyEffects();
+    await _applyTransitions();
 
     if (_disposed) {
       return;
@@ -145,6 +157,30 @@ class PlaybackPreferencesController extends ChangeNotifier {
     notifyListeners();
     await _applyEffects();
     await _save();
+  }
+
+  /// F4-2, F5, F4-3: crossfade, Fusion and skip silence. A change applies
+  /// from the next transition; one already playing keeps its plan (R-14).
+  Future<void> setTransitions(PlaybackTransitionSettings settings) async {
+    if (settings == _preferences.transitions) return;
+    _preferences = _preferences.copyWith(transitions: settings);
+    notifyListeners();
+    await _applyTransitions();
+    await _save();
+  }
+
+  Future<void> _applyTransitions() async {
+    final transitions = _transitions;
+    if (transitions == null) return;
+    try {
+      await transitions.setTransitionSettings(_preferences.transitions);
+    } catch (error, stackTrace) {
+      _log(
+        'Crossfade, Fusion or skip silence could not be applied. '
+        'error=${error.runtimeType}\n$stackTrace',
+        level: 1000,
+      );
+    }
   }
 
   Future<void> _applyEffects() async {

@@ -47,6 +47,12 @@ class MixerBus(
     private var scratch = FloatArray(0)
     private var gains = FloatArray(0)
 
+    /**
+     * Sonus 1.7: ducking for audio focus, on the master so it never
+     * competes with a deck's transition ramps. At rest (1) it is skipped.
+     */
+    private val master = GainSchedule(1f)
+
     fun post(command: MixCommand) {
         commands.add(command)
     }
@@ -69,8 +75,18 @@ class MixerBus(
         }
         java.util.Arrays.fill(out, 0, frames * 2, 0f)
         for (deck in decks) renderDeck(deck, first, frames, out)
+        applyMaster(first, frames, out)
         if (limiterEnabled) limiter.process(out, 0, frames)
         framesRendered = first + frames
+    }
+
+    private fun applyMaster(first: Long, frames: Int, out: FloatArray) {
+        if (master.isConstant(first, frames) && master.gainAt(first) == 1f) return
+        master.fill(first, frames, gains)
+        for (n in 0 until frames) {
+            out[n * 2] *= gains[n]
+            out[n * 2 + 1] *= gains[n]
+        }
     }
 
     /** A consistent-enough copy of every deck's stats, for any thread. */
@@ -80,8 +96,13 @@ class MixerBus(
     fun takeLimiterReductionDb(): Double = limiter.takeMaxReductionDb()
 
     private fun apply(c: MixCommand) {
+        if (c is MixCommand.Duck) {
+            master.add(c.ramp)
+            return
+        }
         val deck = decks[c.deck]
         when (c) {
+            is MixCommand.Duck -> Unit
             is MixCommand.At -> apply(c.command)
             is MixCommand.Start -> deck.scheduleStart(c.atFrame)
             is MixCommand.Stop -> deck.stopAtFrame = c.atFrame
@@ -165,6 +186,9 @@ sealed class MixCommand(val deck: Int) {
 
     /** Unschedules the deck and clears its stats (its ring is the producer's). */
     class Reset(deck: Int) : MixCommand(deck)
+
+    /** Sonus 1.7: a master gain ramp (focus ducking), for every deck at once. */
+    class Duck(val ramp: GainRamp) : MixCommand(0)
 
     /** Applies [command] in the render block that contains [atFrame]. */
     class At(val atFrame: Long, val command: MixCommand) : MixCommand(command.deck)

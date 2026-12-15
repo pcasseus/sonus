@@ -20,6 +20,7 @@ class AnalyticsBehaviorMetrics {
     required this.averageQualifiedStreamsPerActiveDay,
     required this.averageQualifiedStreamsPerCalendarDay,
     required this.peakDay,
+    this.handoffSessionCount = 0,
   });
 
   final AnalyticsPeriod period;
@@ -34,6 +35,13 @@ class AnalyticsBehaviorMetrics {
   final int replacedSessionCount;
   final int interruptedSessionCount;
   final int failedSessionCount;
+
+  /// Sonus 1.7 D3 (R-4): sessions a crossfade or Fusion handoff ended.
+  /// Their `end_reason` stays `completed` for older readers, but they are
+  /// neither skips nor natural completions, so they are not in
+  /// [completedSessionCount]. Zero whenever no ending record exists (every
+  /// session played with the settings off, and all history before 1.7).
+  final int handoffSessionCount;
 
   final DateTime? firstSessionStartedAt;
   final DateTime? lastSessionStartedAt;

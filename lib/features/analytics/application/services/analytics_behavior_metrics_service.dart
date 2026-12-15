@@ -2,6 +2,7 @@
 
 import '../../domain/entities/playback_session.dart';
 import '../../domain/entities/qualified_play.dart';
+import '../../domain/repositories/playback_session_ending_repository.dart';
 import '../../domain/repositories/playback_session_repository.dart';
 import '../../domain/repositories/qualified_play_repository.dart';
 import '../models/analytics_behavior_metrics.dart';
@@ -16,11 +17,18 @@ class AnalyticsBehaviorMetricsService {
     required QualifiedPlayRepository qualifiedPlays,
     AnalyticsTimeWindowResolver timeWindowResolver =
         const AnalyticsTimeWindowResolver(),
+    PlaybackSessionEndingRepository? endings,
   }) : _playbackSessions = playbackSessions,
        _qualifiedPlays = qualifiedPlays,
-       _timeWindowResolver = timeWindowResolver;
+       _timeWindowResolver = timeWindowResolver,
+       _endings = endings;
 
   final PlaybackSessionRepository _playbackSessions;
+
+  /// Sonus 1.7 D3: the device-local ending records, which tell a handoff
+  /// from a natural completion (R-4). Without them every `completed`
+  /// session counts as a completion, exactly as before.
+  final PlaybackSessionEndingRepository? _endings;
   final QualifiedPlayRepository _qualifiedPlays;
   final AnalyticsTimeWindowResolver _timeWindowResolver;
 
@@ -45,6 +53,7 @@ class AnalyticsBehaviorMetricsService {
 
     final sessions = await sessionsFuture;
     final plays = await playsFuture;
+    final handoffs = await _handoffSessionIds(sessions);
 
     return _build(
       period: period,
@@ -52,7 +61,26 @@ class AnalyticsBehaviorMetricsService {
       referenceLocal: referenceLocal,
       sessions: sessions,
       plays: plays,
+      handoffs: handoffs,
     );
+  }
+
+  /// The completed sessions a handoff ended, from the ending records.
+  Future<Set<String>> _handoffSessionIds(List<PlaybackSession> sessions) async {
+    final endings = _endings;
+    if (endings == null) return const {};
+    final completed = [
+      for (final session in sessions)
+        if (session.isEnded &&
+            session.endReason == PlaybackSessionEndReason.completed)
+          session.id,
+    ];
+    if (completed.isEmpty) return const {};
+    final kinds = await endings.kindsFor(completed);
+    return {
+      for (final entry in kinds.entries)
+        if (entry.value.isHandoff) entry.key,
+    };
   }
 
   AnalyticsBehaviorMetrics _build({
@@ -61,10 +89,12 @@ class AnalyticsBehaviorMetricsService {
     required DateTime referenceLocal,
     required List<PlaybackSession> sessions,
     required List<QualifiedPlay> plays,
+    Set<String> handoffs = const {},
   }) {
     var endedSessionCount = 0;
 
     var completedSessionCount = 0;
+    var handoffSessionCount = 0;
     var skippedSessionCount = 0;
     var stoppedSessionCount = 0;
     var replacedSessionCount = 0;
@@ -97,7 +127,11 @@ class AnalyticsBehaviorMetricsService {
 
       switch (reason) {
         case PlaybackSessionEndReason.completed:
-          completedSessionCount++;
+          if (handoffs.contains(session.id)) {
+            handoffSessionCount++;
+          } else {
+            completedSessionCount++;
+          }
           break;
 
         case PlaybackSessionEndReason.skipped:
@@ -180,6 +214,7 @@ class AnalyticsBehaviorMetricsService {
       replacedSessionCount: replacedSessionCount,
       interruptedSessionCount: interruptedSessionCount,
       failedSessionCount: failedSessionCount,
+      handoffSessionCount: handoffSessionCount,
       firstSessionStartedAt: firstSessionStartedAt,
       lastSessionStartedAt: lastSessionStartedAt,
       activeQualifiedDayCount: activeQualifiedDayCount,

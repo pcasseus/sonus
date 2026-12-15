@@ -6,6 +6,11 @@ import 'package:just_audio/just_audio.dart';
 import '../../../domain/models/audio_effects.dart';
 import '../../../domain/services/playback_audio_effects.dart';
 import '../../../domain/services/playback_loudness_source.dart';
+import '../../../domain/services/playback_transitions.dart';
+import '../../../domain/transitions/playback_handoff.dart';
+import '../../../domain/transitions/playback_transition_planner.dart';
+import '../../../domain/transitions/playback_transition_settings.dart';
+import '../../../domain/transitions/transition_plan.dart';
 import '../support/playback_audio_player.dart';
 import 'mix_deck_platform.dart';
 
@@ -29,8 +34,18 @@ import 'mix_deck_platform.dart';
 ///   stopped, the queue ends, another play replaces it, or on dispose.
 /// * [stop] releases the decoder but keeps the position; [play] then
 ///   prepares the same item again and resumes from it.
+///
+/// Sonus 1.7 (F4-2, F4-3, F5): with a transition setting on, each item
+/// carries its playback window and "next" carries the plan from the current
+/// item (from the attached [PlaybackTransitionPlanner]). The current index
+/// moves to the incoming item exactly once, at the crossover point C
+/// ([MixDeckCrossover]), with the handoff the engine reports to listening
+/// accounting. Next before C makes the incoming item current at once (an
+/// ordinary skip of the outgoing one, decision §7.1); Previous, a seek or a
+/// new item cancels the transition. A started overlap is frozen (R-14).
+/// With every setting off the deck receives exactly what it did before.
 class NativeMixAudioPlayer
-    implements PlaybackAudioPlayer, PlaybackAudioEffects {
+    implements PlaybackAudioPlayer, PlaybackAudioEffects, PlaybackTransitions {
   NativeMixAudioPlayer({
     required this._platform,
     this.followShuffleOrder = true,
@@ -205,6 +220,7 @@ class NativeMixAudioPlayer
     _processing = ProcessingState.idle;
     _loadGeneration++;
     _deckNextToken = null;
+    _forgetTransition();
     await _platform.stop();
     _emitState();
     _settlePlay();
@@ -214,6 +230,7 @@ class NativeMixAudioPlayer
   Future<void> seek(Duration position, {int? index}) async {
     _ensureNotDisposed();
     if (index != null && index != _index) {
+      if (await _promoteIfIncoming(index)) return;
       _index = index;
       _indexes.add(index);
       _position = position;
@@ -224,6 +241,9 @@ class NativeMixAudioPlayer
     _position = position;
     _positions.add(position);
     if (_processing == ProcessingState.idle) return; // applied by the next play
+    // Seeking the current item cancels a transition in progress; the deck
+    // reports it, and a new plan is made from the new position.
+    _overlap = null;
     await _platform.seek(position);
     // Seeking a completed item prepares it again.
     if (_processing == ProcessingState.completed) {
@@ -419,6 +439,288 @@ class NativeMixAudioPlayer
     await _platform.setItemGain(entry.token, gain ?? 0);
   }
 
+  // ---- Transitions (F4-2, F4-3, F5) -----------------------------------------
+
+  PlaybackTransitionPlanner _planner = const NoTransitionPlanner();
+  PlaybackTransitionSettings _settings = PlaybackTransitionSettings.off;
+  Duration? Function(int index)? _queueDuration;
+
+  /// Windows found for entries (by token), while skip silence is on.
+  final Map<int, PlaybackWindow> _windows = {};
+
+  /// Durations the deck reported (by token).
+  final Map<int, Duration> _deckDurations = {};
+
+  /// Incoming entries whose transition failed to load: they follow
+  /// gaplessly and are not planned again (decision §1.3).
+  final Set<int> _failedIncoming = {};
+
+  /// The plan sent with the deck's next item, and whether anything beyond
+  /// the plain item (a window or a plan) was ever sent.
+  TransitionPlan? _deckPlan;
+  PlaybackWindow? _deckNextWindow;
+  bool _deckDecorated = false;
+
+  /// The overlap in progress (frozen, R-14).
+  _Overlap? _overlap;
+
+  /// The handoff that made the last change of entry, until the engine
+  /// takes it.
+  ({int index, PlaybackHandoff handoff})? _handoff;
+
+  /// Bumped by every refresh and settings change: a stale answer from the
+  /// planner changes nothing.
+  int _transitionGeneration = 0;
+
+  /// How long a load waits for a window (the planner answers from cached
+  /// analysis; analysis is never waited on).
+  static const Duration windowLookupBound = Duration(milliseconds: 300);
+
+  @override
+  void attachTransitionPlanner(PlaybackTransitionPlanner planner) {
+    _planner = planner;
+    _windows.clear();
+    _transitionGeneration++;
+  }
+
+  @override
+  void attachQueueDurations(Duration? Function(int index) durationAt) {
+    _queueDuration = durationAt;
+  }
+
+  @override
+  Future<void> setTransitionSettings(
+    PlaybackTransitionSettings settings,
+  ) async {
+    if (settings == _settings) return;
+    _settings = settings;
+    _windows.clear();
+    _transitionGeneration++;
+    // A started overlap keeps its plan; the change applies from the next
+    // transition (R-14).
+    if (_overlap == null) await _refreshTransition();
+  }
+
+  @override
+  bool get transitionAccounting => _settings.anyEnabled;
+
+  @override
+  PlaybackWindow? windowAt(int index) {
+    if (!_settings.skipSilence || index < 0 || index >= _entries.length) {
+      return null;
+    }
+    final window = _windows[_entries[index].token];
+    return window == null || window.isFullFile ? null : window;
+  }
+
+  @override
+  PlaybackHandoff? takeHandoff(int index) {
+    final handoff = _handoff;
+    if (handoff == null || handoff.index != index) return null;
+    _handoff = null;
+    return handoff.handoff;
+  }
+
+  void _forgetTransition() {
+    _overlap = null;
+    _deckPlan = null;
+    _deckNextWindow = null;
+    _handoff = null;
+  }
+
+  /// The window to send with [entry], if one is known and trims anything.
+  PlaybackWindow? _deckWindowOf(_Entry entry) {
+    if (!_settings.skipSilence) return null;
+    final window = _windows[entry.token];
+    return window == null || window.isFullFile ? null : window;
+  }
+
+  Duration? _durationOf(_Entry entry) {
+    final reported = _deckDurations[entry.token];
+    if (reported != null && reported > Duration.zero) return reported;
+    final index = _entries.indexOf(entry);
+    return index < 0 ? null : _queueDuration?.call(index);
+  }
+
+  TransitionSong? _songOf(_Entry entry) {
+    final song = entry.songId;
+    return song == null
+        ? null
+        : TransitionSong(songId: song, duration: _durationOf(entry));
+  }
+
+  /// [entry]'s window from the planner (full when unknown or on error).
+  Future<PlaybackWindow> _windowFor(_Entry entry) async {
+    if (!_settings.skipSilence) return const PlaybackWindow.full();
+    final known = _windows[entry.token];
+    if (known != null) return known;
+    final song = _songOf(entry);
+    if (song == null) return const PlaybackWindow.full();
+    final generation = _transitionGeneration;
+    PlaybackWindow window;
+    try {
+      window = await _planner.windowFor(song, _settings);
+    } catch (_) {
+      window = const PlaybackWindow.full(); // the whole file, as today
+    }
+    if (generation == _transitionGeneration) _windows[entry.token] = window;
+    return window;
+  }
+
+  /// Asks for the current item's plan to the item after it and tells the
+  /// deck, unless an overlap has started (frozen). With every setting off
+  /// it does nothing at all, unless it must take back what it sent while a
+  /// setting was on.
+  Future<void> _refreshTransition() async {
+    if (_disposed || _overlap != null) return;
+    if (!_settings.anyEnabled && !_deckDecorated) return;
+    final current = _currentEntry;
+    if (current == null || _processing == ProcessingState.idle) return;
+    final generation = ++_transitionGeneration;
+    final following = _followingEntry;
+
+    PlaybackWindow? window;
+    TransitionPlan? plan;
+    if (following != null && _settings.anyEnabled) {
+      final currentWindow = await _windowFor(current);
+      final followingWindow = await _windowFor(following);
+      window = _deckWindowOf(following);
+      final outgoing = _songOf(current);
+      final incoming = _songOf(following);
+      if (_settings.origin != null &&
+          outgoing != null &&
+          incoming != null &&
+          !_failedIncoming.contains(following.token)) {
+        try {
+          plan = await _planner.planFor(
+            outgoing: outgoing,
+            outgoingWindow: currentWindow,
+            incoming: incoming,
+            incomingWindow: followingWindow,
+            settings: _settings,
+          );
+        } catch (_) {
+          plan = null; // gapless, as today
+        }
+        if (plan != null && !_playable(plan, outgoing, incoming)) plan = null;
+      }
+    }
+    if (generation != _transitionGeneration || _disposed || _overlap != null) {
+      return;
+    }
+    // The queue moved on meanwhile: the refresh it caused answers instead.
+    if (following?.token != _followingEntry?.token) return;
+    if (following?.token == _deckNextToken &&
+        plan == _deckPlan &&
+        window == _deckNextWindow) {
+      return;
+    }
+    _deckNextToken = following?.token;
+    _deckPlan = plan;
+    _deckNextWindow = window;
+    _deckDecorated = plan != null || window != null;
+    await _platform.setNext(
+      following == null ? null : _itemOf(following),
+      plan: plan,
+    );
+  }
+
+  /// Only overlapping plans reach the deck (gapless and cut need no second
+  /// deck), and only plans that pass the engine's own D3 checks.
+  bool _playable(
+    TransitionPlan plan,
+    TransitionSong outgoing,
+    TransitionSong incoming,
+  ) =>
+      plan.overlaps &&
+      TransitionPlanGuard.rejection(
+            plan,
+            settings: _settings,
+            outgoingDuration: outgoing.duration,
+            incomingDuration: incoming.duration,
+          ) ==
+          null;
+
+  /// Next during an overlap, before C: the incoming item becomes current
+  /// at once, at its own position; the outgoing one is a skip (§7.1).
+  Future<bool> _promoteIfIncoming(int index) async {
+    final overlap = _overlap;
+    if (overlap == null ||
+        index < 0 ||
+        index >= _entries.length ||
+        _entries[index].token != overlap.incomingToken) {
+      return false;
+    }
+    final position = await _platform.promoteIncoming();
+    if (position == null || _disposed) return false;
+    _forgetTransition();
+    _deckNextToken = null;
+    _index = index;
+    _indexes.add(index);
+    _position = position;
+    _positions.add(position);
+    await _syncDeck();
+    return true;
+  }
+
+  void _onTransitionEvent(MixDeckEvent event) {
+    switch (event) {
+      case MixDeckTransitionStarted(:final outgoingToken, :final incomingToken):
+        final plan = _deckPlan;
+        if (plan == null ||
+            outgoingToken != _currentToken ||
+            incomingToken != _deckNextToken) {
+          return;
+        }
+        _overlap = _Overlap(
+          outgoingToken: outgoingToken,
+          incomingToken: incomingToken,
+          plan: plan,
+          outgoingWindow:
+              _windows[outgoingToken] ?? const PlaybackWindow.full(),
+          incomingWindow:
+              _windows[incomingToken] ?? const PlaybackWindow.full(),
+        );
+      case MixDeckCrossover(:final incomingToken, :final position):
+        final overlap = _overlap;
+        final index = _entries.indexWhere((e) => e.token == incomingToken);
+        _overlap = null;
+        _deckPlan = null;
+        _deckNextWindow = null;
+        _deckNextToken = null;
+        if (index < 0) return;
+        if (overlap != null && overlap.incomingToken == incomingToken) {
+          _handoff = (
+            index: index,
+            handoff: PlaybackHandoff(
+              plan: overlap.plan,
+              outgoingWindow: overlap.outgoingWindow,
+              incomingWindow: overlap.incomingWindow,
+            ),
+          );
+        }
+        _index = index;
+        _position = position;
+        _indexes.add(index);
+        _positions.add(position);
+        unawaited(_syncDeck());
+      case MixDeckTransitionCancelled(:final incomingToken, :final reason):
+        // The deck dropped the plan (and, unless it was a seek, already
+        // lets the item follow gaplessly). After a seek a new plan is made
+        // from the new position; after anything else (the incoming item
+        // failed, was refused or was not ready in time) that pair plays
+        // gaplessly and is not planned again.
+        _overlap = null;
+        _deckPlan = null;
+        _deckNextWindow = null;
+        _deckNextToken = null;
+        if (reason != 'seek') _failedIncoming.add(incomingToken);
+        unawaited(_syncDeck());
+      default:
+        break;
+    }
+  }
+
   // ---- Deck ----------------------------------------------------------------
 
   _Entry _entryFor(AudioSource source) {
@@ -456,35 +758,58 @@ class NativeMixAudioPlayer
     final generation = ++_loadGeneration;
     final following = _followingEntry;
     _deckNextToken = following?.token;
+    // A new item releases both decks: any transition is gone.
+    _forgetTransition();
     _setProcessing(ProcessingState.loading);
     if (_deckRepeatOne != _wantsRepeatOne) {
       _deckRepeatOne = _wantsRepeatOne;
       await _platform.setRepeatOne(_deckRepeatOne);
     }
     final current = _entries[index];
+    if (_settings.skipSilence) {
+      // S-A6: the window is known before the item starts, within a bound;
+      // otherwise the whole file plays.
+      await _windowFor(current).timeout(
+        windowLookupBound,
+        onTimeout: () => const PlaybackWindow.full(),
+      );
+      if (generation != _loadGeneration || _disposed) return;
+    }
+    final window = _deckWindowOf(current);
+    final start = window != null && position < window.start
+        ? window.start
+        : position;
+    _deckDecorated = _deckDecorated || window != null;
     await _platform.load(
       current: _itemOf(current),
       next: following == null ? null : _itemOf(following),
-      position: position,
+      position: start,
       playWhenReady: _playing,
     );
     if (generation != _loadGeneration || _disposed) return;
     if (_processing == ProcessingState.loading) {
       _setProcessing(ProcessingState.ready);
     }
+    unawaited(_refreshTransition());
   }
 
   /// Tells the deck what follows the current item, and whether it repeats.
+  /// Nothing changes during an overlap (R-14); it is caught up at C.
   Future<void> _syncDeck() async {
     if (_processing == ProcessingState.idle || _index == null) return;
+    if (_overlap != null) return;
     if (_deckRepeatOne != _wantsRepeatOne) {
       _deckRepeatOne = _wantsRepeatOne;
       await _platform.setRepeatOne(_deckRepeatOne);
     }
     final following = _followingEntry;
-    if (following?.token == _deckNextToken) return;
-    _deckNextToken = following?.token;
-    await _platform.setNext(following == null ? null : _itemOf(following));
+    if (following?.token != _deckNextToken) {
+      _deckNextToken = following?.token;
+      _deckPlan = null;
+      _deckNextWindow = null;
+      await _platform.setNext(following == null ? null : _itemOf(following));
+    }
+    await _refreshTransition();
   }
 
   /// [entry] for the deck, with its gain if known; otherwise the gain is
@@ -492,7 +817,12 @@ class NativeMixAudioPlayer
   MixDeckItem _itemOf(_Entry entry) {
     final gain = _knownGain(entry);
     if (gain == null) unawaited(_lookUpGain(entry));
-    return MixDeckItem(token: entry.token, source: entry.source, gainDb: gain);
+    return MixDeckItem(
+      token: entry.token,
+      source: entry.source,
+      gainDb: gain,
+      window: _deckWindowOf(entry),
+    );
   }
 
   void _onEvent(MixDeckEvent event) {
@@ -503,6 +833,7 @@ class NativeMixAudioPlayer
         _position = position;
         _positions.add(position);
       case MixDeckDuration(:final token, :final duration):
+        if (duration != null) _deckDurations[token] = duration;
         if (token != _currentToken) return;
         _lastDuration = duration;
         _durations.add(duration);
@@ -517,6 +848,7 @@ class NativeMixAudioPlayer
       case MixDeckAdvanced(:final token):
         final index = _entries.indexWhere((e) => e.token == token);
         _deckNextToken = null;
+        _forgetTransition();
         if (index < 0) return;
         _index = index;
         _position = Duration.zero;
@@ -530,6 +862,7 @@ class NativeMixAudioPlayer
         _errors.add(PlayerException(code, message, _index));
         _processing = ProcessingState.idle;
         _deckNextToken = null;
+        _forgetTransition();
         _emitState();
       case MixDeckInterrupted(:final reason):
         if (!_playing) return;
@@ -543,6 +876,10 @@ class NativeMixAudioPlayer
         if (!_resumeOnFocus) return;
         _resumeOnFocus = false;
         unawaited(play());
+      case MixDeckTransitionStarted():
+      case MixDeckCrossover():
+      case MixDeckTransitionCancelled():
+        _onTransitionEvent(event);
     }
   }
 
@@ -571,6 +908,23 @@ class NativeMixAudioPlayer
   void _ensureNotDisposed() {
     if (_disposed) throw StateError('NativeMixAudioPlayer was disposed');
   }
+}
+
+/// An overlap that has started: its plan and windows are frozen (R-14).
+class _Overlap {
+  const _Overlap({
+    required this.outgoingToken,
+    required this.incomingToken,
+    required this.plan,
+    required this.outgoingWindow,
+    required this.incomingWindow,
+  });
+
+  final int outgoingToken;
+  final int incomingToken;
+  final TransitionPlan plan;
+  final PlaybackWindow outgoingWindow;
+  final PlaybackWindow incomingWindow;
 }
 
 class _Entry {

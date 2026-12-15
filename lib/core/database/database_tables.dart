@@ -23,6 +23,11 @@ abstract final class DatabaseTables {
   static const String playbackListeningSegments = 'playback_listening_segments';
   static const String qualifiedPlays = 'qualified_plays';
 
+  // Sonus 1.7 D3 (database version 58): how each listening session ended
+  // when a transition setting was on. Device-local: never backed up or
+  // synced in 1.7.
+  static const String playbackSessionEndings = 'playback_session_endings';
+
   static const String chartSnapshots = 'chart_snapshots';
   static const String chartEntries = 'chart_entries';
   static const String chartMomentEvents = 'chart_moment_events';

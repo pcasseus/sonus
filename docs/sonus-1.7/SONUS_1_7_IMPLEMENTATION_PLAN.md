@@ -1934,6 +1934,278 @@ analysis, C at the curves' crossing, kinds consistent with overlap, and determin
 - No crowd-noise live detection; no gapless tag import; Repeat-All one-entry queues must be passed
   as `sameEntry` by the caller.
 
+## 21. D3 accounting and engine transitions record
+
+Branch `pkg7-fusion-d3` (based on `285605e0`). Owner decisions of 2026-12-15
+(`SONUS_1_7_DECISIONS_D3_A6_AL5.md`, §7 binding) implemented. Local commits only:
+no push, PR, merge, install or device use.
+
+### 21.1 Rules as implemented
+
+- **One credited track (R-1).** `PlaybackAnalyticsController` still keeps one open
+  session. During an overlap the outgoing song stays current and credited until the
+  native deck reports the crossover point C (`crossover` event). The Dart current index
+  then moves once, and the engine's state carries a `PlaybackHandoff` for that change.
+- **Handoff (R-4).** At C the outgoing session ends with `end_reason = completed`, as
+  older readers expect. Its device-local ending record carries `fusionHandoff` or
+  `crossfadeHandoff`, chosen from `TransitionOrigin`. It also stores `crossover_at`,
+  `transition_kind`, the audible-after-credit time (overlap − C), `dropped_content_ms` and
+  whether the faded tail reached the effective end.
+  - A handoff is never a skip.
+  - A handoff never qualifies a play by itself: qualification is still the tracker's own
+    rule on credited time, against the unchanged thresholds and the original recording's
+    duration.
+  - Behaviour metrics count handoffs in a new additive `handoffSessionCount`, not as
+    completions. Without ending records every metric is exactly as before.
+- **Incoming session (R-10).** It starts at C under the existing BUG-11 rule (the song
+  must be heard to progress). Its ending record stores the audio heard before C
+  (`incoming_audible_before_credit_ms`).
+- **Next before C (§7.1, T4 revised).** This is an ordinary skip of the outgoing song:
+  `skipped` with `userSkip`.
+  - Dart calls `promoteIncoming`; the deck makes the incoming song primary at once, at
+    its own position, and fades the outgoing song out over 300 ms.
+  - The incoming song's session starts under BUG-11.
+- **Next after C** skips the incoming song.
+- **Previous before C** cancels the transition: a new load, no incoming rows.
+- **Previous after C** skips the incoming song and starts a new session for the outgoing
+  song.
+- **Seek** cancels the transition. The deck reports `transitionCancelled(seek)` and Dart
+  plans again from the new position.
+- **Interruptions.**
+  - Pause and transient focus loss pause both decks (the bus stops), so nothing is
+    credited.
+  - Ducking is now a master gain on the bus, so it never disturbs transition ramps, and
+    it stays credited.
+  - An incoming failure, a late start (`late`, `notReady`) or an engine-side R-13 refusal
+    (`rejected`) cancels the transition. The song then follows gaplessly, and Dart never
+    plans that pair again.
+  - If the app is killed mid-overlap, the outgoing session is `interrupted` and only the
+    primary item is restorable.
+- **Effective end (R-7).** The 2 s near-end rule uses `PlaybackWindow.end` when the
+  window ends early. Natural completion records `naturalCompletion` in the ending record.
+- **Audio Edits (R-8).** The controller records `editEnd` and `audio_edit_id` when the
+  state carries an `audioEditId`; the threshold still uses the original recording's
+  duration. The queue does not play Audio Edits yet, so the engine always sends null.
+  T26 covers this with a fake engine.
+- **Non-counting playback (R-9).** Guard tests confirm that Audio Lab and analysis never
+  import the coordinator or analytics, and that only the analytics scope builds
+  listening accounting.
+- **Off means today (R-12).**
+  - With crossfade, Fusion and skip silence off (the default), no planner is asked.
+  - The native deck receives byte-identical calls, `transitionAccounting` is false, no
+    ending record is written and every row is identical. T1 runs both engines side by
+    side to prove it.
+  - Ending records are written only for sessions played while a setting was on, or ended
+    by a handoff. Recording failures go to `onError` and never block listening.
+- **Frozen plans (R-14).** After `transitionStarted`, Dart sends nothing to the deck and
+  the deck ignores `setNext` until C. A settings change applies from the next
+  transition.
+
+### 21.2 Planner seam (planners not written here)
+
+`lib/features/player/domain/transitions/playback_transition_planner.dart`:
+
+```dart
+class TransitionSong {
+  const TransitionSong({required this.songId, this.duration});
+  final String songId;
+  final Duration? duration;
+}
+
+abstract interface class PlaybackTransitionPlanner {
+  Future<PlaybackWindow> windowFor(TransitionSong song, PlaybackTransitionSettings settings);
+  Future<TransitionPlan?> planFor({
+    required TransitionSong outgoing,
+    required PlaybackWindow outgoingWindow,
+    required TransitionSong incoming,
+    required PlaybackWindow incomingWindow,
+    required PlaybackTransitionSettings settings,
+  });
+}
+
+class NoTransitionPlanner implements PlaybackTransitionPlanner { /* full windows, no plans */ }
+
+abstract final class TransitionPlanGuard {
+  static const Duration shortSong = Duration(seconds: 30);
+  static String? rejection(TransitionPlan plan,
+      {required PlaybackTransitionSettings settings, Duration? outgoingDuration, Duration? incomingDuration});
+}
+```
+
+The engine-side hook is `PlaybackTransitions` (`lib/features/player/domain/services/playback_transitions.dart`),
+which `NativeMixAudioPlayer` implements:
+
+- `attachTransitionPlanner(planner)`
+- `attachQueueDurations(durationAt)`
+- `setTransitionSettings(settings)`
+- `transitionAccounting`
+- `windowAt(index)`
+- `takeHandoff(index)`
+
+How plans reach the deck:
+
+- The engine asks for the plan from the current entry to the next one in play order.
+  It never asks under Repeat One.
+- Only overlapping plans that pass `TransitionPlanGuard` reach the deck.
+- Windows are looked up before an item loads, bounded at 300 ms.
+- Until the planners are merged, `NoTransitionPlanner` is attached, so no plan is ever
+  sent.
+
+### 21.3 Schema v58
+
+The new table `playback_session_endings` is additive, empty on upgrade, device-local, and
+never backed up, restored or synced.
+
+- `playback_sessions` and the cloud `listening_session` payload are unchanged, and no
+  history is backfilled.
+- Primary key and foreign key: `playback_session_id` → `playback_sessions(id)`,
+  `ON UPDATE/DELETE CASCADE`. Permanent deletion and a restore that replaces history
+  take the records with their sessions.
+- Columns:
+  - `ending_kind`, `transition_kind`, `crossover_at`
+  - `credited_ms`, `audible_ms`
+  - `incoming_audible_before_credit_ms`, `outgoing_audible_after_credit_ms`
+  - `effective_end_ms`, `outgoing_reached_effective_end`
+  - `dropped_content_ms`, `trimmed_leading_ms`, `trimmed_trailing_ms`
+  - `audio_edit_id`, `deck_frames`
+- CHECK constraints enforce:
+  - the known kinds
+  - non-negative times
+  - audible ≥ credited
+  - handoff ⇔ `crossover_at`
+  - `editEnd` ⇒ `audio_edit_id`
+- Index on `ending_kind`.
+- About 25 version pins moved 57 → 58, and 58 is restorable.
+- `BackupCoverageContract` lists the table as `deviceLocal`. Its data-coverage label is
+  new wording for owner review.
+
+### 21.4 Engine
+
+**Dart.**
+
+- `MixDeckItem.window` and `setNext(next, plan:)` are additive.
+- The channel sends `window` and `plan` only when present; without them every map is as
+  before.
+- New command: `promoteIncoming`.
+- New events: `transitionStarted`, `crossover`, `transitionCancelled`.
+
+**Kotlin.**
+
+- `SonusMixPlayer` creates a second ExoPlayer deck on first use.
+- The incoming item is armed 8 s ahead at its entry, paused, and pre-rolled
+  (≥ 250 ms in its ring).
+- It is scheduled about 0.6 s ahead at the bus frame of the outgoing fade start. That
+  frame comes from the heard position and the bus and output latency.
+- Both gain curves are scheduled at exact bus frames. The roles swap once at C, and the
+  outgoing deck stops at its exit frame and is released.
+- Windows use Media3 clipping, with positions kept in file time. Edge ramps play at load
+  or seek and at the effective end.
+- The engine re-checks R-13 against decoded durations.
+- The pure timing lives in `MixTransition.kt` (JVM-tested).
+- just_audio stays the default engine and is unchanged.
+
+### 21.5 Test matrix mapping
+
+Accounting tests run on the real stack: SQLite, tracker, controller,
+`JustAudioPlaybackEngine` over `NativeMixAudioPlayer` and `SimulatedMixDeckPlatform`.
+
+| T | Test (file: name) |
+|---|---|
+| T1 | d3_listening_accounting_test: `T1 / R-12 … equivalence: identical rows to the default engine, no endings` |
+| T2 | `T2: A played 3:00 then handed off: completed/fusionHandoff …` |
+| T3 | `T3: B skipped 10 s after C …` |
+| T4 | `T4 (revised §7.1): Next before C skips A; B is primary at once …` + `regression: Next before C with credited time under the threshold …` |
+| T5 | `T5: Next after C skips B; A unchanged` |
+| T6 | `T6: Previous before C cancels the transition …` |
+| T7 | `T7: Previous after C back to A …` |
+| T8 | `T8: seek on A before C …` (also asserts the plan is sent again) |
+| T9 | `T9: seek on B after C …` |
+| T10 | `T10: pause 60 s during the overlap …` |
+| T11 | `T11: transient focus loss during the overlap: as T10` |
+| T12 | `T12: ducking during the overlap is still playing and credited …` |
+| T13 | `T13 (regression): incoming decode failure …` + `regression: an overlap the engine could not start in time (or refused) …` |
+| T14 | `T14 (regression): app killed during the overlap …` |
+| T15 | `T15 … over random plans and commands, the credited sum never exceeds wall-clock playing time` (12 seeds) |
+| T16 | `T16: an overlap into a song shorter than 30 s is refused (R-13) …` + `T16 integration …`; Kotlin `the engine refuses overlaps into short songs or above a third (R-13)` |
+| T17 | `T17: an overlap above a third of a song is refused` |
+| T18 | `T18: dropped content above the ceiling is refused …` |
+| T19 | `T19: Repeat One: no self-transition; each pass completed` |
+| T20 | `T20: Repeat All wraps last -> first with an ordinary transition` |
+| T21 | `T21: shuffle plans the next entry in the actual play order` |
+| T22 | `T22: a continuous album in order plays gaplessly …` |
+| T23 | d3_ending_kinds_test: `T23: Audio Lab and analysis never reach the coordinator or listening accounting …` |
+| T24 | d3_ending_kinds_test: `T24: only the analytics scope builds listening accounting …` |
+| T25 | `T25: the next song preloaded on the second deck writes nothing …` |
+| T26 | d3_ending_kinds_test: `T26: an Audio Edit of 20 s of a 3-minute song reaches its end …` (completed/`editEnd`, not qualified, `audio_edit_id`) |
+| T27 | `T27: trimmed trailing silence, then the natural end …` + d3_ending_kinds_test `T27: the 2 s near-end rule uses the effective end` |
+| T28 | `T28: a setting changed mid-overlap leaves the plan frozen …` |
+| T29 | `T29: a duplicate merge during play …` |
+| T30 | `T30: the same song queued twice …` |
+| T31 | `T31: background or screen off changes nothing …` |
+| T32 | `T32: a handoff session is an ordinary row an old client reads` |
+| T33 | `T33: rows written before stay byte-identical after Fusion use` + playback_session_ending_schema_migration_test `T33: upgrading a populated version 57 database …` |
+| Q< / Q> | `regression: qualification at an automatic handoff`: below (26 s) and above (31 s) the threshold |
+
+Other tests added:
+
+- `playback_session_ending_schema_migration_test` (10)
+- `analytics_behavior_metrics_handoff_test` (2)
+- `mix_deck_transition_channel_test` (4)
+- `transition_preferences_test` (7)
+- the Settings guard tests (default engine: no Crossfade/Fusion/silence; native engine:
+  real saved choices)
+- Kotlin `MixTransitionTest` (16): scheduling at exact frames, block-size independence,
+  gains equal at C, release at exit, cancel, Next-before-C 300 ms fade, latency,
+  R-13, window edges, master ducking, and map parsing
+
+### 21.6 Settings (native engine only)
+
+The Sound section shows Crossfade (with a length of 3, 6, 9 or 12 s), Fusion (with a
+style: Subtle, Balanced or Bold; Balanced is the default) and skip silence, all off by
+default. The default-engine guard now also rejects "Fusion" and "silence".
+
+Skip silence uses the approved wording. **New wording for owner review:**
+
+- "Crossfade" / "Each song fades into the next."
+- "Crossfade length" / "How long two songs overlap." / "3 s" "6 s" "9 s" "12 s"
+- "Fusion" / "Sonus chooses how each song flows into the next. When Fusion is on, it is
+  used instead of crossfade."
+- "Fusion style"
+  - "Subtle": "Gentle transitions that never leave out any of a song."
+  - "Balanced": "Smooth transitions that may leave out a few seconds at the very end of
+    a song."
+  - "Bold": "Bolder transitions that may leave out a little more at the end of a song."
+- Data coverage: "How songs ended while crossfade, Fusion or skip silence was on".
+
+### 21.7 Unverified (needs a device QA session)
+
+- Audible quality of overlaps, edge ramps and the 300 ms Next-before-C fade.
+- Timing on the phone:
+  - The fade start is placed from ExoPlayer's heard position. Expected error is a few
+    milliseconds; it is not measured.
+  - Whether the ring is pre-rolled ≥ 250 ms within the 8 s arm lead on slow
+    `content://` sources.
+  - When C is reported relative to what is heard.
+- Media3 clipping with real files: the start offset and the effective end.
+- Bluetooth (A2DP latency) and Android Auto during a transition: the media session,
+  notification and lock screen should flip at C exactly once.
+- Two decoders open together: memory and battery.
+
+Until the planners are merged no plan is produced, so none of this can be heard yet.
+
+### 21.8 Verification
+
+Logs are in `C:\Projects\Sonus\test_runs\2026-12-15-pkg7-fusion-d3\`:
+
+- Failing-first matrix (before implementation): 3 passed, 35 failed.
+- `test/features/player`, `test/features/analytics` and `test/features/shell` with
+  `--concurrency=1` at 88191474: 1,824 passed, 0 failed with
+  `--dart-define=SONUS_NATIVE_MIX_TRANSPLANT=true`, and 1,824 passed, 0 failed without
+  it.
+- Database, recovery and settings: all pass after the version pins.
+- Kotlin `:app:testProdDebugUnitTest`: 157 passed, 0 failed.
+
+
 ## Baseline at audit time (commit 0190dd9)
 
 - `flutter pub get`: OK.
