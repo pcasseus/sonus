@@ -583,6 +583,10 @@ void main() {
       await coordinator.seek(_s(100));
       await settle();
       expect(deck.overlapping, isFalse);
+      // The deck dropped the plan with the seek; a plan from the new
+      // position is sent again (the next transition still happens).
+      expect(deck.plan, _blend());
+      expect(deck.next, isNotNull);
       await listen(10);
       await finish();
 
@@ -715,6 +719,46 @@ void main() {
         );
       },
     );
+
+    test('regression: an overlap the engine could not start in time (or '
+        'refused) plays gaplessly with today\'s rows and is not planned '
+        'again', () async {
+      for (final reason in ['notReady', 'late', 'rejected']) {
+        planner.asked.clear();
+        planner.plan('a', 'b', _blend());
+        await start([_song('a'), _song('b')]);
+        await listen(170, step: 5);
+        deck.failIncoming(reason: reason);
+        await settle();
+        expect(deck.plan, isNull, reason: reason);
+        // Anything that would plan again (here a settings change) leaves
+        // that pair gapless: the engine already let it follow.
+        await player.setTransitionSettings(_fusion.copyWith(skipSilence: true));
+        await settle();
+        expect(deck.plan, isNull, reason: reason);
+        await player.setTransitionSettings(_fusion);
+        await settle();
+        await listen(10);
+        deck.finishCurrent();
+        await settle();
+        await listen(10);
+        await coordinator.stop();
+        await settle();
+        expect(
+          planner.asked.where((pair) => pair == 'a>b'),
+          hasLength(1),
+          reason: reason,
+        );
+        final a = (await sessions('a')).last;
+        expect(a['end_reason'], 'completed', reason: reason);
+        expect(
+          (await ending(a['id']! as String))!['ending_kind'],
+          'naturalCompletion',
+          reason: reason,
+        );
+      }
+      expect(await skipCount(), 0);
+    });
 
     test('T14 (regression): app killed during the overlap: A interrupted; '
         'no incoming rows; only the primary is restorable', () async {

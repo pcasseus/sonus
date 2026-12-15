@@ -41,9 +41,13 @@ class MixPlayerChannel(context: Context, messenger: BinaryMessenger) :
                     ) { result.success(null) }
                 }
                 "setNext" -> {
-                    player().setNext(item(call.argument<Map<String, Any?>>("next")))
+                    val next = item(call.argument<Map<String, Any?>>("next"))
+                    // Sonus 1.7: a plan only ever comes with an item.
+                    val plan = next?.let { TransitionPlanSpec.fromMap(call.argument<Map<String, Any?>>("plan")) }
+                    player().setNext(next, plan)
                     result.success(null)
                 }
+                "promoteIncoming" -> result.success(player?.promoteIncoming())
                 "setItemGain" -> ok(result) {
                     val token = call.argument<Number>("token")?.toInt() ?: throw IllegalArgumentException("token")
                     val gain = call.argument<Number>("gainDb")?.toDouble() ?: throw IllegalArgumentException("gainDb")
@@ -105,7 +109,8 @@ class MixPlayerChannel(context: Context, messenger: BinaryMessenger) :
             require(source.isNotEmpty()) { "source" }
             val gain = (raw["gainDb"] as? Number)?.toDouble()
             require(gain == null || (gain.isFinite() && gain in -24.0..12.0)) { "gainDb" }
-            return SonusMixPlayer.Item(token, source, gain)
+            val window = PlaybackWindowSpec.fromMap(raw["window"] as? Map<*, *>)
+            return SonusMixPlayer.Item(token, source, gain, window)
         }
     }
 }

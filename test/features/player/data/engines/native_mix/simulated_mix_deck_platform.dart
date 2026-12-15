@@ -192,16 +192,18 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
     _emit(MixDeckCrossover(outgoing.token, incoming.token, position));
   }
 
-  /// The incoming item cannot be loaded or decoded: the transition is
-  /// cancelled and the items follow each other gaplessly.
-  void failIncoming() {
+  /// The incoming item cannot be loaded or decoded (or, with [reason]
+  /// `notReady`, `late` or `rejected`, the deck could not or would not
+  /// start the overlap): the transition is cancelled and the items follow
+  /// each other gaplessly.
+  void failIncoming({String reason = 'incomingFailed'}) {
     final incoming = next;
     if (plan == null || incoming == null) {
       throw StateError('No transition is planned.');
     }
     overlapping = false;
     plan = null;
-    _emit(MixDeckTransitionCancelled(incoming.token, 'incomingFailed'));
+    _emit(MixDeckTransitionCancelled(incoming.token, reason));
   }
 
   // ---- Test hooks ------------------------------------------------------------

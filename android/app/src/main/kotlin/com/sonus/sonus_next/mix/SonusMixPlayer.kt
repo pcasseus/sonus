@@ -14,6 +14,7 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaItem.ClippingConfiguration
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -29,10 +30,25 @@ import java.io.File
  * One logical player. Deck 0 of the [MixerBus] plays the queue: an
  * ExoPlayer whose playlist is only the current item and the one after it,
  * so items follow each other gaplessly, while Dart owns the queue, the
- * play order and repeat (it re-sends "next" whenever they change). Deck 1
- * is reserved for Fusion transitions (F4/F5) and is silent here. Android
+ * play order and repeat (it re-sends "next" whenever they change). Android
  * Auto, the media session and the notification are unchanged: they sit
  * above the Dart engine and never see the decks.
+ *
+ * Sonus 1.7 F4-2, F4-3, F5 (transitions). When "next" comes with a plan,
+ * the other deck (an ExoPlayer of its own, created on first use) plays the
+ * incoming item: it is prepared ahead at the plan's entry, pre-rolled, and
+ * started at the exact bus frame of the outgoing fade start, with both
+ * gain curves scheduled on the bus. At the crossover point C the decks
+ * swap roles once ("crossover" event: the incoming item is current from
+ * then on); the outgoing deck stops at its exit frame and is released.
+ * Pause freezes both decks (the bus stops); Next before C makes the
+ * incoming deck primary at once and fades the outgoing one out over
+ * 300 ms; a seek or a new item cancels the transition; an incoming failure
+ * cancels it and the item follows gaplessly. A started transition is
+ * frozen (R-14). Items may carry a window (S-A6): they play from its start
+ * to its effective end with short edge ramps, and positions stay in the
+ * file's own time. Without plans and windows nothing here changes what
+ * the engine does.
  *
  * The engine owns audio focus and "becoming noisy" (F3-2, see
  * [InterruptionPolicy]); the decks never request focus. The output runs
@@ -55,21 +71,31 @@ class SonusMixPlayer(
     private val bus = MixerBus(sampleRate)
     private val output = AudioTrackOutput(sampleRate)
     private val render = MixRenderThread(bus, output).also { it.start() }
-    private val sink = DeckAudioSink(
-        bus.decks[DECK],
-        sampleRate,
-        outputLatencyFrames = { output.latencyFrames() + bus.latencyFrames },
-        onPlayingChanged = { playing -> onSinkPlaying(playing) },
-        onFlush = { onSinkFlush() },
-    )
-    private val exo: ExoPlayer = buildPlayer()
     private val policy = InterruptionPolicy()
+
+    /** Deck 0 always exists; deck 1 only once a transition needs it. */
+    private val decks = arrayOfNulls<Deck>(2)
+
+    /** The deck that plays the current item (Dart's "current"). */
+    @Volatile
+    private var primary: Deck
 
     private var pendingLoad: (() -> Unit)? = null
 
     /** F4-4: loudness gains by token, applied when the item plays. */
     private val gains = HashMap<Int, Double>()
-    private var appliedGainDb = Double.NaN
+
+    /** F4-3: windows by token (file times). */
+    private val windows = HashMap<Int, PlaybackWindowSpec>()
+
+    /** The window whose opening ramp the next flush of the primary deck plays. */
+    @Volatile
+    private var edgeInOnFlush: PlaybackWindowSpec? = null
+
+    /** The token whose closing edge ramp is scheduled. */
+    private var edgeOutToken = -1
+
+    private var transition: Transition? = null
     private var lastDurationToken = -1
     private var focusRequest: AudioFocusRequest? = null
     private var hasFocus = false
@@ -93,16 +119,63 @@ class SonusMixPlayer(
     private val ticker = object : Runnable {
         override fun run() {
             emitPosition()
-            if (exo.isPlaying) main.postDelayed(this, POSITION_INTERVAL_MS)
+            if (primary.exo.isPlaying) main.postDelayed(this, POSITION_INTERVAL_MS)
+        }
+    }
+
+    /** Drives transitions and window edges while they are pending. */
+    private val driver = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (released) return
+            drive()
+            if (needsDriving()) main.postDelayed(this, DRIVE_INTERVAL_MS)
         }
     }
 
     init {
-        bus.post(MixCommand.SetGain(DECK, 1f))
-        bus.post(MixCommand.Start(DECK, 0))
+        primary = Deck(PRIMARY_DECK).also { decks[PRIMARY_DECK] = it }
+        bus.post(MixCommand.SetGain(PRIMARY_DECK, 1f))
+        bus.post(MixCommand.Start(PRIMARY_DECK, 0))
     }
 
-    private fun buildPlayer(): ExoPlayer {
+    /** One ExoPlayer feeding one bus deck. */
+    private inner class Deck(val index: Int) {
+        val sink = DeckAudioSink(
+            bus.decks[index],
+            sampleRate,
+            outputLatencyFrames = { output.latencyFrames() + bus.latencyFrames },
+            onPlayingChanged = { onSinkPlaying() },
+            onFlush = { onSinkFlush(this) },
+        )
+        val exo: ExoPlayer = buildPlayer(sink, this)
+        var appliedGainDb = Double.NaN
+
+        fun token(): Int? = exo.currentMediaItem?.mediaId?.toIntOrNull()
+
+        /** The current item's window start: item time + offset = file time. */
+        fun offsetMs(): Long = token()?.let { windows[it]?.startMs } ?: 0L
+
+        fun positionMs(): Long = exo.currentPosition + offsetMs()
+    }
+
+    /** An overlap from the primary deck's item to [incoming] on [deck]. */
+    private class Transition(
+        val plan: TransitionPlanSpec,
+        val outgoing: Deck,
+        val outToken: Int,
+        val incoming: Item,
+        val deck: Deck,
+    ) {
+        var armed = false
+        var scheduled: ScheduledTransition? = null
+        var crossed = false
+
+        /** The bus frame after which the outgoing deck is released. */
+        var releaseFrame = MixerBus.NEVER
+    }
+
+    private fun buildPlayer(sink: AudioSink, deck: Deck): ExoPlayer {
         val factory = object : DefaultRenderersFactory(appContext) {
             override fun buildAudioSink(
                 context: Context,
@@ -115,17 +188,30 @@ class SonusMixPlayer(
             // The engine owns focus and noisy handling, once for all decks.
             .setHandleAudioBecomingNoisy(false)
             .build()
-            .also { it.addListener(listener) }
+            .also { player -> player.addListener(DeckListener(deck)) }
     }
 
-    private val listener = object : Player.Listener {
+    private fun deckOf(index: Int): Deck =
+        decks[index] ?: Deck(index).also { decks[index] = it }
+
+    private fun otherDeck(): Deck = deckOf(1 - primary.index)
+
+    private inner class DeckListener(private val deck: Deck) : Player.Listener {
+        private val isPrimary: Boolean get() = deck === primary
+
         override fun onPlaybackStateChanged(state: Int) {
+            if (!isPrimary) {
+                if (state == Player.STATE_READY) kickDriver()
+                return
+            }
+            val exo = primary.exo
             when (state) {
                 Player.STATE_BUFFERING -> emit(mapOf("type" to "buffering", "value" to true))
                 Player.STATE_READY -> {
                     emitDuration()
                     emit(mapOf("type" to "buffering", "value" to false))
                     finishLoad()
+                    if (exo.isPlaying) kickDriver()
                 }
                 Player.STATE_ENDED -> {
                     finishLoad()
@@ -136,28 +222,45 @@ class SonusMixPlayer(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPrimary) return
             main.removeCallbacks(ticker)
-            if (isPlaying) main.post(ticker) else emitPosition()
+            if (isPlaying) {
+                main.post(ticker)
+                kickDriver()
+            } else {
+                emitPosition()
+            }
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            if (!isPrimary) return
+            val exo = primary.exo
             val token = item?.mediaId?.toIntOrNull() ?: return
             when (reason) {
                 Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> {
                     // Gapless advance: drop the finished item, keep the
                     // playlist [current, next].
                     if (exo.currentMediaItemIndex > 0) exo.removeMediaItems(0, exo.currentMediaItemIndex)
-                    applyGain(token)
+                    applyGain(primary, token)
                     gains.keys.retainAll(setOf(token))
+                    windows.keys.retainAll(setOf(token))
                     emit(mapOf("type" to "advanced", "token" to token))
                     emitDuration()
                 }
                 Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT ->
-                    emit(mapOf("type" to "position", "token" to token, "ms" to 0L))
+                    emit(mapOf("type" to "position", "token" to token, "ms" to primary.offsetMs()))
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (!isPrimary) {
+                // The incoming item failed before C: the transition is
+                // cancelled and the item follows gaplessly (its own error,
+                // if any, then comes from the primary deck as today).
+                val t = transition
+                if (t != null && t.deck === deck && !t.crossed) cancel(t, "incomingFailed", appendNext = true)
+                return
+            }
             emit(
                 mapOf(
                     "type" to "error",
@@ -175,50 +278,89 @@ class SonusMixPlayer(
     /** Loads [current] (and [next] behind it); [done] runs once it is ready or failed. */
     fun load(current: Item, next: Item?, positionMs: Long, playWhenReady: Boolean, done: () -> Unit) {
         finishLoad() // a newer load answers the one before it
+        dropTransition()
         pendingLoad = done
         // A source that never becomes ready (a stalled provider) must not
         // hold Dart's command queue: answer anyway, still buffering.
         main.postDelayed(loadTimeout, LOAD_TIMEOUT_MS)
         lastDurationToken = -1
+        edgeOutToken = -1
         gains.clear()
-        current.gainDb?.let { gains[current.token] = it }
-        next?.gainDb?.let { gains[next.token] = it }
-        applyGain(current.token)
+        windows.clear()
+        remember(current)
+        next?.let { remember(it) }
+        applyGain(primary, current.token)
+        val start = current.window?.startMs ?: 0L
+        edgeInOnFlush = current.window?.takeIf { positionMs <= start }
         val items = listOfNotNull(current, next).map { it.toMediaItem() }
-        exo.setMediaItems(items, 0, positionMs.coerceAtLeast(0))
+        val exo = primary.exo
+        exo.setMediaItems(items, 0, (positionMs - start).coerceAtLeast(0))
         exo.prepare()
         if (playWhenReady) play() else exo.playWhenReady = false
     }
 
-    fun setNext(next: Item?) {
+    /**
+     * What follows the current item, and how (F4-2 / F5): with [plan], the
+     * other deck plays [next] as an overlap; without, it follows gaplessly
+     * on the primary deck, as before. Ignored while a transition is
+     * playing before C (R-14): Dart re-sends it after C.
+     */
+    fun setNext(next: Item?, plan: TransitionPlanSpec? = null) {
+        val t = transition
+        if (t != null && t.scheduled != null && !t.crossed) return
+        if (t != null && !t.crossed) dropTransition()
+        val exo = primary.exo
         val index = exo.currentMediaItemIndex
         val count = exo.mediaItemCount
         if (count == 0) return
         if (index + 1 < count) exo.removeMediaItems(index + 1, count)
-        if (next != null) {
-            next.gainDb?.let { gains[next.token] = it }
+        if (next == null) return
+        remember(next)
+        val token = primary.token()
+        if (plan != null && token != null && transition == null) {
+            transition = Transition(plan, primary, token, next, otherDeck())
+            kickDriver()
+        } else {
             exo.addMediaItem(next.toMediaItem())
         }
+    }
+
+    /**
+     * Next during an overlap, before C (decision §7.1): the incoming item
+     * is current at once and the outgoing one fades out over 300 ms.
+     * Returns the incoming item's position (file time), or null when no
+     * overlap is playing (Dart then loads the next item as usual).
+     */
+    fun promoteIncoming(): Long? {
+        val t = transition ?: return null
+        val scheduled = t.scheduled ?: return null
+        if (t.crossed) return null
+        val now = bus.framesRendered
+        val (commands, stop) = TransitionTimeline.promote(scheduled, now, sampleRate)
+        if (now < scheduled.startFrame) bus.post(MixCommand.Start(scheduled.inDeck, now))
+        commands.forEach { bus.post(it) }
+        cross(t, releaseAt = stop)
+        return primary.positionMs()
     }
 
     /** F4-4: [token]'s loudness gain; applied now if it is playing. */
     fun setItemGain(token: Int, gainDb: Double) {
         require(gainDb.isFinite() && gainDb in -24.0..12.0) { "gainDb" }
         gains[token] = gainDb
-        if (currentToken() == token) applyGain(token)
+        for (deck in decks) if (deck != null && deck.token() == token) applyGain(deck, token)
     }
 
-    /** F4-5: the deck's EQ, smoothed by the mixer. */
+    /** F4-5: the EQ (every deck), smoothed by the mixer. */
     fun setEq(lowDb: Double, midDb: Double, highDb: Double) {
         for (db in listOf(lowDb, midDb, highDb)) require(db.isFinite() && db in -12.0..12.0) { "eq" }
-        bus.post(MixCommand.SetEq(DECK, lowDb, midDb, highDb))
+        for (deck in bus.decks.indices) bus.post(MixCommand.SetEq(deck, lowDb, midDb, highDb))
     }
 
-    private fun applyGain(token: Int) {
+    private fun applyGain(deck: Deck, token: Int) {
         val gain = gains[token] ?: 0.0
-        if (gain == appliedGainDb) return
-        appliedGainDb = gain
-        bus.post(MixCommand.SetLoudness(DECK, gain))
+        if (gain == deck.appliedGainDb) return
+        deck.appliedGainDb = gain
+        bus.post(MixCommand.SetLoudness(deck.index, gain))
     }
 
     fun play() {
@@ -229,25 +371,46 @@ class SonusMixPlayer(
         policy.onPlay()
         registerNoisy()
         // As in just_audio, play at the end does nothing until Dart seeks.
-        exo.playWhenReady = true
+        setPlayWhenReady(true)
     }
 
     fun pause() {
         policy.onPause()
-        exo.playWhenReady = false
+        setPlayWhenReady(false)
+    }
+
+    /** The primary deck, and the other one while it is part of an overlap. */
+    private fun setPlayWhenReady(value: Boolean) {
+        primary.exo.playWhenReady = value
+        val t = transition ?: return
+        if (t.scheduled != null) {
+            val other = if (t.crossed) t.outgoing else t.deck
+            if (other !== primary) other.exo.playWhenReady = value
+        }
     }
 
     fun seek(positionMs: Long) {
-        exo.seekTo(positionMs.coerceAtLeast(0))
+        val t = transition
+        if (t != null) {
+            if (t.crossed) releaseOutgoing(t) else cancel(t, "seek", appendNext = false)
+        }
+        edgeOutToken = -1
+        val window = primary.token()?.let { windows[it] }
+        val start = window?.startMs ?: 0L
+        edgeInOnFlush = window?.takeIf { positionMs <= start }
+        primary.exo.seekTo((positionMs - start).coerceAtLeast(0))
     }
 
     fun setRepeatOne(enabled: Boolean) {
-        exo.repeatMode = if (enabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        val t = transition
+        if (enabled && t != null && t.scheduled == null) dropTransition()
+        primary.exo.repeatMode = if (enabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
     fun stop() {
         policy.onPause()
-        exo.stop()
+        dropTransition()
+        primary.exo.stop()
         unregisterNoisy()
         abandonFocus()
         finishLoad()
@@ -255,13 +418,195 @@ class SonusMixPlayer(
 
     fun release() {
         if (released) return
-        released = true
         stop()
+        released = true
         main.removeCallbacks(ticker)
-        exo.removeListener(listener)
-        exo.release()
+        main.removeCallbacks(driver)
+        for (deck in decks) deck?.exo?.release()
         render.shutdown()
         output.release()
+    }
+
+    private fun remember(item: Item) {
+        item.gainDb?.let { gains[item.token] = it }
+        val window = item.window
+        if (window != null) windows[item.token] = window else windows.remove(item.token)
+    }
+
+    // ---- Transitions ------------------------------------------------------------
+
+    private fun kickDriver() {
+        main.removeCallbacks(driver)
+        if (needsDriving()) main.post(driver)
+    }
+
+    private fun needsDriving(): Boolean =
+        !released && (transition != null || windowEdgePending())
+
+    private fun windowEdgePending(): Boolean {
+        val token = primary.token() ?: return false
+        val window = windows[token] ?: return false
+        return window.endMs != null && edgeOutToken != token && primary.exo.isPlaying
+    }
+
+    private fun latencyFrames(): Long = output.latencyFrames() + bus.latencyFrames
+
+    private fun drive() {
+        driveWindowEdge()
+        val t = transition ?: return
+        val now = bus.framesRendered
+        val latency = latencyFrames()
+        if (t.crossed) {
+            if (TransitionTimeline.heard(t.releaseFrame, now, latency)) releaseOutgoing(t)
+            return
+        }
+        val scheduled = t.scheduled
+        if (scheduled != null) {
+            if (TransitionTimeline.heard(scheduled.crossoverFrame, now, latency)) cross(t, scheduled.exitFrame)
+            return
+        }
+        if (!primary.exo.isPlaying) return
+        val position = primary.positionMs()
+        val plan = t.plan
+        if (!t.armed && position >= plan.outgoingFadeStartMs - ARM_LEAD_MS) arm(t)
+        if (!t.armed) return
+        val startFrame = TransitionTimeline.frameAt(plan.outgoingFadeStartMs, position, now, latency, sampleRate)
+        if (startFrame <= now + TransitionTimeline.msToFrames(MIN_SCHEDULE_LEAD_MS, sampleRate)) {
+            cancel(t, if (t.deck.exo.playbackState == Player.STATE_READY) "late" else "notReady", appendNext = true)
+            return
+        }
+        if (t.deck.exo.playbackState != Player.STATE_READY) return
+        val rejection = TransitionTimeline.rejection(plan, durationMs(t.outgoing), durationMs(t.deck))
+        if (rejection != null) {
+            cancel(t, "rejected", appendNext = true)
+            return
+        }
+        val preRolled = bus.decks[t.deck.index].ring.availableFrames >=
+            TransitionTimeline.msToFrames(PRE_ROLL_MS, sampleRate)
+        val due = startFrame - now <= TransitionTimeline.msToFrames(SCHEDULE_LEAD_MS, sampleRate)
+        if (preRolled && due) start(t, startFrame)
+    }
+
+    /** The item's playable length (its window when it has one), or null. */
+    private fun durationMs(deck: Deck): Long? {
+        val duration = deck.exo.duration
+        return if (duration == C.TIME_UNSET || duration <= 0) null else duration
+    }
+
+    /** Prepares the incoming item on the other deck, paused, at its entry. */
+    private fun arm(t: Transition) {
+        t.armed = true
+        val deck = t.deck
+        bus.post(MixCommand.Reset(deck.index))
+        bus.post(MixCommand.SetGain(deck.index, 0f))
+        applyGain(deck, t.incoming.token)
+        val start = t.incoming.window?.startMs ?: 0L
+        deck.exo.setMediaItem(t.incoming.toMediaItem(), (t.plan.incomingEntryMs - start).coerceAtLeast(0))
+        deck.exo.playWhenReady = false
+        deck.exo.prepare()
+    }
+
+    /** Schedules the overlap at [startFrame]; from here the plan is frozen. */
+    private fun start(t: Transition, startFrame: Long) {
+        val scheduled = TransitionTimeline.schedule(t.plan, startFrame, t.outgoing.index, t.deck.index, sampleRate)
+        t.scheduled = scheduled
+        scheduled.commands().forEach { bus.post(it) }
+        t.deck.exo.playWhenReady = primary.exo.playWhenReady
+        emit(mapOf("type" to "transitionStarted", "from" to t.outToken, "token" to t.incoming.token))
+    }
+
+    /** C (or Next before C): the incoming deck is primary from now on. */
+    private fun cross(t: Transition, releaseAt: Long) {
+        t.crossed = true
+        t.releaseFrame = releaseAt
+        primary = t.deck
+        lastDurationToken = -1
+        edgeOutToken = -1
+        gains.keys.retainAll(setOf(t.incoming.token))
+        windows.keys.retainAll(setOf(t.incoming.token))
+        main.removeCallbacks(ticker)
+        if (primary.exo.isPlaying) main.post(ticker)
+        emit(
+            mapOf(
+                "type" to "crossover",
+                "from" to t.outToken,
+                "token" to t.incoming.token,
+                "ms" to primary.positionMs(),
+            ),
+        )
+        emitDuration()
+        kickDriver()
+    }
+
+    /** After the exit: the outgoing deck is stopped and its decoder released. */
+    private fun releaseOutgoing(t: Transition) {
+        if (transition === t) transition = null
+        val deck = t.outgoing
+        deck.exo.playWhenReady = false
+        deck.exo.stop()
+        deck.exo.clearMediaItems()
+        deck.appliedGainDb = Double.NaN
+        bus.post(MixCommand.Reset(deck.index))
+        bus.post(MixCommand.SetGain(deck.index, 1f))
+    }
+
+    /**
+     * Cancels [t] before C. With [appendNext] the incoming item follows the
+     * outgoing one gaplessly, as with no plan; Dart is told why.
+     */
+    private fun cancel(t: Transition, reason: String, appendNext: Boolean) {
+        transition = null
+        TransitionTimeline.cancel(t.outgoing.index, t.deck.index).forEach { bus.post(it) }
+        if (t.armed) {
+            t.deck.exo.playWhenReady = false
+            t.deck.exo.stop()
+            t.deck.exo.clearMediaItems()
+            t.deck.appliedGainDb = Double.NaN
+        }
+        if (appendNext && primary.exo.mediaItemCount > 0) {
+            val exo = primary.exo
+            val index = exo.currentMediaItemIndex
+            if (index + 1 < exo.mediaItemCount) exo.removeMediaItems(index + 1, exo.mediaItemCount)
+            exo.addMediaItem(t.incoming.toMediaItem())
+        }
+        emit(mapOf("type" to "transitionCancelled", "token" to t.incoming.token, "reason" to reason))
+    }
+
+    /** Forgets any transition without an event (Dart asked for something new). */
+    private fun dropTransition() {
+        val t = transition ?: return
+        if (t.crossed) {
+            releaseOutgoing(t)
+            return
+        }
+        transition = null
+        TransitionTimeline.cancel(t.outgoing.index, t.deck.index).forEach { bus.post(it) }
+        if (t.armed) {
+            t.deck.exo.playWhenReady = false
+            t.deck.exo.stop()
+            t.deck.exo.clearMediaItems()
+            t.deck.appliedGainDb = Double.NaN
+        }
+    }
+
+    /** F4-3: the closing ramp at a window's effective end, scheduled ahead. */
+    private fun driveWindowEdge() {
+        val token = primary.token() ?: return
+        if (edgeOutToken == token || !primary.exo.isPlaying) return
+        val window = windows[token] ?: return
+        val end = window.endMs ?: return
+        val position = primary.positionMs()
+        if (end - position > EDGE_LEAD_MS) return
+        edgeOutToken = token
+        val exo = primary.exo
+        val nextToken = if (exo.currentMediaItemIndex + 1 < exo.mediaItemCount) {
+            exo.getMediaItemAt(exo.currentMediaItemIndex + 1).mediaId.toIntOrNull()
+        } else {
+            null
+        }
+        val frame = TransitionTimeline.frameAt(end, position, bus.framesRendered, latencyFrames(), sampleRate)
+        TransitionTimeline.edgeOut(primary.index, frame, window, nextToken?.let { windows[it] }, sampleRate)
+            .forEach { bus.post(it) }
     }
 
     // ---- Interruptions --------------------------------------------------------
@@ -270,25 +615,26 @@ class SonusMixPlayer(
         for (action in actions) {
             when (action) {
                 is InterruptionPolicy.Action.Pause -> {
-                    exo.playWhenReady = false
+                    setPlayWhenReady(false)
                     if (action.reason == "becomingNoisy") unregisterNoisy()
                     emit(mapOf("type" to "interrupted", "reason" to action.reason))
                 }
                 // Dart decides: it resumes only what the interruption paused.
                 InterruptionPolicy.Action.Resume -> emit(mapOf("type" to "resumable"))
-                InterruptionPolicy.Action.Duck -> rampGain(DUCK_GAIN)
-                InterruptionPolicy.Action.Unduck -> rampGain(1f)
+                InterruptionPolicy.Action.Duck -> duck(DUCK_GAIN)
+                InterruptionPolicy.Action.Unduck -> duck(1f)
             }
         }
     }
 
-    private fun rampGain(to: Float) {
+    /** Ducking is a master gain, so it never disturbs a transition's ramps. */
+    private fun duck(to: Float) {
         val now = bus.framesRendered
-        bus.post(MixCommand.Ramp(DECK, GainRamp(now, sampleRate / 4L, currentGain, to, GainCurve.LINEAR)))
-        currentGain = to
+        bus.post(MixCommand.Duck(GainRamp(now, sampleRate / 4L, currentDuck, to, GainCurve.LINEAR)))
+        currentDuck = to
     }
 
-    private var currentGain = 1f
+    private var currentDuck = 1f
 
     private fun requestFocus(): Boolean {
         if (hasFocus) return true
@@ -343,19 +689,29 @@ class SonusMixPlayer(
         noisyRegistered = false
     }
 
-    // ---- Sink callbacks (ExoPlayer's playback thread) ---------------------------
+    // ---- Sink callbacks (ExoPlayer's playback threads) --------------------------
 
-    private fun onSinkPlaying(playing: Boolean) {
-        render.setPaused(!playing)
+    private fun onSinkPlaying() {
+        render.setPaused(decks.none { it != null && it.sink.isPlaying })
     }
 
-    private fun onSinkFlush() {
+    private fun onSinkFlush(deck: Deck) {
+        if (deck !== primary) {
+            // The other deck pre-rolls or is released: it never touches the
+            // output, and it starts only at its scheduled frame.
+            bus.post(MixCommand.Reset(deck.index))
+            return
+        }
         // Nothing of the old position may be heard after the new one, and
         // a deck that finished must take audio again.
         render.pauseAndFlush()
-        bus.post(MixCommand.Reset(DECK))
-        bus.post(MixCommand.Start(DECK, bus.framesRendered))
-        if (sink.isPlaying) render.setPaused(false)
+        val start = bus.framesRendered
+        bus.post(MixCommand.Reset(deck.index))
+        val edge = edgeInOnFlush
+        edgeInOnFlush = null
+        TransitionTimeline.edgeIn(deck.index, start, edge, sampleRate).forEach { bus.post(it) }
+        bus.post(MixCommand.Start(deck.index, start))
+        if (decks.any { it != null && it.sink.isPlaying }) render.setPaused(false)
     }
 
     // ---- Events -----------------------------------------------------------------
@@ -369,17 +725,20 @@ class SonusMixPlayer(
         done()
     }
 
-    private fun currentToken(): Int? = exo.currentMediaItem?.mediaId?.toIntOrNull()
+    private fun currentToken(): Int? = primary.token()
 
     private fun emitPosition() {
         val token = currentToken() ?: return
-        emit(mapOf("type" to "position", "token" to token, "ms" to exo.currentPosition))
+        emit(mapOf("type" to "position", "token" to token, "ms" to primary.positionMs()))
     }
 
     private fun emitDuration() {
         val token = currentToken() ?: return
         if (token == lastDurationToken) return
-        val duration = exo.duration
+        // A windowed item's player duration is the window's, not the
+        // file's: Dart keeps the recording's own duration.
+        if (windows.containsKey(token)) return
+        val duration = primary.exo.duration
         if (duration == C.TIME_UNSET) return
         lastDurationToken = token
         emit(mapOf("type" to "duration", "token" to token, "ms" to duration))
@@ -387,19 +746,47 @@ class SonusMixPlayer(
 
     /**
      * One queue entry: [token] stays with it in Dart, [source] is a path or
-     * `content://` URI, [gainDb] its loudness gain when Dart knows it.
+     * `content://` URI, [gainDb] its loudness gain when Dart knows it, and
+     * [window] the part that is played (F4-3), when it is not the whole file.
      */
-    data class Item(val token: Int, val source: String, val gainDb: Double? = null) {
+    data class Item(
+        val token: Int,
+        val source: String,
+        val gainDb: Double? = null,
+        val window: PlaybackWindowSpec? = null,
+    ) {
         fun toMediaItem(): MediaItem {
             val uri = if (source.startsWith("content://")) Uri.parse(source) else Uri.fromFile(File(source))
-            return MediaItem.Builder().setUri(uri).setMediaId(token.toString()).build()
+            val builder = MediaItem.Builder().setUri(uri).setMediaId(token.toString())
+            if (window != null) {
+                val clipping = ClippingConfiguration.Builder().setStartPositionMs(window.startMs)
+                window.endMs?.let { clipping.setEndPositionMs(it) }
+                builder.setClippingConfiguration(clipping.build())
+            }
+            return builder.build()
         }
     }
 
     companion object {
-        const val DECK = 0
+        const val PRIMARY_DECK = 0
         const val POSITION_INTERVAL_MS = 200L
+        const val DRIVE_INTERVAL_MS = 20L
         const val DUCK_GAIN = 0.2f
         const val LOAD_TIMEOUT_MS = 10_000L
+
+        /** The incoming item is prepared this long before the fade start. */
+        const val ARM_LEAD_MS = 8_000L
+
+        /** The overlap is scheduled once its start is this close... */
+        const val SCHEDULE_LEAD_MS = 600L
+
+        /** ...but never closer than this (the render block and the queue). */
+        const val MIN_SCHEDULE_LEAD_MS = 60L
+
+        /** The incoming ring must hold this much before it is scheduled. */
+        const val PRE_ROLL_MS = 250L
+
+        /** A window's closing ramp is scheduled this long ahead. */
+        const val EDGE_LEAD_MS = 1_000L
     }
 }

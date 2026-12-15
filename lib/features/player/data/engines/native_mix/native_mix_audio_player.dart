@@ -705,13 +705,17 @@ class NativeMixAudioPlayer
         _positions.add(position);
         unawaited(_syncDeck());
       case MixDeckTransitionCancelled(:final incomingToken, :final reason):
+        // The deck dropped the plan (and, unless it was a seek, already
+        // lets the item follow gaplessly). After a seek a new plan is made
+        // from the new position; after anything else (the incoming item
+        // failed, was refused or was not ready in time) that pair plays
+        // gaplessly and is not planned again.
         _overlap = null;
         _deckPlan = null;
-        if (reason == 'incomingFailed') {
-          _failedIncoming.add(incomingToken);
-        } else if (reason == 'seek') {
-          unawaited(_refreshTransition());
-        }
+        _deckNextWindow = null;
+        _deckNextToken = null;
+        if (reason != 'seek') _failedIncoming.add(incomingToken);
+        unawaited(_syncDeck());
       default:
         break;
     }
