@@ -435,3 +435,22 @@ These decisions authorise F4-2, F4-3, F5 (Fusion planning and engine transitions
 model download. `just_audio` stays the default engine until the native engine is verified on a
 device. No phone use, no merge into `main`, no PR, no production deployment. Musical quality and
 device behaviour are reported as unverified until tested.
+
+## 8. Owner decisions, round 2 (2026-12-15): binding
+
+1. **Fusion and silence:** Fusion may skip confirmed silence during its own transitions even
+   when the standalone "Skip silence" setting is off. All S-A6 reliability and album-continuity
+   protections still apply (implemented as `pkg7-fusion-planning` §20.6 item 1).
+2. **Generate now:** an immediate, explicitly requested attempt for one song. It may override
+   the charging and idle conditions, but keeps the per-song time limit, thermal safeguards,
+   cancellation, privacy (on-device only) and playback priority. If it cannot run during
+   playback, the listener is told why.
+3. **Existing library:** processing songs that were already in the library needs a separate
+   opt-in. Turning AutoLyrics on does not start transcribing the library. The resumable
+   inventory scan and bounded processing stay.
+4. **Wording:** the Crossfade, Fusion and AutoLyrics settings and consent wording is not approved
+   until the owner reviews the exact text.
+5. **Device QA:** a consolidated session is prepared first (plan, interactions, build identity,
+   rollback, owner participation). Production Sonus is never touched, and the session starts only
+   when the owner confirms the phone is available. Native playback and transition quality come
+   before AutoLyrics.
