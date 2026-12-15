@@ -171,6 +171,13 @@ class SqliteLyricsProvenanceStore implements LyricsProvenanceWriter {
 
   /// The listener's own text for one kind (null clears it). Always wins
   /// over what is stored; stamped now.
+  ///
+  /// Sonus 1.7 AL5: draft transcription is stored as two generated texts,
+  /// plain and synced, of the same words. When the listener edits one of
+  /// them, the other generated text is removed (not cleared as theirs), so
+  /// their words are what shows and the draft no longer does: edited
+  /// lyrics become the listener's, with no generated label. Generated
+  /// timing of the listener's or a file's own text (alignment) is kept.
   Future<void> saveUserEdit({
     required String songId,
     required LyricsTextKind kind,
@@ -179,8 +186,17 @@ class SqliteLyricsProvenanceStore implements LyricsProvenanceWriter {
     final stamp = _now().toUtc().toIso8601String();
     return appDatabase.transaction((txn) async {
       final existing = await readIn(txn, songId);
+      final other = kind == LyricsTextKind.plain
+          ? LyricsTextKind.synced
+          : LyricsTextKind.plain;
+      final dropOther =
+          existing != null &&
+          LyricsRows.isGenerated(existing, kind) &&
+          LyricsRows.isGenerated(existing, other);
       final row = <String, Object?>{
         for (final c in LyricsColumns.all) c: existing?[c],
+        if (dropOther)
+          for (final c in other.columns) c: null,
         'song_id': songId,
         ...LyricsText(
           text: text,
