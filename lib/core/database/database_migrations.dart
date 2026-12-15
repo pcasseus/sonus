@@ -32,6 +32,7 @@ import 'schema/intelligence_schema.dart';
 import 'schema/audio_analysis_schema.dart';
 import 'schema/studio_schema.dart';
 import 'schema/auto_lyrics_schema.dart';
+import 'schema/playback_session_ending_schema.dart';
 
 abstract final class DatabaseMigrations {
   static Future<void> migrate(
@@ -677,6 +678,17 @@ abstract final class DatabaseMigrations {
         // opened by an older build is unsupported (install-device.ps1
         // refuses downgrades).
         await AutoLyricsSchema.create(db);
+        return;
+
+      case 58:
+        // Sonus 1.7 D3: listening-session ending records
+        // (`playback_session_endings`). One new, empty, device-local table
+        // and its index; every existing row and table is untouched
+        // (`playback_sessions` and its cloud payload are unchanged, and no
+        // history is backfilled). Never backed up or synced. No downgrade
+        // handler: a version 58 database opened by an older build is
+        // unsupported (install-device.ps1 refuses downgrades).
+        await PlaybackSessionEndingSchema.create(db);
         return;
 
       default:

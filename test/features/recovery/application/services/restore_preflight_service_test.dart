@@ -160,6 +160,8 @@ void main() {
       56,
       // Sonus 1.7 AutoLyrics AL1: the device-local AutoLyrics status only.
       57,
+      // Sonus 1.7 D3: the device-local listening-session endings only.
+      58,
     });
     expect(
       BackupCompatibility.restorableDatabaseVersions,
