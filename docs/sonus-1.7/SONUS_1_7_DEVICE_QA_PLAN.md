@@ -180,6 +180,18 @@ background AutoLyrics reliability, and a full F1-2 analysis re-run (covered indi
 About 3 h 15 min attended, plus the optional unattended blocks. It can be split at any block
 boundary.
 
-## 9. Build identity (filled when built)
+## 9. Build identity
 
-To be filled: commit, versionCode, APK SHA-256, size, signer, build log path.
+| Item | Value |
+|---|---|
+| Commit | `a1ec961a` (`a1ec961ae652d4af51a4d45d4f85890083e44883`), pushed; batched regression 12,878 passed / 0 failed |
+| Command | `tool/build-qa.ps1 --dart-define=SONUS_PLAYBACK_ENGINE=nativeMix` (profile, flavour `qa`) |
+| Package | `com.sonus.sonus_next.qa`, artwork provider `com.sonus.sonus_next.qa.artwork`, no account settings (checked by the script) |
+| versionCode | 502354 |
+| APK | `C:\Projects\Sonus\apk_builds\2026-12-15-qa-a1ec961a\app-qa-profile.apk`, 141,562,563 bytes |
+| SHA-256 | `cda0d45af855f738e7c2870dc3f5e3b73667cb912ae024045a91075a0866bce3` |
+| Signer | Android Debug, SHA-256 `92dd91c7be6e2de9d3f98b62fb61802fc2eb12ce548116a632b119a3a30776ab` (same as earlier QA builds) |
+| Native libraries | `libsonus_asr.so` for arm64-v8a and x86_64 |
+| Build log | `C:\Projects\Sonus\test_runs\2026-12-15-pkg7-integration\08-qa-build.log` |
+
+A wording change after review means a new build (new versionCode and hash) before the session.
