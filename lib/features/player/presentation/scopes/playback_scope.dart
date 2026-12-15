@@ -25,6 +25,7 @@ import '../../data/engines/just_audio_playback_engine.dart';
 import '../../data/engines/playback_engine_selection.dart';
 import '../../domain/services/playback_audio_effects.dart';
 import '../../domain/services/playback_transitions.dart';
+import '../../domain/transitions/playback_transition_planner.dart';
 import '../../domain/services/playback_loudness_source.dart';
 import '../../data/repositories/sqlite_track_lyrics_repository.dart';
 import '../../data/services/playback_preferences_store.dart';
@@ -51,6 +52,7 @@ class PlaybackScope extends StatefulWidget {
     this.trackAnalysis,
     this.playbackLoudness,
     this.autoLyrics,
+    this.transitionPlanner,
   });
 
   final Widget child;
@@ -86,6 +88,16 @@ class PlaybackScope extends StatefulWidget {
   /// Chosen here rather than passed in by `SonusApp`, whose file is a
   /// shared dependency of the protected screens (visual baselines).
   final AutoLyricsServiceFactory? autoLyrics;
+
+  /// Sonus 1.7: silence windows, crossfade and Fusion plans for an engine
+  /// that executes them (the native engine). Null takes the platform's:
+  /// the device's analysis-backed planner on Android, none elsewhere. With
+  /// every setting off the engine never asks it (D3 R-12).
+  ///
+  /// Chosen here rather than passed in by `SonusApp`, whose file is a
+  /// shared dependency of the protected screens (visual baselines).
+  final PlaybackTransitionPlanner Function(AppDatabase database)?
+  transitionPlanner;
 
   @override
   State<PlaybackScope> createState() => _PlaybackScopeState();
@@ -216,6 +228,13 @@ class _PlaybackScopeState extends State<PlaybackScope>
     final loudness = widget.playbackLoudness;
     if (loudness != null) {
       _audioEffects?.attachLoudnessSource(loudness(database));
+    }
+    final transitions = _transitions;
+    final planner =
+        widget.transitionPlanner ??
+        (Platform.isAndroid ? deviceTransitionPlanner : null);
+    if (transitions != null && planner != null) {
+      transitions.attachTransitionPlanner(planner(database));
     }
 
     final previous = _analysisScheduler;

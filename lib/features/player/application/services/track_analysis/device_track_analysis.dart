@@ -5,6 +5,9 @@ import '../../../../../core/audio/analysis_cache/analysis_cache_repository.dart'
 import '../../../../../core/audio/decoding/method_channel_audio_decoder.dart';
 import '../../../../../core/database/app_database.dart';
 import '../../../../import/data/services/audio_byte_sources.dart';
+import '../../../domain/transitions/playback_transition_planner.dart';
+import '../transitions/analysis_transition_planner.dart';
+import '../transitions/transition_facts_resolver.dart';
 import 'cached_playback_loudness_source.dart';
 import 'track_analysis_service.dart';
 import 'track_source_resolver.dart';
@@ -38,3 +41,17 @@ CachedPlaybackLoudnessSource devicePlaybackLoudnessSource(
   ),
   cache: SqliteAnalysisCacheRepository(database),
 );
+
+/// Silence windows, crossfade and Fusion plans (Sonus 1.7) from the same
+/// cache and file access as [deviceTrackAnalysisService]. Read-only.
+PlaybackTransitionPlanner deviceTransitionPlanner(AppDatabase database) =>
+    AnalysisTransitionPlanner(
+      facts: TransitionFactsResolver(
+        database: database,
+        resolver: TrackSourceResolver(
+          database: database,
+          openSource: audioByteSourceOpener(saf: Saf()),
+        ),
+        cache: SqliteAnalysisCacheRepository(database),
+      ),
+    );

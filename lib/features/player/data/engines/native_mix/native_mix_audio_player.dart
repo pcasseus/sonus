@@ -546,7 +546,12 @@ class NativeMixAudioPlayer
     final song = entry.songId;
     return song == null
         ? null
-        : TransitionSong(songId: song, duration: _durationOf(entry));
+        : TransitionSong(
+            songId: song,
+            duration: _durationOf(entry),
+            source: entry.source,
+            entry: entry.token,
+          );
   }
 
   /// [entry]'s window from the planner (full when unknown or on error).

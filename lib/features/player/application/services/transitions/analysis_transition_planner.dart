@@ -1,0 +1,105 @@
+import 'dart:developer' as developer;
+
+import '../../../domain/transitions/crossfade_planner.dart';
+import '../../../domain/transitions/fusion_parameters.dart';
+import '../../../domain/transitions/fusion_planner.dart';
+import '../../../domain/transitions/playback_transition_planner.dart';
+import '../../../domain/transitions/playback_transition_settings.dart';
+import '../../../domain/transitions/silence_window_policy.dart';
+import '../../../domain/transitions/transition_plan.dart';
+import 'transition_facts_resolver.dart';
+
+/// Sonus 1.7: the real planners behind the native engine's seam. S-A6
+/// windows come from [SilenceWindowPolicy], overlapping transitions from
+/// [CrossfadePlanner] (F4-2) or [FusionPlanner] (F5), all fed from cached
+/// analysis through [TransitionFactsResolver] (read-only).
+///
+/// Unknown always means "as today": a song the resolver cannot describe
+/// plays in full, and a pair it cannot describe gets no plan (gapless).
+/// The engine still checks every plan with `TransitionPlanGuard`.
+class AnalysisTransitionPlanner implements PlaybackTransitionPlanner {
+  AnalysisTransitionPlanner({
+    required this._facts,
+    SilenceWindowPolicy policy = const SilenceWindowPolicy(),
+    CrossfadePlanner? crossfade,
+    FusionPlanner? fusion,
+  }) : _policy = policy,
+       _crossfade = crossfade ?? CrossfadePlanner(policy: policy),
+       _fusion = fusion ?? FusionPlanner(policy: policy);
+
+  final TransitionFactsResolver _facts;
+  final SilenceWindowPolicy _policy;
+  final CrossfadePlanner _crossfade;
+  final FusionPlanner _fusion;
+
+  @override
+  Future<PlaybackWindow> windowFor(
+    TransitionSong song,
+    PlaybackTransitionSettings settings,
+  ) async {
+    if (!settings.skipSilence) return const PlaybackWindow.full();
+    final ref = _refOf(song);
+    if (ref == null) return const PlaybackWindow.full();
+    final facts = await _facts.resolveTrack(ref);
+    if (facts == null) return const PlaybackWindow.full();
+    return _policy.windowFor(facts, skipSilence: true);
+  }
+
+  @override
+  Future<TransitionPlan?> planFor({
+    required TransitionSong outgoing,
+    required PlaybackWindow outgoingWindow,
+    required TransitionSong incoming,
+    required PlaybackWindow incomingWindow,
+    required PlaybackTransitionSettings settings,
+  }) async {
+    final origin = settings.origin;
+    if (origin == null) return null;
+    final current = _refOf(outgoing);
+    final next = _refOf(incoming);
+    if (current == null || next == null) return null;
+    final sameEntry =
+        outgoing.entry != null && outgoing.entry == incoming.entry;
+    final pair = await _facts.resolvePair(current, next, sameEntry: sameEntry);
+    if (pair == null) return null;
+    try {
+      return switch (origin) {
+        TransitionOrigin.crossfade => _crossfade.plan(
+          pair,
+          CrossfadeSettings(
+            duration: settings.crossfadeDuration,
+            skipSilence: settings.skipSilence,
+          ),
+        ),
+        TransitionOrigin.fusion => _fusion.plan(
+          pair,
+          FusionSettings(
+            personality: settings.fusionPersonality,
+            skipSilence: settings.skipSilence,
+          ),
+        ),
+      };
+    } catch (error, stackTrace) {
+      // A planner fault must never stop playback: gapless, as today.
+      developer.log(
+        'Transition planning failed; playing gapless',
+        name: 'sonus.transitions',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  /// The resolver's reference for [song], or null when the engine does not
+  /// know which file it plays.
+  TransitionTrackRef? _refOf(TransitionSong song) {
+    final source = song.source;
+    if (source == null || source.isEmpty) return null;
+    return TransitionTrackRef(
+      songId: song.songId,
+      filePath: source,
+      duration: song.duration,
+    );
+  }
+}

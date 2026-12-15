@@ -3,21 +3,35 @@ import 'transition_plan.dart';
 
 /// A song as the engine knows it when it asks for a window or a plan.
 class TransitionSong {
-  const TransitionSong({required this.songId, this.duration});
+  const TransitionSong({
+    required this.songId,
+    this.duration,
+    this.source,
+    this.entry,
+  });
 
   final String songId;
 
   /// The recording's duration when the engine already knows it.
   final Duration? duration;
 
+  /// The file the engine plays (a path or `content://` URI), when known.
+  final String? source;
+
+  /// The queue entry the engine plays it as. Two songs with the same entry
+  /// are one entry repeating (a one-song Repeat All queue).
+  final int? entry;
+
   @override
   bool operator ==(Object other) =>
       other is TransitionSong &&
       other.songId == songId &&
-      other.duration == duration;
+      other.duration == duration &&
+      other.source == source &&
+      other.entry == entry;
 
   @override
-  int get hashCode => Object.hash(songId, duration);
+  int get hashCode => Object.hash(songId, duration, source, entry);
 }
 
 /// Sonus 1.7: the seam where the planners plug into the native engine
