@@ -57,6 +57,10 @@ class _LyricsPageState extends State<LyricsPage> {
   AutoLyricsStatus? _autoStatus;
   bool _statusLoaded = false;
 
+  /// Whether the song on screen was in the library when AutoLyrics was
+  /// first turned on (owner decision round 2, §8.3).
+  bool _existingSong = false;
+
   @override
   void initState() {
     super.initState();
@@ -103,6 +107,7 @@ class _LyricsPageState extends State<LyricsPage> {
     _statusSongId = songId;
     _autoStatus = null;
     _statusLoaded = false;
+    _existingSong = false;
     if (songId != null && _autoLyrics != null) unawaited(_loadStatus(songId));
   }
 
@@ -110,8 +115,10 @@ class _LyricsPageState extends State<LyricsPage> {
     final service = _autoLyrics;
     if (service == null) return;
     AutoLyricsStatus? status;
+    var existing = false;
     try {
       status = await service.statusOf(songId);
+      existing = await service.isExistingSong(songId);
     } on Object catch (error, stackTrace) {
       developer.log(
         'AutoLyrics status could not be read (${error.runtimeType})',
@@ -123,8 +130,30 @@ class _LyricsPageState extends State<LyricsPage> {
     if (!mounted || songId != _statusSongId) return;
     setState(() {
       _autoStatus = status;
+      _existingSong = existing;
       _statusLoaded = true;
     });
+  }
+
+  /// "Generate now" / "Try again": an immediate attempt; a refusal says
+  /// why (owner decision round 2, §8.2).
+  Future<void> _requestNow(
+    Future<AutoLyricsRequestResult> Function(String songId) action,
+  ) async {
+    var result = AutoLyricsRequestResult.accepted;
+    await _request((id) async => result = await action(id));
+    if (!mounted) return;
+    final message = switch (result) {
+      AutoLyricsRequestResult.tooWarm => AutoLyricsWording.refusedTooWarm,
+      AutoLyricsRequestResult.batterySaver =>
+        AutoLyricsWording.refusedBatterySaver,
+      AutoLyricsRequestResult.accepted ||
+      AutoLyricsRequestResult.unavailable => null,
+    };
+    if (message == null) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// Runs one AutoLyrics request, then shows the result.
@@ -285,10 +314,12 @@ class _LyricsPageState extends State<LyricsPage> {
       kind: kind,
       status: status,
       modelReady: service.model.isReady,
+      requestWait: service.requestWaitOf(songId),
+      existingOnRequest: _existingSong && !service.includeExisting,
       actions: AutoLyricsEmptyActions(
         cancel: () => unawaited(_request(service.cancel)),
-        generateNow: () => unawaited(_request(service.generateNow)),
-        tryAgain: () => unawaited(_request(service.tryAgain)),
+        generateNow: () => unawaited(_requestNow(service.generateNow)),
+        tryAgain: () => unawaited(_requestNow(service.tryAgain)),
         addLyrics: editor == null
             ? null
             : () => unawaited(editor.openEditor(context)),

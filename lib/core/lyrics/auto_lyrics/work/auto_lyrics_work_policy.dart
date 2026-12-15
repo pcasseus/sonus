@@ -148,4 +148,32 @@ class AutoLyricsWorkPolicy {
         ? const AutoLyricsWorkDecision.allowed()
         : AutoLyricsWorkDecision.blocked(block);
   }
+
+  /// "Generate now" (owner decision, 2026-12-15, round 2 §8.2): an
+  /// explicit, one-song request may run while the device is **not
+  /// charging and not idle**. Everything else still holds: AutoLyrics is
+  /// on, the device is not too warm (the same thermal signal as O6,
+  /// Android's "moderate" or worse, stricter than "severe"), battery saver
+  /// is off (not one of the conditions the owner let a request override),
+  /// and nothing plays. Thermal and battery saver come before playback, so
+  /// a request that cannot run for either reason is refused rather than
+  /// left waiting for the music to stop.
+  ///
+  /// Used only for the requested song's own run; automatic work always
+  /// goes through [decide].
+  AutoLyricsWorkDecision decideRequested(AutoLyricsWorkConditions conditions) {
+    final block = switch (conditions) {
+      AutoLyricsWorkConditions(enabled: false) =>
+        AutoLyricsWorkBlock.notEnabled,
+      AutoLyricsWorkConditions(thermalThrottled: true) =>
+        AutoLyricsWorkBlock.thermalThrottled,
+      AutoLyricsWorkConditions(batterySaver: true) =>
+        AutoLyricsWorkBlock.batterySaver,
+      AutoLyricsWorkConditions(playing: true) => AutoLyricsWorkBlock.playing,
+      _ => null,
+    };
+    return block == null
+        ? const AutoLyricsWorkDecision.allowed()
+        : AutoLyricsWorkDecision.blocked(block);
+  }
 }

@@ -84,6 +84,8 @@ void main() {
     preferences: AutoLyricsPreferences.forTesting(
       getBool: (key) async => prefs[key] as bool?,
       setBool: (key, value) async => prefs[key] = value,
+      getString: (key) async => prefs[key] as String?,
+      setString: (key, value) async => prefs[key] = value,
     ),
     model: AsrModelController(store: modelStore, model: _model),
     scan: AutoLyricsInventoryScan(
@@ -103,6 +105,11 @@ void main() {
     scanDelay: Duration.zero,
   );
 
+  /// The listener also included the songs already in the library (owner
+  /// decision round 2, §8.3): every seeded song is one of them.
+  void includeExistingLibrary() =>
+      prefs[AutoLyricsPreferences.includeExistingKey] = true;
+
   /// Every O6 device condition holds (the setting is the service's).
   void deviceAllows() =>
       service.signals.update(charging: true, idle: true, playing: false);
@@ -115,6 +122,7 @@ void main() {
   Future<void> settle() async {
     String fingerprint() =>
         '${job.runs.length}|${service.queue.waiting.length}|'
+        '${service.queue.requested.length}|'
         '${service.enabled}|${service.model.phase}';
     var last = '';
     var quiet = 0;
@@ -147,8 +155,10 @@ void main() {
   });
 
   test('turning it on starts the deferred inventory scan, then runs the '
-      'songs it found one at a time under O6', () async {
+      'songs it found one at a time under O6 (existing library '
+      'included)', () async {
     await installModel();
+    includeExistingLibrary();
     make();
     await service.start();
     deviceAllows();
@@ -173,6 +183,7 @@ void main() {
     'nothing runs while the device does not allow it (not charging)',
     () async {
       await installModel();
+      includeExistingLibrary();
       make();
       await service.start();
       service.signals.update(charging: false, idle: true, playing: false);
@@ -190,6 +201,7 @@ void main() {
 
   test('without the model nothing is queued; once it is downloaded the '
       'engine is refreshed and work begins', () async {
+    includeExistingLibrary();
     make();
     await service.start();
     deviceAllows();
@@ -209,6 +221,7 @@ void main() {
   test('turning it off stops work and returns unfinished songs to waiting; '
       'it is remembered', () async {
     await installModel();
+    includeExistingLibrary();
     make();
     await service.start();
     service.signals.update(charging: false, idle: true, playing: false);
@@ -227,26 +240,33 @@ void main() {
     expect(job.runs, isEmpty);
   });
 
-  test('Generate now puts the song first, still under O6', () async {
+  test('Generate now runs the song at once without charging; the other '
+      'songs still wait for O6', () async {
     await installModel();
+    includeExistingLibrary();
     make();
     await service.start();
     service.signals.update(charging: false, idle: true, playing: false);
     await service.setEnabled(true);
     await settle();
 
-    expect(await service.generateNow('song-c'), isTrue);
-    expect(service.queue.waiting.first, 'song-c');
-    expect(job.runs, isEmpty);
+    expect(
+      await service.generateNow('song-c'),
+      AutoLyricsRequestResult.accepted,
+    );
+    await settle();
+    expect(job.runs, ['song-c']);
+    expect(service.queue.waiting, isNot(contains('song-c')));
 
     deviceAllows();
     await settle();
-    expect(job.runs.first, 'song-c');
+    expect(job.runs, hasLength(3));
   });
 
   test('Cancel records a waiting song as stopped; Try again queues it '
       'again; nothing is retried by itself', () async {
     await installModel();
+    includeExistingLibrary();
     make();
     await service.start();
     service.signals.update(charging: false, idle: true, playing: false);
@@ -262,7 +282,7 @@ void main() {
     await settle();
     expect(job.runs, isNot(contains('song-a')));
 
-    expect(await service.tryAgain('song-a'), isTrue);
+    expect(await service.tryAgain('song-a'), AutoLyricsRequestResult.accepted);
     await settle();
     expect(job.runs, contains('song-a'));
     expect(await state('song-a'), AutoLyricsState.withheld);
@@ -286,13 +306,14 @@ void main() {
     expect(job.runs, isNot(contains('song-a')));
     expect((await statusStore.read('song-a'))!.isTimedOut, isTrue);
 
-    expect(await service.tryAgain('song-a'), isTrue);
+    expect(await service.tryAgain('song-a'), AutoLyricsRequestResult.accepted);
     await settle();
     expect(job.runs, contains('song-a'));
   });
 
   test('song changes are announced when a job starts and ends', () async {
     await installModel();
+    includeExistingLibrary();
     make();
     await service.start();
     final seen = <String>[];

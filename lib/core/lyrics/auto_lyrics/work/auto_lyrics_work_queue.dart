@@ -28,6 +28,23 @@
 ///   (`SqliteAutoLyricsStatusStore.requestRetry`) queues it again. After
 ///   every job the queue rests for the cool-down before the next song.
 ///
+/// "Generate now" (owner decision round 2, 2026-12-15, §8.2):
+/// [AutoLyricsWorkQueue.request] keeps a separate, first-in-first-out list
+/// of songs the listener asked for. A requested song runs under
+/// [AutoLyricsWorkPolicy.decideRequested] (charging and idle not
+/// required) and only its own run does: automatic songs keep the full O6
+/// policy, before, during and after it. Still one song at a time: a
+/// request never preempts the song already running, it waits for it (and
+/// for the cool-down after it). Requests run before automatic songs.
+/// - Playback defers a request: it waits, or stops at its next step and
+///   waits, and goes on when playback stops.
+/// - Too warm or battery saver ends a request, waiting or running: it is
+///   recorded once as failed ([tooWarmFailureCode],
+///   [batterySaverFailureCode]) so the listener sees why; Try again is
+///   offered. It is never retried automatically.
+/// - The per-song time limit, cancellation and the cool-down are the same
+///   as for automatic work.
+///
 /// Nothing here starts on its own: the queue works only after
 /// [AutoLyricsWorkQueue.start], with a platform binding of
 /// [DeviceWorkSignals] (later work).
@@ -79,11 +96,20 @@ enum AutoLyricsWorkResult {
 
 /// Handed to a running job: whether it should stop at its next step.
 class AutoLyricsWorkToken {
-  AutoLyricsWorkToken._(this._queue, this.songId, this._startedAt);
+  AutoLyricsWorkToken._(
+    this._queue,
+    this.songId,
+    this._startedAt, {
+    required this.requested,
+  });
 
   final AutoLyricsWorkQueue _queue;
   final String songId;
   final DateTime _startedAt;
+
+  /// The listener asked for this song ("Generate now"): its run follows
+  /// [AutoLyricsWorkPolicy.decideRequested].
+  final bool requested;
   bool _cancelled = false;
 
   /// Set by [AutoLyricsWorkQueue.cancelAll]: a stopped song returns to
@@ -93,7 +119,7 @@ class AutoLyricsWorkToken {
   /// Null while the job may go on. Reads the conditions and the clock live.
   AutoLyricsWorkStop? get stopReason {
     if (_cancelled) return AutoLyricsWorkStop.cancelled;
-    final reason = _queue._stopReason();
+    final reason = _queue._stopReason(requested: requested);
     if (reason != null) return reason;
     if (_queue._now().difference(_startedAt) >= _queue.budget.perSong) {
       return AutoLyricsWorkStop.timeLimit;
@@ -129,6 +155,7 @@ class AutoLyricsWorkQueue {
     this.budget = const AutoLyricsWorkBudget(),
     DateTime Function()? now,
     Timer Function(Duration, void Function())? timer,
+    this._onRecorded,
   }) : _jobs = Map.unmodifiable(jobs),
        _now = now ?? DateTime.now,
        _timer = timer ?? Timer.new;
@@ -150,12 +177,24 @@ class AutoLyricsWorkQueue {
   static const String timeLimitFailureCode =
       AutoLyricsStatus.timeLimitFailureCode;
 
+  /// `failure_code` of a requested song ended because the device was too
+  /// warm (waiting or running). Retryable on request, never automatically.
+  static const String tooWarmFailureCode = 'deviceTooWarm';
+
+  /// `failure_code` of a requested song ended because battery saver was on
+  /// (waiting or running). Retryable on request, never automatically.
+  static const String batterySaverFailureCode = 'batterySaver';
+
   final SqliteAutoLyricsStatusStore statusStore;
   final DeviceWorkSignals signals;
   final AutoLyricsWorkPolicy policy;
   final AutoLyricsWorkBudget budget;
   final DateTime Function() _now;
   final Timer Function(Duration, void Function()) _timer;
+
+  /// Told when the queue records an outcome for a song outside a job (a
+  /// request ended by the device), so the Lyrics page can follow it.
+  final void Function(String songId)? _onRecorded;
 
   /// The rest after a job; no song starts while it runs.
   Timer? _cooldown;
@@ -165,6 +204,9 @@ class AutoLyricsWorkQueue {
   final Map<AutoLyricsNeed, AutoLyricsWorkJob> _jobs;
 
   final List<String> _waiting = [];
+
+  /// Songs the listener asked for ("Generate now"), in order.
+  final List<String> _requested = [];
   StreamSubscription<AutoLyricsWorkConditions>? _subscription;
   _Run? _current;
   Future<void>? _working;
@@ -174,6 +216,10 @@ class AutoLyricsWorkQueue {
 
   /// The policy's answer for the conditions now.
   AutoLyricsWorkDecision get decision => policy.decide(signals.current);
+
+  /// The answer for a requested song ("Generate now") now.
+  AutoLyricsWorkDecision get requestDecision =>
+      policy.decideRequested(signals.current);
 
   bool get isPaused => _paused;
 
@@ -185,6 +231,13 @@ class AutoLyricsWorkQueue {
 
   /// Songs waiting, in the order they will run.
   List<String> get waiting => List.unmodifiable(_waiting);
+
+  /// Songs the listener asked for that have not started yet (or stopped
+  /// for playback), in the order they will run, before [waiting].
+  List<String> get requested => List.unmodifiable(_requested);
+
+  /// Whether the running song is one the listener asked for.
+  bool get runningIsRequested => _current?.token.requested ?? false;
 
   /// Completes when no job is running.
   Future<void> get settled => _working ?? Future<void>.value();
@@ -208,7 +261,7 @@ class AutoLyricsWorkQueue {
   /// only when the policy allows work, after the song already running.
   Future<bool> enqueue(String songId, {bool first = false}) async {
     if (_disposed) return false;
-    if (runningSongId == songId) return true;
+    if (runningSongId == songId || _requested.contains(songId)) return true;
     if (_waiting.contains(songId)) {
       if (first) {
         _waiting
@@ -225,9 +278,42 @@ class AutoLyricsWorkQueue {
       return false;
     }
     if (_disposed) return false;
-    if (runningSongId != songId && !_waiting.contains(songId)) {
+    if (runningSongId != songId &&
+        !_waiting.contains(songId) &&
+        !_requested.contains(songId)) {
       first ? _waiting.insert(0, songId) : _waiting.add(songId);
     }
+    _kick();
+    return true;
+  }
+
+  /// "Generate now": queues [songId] as the listener's request. Waiting
+  /// songs become `pending` as in [enqueue]; false for a song with no row
+  /// or with an outcome. A requested song runs under
+  /// [AutoLyricsWorkPolicy.decideRequested], after the song already
+  /// running (never preempting it) and the cool-down, before automatic
+  /// songs. A song that is running automatically when it is requested
+  /// carries on; if it is stopped before it finishes, it goes on as the
+  /// request.
+  Future<bool> request(String songId) async {
+    if (_disposed) return false;
+    if (_requested.contains(songId)) return true;
+    if (runningSongId == songId) {
+      if (!runningIsRequested) _requested.add(songId);
+      return true;
+    }
+    if (!_waiting.contains(songId)) {
+      final status = await statusStore.read(songId);
+      if (status == null) return false;
+      if (status.state == AutoLyricsState.none) {
+        if (!await statusStore.markPending(songId)) return false;
+      } else if (status.state != AutoLyricsState.pending) {
+        return false;
+      }
+      if (_disposed) return false;
+    }
+    _waiting.remove(songId);
+    if (!_requested.contains(songId)) _requested.add(songId);
     _kick();
     return true;
   }
@@ -253,10 +339,12 @@ class AutoLyricsWorkQueue {
   Future<void> cancel(String songId) async {
     final run = _current;
     if (run != null && run.token.songId == songId) {
+      _requested.remove(songId);
       run.token._cancelled = true;
       return run.done.future;
     }
-    if (_waiting.remove(songId)) await _recordCancelled(songId);
+    final removed = _waiting.remove(songId) | _requested.remove(songId);
+    if (removed) await _recordCancelled(songId);
   }
 
   /// Stops all work, as when AutoLyrics is turned off: the running job
@@ -264,8 +352,9 @@ class AutoLyricsWorkQueue {
   /// (`none`) with no outcome recorded, so it can be queued again later.
   /// An outcome a job already recorded is kept.
   Future<void> cancelAll() async {
-    final waiting = List.of(_waiting);
+    final waiting = [..._requested, ..._waiting];
     _waiting.clear();
+    _requested.clear();
     final run = _current;
     if (run != null) {
       run.token
@@ -276,6 +365,34 @@ class AutoLyricsWorkQueue {
       await statusStore.releasePending(songId);
     }
     await run?.done.future;
+  }
+
+  /// Returns the automatic songs among [songIds] to waiting (`none`), as
+  /// when the listener stops including the existing library: they leave
+  /// the queue with no outcome recorded. One of them running automatically
+  /// stops at its next step and returns to waiting too. Songs the listener
+  /// asked for ([request]) are kept. Completes when that is done.
+  Future<void> releaseAutomatic(Set<String> songIds) async {
+    final released = [
+      for (final id in _waiting)
+        if (songIds.contains(id)) id,
+    ];
+    _waiting.removeWhere(songIds.contains);
+    final run = _current;
+    final stopRunning =
+        run != null &&
+        !run.token.requested &&
+        songIds.contains(run.token.songId) &&
+        !_requested.contains(run.token.songId);
+    if (stopRunning) {
+      run.token
+        .._cancelled = true
+        .._release = true;
+    }
+    for (final songId in released) {
+      await statusStore.releasePending(songId);
+    }
+    if (stopRunning) await run.done.future;
   }
 
   /// Stops following [signals] and stops the running job at its next step;
@@ -289,22 +406,43 @@ class AutoLyricsWorkQueue {
     await settled;
   }
 
-  AutoLyricsWorkStop? _stopReason() {
+  AutoLyricsWorkStop? _stopReason({required bool requested}) {
     if (_disposed) return AutoLyricsWorkStop.disposed;
     if (_paused) return AutoLyricsWorkStop.paused;
-    if (!decision.isAllowed) return AutoLyricsWorkStop.conditions;
+    final allowed = requested ? requestDecision.isAllowed : decision.isAllowed;
+    if (!allowed) return AutoLyricsWorkStop.conditions;
     return null;
   }
 
+  /// The failure a request is ended with when the device refuses it now;
+  /// null when it may run or only has to wait (playback).
+  String? get _requestRefusal => switch (requestDecision.block) {
+    AutoLyricsWorkBlock.thermalThrottled => tooWarmFailureCode,
+    AutoLyricsWorkBlock.batterySaver => batterySaverFailureCode,
+    _ => null,
+  };
+
+  bool get _ready => _subscription != null && !_disposed && !_paused && !_held;
+
+  bool get _requestReady =>
+      _requested.isNotEmpty && _stopReason(requested: true) == null;
+
+  bool get _automaticReady =>
+      _waiting.isNotEmpty && _stopReason(requested: false) == null;
+
   bool get _canWork =>
+      _ready && !isCoolingDown && (_requestReady || _automaticReady);
+
+  /// Waiting requests the device refuses are ended even while the queue
+  /// rests, so the listener is told at once.
+  bool get _requestsRefused =>
       _subscription != null &&
-      !_held &&
-      !isCoolingDown &&
-      _waiting.isNotEmpty &&
-      _stopReason() == null;
+      !_disposed &&
+      _requested.isNotEmpty &&
+      _requestRefusal != null;
 
   void _kick() {
-    if (_working != null || !_canWork) return;
+    if (_working != null || (!_canWork && !_requestsRefused)) return;
     _working = _work().whenComplete(() {
       _working = null;
       _kick();
@@ -313,9 +451,14 @@ class AutoLyricsWorkQueue {
 
   Future<void> _work() async {
     try {
+      await _endRefusedRequests();
       while (_canWork) {
+        final requested = _requestReady;
+        final songId = requested
+            ? _requested.removeAt(0)
+            : _waiting.removeAt(0);
         final run = _Run(
-          AutoLyricsWorkToken._(this, _waiting.removeAt(0), _now()),
+          AutoLyricsWorkToken._(this, songId, _now(), requested: requested),
         );
         _current = run;
         try {
@@ -324,6 +467,7 @@ class AutoLyricsWorkQueue {
           _current = null;
           run.done.complete();
         }
+        await _endRefusedRequests();
       }
     } catch (error, stackTrace) {
       // The status store failed: hold the queue until resume() or a change
@@ -333,17 +477,41 @@ class AutoLyricsWorkQueue {
     }
   }
 
+  /// Ends every waiting request while the device refuses requests (too
+  /// warm, battery saver), recording why.
+  Future<void> _endRefusedRequests() async {
+    while (_requestsRefused) {
+      final code = _requestRefusal!;
+      final songId = _requested.removeAt(0);
+      await _recordFailed(songId, code);
+      _onRecorded?.call(songId);
+    }
+  }
+
+  /// A stopped song goes back to the front of its own list.
+  void _putBack(AutoLyricsWorkToken token) {
+    final songId = token.songId;
+    if (token.requested || _requested.contains(songId)) {
+      if (!_requested.contains(songId)) _requested.insert(0, songId);
+    } else {
+      _waiting.insert(0, songId);
+    }
+  }
+
   Future<void> _runOne(AutoLyricsWorkToken token) async {
     final songId = token.songId;
     final status = await statusStore.read(songId);
     // Only a waiting song runs: an outcome is never re-run, and a song
     // that lost its row no longer misses anything.
-    if (status == null || status.state != AutoLyricsState.pending) return;
+    if (status == null || status.state != AutoLyricsState.pending) {
+      _requested.remove(songId);
+      return;
+    }
     if (token._cancelled) return _stopCancelled(token);
     final job = _jobs[status.need];
     if (job == null) return;
     if (token.shouldStop) {
-      _waiting.insert(0, songId);
+      _putBack(token);
       return;
     }
 
@@ -353,16 +521,27 @@ class AutoLyricsWorkQueue {
     } catch (error, stackTrace) {
       _log('AutoLyrics job failed', error, stackTrace);
       _rest(budget.cooldown);
+      _requested.remove(songId);
       return _recordFailed(songId, jobErrorFailureCode);
     }
     final timedOut = token.stopReason == AutoLyricsWorkStop.timeLimit;
     _rest(timedOut ? budget.cooldownAfterTimeLimit : budget.cooldown);
-    if (result == AutoLyricsWorkResult.finished) return _settle(songId);
+    if (result == AutoLyricsWorkResult.finished) {
+      _requested.remove(songId);
+      return _settle(songId);
+    }
     if (token._cancelled) return _stopCancelled(token);
     if (timedOut && result == AutoLyricsWorkResult.interrupted) {
+      _requested.remove(songId);
       return _recordFailed(songId, timeLimitFailureCode);
     }
-    _waiting.insert(0, songId);
+    final refusal = _requestRefusal;
+    if (token.requested &&
+        result == AutoLyricsWorkResult.interrupted &&
+        refusal != null) {
+      return _recordFailed(songId, refusal);
+    }
+    _putBack(token);
     if (result == AutoLyricsWorkResult.unavailable) _held = true;
   }
 

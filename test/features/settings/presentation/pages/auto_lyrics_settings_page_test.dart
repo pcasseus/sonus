@@ -57,8 +57,17 @@ class _FakeAutoLyrics extends ChangeNotifier implements AutoLyricsService {
   var removes = 0;
 
   @override
+  bool includeExisting = false;
+
+  @override
   Future<void> setEnabled(bool value) async {
     enabled = value;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setIncludeExisting(bool value) async {
+    includeExisting = value;
     notifyListeners();
   }
 
@@ -125,6 +134,33 @@ void main() {
       isFalse,
     );
     expect(_status(tester), AutoLyricsWording.modelNotDownloaded);
+  });
+
+  // Owner decision round 2 (§8.3).
+  testWidgets('the existing library is a separate switch, off by default, '
+      'available only while AutoLyrics is on', (tester) async {
+    final auto = await _open(tester);
+    SwitchListTile existing() =>
+        tester.widget<SwitchListTile>(_key('auto-lyrics-existing-switch'));
+    expect(existing().value, isFalse);
+    expect(existing().onChanged, isNull, reason: 'AutoLyrics is off');
+    expect(find.text(AutoLyricsWording.includeExistingTitle), findsOneWidget);
+    expect(
+      find.text(AutoLyricsWording.includeExistingSubtitle),
+      findsOneWidget,
+    );
+
+    auto.enabled = true;
+    auto.model.set(AsrModelPhase.ready);
+    await tester.pumpAndSettle();
+    expect(existing().value, isFalse, reason: 'turning on does not include');
+    await tester.tap(_key('auto-lyrics-existing-switch'));
+    await tester.pumpAndSettle();
+    expect(auto.includeExisting, isTrue);
+    expect(existing().value, isTrue);
+    await tester.tap(_key('auto-lyrics-existing-switch'));
+    await tester.pumpAndSettle();
+    expect(auto.includeExisting, isFalse);
   });
 
   testWidgets('nothing is downloaded without consent; the dialog states '

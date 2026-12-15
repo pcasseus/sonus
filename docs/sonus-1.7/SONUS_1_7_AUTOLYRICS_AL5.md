@@ -34,9 +34,9 @@ YaRN) stay registered at startup; the model's MIT licence is satisfied by its no
 
 | Action | Path | Notes |
 |---|---|---|
-| Generate now | `AutoLyricsWorkQueue.enqueue(first: true)` | Front of the queue; **still waits for O6** (see section 6) |
-| Cancel | `queue.cancel`, or `recordOutcome(failed, cancelled)` for a song not yet in the queue | Shows "Generating was stopped." with Try again |
-| Try again | `requestRetry` then `enqueue(first: true)` | Failed songs only, a time limit included. Never automatic |
+| Generate now | `AutoLyricsWorkQueue.request` | **Superseded by section 8**: an immediate attempt without charging/idle, still never during playback |
+| Cancel | `queue.cancel`, or `recordOutcome(failed, cancelled)` for a song not yet in the queue | Shows "Generating was stopped." with Try again; also ends a waiting request |
+| Try again | `requestRetry` then `AutoLyricsWorkQueue.request` (section 8) | Failed songs only, a time limit included. Never automatic |
 | Regenerate lyrics / timing | confirmation, then `requestRegeneration` then `enqueue(first: true)` | Removes only generated text (never as a listener's clear); refused if the listener edited, cleared or replaced it |
 | Remove lyrics / timing | confirmation, then the listener's clear (`saveText(…, null)`) | Deliberately cleared: AutoLyrics never fills it again |
 | Edit | the existing editor | The edit is the listener's (`user` source, no label, portable, never overwritten) |
@@ -138,15 +138,11 @@ pages/`, `…/scopes/`, the lyrics controller, track lyrics, `test/features/play
 
 ## 6. Owner decisions this work ran into
 
-1. **"Generate now" and O6.** It is implemented conservatively: it moves the song to the front of
-   the queue, but the song still runs only while charging, idle and not playing. While the listener
-   is on the Lyrics page Sonus is in the foreground, so it never runs at that moment. Whether an
-   explicit, one-song "Generate now" may run outside charging/idle (still never during playback) is
-   the owner's call (AL0 §10 O6 listed it as the alternative).
-2. **Backlog.** Once on, the existing library (found by the inventory scan) is processed one song at
-   a time under O6, newest detected first. This follows the AL5 instruction; AL0's D6-A wording
-   ("backlog opt-in and bounded") would instead need a separate backlog switch.
-3. The new wording in section 3.2.
+1. **"Generate now" and O6.** Decided by the owner on 2026-12-15 (decision doc §8.2); built as
+   described in section 8.
+2. **Backlog.** Decided by the owner on 2026-12-15 (decision doc §8.3): a separate opt-in, off by
+   default; built as described in section 8.
+3. The new wording in section 3.2 and section 9.
 
 ## 7. Not verified (needs the phone, after QA is authorised)
 
@@ -160,3 +156,160 @@ pages/`, `…/scopes/`, the lyrics controller, track lyrics, `test/features/play
 - Free-space reporting before download on the phone.
 - Everything in AL3 §8: speed, memory, heat, battery, library loading, decoding of real files.
 - Visual appearance on the phone (only host widget tests ran; no screenshots were taken).
+
+## 8. Owner decisions round 2: as built (2026-12-15)
+
+Built on branch `pkg8-autolyrics-decisions` (from `a29a85ae`) under decision doc §8.2 and §8.3.
+Host tests only; nothing ran on the phone. No schema change, no new dependency, no threshold or
+accuracy change; generated lyrics stay on the device.
+
+### 8.1 Generate now (§8.2)
+
+"Generate now" (and "Try again", which is the same immediate attempt after a failure) is an
+explicit request for one song: `AutoLyricsService.generateNow` / `tryAgain` →
+`AutoLyricsWorkQueue.request`. Requested songs are kept in their own first-in-first-out list and
+run under `AutoLyricsWorkPolicy.decideRequested`; every automatic song keeps `decide` (full O6),
+before, during and after a request.
+
+| Condition | Automatic work (O6) | Generate now |
+|---|---|---|
+| AutoLyrics on, model downloaded | required | required (otherwise not offered: `unavailable`) |
+| Charging | required | **not required** |
+| Idle (Sonus not in the foreground) | required | **not required** |
+| Not playing (playing or loading) | required | required: **waits** (see below) |
+| Not too warm | required | required: **refused / stopped** (see below) |
+| Battery saver off | required | required: **refused / stopped** (not one of the two conditions the owner let a request override) |
+| Per-song time limit (5 min) | yes | yes, the same budget; recorded as `timeLimit` |
+| Cool-down between songs (2 min, 15 after a time limit) | yes | yes, the same (part of the thermal safeguards) |
+| One song at a time | yes | yes: never preempts the running song |
+| Cancel | yes | yes, at the next step; "Generating was stopped." |
+| On-device only | yes | yes (same jobs; nothing uploaded) |
+
+Behaviour chosen, and why:
+
+- **During playback: deferred, not refused.** The Lyrics page is mostly opened while music plays,
+  so refusing would make Generate now nearly useless and push the listener to retry by hand. The
+  request is kept; the page shows "Waiting to generate lyrics" with *Sonus will start when the
+  music stops, so playback isn't interrupted.* and only Cancel. It starts as soon as playback stops
+  (playing or loading counts as playing). If playback starts while it runs, it stops at its next
+  step, keeps its checkpoint, and waits again (it then also waits for the cool-down after that
+  run). The request lives in memory: if Sonus is closed it is not resumed as a request (the song
+  stays waiting; nothing starts by itself).
+- **Another song running: waits, never preempts.** The conservative option: one song at a time is
+  kept strictly; the running song is never stopped for a request. Requests run before automatic
+  songs. In practice an automatic song is stopped anyway as soon as the listener opens Sonus (not
+  idle), and the request then starts. A song that is running automatically when it is requested
+  carries on; if it is stopped before it finishes, it goes on as the request. The page says *Sonus
+  is finishing another song first. This one is next.*
+- **Cool-down: kept.** The rest between songs is part of the thermal safeguards, so a request waits
+  for it: *Sonus will start after a short rest, so your phone stays cool.*
+- **Thermal: refused at once, or stopped.** The existing O6 thermal signal is used (Android
+  `THERMAL_STATUS_MODERATE` or worse, Android 10+), which is stricter than "severe or critical". No
+  Kotlin change. Asking while the device is too warm changes nothing and shows *Your phone is too
+  warm to generate lyrics now. Try again when it has cooled down.* A request that is waiting or
+  running when the device becomes too warm is ended (at the next step) and recorded once as
+  `failed` with the new failure code `deviceTooWarm` (shown as *Generating stopped because your
+  phone got too warm. You can try again.*, with Try again). It is never retried automatically.
+- **Battery saver:** the same as thermal, with `batterySaver` and its own lines.
+- **Generate now works for any waiting song**, whether or not the existing library is included.
+
+New failure codes (stored in the existing `failure_code` text column; no schema change):
+`deviceTooWarm`, `batterySaver`. Both are retryable on request (`canRetryOnRequest`).
+
+### 8.2 Existing library (§8.3)
+
+- **Definition.** The *existing library* is every song whose library row was created
+  (`songs.created_at`, UTC) **at or before the moment AutoLyrics was first turned on on this
+  device**. That moment is recorded once, device-locally, in SharedPreferences
+  (`autolyrics.existing_library_cutoff`, UTC ISO-8601), when the switch is first turned on; turning
+  AutoLyrics off and on again never moves it. A device that turned AutoLyrics on with an earlier
+  build (scan already requested, no recorded moment) uses the scan's `startedAt`, which is the same
+  moment. If the moment cannot be read, every song counts as existing (nothing starts on a guess).
+  A song restored or synced into the library keeps its original `created_at`, so it counts by when
+  it was first added, not when it arrived on the device. A re-import of a song already in the
+  library keeps its row and therefore stays existing.
+- **Turning AutoLyrics on** still records and runs the resumable inventory scan (status rows for
+  every song that misses lyrics), but only songs added afterwards are handed to the O6 queue. The
+  existing library is not transcribed.
+- **Include songs already in your library** (Settings → AutoLyrics, second switch, off by default,
+  `autolyrics.include_existing`, device-local; available only while AutoLyrics is on): when on, the
+  existing songs are handed to the queue too, under O6, 20 at a time, newest detected first,
+  resumable (the status rows are the progress; nothing else to store).
+- **Turning it off** returns the existing songs the queue holds to waiting (`pending` → `none`,
+  need and attempt count kept, no outcome recorded); one running automatically stops at its next
+  step and returns to waiting too (the owner asked for unstarted songs; stopping the running one
+  as well is the conservative reading of "off"). Outcomes already recorded stay. Songs the listener
+  asked for (Generate now) carry on. New songs stay queued.
+- **Songs added after AutoLyrics was turned on** are processed automatically under O6. They reach
+  the queue at the next refill (a change of device conditions, a job starting or ending, the model
+  becoming ready, or the scan completing), as in AL5.
+- **The Lyrics page** for a waiting existing song (not included) shows *This song was already in your
+  library when AutoLyrics was turned on. Tap Generate now, or include your existing library in
+  AutoLyrics settings.* with Generate now.
+
+Storage: SharedPreferences only (the mechanism AL5 already uses). No schema change.
+
+### 8.3 Tests (Windows host, targeted, `--concurrency=1`)
+
+Logs: `C:\Projects\Sonus\test_runs\2026-12-15-pkg8-autolyrics-decisions\`.
+
+| File | What |
+|---|---|
+| `work/auto_lyrics_work_queue_request_test.dart` (new) | Request policy overrides only charging/idle; runs not charging/not idle while automatic songs wait; playback defers and resumes from checkpoint; too warm / battery saver end a waiting or running request with its reason (never retried); time limit; Cancel running and waiting; never preempts; automatic song requested mid-run; outcomes refused; cancel all; releasing automatic songs (waiting and running) |
+| `auto_lyrics_service_decisions_test.dart` (new) | Turning on does not start the existing library; new songs processed under O6; opt-in processes it under O6; opt-in remembered; opt-in off returns songs to waiting with status kept (waiting and running); cutoff recorded once; earlier-build cutoff; Generate now not charging/not idle for an existing song; page sees it start; deferred during playback with notification; second request waits; cool-down shown; too warm / battery saver refused; too warm mid-run then Try again; time limit; Cancel; unavailable when off / no model; off returns a request to waiting |
+| `auto_lyrics_service_test.dart` (updated) | Tests that relied on the existing library being processed now include it explicitly; Generate now runs without charging |
+| `auto_lyrics_al5_store_test.dart` (updated) | `waitingSongIds(addedAfter:)`, `songsAddedAfter` |
+| `lyrics_page_auto_lyrics_test.dart` (updated) | Each request wait line with Cancel only; Generating… after Generate now; refusal messages (Generate now, Try again); the new failure reasons; existing-song line; 320 dp at 2× text |
+| `auto_lyrics_settings_page_test.dart` (updated) | The existing-library switch: off by default, disabled while AutoLyrics is off, toggles |
+
+Results: the six new/changed files together, three separate runs (`09-stability-1..3.log`):
+**117 passed, 0 failed** each time. Broad targeted run (`07-targeted.log`; the same set as section 5:
+`test/core/lyrics/`, player pages/scopes, lyrics controller, track lyrics, player data, settings
+pages, playback components, `widget_test.dart`, `test/visual_baselines/` compared only, nothing
+re-recorded): **915 passed, 1 failed**. The failure is `engine/asr_model_controller_test.dart`
+"downloads with progress to ready" (temp `.part` path not found under load); this branch does not
+touch the model engine or that test, and the file passed alone three times (`08-asr-controller-rerun-1..3.log`,
+6/6 each). It is a pre-existing load-sensitive test, reported, not fixed here. `flutter analyze`: no
+issues (`10-analyze.log`). No Kotlin change, so no Gradle run. The full suite was not run.
+
+### 8.4 Not verified
+
+Everything in section 7 still applies. In addition: whether a deferred request starts promptly on the
+phone when playback stops (it needs the Sonus process alive and the playback report), whether the
+thermal report arrives while Sonus is in the foreground on the phone, and real run times of an
+immediate attempt on battery.
+
+## 9. Wording for owner review (round 2)
+
+**Nothing here is approved.** New strings added for decisions §8.2 and §8.3, exactly as implemented
+(`auto_lyrics_wording.dart`):
+
+Lyrics page, under the approved title "Waiting to generate lyrics":
+- Generate now asked, during playback: **Sonus will start when the music stops, so playback isn't
+  interrupted.**
+- Generate now asked, another song first: **Sonus is finishing another song first. This one is
+  next.**
+- Generate now asked, during the rest between songs: **Sonus will start after a short rest, so your
+  phone stays cool.**
+- Generate now asked, about to start: **Starting…**
+- An existing song, existing library not included: **This song was already in your library when
+  AutoLyrics was turned on. Tap Generate now, or include your existing library in AutoLyrics
+  settings.**
+
+Lyrics page, messages after tapping Generate now or Try again:
+- **Your phone is too warm to generate lyrics now. Try again when it has cooled down.**
+- **Battery saver is on. Turn it off to generate lyrics now.**
+
+Lyrics page, reason lines under the approved "Couldn't generate lyrics":
+- `deviceTooWarm`: **Generating stopped because your phone got too warm. You can try again.**
+- `batterySaver`: **Generating stopped because battery saver came on. You can try again.**
+
+Settings → AutoLyrics, second switch:
+- Title: **Include songs already in your library**
+- Subtitle: **Songs you add after turning on AutoLyrics are always included. Turn this on to include
+  the songs you already had too. Sonus works through them while your phone is charging and idle.**
+
+Unchanged but now worth re-reading against the new behaviour (not edited): the approved waiting
+line "Sonus makes lyrics while your phone is charging and idle." (still true for automatic work)
+and the draft switch subtitle "…Sonus works while your phone is charging and idle, one song at a
+time." (true for automatic work; Generate now is the exception).
