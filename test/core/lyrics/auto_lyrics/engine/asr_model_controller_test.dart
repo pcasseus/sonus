@@ -33,6 +33,19 @@ void main() {
 
   tearDown(() => root.delete(recursive: true));
 
+  /// Waits for [condition]. The store does real file I/O (creating the
+  /// folder, opening the partial file), which completes outside the event
+  /// queue, so a fixed number of event-queue rounds is too few under load.
+  Future<void> until(bool Function() condition) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (!condition()) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('condition not reached within 10 s');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
   AsrModelController controller(
     http.Client Function() client, {
     bool? unmetered,
@@ -69,10 +82,10 @@ void main() {
     c.addListener(() => phases.add(c.phase));
 
     final done = c.download();
-    await pumpEventQueue();
     expect(c.phase, AsrModelPhase.downloading);
+    await until(() => body.hasListener);
     body.add(_bytes.sublist(0, 10));
-    await pumpEventQueue();
+    await until(() => c.received == 10);
     expect(c.received, 10);
     expect(c.progress, closeTo(10 / _bytes.length, 1e-9));
     body.add(_bytes.sublist(10));
@@ -93,9 +106,9 @@ void main() {
     final body = StreamController<List<int>>();
     final c = controller(() => serving(body: body));
     final done = c.download();
-    await pumpEventQueue();
+    await until(() => body.hasListener);
     body.add(_bytes.sublist(0, 4));
-    await pumpEventQueue();
+    await until(() => c.received == 4);
 
     c.cancel();
     expect(await done, AsrModelDownloadResult.cancelled);
