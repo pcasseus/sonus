@@ -165,6 +165,25 @@ class AutoLyricsStatus {
   final String? processedAt;
   final String updatedAt;
 
+  /// `failure_code` of a run that used up its time budget
+  /// (`AutoLyricsWorkBudget.perSong`).
+  static const String timeLimitFailureCode = 'timeLimit';
+
+  /// The last run used up its time budget. This is **not** a transcription
+  /// failure: nothing was judged wrong with the song or its lyrics, and
+  /// nothing was stored. It is kept apart from real failures by its reason
+  /// (the `state` CHECK has no separate value; adding one needs a
+  /// migration). It is never retried automatically; the listener may ask
+  /// again ([canRetryOnRequest]).
+  bool get isTimedOut =>
+      state == AutoLyricsState.failed && failureCode == timeLimitFailureCode;
+
+  /// Whether a listener's explicit "try again" may queue this song again
+  /// (`SqliteAutoLyricsStatusStore.requestRetry`). Only a failed run,
+  /// including a time limit or a cancel, qualifies; a stored result, an
+  /// unreliable result that was withheld and an instrumental song do not.
+  bool get canRetryOnRequest => state == AutoLyricsState.failed;
+
   /// The quality tier of the stored result; null when nothing was made.
   AutoLyricsQualityTier? get qualityTier =>
       state == AutoLyricsState.generated ? method?.tier : null;

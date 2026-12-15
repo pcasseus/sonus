@@ -20,6 +20,13 @@
 ///   the listener cleared) is never touched.
 /// - A job that throws is recorded as `failed` once (unless it recorded its
 ///   own outcome) and is not retried.
+/// - Every run is bounded by [AutoLyricsWorkBudget]: a song that uses up
+///   its time is asked to stop at its next step, with nothing stored, and
+///   recorded once with the retryable reason `timeLimit`
+///   ([AutoLyricsStatus.isTimedOut]), not as a transcription failure. It is
+///   never re-queued automatically; only the listener's explicit retry
+///   (`SqliteAutoLyricsStatusStore.requestRetry`) queues it again. After
+///   every job the queue rests for the cool-down before the next song.
 ///
 /// Nothing here starts on its own: the queue works only after
 /// [AutoLyricsWorkQueue.start], with a platform binding of
@@ -31,6 +38,7 @@ import 'dart:developer' as developer;
 
 import '../auto_lyrics_status.dart';
 import '../sqlite_auto_lyrics_status_store.dart';
+import 'auto_lyrics_work_budget.dart';
 import 'auto_lyrics_work_policy.dart';
 import 'device_work_signals.dart';
 
@@ -47,6 +55,9 @@ enum AutoLyricsWorkStop {
 
   /// The queue was disposed.
   disposed,
+
+  /// The song used up its run budget ([AutoLyricsWorkBudget.perSong]).
+  timeLimit,
 }
 
 /// What one job run did.
@@ -68,19 +79,27 @@ enum AutoLyricsWorkResult {
 
 /// Handed to a running job: whether it should stop at its next step.
 class AutoLyricsWorkToken {
-  AutoLyricsWorkToken._(this._queue, this.songId);
+  AutoLyricsWorkToken._(this._queue, this.songId, this._startedAt);
 
   final AutoLyricsWorkQueue _queue;
   final String songId;
+  final DateTime _startedAt;
   bool _cancelled = false;
 
   /// Set by [AutoLyricsWorkQueue.cancelAll]: a stopped song returns to
   /// waiting instead of being recorded as cancelled.
   bool _release = false;
 
-  /// Null while the job may go on. Reads the conditions live.
-  AutoLyricsWorkStop? get stopReason =>
-      _cancelled ? AutoLyricsWorkStop.cancelled : _queue._stopReason();
+  /// Null while the job may go on. Reads the conditions and the clock live.
+  AutoLyricsWorkStop? get stopReason {
+    if (_cancelled) return AutoLyricsWorkStop.cancelled;
+    final reason = _queue._stopReason();
+    if (reason != null) return reason;
+    if (_queue._now().difference(_startedAt) >= _queue.budget.perSong) {
+      return AutoLyricsWorkStop.timeLimit;
+    }
+    return null;
+  }
 
   bool get shouldStop => stopReason != null;
 }
@@ -107,7 +126,12 @@ class AutoLyricsWorkQueue {
     required this.signals,
     required Map<AutoLyricsNeed, AutoLyricsWorkJob> jobs,
     this.policy = const AutoLyricsWorkPolicy(),
-  }) : _jobs = Map.unmodifiable(jobs);
+    this.budget = const AutoLyricsWorkBudget(),
+    DateTime Function()? now,
+    Timer Function(Duration, void Function())? timer,
+  }) : _jobs = Map.unmodifiable(jobs),
+       _now = now ?? DateTime.now,
+       _timer = timer ?? Timer.new;
 
   /// `failure_code` of a song cancelled before it finished.
   static const String cancelledFailureCode = 'cancelled';
@@ -120,9 +144,21 @@ class AutoLyricsWorkQueue {
   /// lyrics. Recorded once, so the song is not run again in a loop.
   static const String noResultFailureCode = 'noResult';
 
+  /// `failure_code` of a song that used up its run budget: a distinct,
+  /// retryable reason, not a transcription failure
+  /// ([AutoLyricsStatus.isTimedOut]). Never retried automatically.
+  static const String timeLimitFailureCode =
+      AutoLyricsStatus.timeLimitFailureCode;
+
   final SqliteAutoLyricsStatusStore statusStore;
   final DeviceWorkSignals signals;
   final AutoLyricsWorkPolicy policy;
+  final AutoLyricsWorkBudget budget;
+  final DateTime Function() _now;
+  final Timer Function(Duration, void Function()) _timer;
+
+  /// The rest after a job; no song starts while it runs.
+  Timer? _cooldown;
 
   /// The job for each need. A need with no job (transcription, until AL3
   /// has an engine) is not run: its song stays `pending`.
@@ -140,6 +176,9 @@ class AutoLyricsWorkQueue {
   AutoLyricsWorkDecision get decision => policy.decide(signals.current);
 
   bool get isPaused => _paused;
+
+  /// Whether the queue is resting after a job before the next song.
+  bool get isCoolingDown => _cooldown?.isActive ?? false;
 
   /// The song whose job is running, if any.
   String? get runningSongId => _current?.token.songId;
@@ -231,6 +270,8 @@ class AutoLyricsWorkQueue {
   /// its song stays `pending`. Completes when no job is running.
   Future<void> dispose() async {
     _disposed = true;
+    _cooldown?.cancel();
+    _cooldown = null;
     await _subscription?.cancel();
     _subscription = null;
     await settled;
@@ -246,6 +287,7 @@ class AutoLyricsWorkQueue {
   bool get _canWork =>
       _subscription != null &&
       !_held &&
+      !isCoolingDown &&
       _waiting.isNotEmpty &&
       _stopReason() == null;
 
@@ -260,7 +302,9 @@ class AutoLyricsWorkQueue {
   Future<void> _work() async {
     try {
       while (_canWork) {
-        final run = _Run(AutoLyricsWorkToken._(this, _waiting.removeAt(0)));
+        final run = _Run(
+          AutoLyricsWorkToken._(this, _waiting.removeAt(0), _now()),
+        );
         _current = run;
         try {
           await _runOne(run.token);
@@ -296,12 +340,29 @@ class AutoLyricsWorkQueue {
       result = await job.run(songId, token);
     } catch (error, stackTrace) {
       _log('AutoLyrics job failed', error, stackTrace);
+      _rest(budget.cooldown);
       return _recordFailed(songId, jobErrorFailureCode);
     }
+    final timedOut = token.stopReason == AutoLyricsWorkStop.timeLimit;
+    _rest(timedOut ? budget.cooldownAfterTimeLimit : budget.cooldown);
     if (result == AutoLyricsWorkResult.finished) return _settle(songId);
     if (token._cancelled) return _stopCancelled(token);
+    if (timedOut && result == AutoLyricsWorkResult.interrupted) {
+      return _recordFailed(songId, timeLimitFailureCode);
+    }
     _waiting.insert(0, songId);
     if (result == AutoLyricsWorkResult.unavailable) _held = true;
+  }
+
+  /// Starts the rest after a job. The queue goes on by itself when it ends.
+  void _rest(Duration duration) {
+    _cooldown?.cancel();
+    _cooldown = null;
+    if (_disposed || duration <= Duration.zero) return;
+    _cooldown = _timer(duration, () {
+      _cooldown = null;
+      _kick();
+    });
   }
 
   Future<void> _recordCancelled(String songId) =>

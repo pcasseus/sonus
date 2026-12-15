@@ -10,6 +10,7 @@ import 'package:sonus_next/core/database/app_database.dart';
 import 'package:sonus_next/core/database/database_tables.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/auto_lyrics_status.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/sqlite_auto_lyrics_status_store.dart';
+import 'package:sonus_next/core/lyrics/auto_lyrics/work/auto_lyrics_work_budget.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/work/auto_lyrics_work_policy.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/work/auto_lyrics_work_queue.dart';
 
@@ -117,6 +118,8 @@ void main() {
         statusStore: store,
         signals: signals,
         jobs: {AutoLyricsNeed.timing: job},
+        // The budget has its own tests (auto_lyrics_work_budget_test.dart).
+        budget: AutoLyricsWorkBudget.unlimitedForTesting,
       );
 
   Future<AutoLyricsStatus?> status(String songId) => store.read(songId);

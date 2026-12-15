@@ -60,10 +60,11 @@ class AutoLyricsAlignmentJob {
   final LyricsAligner aligner;
   final DateTime Function() _now;
 
-  /// Aligns [songId]. [shouldStop] is asked before recognition starts and
-  /// again before anything is stored (the engine itself cannot be stopped
-  /// mid-recognition yet); when it answers true the run ends as
-  /// [AutoLyricsAlignmentOutcome.interrupted] and records nothing.
+  /// Aligns [songId]. [shouldStop] is asked before recognition starts,
+  /// handed to the engine ([AsrRequest.shouldStop]) so recognition itself
+  /// stops cooperatively, and asked again before anything is stored; when
+  /// it answers true the run ends as [AutoLyricsAlignmentOutcome.interrupted]
+  /// and records nothing.
   Future<AutoLyricsAlignmentOutcome> run(
     String songId, {
     bool Function()? shouldStop,
@@ -96,10 +97,13 @@ class AutoLyricsAlignmentJob {
         AsrRequest(
           songId: songId,
           audioPath: binding.single['file_path']! as String,
+          shouldStop: stopping,
         ),
       );
     } on AsrEngineUnavailable {
       return AutoLyricsAlignmentOutcome.engineUnavailable;
+    } on AsrCancelled {
+      return AutoLyricsAlignmentOutcome.interrupted;
     } catch (error) {
       await _record(
         songId,

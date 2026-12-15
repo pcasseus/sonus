@@ -11,6 +11,7 @@ import 'package:sonus_next/core/lyrics/auto_lyrics/alignment/auto_lyrics_alignme
 import 'package:sonus_next/core/lyrics/auto_lyrics/auto_lyrics_status.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/sqlite_auto_lyrics_status_store.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/work/auto_lyrics_alignment_work.dart';
+import 'package:sonus_next/core/lyrics/auto_lyrics/work/auto_lyrics_work_budget.dart';
 import 'package:sonus_next/core/lyrics/auto_lyrics/work/auto_lyrics_work_queue.dart';
 
 import '../../../../support/library_seed.dart';
@@ -36,11 +37,16 @@ List<AsrWord> _sung() => [
 ];
 
 class _FakeAsr implements AsrWordTimestampProvider {
-  _FakeAsr({this.onTranscribe, this.error});
+  _FakeAsr({this.onTranscribe, this.error, this.cooperative = false});
 
   final void Function()? onTranscribe;
   final Object? error;
+
+  /// Checks [AsrRequest.shouldStop] after its work, as a real engine does
+  /// between windows, and stops with [AsrCancelled].
+  final bool cooperative;
   int calls = 0;
+  AsrRequest? lastRequest;
 
   @override
   bool get isAvailable => true;
@@ -48,7 +54,11 @@ class _FakeAsr implements AsrWordTimestampProvider {
   @override
   Future<AsrTranscript> transcribe(AsrRequest request) async {
     calls++;
+    lastRequest = request;
     onTranscribe?.call();
+    if (cooperative && (request.shouldStop?.call() ?? false)) {
+      throw const AsrCancelled();
+    }
     if (error != null) throw error!;
     return AsrTranscript(words: _sung(), engine: 'fake-engine test-model');
   }
@@ -62,9 +72,10 @@ void main() {
   late SqliteAutoLyricsStatusStore store;
   late FakeDeviceWorkSignals signals;
   AutoLyricsWorkQueue? queue;
-  final clock = DateTime.utc(2026, 12, 14, 3);
+  var clock = DateTime.utc(2026, 12, 14, 3);
 
   setUp(() async {
+    clock = DateTime.utc(2026, 12, 14, 3);
     app = AppDatabase(
       databaseFactory: databaseFactoryFfi,
       databasePath: inMemoryDatabasePath,
@@ -90,10 +101,15 @@ void main() {
     await app.close();
   });
 
-  Future<void> run(AsrWordTimestampProvider asr) async {
+  Future<void> run(
+    AsrWordTimestampProvider asr, {
+    AutoLyricsWorkBudget budget = AutoLyricsWorkBudget.unlimitedForTesting,
+  }) async {
     final q = queue = AutoLyricsWorkQueue(
       statusStore: store,
       signals: signals,
+      budget: budget,
+      now: () => clock,
       jobs: {
         AutoLyricsNeed.timing: AutoLyricsAlignmentWork(
           AutoLyricsAlignmentJob(appDatabase: app, asr: asr, now: () => clock),
@@ -182,5 +198,62 @@ void main() {
     expect(asr.calls, 0);
     expect(await lyrics(), before);
     expect((await store.read(_song))!.state, AutoLyricsState.none);
+  });
+
+  group('cooperative cancellation reaches the engine', () {
+    test('the engine is handed the stop check; losing a condition during '
+        'recognition stops it with nothing stored', () async {
+      final before = await lyrics();
+      final asr = _FakeAsr(
+        cooperative: true,
+        onTranscribe: () =>
+            signals.set(allowedConditions.copyWith(charging: false)),
+      );
+      await run(asr);
+      expect(asr.lastRequest!.shouldStop, isNotNull);
+      expect(await lyrics(), before);
+      final waiting = (await store.read(_song))!;
+      expect(waiting.state, AutoLyricsState.pending);
+      expect(waiting.attempts, 0);
+    });
+
+    test('a song that uses up its time during recognition is stopped by '
+        'the engine and recorded once as a time limit', () async {
+      final before = await lyrics();
+      final asr = _FakeAsr(
+        cooperative: true,
+        onTranscribe: () => clock = clock.add(const Duration(minutes: 6)),
+      );
+      await run(
+        asr,
+        budget: const AutoLyricsWorkBudget(
+          perSong: Duration(minutes: 5),
+          cooldown: Duration.zero,
+          cooldownAfterTimeLimit: Duration.zero,
+        ),
+      );
+      expect(await lyrics(), before);
+      final status = (await store.read(_song))!;
+      expect(status.state, AutoLyricsState.failed);
+      expect(status.failureCode, AutoLyricsWorkQueue.timeLimitFailureCode);
+      expect(status.attempts, 1);
+      expect(await queue!.enqueue(_song), isFalse);
+      expect(asr.calls, 1);
+    });
+
+    test('the job alone: a stop during recognition records nothing', () async {
+      final before = await lyrics();
+      var stop = false;
+      final asr = _FakeAsr(cooperative: true, onTranscribe: () => stop = true);
+      final outcome = await AutoLyricsAlignmentJob(
+        appDatabase: app,
+        asr: asr,
+        now: () => clock,
+      ).run(_song, shouldStop: () => stop);
+      expect(outcome, AutoLyricsAlignmentOutcome.interrupted);
+      expect(asr.calls, 1);
+      expect(await lyrics(), before);
+      expect((await store.read(_song))!.state, AutoLyricsState.none);
+    });
   });
 }

@@ -637,3 +637,27 @@ The Windows host measurements in §3 are host numbers. They are never to be pres
 | The Settings wording "Generated lyrics and their status" is approved. | Already in the backup-coverage list. |
 
 Visible draft labelling (O4) for generated lines is AL5 work: its wording and design are proposed for approval before it ships.
+
+## 14. Background-work safeguards (O6, D6-A), as built
+
+Required by the owner before automatic background transcription is enabled in production
+(2026-12-14). All of it is host-tested only; **nothing about background execution on the phone is
+verified** until device QA, and no platform binding of the device signals exists yet.
+
+| Safeguard | Built | Where |
+|---|---|---|
+| Runs only when enabled, charging and idle; not on battery saver, during playback or when thermally throttled | Yes | `work/auto_lyrics_work_policy.dart` |
+| One song at a time; pause, resume, cancel one, stop all | Yes | `work/auto_lyrics_work_queue.dart` |
+| Outcomes never retried; a cancelled song is an outcome; stopping all returns songs to waiting | Yes | same |
+| **Per-song run budget**: 5 min wall time per run; the job and the engine are asked to stop and nothing partial is stored. A timeout is a **distinct, retryable reason** (`timeLimit`, `AutoLyricsStatus.isTimedOut`), not a transcription failure. It is never retried automatically (no retry policy is approved); the listener's explicit retry (`requestRetry`) queues it again. Existing lyrics and results are untouched | Yes | `work/auto_lyrics_work_budget.dart`, queue, status store |
+| **Cool-down**: 2 min after every job; 15 min after a time limit; not cut short by resume | Yes | same |
+| **Cooperative engine cancellation**: `AsrRequest.shouldStop`, checked by the engine between windows (whisper.cpp abort callback), ending in `AsrCancelled` with nothing stored | Contract and job: yes. Engine side: with the native binding (AL3) | `alignment/asr_word_timestamps.dart`, `alignment/auto_lyrics_alignment_job.dart` |
+
+The timeout is stored as `state = failed` with `failure_code = timeLimit` because the `state` CHECK
+(schema v57) has no separate value and adding one needs a table-rebuild migration, which is gated.
+Everything that reads the status tells a timeout apart through `isTimedOut`; the AL5 wording for it is
+part of the AL5 approval.
+
+The budget and cool-down values are provisional engineering defaults, to be calibrated by the device
+benchmark (§9). An engine that ignores `shouldStop` cannot be forced to stop from Dart; the queue then
+starts no other song until it returns, so one-at-a-time still holds.

@@ -285,6 +285,44 @@ class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
         return count > 0;
       });
 
+  /// Only on the listener's explicit request ("try again"): a failed song
+  /// ([AutoLyricsStatus.canRetryOnRequest], a time limit included) goes
+  /// back to waiting (`none`), keeping its attempt count, so it can be
+  /// queued again. Nothing in Sonus calls this automatically: there is no
+  /// automatic retry without an approved retry policy. Lyrics are never
+  /// touched. False when the song is not failed, or when it no longer
+  /// misses lyrics (its row is then removed, as detection does).
+  Future<bool> requestRetry(String songId) =>
+      appDatabase.transaction((txn) async {
+        final existing = await readIn(txn, songId);
+        if (existing == null || !existing.canRetryOnRequest) return false;
+        final lyrics = await txn.query(
+          DatabaseTables.trackLyrics,
+          where: 'song_id = ?',
+          whereArgs: [songId],
+          limit: 1,
+        );
+        final need = MissingLyricsDetector.needFor(
+          lyrics.isEmpty ? null : lyrics.single,
+        );
+        if (need == null) {
+          await txn.delete(_table, where: 'song_id = ?', whereArgs: [songId]);
+          return false;
+        }
+        await writeIn(
+          txn,
+          AutoLyricsStatus(
+            songId: songId,
+            state: AutoLyricsState.none,
+            need: need,
+            detectedAt: existing.detectedAt,
+            updatedAt: _now().toUtc().toIso8601String(),
+            attempts: existing.attempts,
+          ),
+        );
+        return true;
+      });
+
   /// Records an outcome that stored no text: withheld as unreliable,
   /// failed ([failureCode] required) or skipped as instrumental. A song
   /// with no row is recorded with [need].
