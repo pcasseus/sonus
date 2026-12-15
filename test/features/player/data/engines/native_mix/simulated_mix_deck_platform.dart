@@ -1,12 +1,19 @@
 import 'dart:async';
 
 import 'package:sonus_next/features/player/data/engines/native_mix/mix_deck_platform.dart';
+import 'package:sonus_next/features/player/domain/transitions/transition_plan.dart';
 
 /// A [MixDeckPlatform] that behaves like the native deck closely enough to
 /// run the player regression suites against [NativeMixAudioPlayer]
 /// (F3-4): loads finish after a microtask with a 3-minute duration, the
 /// deck advances to the item it holds when the current one ends, and
 /// errors and interruptions can be injected.
+///
+/// Sonus 1.7: it also models a transition plan held with "next": the
+/// overlap starting ([startOverlap]), the crossover ([crossover]), Next
+/// before C ([promoteIncoming]), a seek or a new load cancelling it, and an
+/// incoming file that fails ([failIncoming]). Without a plan, every call
+/// is recorded exactly as before.
 class SimulatedMixDeckPlatform implements MixDeckPlatform {
   final _events = StreamController<MixDeckEvent>.broadcast(sync: true);
 
@@ -31,6 +38,8 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
     calls.add(
       'load ${current.token}>${next?.token}@${position.inMilliseconds}',
     );
+    plan = null;
+    overlapping = false;
     this.current = current;
     this.next = next;
     this.position = position;
@@ -45,10 +54,29 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
   }
 
   @override
-  Future<void> setNext(MixDeckItem? next) async {
-    calls.add('next ${next?.token}');
+  Future<void> setNext(MixDeckItem? next, {TransitionPlan? plan}) async {
+    if (overlapping) {
+      // A started overlap is frozen (D3 R-14).
+      calls.add('next ${next?.token} ignored (overlap)');
+      return;
+    }
+    calls.add('next ${next?.token}${plan == null ? '' : ' plan'}');
     this.next = next;
+    this.plan = next == null ? null : plan;
     _takeGain(next);
+  }
+
+  @override
+  Future<Duration?> promoteIncoming() async {
+    calls.add('promote');
+    final incoming = next;
+    if (!overlapping || incoming == null) return null;
+    overlapping = false;
+    plan = null;
+    current = incoming;
+    next = null;
+    position = incomingPosition;
+    return incomingPosition;
   }
 
   @override
@@ -67,6 +95,15 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
   Future<void> seek(Duration position) async {
     calls.add('seek ${position.inMilliseconds}');
     this.position = position;
+    if (overlapping) {
+      // Seeking the current item before C cancels the transition.
+      overlapping = false;
+      plan = null;
+      final incoming = next;
+      if (incoming != null) {
+        _emit(MixDeckTransitionCancelled(incoming.token, 'seek'));
+      }
+    }
   }
 
   /// Gains as the deck knows them, by token.
@@ -99,6 +136,8 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
     calls.add('stop');
     playing = false;
     loaded = false;
+    overlapping = false;
+    plan = null;
   }
 
   @override
@@ -111,14 +150,74 @@ class SimulatedMixDeckPlatform implements MixDeckPlatform {
     if (item != null && gain != null) gains[item.token] = gain;
   }
 
+  // ---- Transitions (Sonus 1.7) --------------------------------------------
+
+  /// The plan held with [next], if any.
+  TransitionPlan? plan;
+
+  /// Whether the overlap has started (both items audible, C not reached).
+  bool overlapping = false;
+
+  /// Where the incoming item is in its file during an overlap.
+  Duration incomingPosition = Duration.zero;
+
+  /// The plan's overlap starts: the incoming item is heard from its entry.
+  void startOverlap() {
+    final held = plan;
+    final incoming = next;
+    final outgoing = current;
+    if (held == null || incoming == null || outgoing == null) {
+      throw StateError('No transition is planned.');
+    }
+    overlapping = true;
+    position = held.outgoingFadeStart;
+    incomingPosition = held.incomingEntry;
+    _emit(MixDeckTransitionStarted(outgoing.token, incoming.token));
+  }
+
+  /// The overlap reaches C: the incoming item becomes the current one.
+  void crossover() {
+    final held = plan;
+    final incoming = next;
+    final outgoing = current;
+    if (!overlapping || held == null || incoming == null || outgoing == null) {
+      throw StateError('No overlap is in progress.');
+    }
+    overlapping = false;
+    plan = null;
+    current = incoming;
+    next = null;
+    position = held.crossoverInIncoming;
+    incomingPosition = position;
+    _emit(MixDeckCrossover(outgoing.token, incoming.token, position));
+  }
+
+  /// The incoming item cannot be loaded or decoded: the transition is
+  /// cancelled and the items follow each other gaplessly.
+  void failIncoming() {
+    final incoming = next;
+    if (plan == null || incoming == null) {
+      throw StateError('No transition is planned.');
+    }
+    overlapping = false;
+    plan = null;
+    _emit(MixDeckTransitionCancelled(incoming.token, 'incomingFailed'));
+  }
+
   // ---- Test hooks ------------------------------------------------------------
 
   /// Playback of the current item reached [to].
   void advanceTo(Duration to) {
+    if (overlapping) incomingPosition += to - position;
     position = to;
     final item = current;
     if (item != null) _emit(MixDeckPosition(item.token, to));
   }
+
+  /// A position report for any item, as a misbehaving deck might send for
+  /// an item that is only preloaded (it must be ignored).
+  void positionOf(int token, Duration position) =>
+      _emit(MixDeckPosition(token, position));
 
   /// The current item ended: the deck repeats it, moves on to the item it
   /// holds, or ends.

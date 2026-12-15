@@ -11,6 +11,7 @@ import '../../domain/models/playback_track.dart';
 import '../../domain/models/playback_transition_cause.dart';
 import '../../domain/services/playback_engine.dart';
 import '../../domain/services/playback_audio_effects.dart';
+import '../../domain/services/playback_transitions.dart';
 import '../../domain/services/shuffle_order_playback.dart';
 import 'support/sonus_shuffle_order.dart';
 import 'support/playback_audio_player.dart';
@@ -39,6 +40,11 @@ class JustAudioPlaybackEngine
     );
 
     _subscriptions.add(_audioPlayer.errorStream.listen(_handlePlayerError));
+
+    transitions?.attachQueueDurations((index) {
+      final duration = _state.queue.trackAt(index)?.duration;
+      return duration == null || duration <= Duration.zero ? null : duration;
+    });
   }
 
   final PlaybackAudioPlayer _audioPlayer;
@@ -50,6 +56,13 @@ class JustAudioPlaybackEngine
     return player is PlaybackAudioEffects
         ? player as PlaybackAudioEffects
         : null;
+  }
+
+  /// The player's windows and transitions (Sonus 1.7), when it has them:
+  /// the native mix player does, just_audio does not.
+  PlaybackTransitions? get transitions {
+    final player = _audioPlayer;
+    return player is PlaybackTransitions ? player as PlaybackTransitions : null;
   }
 
   final Future<void> Function()? _configureAudioSessionOverride;
@@ -881,12 +894,20 @@ class JustAudioPlaybackEngine
 
     _pendingTransitionCause = null;
 
+    // Sonus 1.7 D3: an automatic change made by an overlapping transition
+    // at its crossover point says so; listening accounting then records a
+    // handoff, never a skip and never by itself a completion.
+    final handoff = transitionCause == PlaybackTransitionCause.automatic
+        ? transitions?.takeHandoff(index)
+        : null;
+
     _emit(
       _state.copyWith(
         queue: _state.queue.moveTo(index),
         position: Duration.zero,
         duration: _state.queue.trackAt(index)?.duration ?? Duration.zero,
         transitionCause: transitionCause,
+        handoff: handoff,
       ),
     );
   }
@@ -956,6 +977,19 @@ class JustAudioPlaybackEngine
       nextAvailable: state.hasTrack && _audioPlayer.hasNext,
       previousAvailable: state.hasTrack && _audioPlayer.hasPrevious,
     );
+
+    // Sonus 1.7: the current entry's window and the accounting mode, from
+    // a player that has transitions. Without one (just_audio), states are
+    // exactly as before.
+    final transitions = this.transitions;
+    if (transitions != null) {
+      final index = _state.queue.currentIndex;
+      _state = _state.withTransitionInfo(
+        window: _state.hasTrack ? transitions.windowAt(index) : null,
+        audioEditId: null,
+        transitionAccounting: transitions.transitionAccounting,
+      );
+    }
 
     if (!_stateController.isClosed) {
       _stateController.add(_state);

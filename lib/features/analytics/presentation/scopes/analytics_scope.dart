@@ -15,6 +15,7 @@ import '../../data/daos/playback_session_dao.dart';
 import '../../data/daos/qualified_play_dao.dart';
 import '../../data/repositories/listening_session_mutation_transaction_runner.dart';
 import '../../data/repositories/sqlite_playback_listening_segment_repository.dart';
+import '../../data/repositories/sqlite_playback_session_ending_repository.dart';
 import '../../data/repositories/sqlite_playback_session_repository.dart';
 import '../../data/repositories/sqlite_qualified_play_repository.dart';
 import '../../domain/repositories/playback_listening_segment_repository.dart';
@@ -114,6 +115,9 @@ class AnalyticsRuntime {
     final controller = PlaybackAnalyticsController(
       playbackCoordinator: playbackCoordinator,
       tracker: tracker,
+      // Sonus 1.7 D3: device-local ending records, written only while a
+      // transition setting is on (or a handoff ends a session).
+      endings: SqlitePlaybackSessionEndingRepository(database),
       now: now,
       userIdProvider: userIdProvider,
       // Recording failures were kept silently; they are logged (type

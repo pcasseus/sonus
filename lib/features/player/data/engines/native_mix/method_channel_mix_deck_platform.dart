@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../../../domain/transitions/transition_plan.dart';
 import 'mix_deck_platform.dart';
 
 /// App Update 1.7 Audio Lab, F3-1: [MixDeckPlatform] over the native mix
@@ -10,8 +11,11 @@ import 'mix_deck_platform.dart';
 /// Event maps: `{type: position, token, ms}`, `{type: duration, token,
 /// ms|null}`, `{type: buffering, value}`, `{type: advanced, token}`,
 /// `{type: ended}`, `{type: error, token, code, message}`,
-/// `{type: interrupted, reason}`, `{type: resumable}`. Unknown types are
-/// ignored, so the native side can add events without breaking Dart.
+/// `{type: interrupted, reason}`, `{type: resumable}`; Sonus 1.7 adds
+/// `{type: transitionStarted, from, token}`, `{type: crossover, from,
+/// token, ms}` and `{type: transitionCancelled, token, reason}`. Unknown
+/// types are ignored, so the native side can add events without breaking
+/// Dart.
 class MethodChannelMixDeckPlatform implements MixDeckPlatform {
   MethodChannelMixDeckPlatform({
     this._methods = const MethodChannel('sonus/mix_player'),
@@ -43,8 +47,17 @@ class MethodChannelMixDeckPlatform implements MixDeckPlatform {
   });
 
   @override
-  Future<void> setNext(MixDeckItem? next) =>
-      _methods.invokeMethod<void>('setNext', {'next': next?.toMap()});
+  Future<void> setNext(MixDeckItem? next, {TransitionPlan? plan}) =>
+      _methods.invokeMethod<void>('setNext', {
+        'next': next?.toMap(),
+        if (plan != null && next != null) 'plan': MixDeckItem.planMap(plan),
+      });
+
+  @override
+  Future<Duration?> promoteIncoming() async {
+    final ms = await _methods.invokeMethod<num>('promoteIncoming');
+    return ms == null ? null : Duration(milliseconds: ms.toInt());
+  }
 
   @override
   Future<void> play() => _methods.invokeMethod<void>('play');
@@ -112,6 +125,21 @@ class MethodChannelMixDeckPlatform implements MixDeckPlatform {
         return MixDeckInterrupted('${raw['reason'] ?? 'focusLoss'}');
       case 'resumable':
         return const MixDeckResumable();
+      case 'transitionStarted':
+        final from = integer('from');
+        if (from == null || token == null) return null;
+        return MixDeckTransitionStarted(from, token);
+      case 'crossover':
+        final from = integer('from');
+        final ms = integer('ms');
+        if (from == null || token == null || ms == null) return null;
+        return MixDeckCrossover(from, token, Duration(milliseconds: ms));
+      case 'transitionCancelled':
+        if (token == null) return null;
+        return MixDeckTransitionCancelled(
+          token,
+          '${raw['reason'] ?? 'replaced'}',
+        );
     }
     return null;
   }
