@@ -52,19 +52,26 @@ class AnalyticsBehaviorMetrics {
 
   final AnalyticsPeakDay? peakDay;
 
+  /// Ended sessions whose ending the listener or the song decided: every
+  /// ended session except handoffs. A handoff is neither a completion nor a
+  /// skip (D3 R-4), so leaving it in the denominator would lower both rates
+  /// merely because crossfade or Fusion was on. Equal to
+  /// [endedSessionCount] whenever no ending record exists.
+  int get rateSessionCount => endedSessionCount - handoffSessionCount;
+
   double get completionRate {
-    if (endedSessionCount == 0) {
+    if (rateSessionCount <= 0) {
       return 0;
     }
 
-    return completedSessionCount / endedSessionCount;
+    return completedSessionCount / rateSessionCount;
   }
 
   double get skipRate {
-    if (endedSessionCount == 0) {
+    if (rateSessionCount <= 0) {
       return 0;
     }
 
-    return skippedSessionCount / endedSessionCount;
+    return skippedSessionCount / rateSessionCount;
   }
 }

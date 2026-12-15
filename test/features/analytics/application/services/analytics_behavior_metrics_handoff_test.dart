@@ -82,8 +82,11 @@ void main() {
     expect(metrics.completedSessionCount, 2, reason: 'natural + legacy');
     expect(metrics.handoffSessionCount, 2);
     expect(metrics.skippedSessionCount, 1);
-    expect(metrics.skipRate, 1 / 5);
-    expect(metrics.completionRate, 2 / 5);
+    // Handoffs are left out of the rate denominator, so turning crossfade
+    // or Fusion on neither lowers the completion rate nor the skip rate.
+    expect(metrics.rateSessionCount, 3);
+    expect(metrics.skipRate, 1 / 3);
+    expect(metrics.completionRate, 2 / 3);
     expect(
       endings.asked.single,
       unorderedEquals(['natural', 'fusion', 'crossfade', 'legacy']),
@@ -121,4 +124,26 @@ void main() {
     expect(before[8], 0);
     expect(await load(endings: _Endings(const {})), before);
   });
+
+  test(
+    'only handoffs: both rates are zero, never a division by zero',
+    () async {
+      final metrics = await AnalyticsBehaviorMetricsService(
+        playbackSessions: FakePlaybackSessionRepository([
+          sessions()[1],
+          sessions()[2],
+        ]),
+        qualifiedPlays: FakeQualifiedPlayRepository(),
+        endings: _Endings({
+          'fusion': PlaybackEndingKind.fusionHandoff,
+          'crossfade': PlaybackEndingKind.crossfadeHandoff,
+        }),
+      ).load(period: AnalyticsPeriod.day, referenceLocal: day);
+
+      expect(metrics.endedSessionCount, 2);
+      expect(metrics.rateSessionCount, 0);
+      expect(metrics.completionRate, 0);
+      expect(metrics.skipRate, 0);
+    },
+  );
 }
