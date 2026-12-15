@@ -62,6 +62,18 @@ class _Content extends StatelessWidget {
               value: service.enabled,
               onChanged: (enabled) => unawaited(_setEnabled(context, enabled)),
             ),
+            // Owner decision round 2 (§8.3): off by default; available
+            // while AutoLyrics is on.
+            SwitchListTile(
+              key: const ValueKey<String>('auto-lyrics-existing-switch'),
+              secondary: const Icon(Icons.library_music_outlined),
+              title: const Text(AutoLyricsWording.includeExistingTitle),
+              subtitle: const Text(AutoLyricsWording.includeExistingSubtitle),
+              value: service.includeExisting,
+              onChanged: service.enabled
+                  ? (include) => unawaited(service.setIncludeExisting(include))
+                  : null,
+            ),
           ],
         ),
         SettingsSection(

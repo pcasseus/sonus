@@ -76,8 +76,39 @@ abstract final class AutoLyricsWording {
         AutoLyricsWorkQueue.noResultFailureCode => reasonFileUnreadable,
         'notEnoughSpace' => reasonNoRoom,
         'modelUnavailable' => reasonModelMissing,
+        AutoLyricsWorkQueue.tooWarmFailureCode => reasonTooWarm,
+        AutoLyricsWorkQueue.batterySaverFailureCode => reasonBatterySaver,
         _ => reasonGeneric,
       };
+
+  // Generate now and the existing library (owner decisions round 2,
+  // §8.2–§8.3). **New wording for owner review (round 2).**
+  static const waitingForPlayback =
+      "Sonus will start when the music stops, so playback isn't interrupted.";
+  static const waitingForOtherSong =
+      'Sonus is finishing another song first. This one is next.';
+  static const waitingForRest =
+      'Sonus will start after a short rest, so your phone stays cool.';
+  static const waitingStarting = 'Starting…';
+  static const waitingExisting =
+      'This song was already in your library when AutoLyrics was turned '
+      'on. Tap Generate now, or include your existing library in '
+      'AutoLyrics settings.';
+  static const refusedTooWarm =
+      'Your phone is too warm to generate lyrics now. Try again when it has '
+      'cooled down.';
+  static const refusedBatterySaver =
+      'Battery saver is on. Turn it off to generate lyrics now.';
+  static const reasonTooWarm =
+      'Generating stopped because your phone got too warm. You can try '
+      'again.';
+  static const reasonBatterySaver =
+      'Generating stopped because battery saver came on. You can try again.';
+  static const includeExistingTitle = 'Include songs already in your library';
+  static const includeExistingSubtitle =
+      'Songs you add after turning on AutoLyrics are always included. Turn '
+      'this on to include the songs you already had too. Sonus works '
+      'through them while your phone is charging and idle.';
 
   // Menu and confirmations. **New wording for owner review.**
   static const removeLyrics = 'Remove lyrics';

@@ -129,6 +129,41 @@ void main() {
       expect(await store.waitingSongIds(limit: 10), ['song-a', 'song-b']);
       expect(await store.waitingSongIds(limit: 1), ['song-a']);
     });
+
+    // Owner decision round 2 (§8.3): only songs added after AutoLyrics was
+    // first turned on, unless the existing library is included.
+    test('can list only songs added to the library after a moment', () async {
+      const cutoff = '2026-12-10T00:00:00.000Z';
+      await db.update(
+        DatabaseTables.songs,
+        {'created_at': '2026-12-11T08:00:00.000Z'},
+        where: 'id = ?',
+        whereArgs: ['song-b'],
+      );
+      await db.update(
+        DatabaseTables.songs,
+        {'created_at': cutoff},
+        where: 'id = ?',
+        whereArgs: ['song-c'],
+      );
+      await store.detect(['song-a', 'song-b', 'song-c']);
+      await store.markPending('song-a');
+
+      expect(await store.waitingSongIds(limit: 10, addedAfter: cutoff), [
+        'song-b',
+      ]);
+      expect(await store.waitingSongIds(limit: 10), hasLength(3));
+      expect(
+        await store.songsAddedAfter([
+          'song-a',
+          'song-b',
+          'song-c',
+          'x',
+        ], cutoff),
+        {'song-b'},
+      );
+      expect(await store.songsAddedAfter(const [], cutoff), isEmpty);
+    });
   });
 
   group('regeneration (listener request only)', () {

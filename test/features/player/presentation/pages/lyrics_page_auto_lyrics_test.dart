@@ -54,6 +54,18 @@ class _FakeAutoLyrics extends ChangeNotifier implements AutoLyricsService {
   AutoLyricsStatus? status;
   String? running;
   bool regenerateResult = true;
+  AutoLyricsRequestResult requestResult = AutoLyricsRequestResult.accepted;
+  AutoLyricsRequestWait? wait;
+  bool existing = false;
+
+  @override
+  bool includeExisting = false;
+
+  @override
+  AutoLyricsRequestWait? requestWaitOf(String songId) => wait;
+
+  @override
+  Future<bool> isExistingSong(String songId) async => existing;
   final calls = <String>[];
   final changes = StreamController<String>.broadcast();
 
@@ -70,15 +82,15 @@ class _FakeAutoLyrics extends ChangeNotifier implements AutoLyricsService {
   Future<void> cancel(String songId) async => calls.add('cancel:$songId');
 
   @override
-  Future<bool> generateNow(String songId) async {
+  Future<AutoLyricsRequestResult> generateNow(String songId) async {
     calls.add('generateNow:$songId');
-    return true;
+    return requestResult;
   }
 
   @override
-  Future<bool> tryAgain(String songId) async {
+  Future<AutoLyricsRequestResult> tryAgain(String songId) async {
     calls.add('tryAgain:$songId');
-    return true;
+    return requestResult;
   }
 
   @override
@@ -457,6 +469,110 @@ void main() {
       expect(_key('lyrics-auto-add'), findsOneWidget);
     });
 
+    // Owner decisions round 2 (§8.2, §8.3).
+    for (final entry in <AutoLyricsRequestWait, String>{
+      AutoLyricsRequestWait.playback: AutoLyricsWording.waitingForPlayback,
+      AutoLyricsRequestWait.otherSong: AutoLyricsWording.waitingForOtherSong,
+      AutoLyricsRequestWait.rest: AutoLyricsWording.waitingForRest,
+      AutoLyricsRequestWait.starting: AutoLyricsWording.waitingStarting,
+    }.entries) {
+      testWidgets('Generate now asked, waiting (${entry.key.name}): says why; '
+          'Cancel only', (tester) async {
+        final auto = _FakeAutoLyrics()
+          ..status = _status(AutoLyricsState.pending)
+          ..wait = entry.key;
+        await _open(tester, auto: auto);
+        expect(find.text(AutoLyricsWording.waitingTitle), findsOneWidget);
+        expect(find.text(entry.value), findsOneWidget);
+        expect(find.text(AutoLyricsWording.waitingMessage), findsNothing);
+        expect(_key('lyrics-auto-generate-now'), findsNothing);
+        await tester.tap(_key('lyrics-auto-cancel'));
+        await tester.pumpAndSettle();
+        expect(auto.calls, ['cancel:song-1']);
+      });
+    }
+
+    testWidgets('Generate now then starting: the page shows Generating… with '
+        'Cancel', (tester) async {
+      final auto = _FakeAutoLyrics()..status = _status(AutoLyricsState.none);
+      await _open(tester, auto: auto);
+      await tester.tap(_key('lyrics-auto-generate-now'));
+      auto
+        ..status = _status(AutoLyricsState.pending)
+        ..running = 'song-1';
+      auto.changes.add('song-1');
+      await tester.pumpAndSettle();
+      expect(find.text(AutoLyricsWording.generatingTitle), findsOneWidget);
+      expect(_key('lyrics-auto-cancel'), findsOneWidget);
+    });
+
+    for (final entry in <AutoLyricsRequestResult, String>{
+      AutoLyricsRequestResult.tooWarm: AutoLyricsWording.refusedTooWarm,
+      AutoLyricsRequestResult.batterySaver:
+          AutoLyricsWording.refusedBatterySaver,
+    }.entries) {
+      testWidgets('Generate now refused (${entry.key.name}) says why', (
+        tester,
+      ) async {
+        final auto = _FakeAutoLyrics()
+          ..status = _status(AutoLyricsState.none)
+          ..requestResult = entry.key;
+        await _open(tester, auto: auto);
+        await tester.tap(_key('lyrics-auto-generate-now'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(entry.value), findsOneWidget);
+        expect(auto.calls, ['generateNow:song-1']);
+      });
+    }
+
+    testWidgets('Try again refused when too warm says why', (tester) async {
+      final auto = _FakeAutoLyrics()
+        ..status = _status(AutoLyricsState.failed, failureCode: 'engineError')
+        ..requestResult = AutoLyricsRequestResult.tooWarm;
+      await _open(tester, auto: auto);
+      await tester.tap(_key('lyrics-auto-try-again'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(AutoLyricsWording.refusedTooWarm), findsOneWidget);
+    });
+
+    for (final entry in <String, String>{
+      AutoLyricsWorkQueue.tooWarmFailureCode: AutoLyricsWording.reasonTooWarm,
+      AutoLyricsWorkQueue.batterySaverFailureCode:
+          AutoLyricsWording.reasonBatterySaver,
+    }.entries) {
+      testWidgets('stopped by the device (${entry.key}): its reason and Try '
+          'again', (tester) async {
+        final auto = _FakeAutoLyrics()
+          ..status = _status(AutoLyricsState.failed, failureCode: entry.key);
+        await _open(tester, auto: auto);
+        expect(find.text(entry.value), findsOneWidget);
+        expect(_key('lyrics-auto-try-again'), findsOneWidget);
+      });
+    }
+
+    testWidgets('an existing song, library not included: says it is made on '
+        'request, with Generate now', (tester) async {
+      final auto = _FakeAutoLyrics()
+        ..status = _status(AutoLyricsState.none)
+        ..existing = true;
+      await _open(tester, auto: auto);
+      expect(find.text(AutoLyricsWording.waitingExisting), findsOneWidget);
+      expect(_key('lyrics-auto-generate-now'), findsOneWidget);
+    });
+
+    testWidgets('an existing song, library included: the ordinary waiting '
+        'line', (tester) async {
+      final auto = _FakeAutoLyrics()
+        ..status = _status(AutoLyricsState.none)
+        ..existing = true
+        ..includeExisting = true;
+      await _open(tester, auto: auto);
+      expect(find.text(AutoLyricsWording.waitingMessage), findsOneWidget);
+      expect(find.text(AutoLyricsWording.waitingExisting), findsNothing);
+    });
+
     testWidgets('the page follows the song as AutoLyrics works on it', (
       tester,
     ) async {
@@ -508,6 +624,43 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: status.state.name);
+      await tester.pumpWidget(const SizedBox());
+      await harness.dispose();
+    }
+  });
+
+  testWidgets('the round 2 waiting lines lay out at 320dp with 2x text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final (wait, existing, code)
+        in <(AutoLyricsRequestWait?, bool, String?)>[
+          (AutoLyricsRequestWait.playback, false, null),
+          (AutoLyricsRequestWait.otherSong, false, null),
+          (AutoLyricsRequestWait.rest, false, null),
+          (null, true, null),
+          (null, false, AutoLyricsWorkQueue.tooWarmFailureCode),
+          (null, false, AutoLyricsWorkQueue.batterySaverFailureCode),
+        ]) {
+      final auto = _FakeAutoLyrics()
+        ..status = code == null
+            ? _status(AutoLyricsState.pending)
+            : _status(AutoLyricsState.failed, failureCode: code)
+        ..wait = wait
+        ..existing = existing;
+      final harness = _Harness(auto);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 640),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: harness.build(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: '$wait $existing $code');
       await tester.pumpWidget(const SizedBox());
       await harness.dispose();
     }

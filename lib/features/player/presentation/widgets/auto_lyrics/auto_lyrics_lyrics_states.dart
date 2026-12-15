@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../../core/design/widgets/sonus_state_view.dart';
+import '../../../../../core/lyrics/auto_lyrics/auto_lyrics_service.dart';
 import '../../../../../core/lyrics/auto_lyrics/auto_lyrics_status.dart';
 import 'auto_lyrics_wording.dart';
 
@@ -55,6 +56,8 @@ class AutoLyricsEmptyState extends StatelessWidget {
     required this.status,
     required this.modelReady,
     required this.actions,
+    this.requestWait,
+    this.existingOnRequest = false,
   });
 
   final AutoLyricsEmptyKind kind;
@@ -63,6 +66,28 @@ class AutoLyricsEmptyState extends StatelessWidget {
   /// Whether the lyrics model is downloaded: a waiting song says it is not.
   final bool modelReady;
   final AutoLyricsEmptyActions actions;
+
+  /// The listener asked for this waiting song ("Generate now"); why it has
+  /// not started yet. It offers Cancel only.
+  final AutoLyricsRequestWait? requestWait;
+
+  /// A waiting song from the existing library, which is not included: it
+  /// is made only when the listener asks.
+  final bool existingOnRequest;
+
+  String get _waitingMessage {
+    if (!modelReady) return AutoLyricsWording.reasonModelMissing;
+    return switch (requestWait) {
+      AutoLyricsRequestWait.playback => AutoLyricsWording.waitingForPlayback,
+      AutoLyricsRequestWait.otherSong => AutoLyricsWording.waitingForOtherSong,
+      AutoLyricsRequestWait.rest => AutoLyricsWording.waitingForRest,
+      AutoLyricsRequestWait.starting => AutoLyricsWording.waitingStarting,
+      null =>
+        existingOnRequest
+            ? AutoLyricsWording.waitingExisting
+            : AutoLyricsWording.waitingMessage,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -75,9 +100,7 @@ class AutoLyricsEmptyState extends StatelessWidget {
       AutoLyricsEmptyKind.waiting => (
         Icons.schedule,
         AutoLyricsWording.waitingTitle,
-        modelReady
-            ? AutoLyricsWording.waitingMessage
-            : AutoLyricsWording.reasonModelMissing,
+        _waitingMessage,
       ),
       AutoLyricsEmptyKind.withheld => (
         Icons.lyrics_outlined,
@@ -104,7 +127,7 @@ class AutoLyricsEmptyState extends StatelessWidget {
           _button(
             'generate-now',
             AutoLyricsWording.generateNow,
-            modelReady ? actions.generateNow : null,
+            modelReady && requestWait == null ? actions.generateNow : null,
             primary: true,
           ),
           _button('cancel', AutoLyricsWording.cancel, actions.cancel),

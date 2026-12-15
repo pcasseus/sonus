@@ -329,20 +329,61 @@ class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
   /// [limit]: songs already queued first (`pending`, for example stopped
   /// when the app closed), then the most recently detected, so new imports
   /// come before the older library. Read only.
-  Future<List<String>> waitingSongIds({required int limit}) async {
+  ///
+  /// With [addedAfter] (a UTC ISO-8601 stamp), only songs whose library
+  /// row was created after it (`songs.created_at`): the songs added after
+  /// AutoLyrics was first turned on, when the listener has not included
+  /// the existing library.
+  Future<List<String>> waitingSongIds({
+    required int limit,
+    String? addedAfter,
+  }) async {
     if (limit < 1) throw ArgumentError.value(limit, 'limit');
     final db = await appDatabase.database;
-    final rows = await db.query(
-      _table,
-      columns: ['song_id'],
-      where: 'state IN (?, ?)',
-      whereArgs: [AutoLyricsState.none.name, AutoLyricsState.pending.name],
-      orderBy:
-          "CASE state WHEN '${AutoLyricsState.pending.name}' THEN 0 ELSE 1 END, "
-          'detected_at DESC, song_id',
-      limit: limit,
+    final rows = await db.rawQuery(
+      'SELECT a.song_id AS song_id FROM $_table AS a '
+      'JOIN ${DatabaseTables.songs} AS s ON s.id = a.song_id '
+      'WHERE a.state IN (?, ?)'
+      '${addedAfter == null ? '' : ' AND s.created_at > ?'} '
+      'ORDER BY CASE a.state WHEN ? THEN 0 ELSE 1 END, '
+      'a.detected_at DESC, a.song_id '
+      'LIMIT ?',
+      [
+        AutoLyricsState.none.name,
+        AutoLyricsState.pending.name,
+        ?addedAfter,
+        AutoLyricsState.pending.name,
+        limit,
+      ],
     );
     return [for (final row in rows) row['song_id']! as String];
+  }
+
+  /// Which of [songIds] were added to the library after [stamp] (a UTC
+  /// ISO-8601 stamp, compared with `songs.created_at`). Read only; songs
+  /// that do not exist are left out.
+  Future<Set<String>> songsAddedAfter(
+    Iterable<String> songIds,
+    String stamp,
+  ) async {
+    final ids = songIds.toSet().toList();
+    if (ids.isEmpty) return const {};
+    final db = await appDatabase.database;
+    final added = <String>{};
+    // SQLite limits bound variables; stay well under it.
+    for (var i = 0; i < ids.length; i += 500) {
+      final chunk = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
+      final rows = await db.query(
+        DatabaseTables.songs,
+        columns: ['id'],
+        where:
+            'id IN (${List.filled(chunk.length, '?').join(', ')}) '
+            'AND created_at > ?',
+        whereArgs: [...chunk, stamp],
+      );
+      added.addAll(rows.map((row) => row['id']! as String));
+    }
+    return added;
   }
 
   /// Only on the listener's explicit request ("Regenerate lyrics",
