@@ -56,7 +56,7 @@ class DeckPcmIngest(
     private var endRequested = false
 
     /** The next producer-side output index (ring written + pending). */
-    private val producerIndex: Long get() = ring.writtenFrames + (pendingFrames - pendingOffset)
+    val producerIndex: Long get() = ring.writtenFrames + (pendingFrames - pendingOffset)
 
     val isConfigured: Boolean get() = configured
 
@@ -71,6 +71,10 @@ class DeckPcmIngest(
         channels = channelCount
         inRate = sampleRate
         if (rateChanged) {
+            // A gapless advance to another rate: the old resampler still
+            // holds the previous stream's last half-filter of input. Play it
+            // (a stream that already ended or was flushed holds nothing).
+            if (!endRequested) resampler?.let { releaseTail(it) }
             resampler = if (sampleRate == busRate) null else StreamingResampler(sampleRate, busRate)
         }
         trimStartRemaining = encoderDelay.coerceAtLeast(0)
@@ -113,13 +117,15 @@ class DeckPcmIngest(
         if (!endRequested) {
             endRequested = true
             holdFrames = 0 // that is the encoder padding: never played
-            resampler?.let { r ->
-                val out = FloatArray(r.maxOutputFrames(0) * 2)
-                val n = r.finish(out)
-                appendPending(out, n)
-            }
+            resampler?.let { releaseTail(it) }
         }
         if (drainPending()) endOfStreamWritten = true
+    }
+
+    /** Sends what [r] holds back to the ring, as if the stream ended there. */
+    private fun releaseTail(r: StreamingResampler) {
+        val out = FloatArray(r.maxOutputFrames(0) * 2)
+        appendPending(out, r.finish(out))
     }
 
     /** Whether anything is waiting to reach the ring. */
