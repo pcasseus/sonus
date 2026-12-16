@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../../../../core/audio/analysis_cache/analysis_cache_repository.dart';
 import '../../../../../core/database/app_database.dart';
 import '../../../../../core/database/database_tables.dart';
+import '../../../../library/data/daos/edition_track_order.dart';
 import '../../../domain/transitions/transition_facts.dart';
 import '../../../domain/transitions/transition_protection.dart';
 import '../track_analysis/track_analysis_result.dart';
@@ -255,15 +256,21 @@ class TransitionFactsResolver {
     return rows.isEmpty ? null : _SongRow.fromRow(rows.single);
   }
 
-  /// The edition's songs in the album's own order.
+  /// The edition's songs in the album's own order: the order the album
+  /// page lists and plays ([editionTrackOrderBy]). `sort_position` alone
+  /// is the file-discovery order unless the edition was reordered by hand,
+  /// so it must not decide which tracks are consecutive (device QA,
+  /// 2026-12-16: an alphabetical `sort_position` hid every album pair).
   Future<List<String>> _order(String edition) async {
     final db = await _database.database;
-    final rows = await db.query(
-      DatabaseTables.albumEditionTracks,
-      columns: ['song_id'],
-      where: 'album_edition_id = ?',
-      whereArgs: [edition],
-      orderBy: 'sort_position, disc_number, track_number, song_id',
+    final rows = await db.rawQuery(
+      '''
+      SELECT t.song_id AS song_id
+      FROM ${DatabaseTables.albumEditionTracks} t
+      WHERE t.album_edition_id = ?
+      ORDER BY ${editionTrackOrderBy('t')}
+      ''',
+      [edition],
     );
     return [for (final row in rows) row['song_id']! as String];
   }

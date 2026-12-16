@@ -108,6 +108,7 @@ Future<void> _seedAlbum(
   required String albumTitle,
   required List<String> songs,
   List<String> characteristics = const [],
+  List<int>? sortPositions,
 }) async {
   await db.insert(DatabaseTables.albums, {
     'id': 'album-$key',
@@ -146,7 +147,7 @@ Future<void> _seedAlbum(
       'album_edition_id': 'edition-$key',
       'song_id': id,
       'track_number': i + 1,
-      'sort_position': i,
+      'sort_position': sortPositions?[i] ?? i,
       'created_at': _stamp,
       'updated_at': _stamp,
     });
@@ -276,6 +277,57 @@ void main() {
       );
     },
   );
+
+  group('album order is the order the album page plays', () {
+    // Device QA 2026-12-16: an import stores `sort_position` in file
+    // discovery order (alphabetical there), with inferred authority; the
+    // album plays by disc and track number. Tracks d1, d2, d3 are numbered
+    // 1, 2, 3 but discovered as d2, d3, d1.
+    setUp(() async {
+      await _seedAlbum(
+        await app.database,
+        key: 'd',
+        albumTitle: 'Discovered',
+        songs: ['d1', 'd2', 'd3'],
+        sortPositions: [2, 0, 1],
+      );
+      for (final id in ['d1', 'd2', 'd3']) {
+        files.files['/music/$id.mp3'] = FakeFile(
+          size: 5000,
+          modifiedAt: _scanned,
+        );
+        cache.entries['sig-$id'] = _entry('sig-$id');
+      }
+    });
+
+    test('tracks numbered in sequence are consecutive', () async {
+      final pair = (await resolver.resolvePair(_ref('d1'), _ref('d2')))!;
+      expect(pair.consecutiveInAlbum, isTrue);
+      final discovered = (await resolver.resolvePair(_ref('d3'), _ref('d1')))!;
+      expect(discovered.consecutiveInAlbum, isFalse);
+    });
+
+    test('a sounding boundary in track order makes it continuous', () async {
+      // d1 runs into d2 by track number; in discovery order they are
+      // never neighbours, which would wrongly leave the album trimmable.
+      cache.entries['sig-d1'] = _entry('sig-d1', trailingMs: 0);
+      cache.entries['sig-d2'] = _entry('sig-d2', leadingMs: 0);
+      final d3 = (await resolver.resolveTrack(_ref('d3')))!;
+      expect(d3.albumContinuity, AlbumContinuity.continuous);
+    });
+
+    test('a hand-ordered edition keeps its own order', () async {
+      final db = await app.database;
+      await db.update(
+        DatabaseTables.albumEditionTracks,
+        {'ordering_authority': 'manual'},
+        where: 'album_edition_id = ?',
+        whereArgs: ['edition-d'],
+      );
+      final pair = (await resolver.resolvePair(_ref('d3'), _ref('d1')))!;
+      expect(pair.consecutiveInAlbum, isTrue);
+    });
+  });
 
   test('live from the album title or the live characteristic', () async {
     expect((await resolver.resolveTrack(_ref('l1')))!.live, isTrue);

@@ -146,6 +146,26 @@ class ParsingTest(unittest.TestCase):
         self.assertIsNone(bare.time)
         self.assertEqual(at.parse_event(bare).data["heardMs"], 12)
 
+    def test_declined_plan_line_never_matches_a_start(self):
+        # The player now logs a pair it sends no plan for (kind=none).
+        line = at.parse_logcat_line(
+            "2026-12-20 10:00:00.000  1  2 I flutter : SONUS_TRANSITION_PLAN kind=none origin=fusion reason=notOverlapping:gapless",
+            2026,
+        )
+        declined = at.parse_event(line)
+        self.assertEqual(declined.type, "plan")
+        self.assertEqual(declined.data["kind"], "none")
+        self.assertIsNone(declined.data["overlapMs"])
+        start = at.parse_event(
+            at.parse_logcat_line(
+                "2026-12-20 10:00:05.000  1  3 I SonusTransition: start kind=fade origin=fusion overlapMs=3000 crossoverMs=1500 leadFrames=1 preRollFrames=2 rate=48000",
+                2026,
+            )
+        )
+        transitions, _ = at.build_transitions([declined, start])
+        self.assertEqual(len(transitions), 1)
+        self.assertIsNone(transitions[0].plan)
+
     def test_other_tags_ignored(self):
         line = at.parse_logcat_line("2026-12-20 10:00:00.000  5  6 I OtherApp: start kind=fade origin=fusion", 2026)
         self.assertIsNone(at.parse_event(line))
