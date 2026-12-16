@@ -325,6 +325,15 @@ Test-Case 'start block while Sonus QA is not running records no pids' {
     Start-Sleep -Seconds 2
 }
 
+Test-Case 'start block accepts a label up to its 40-character limit' {
+    $state = New-FakeState
+    $session = New-Session
+    $label = 'gapless-capture-503892-with-a-long-label'
+    $block = @(& $evidence -Action StartBlock -Serial FAKE123 -SessionDir $session -Block 1 -Label $label -Settings off -Adb $fake)[-1]
+    Assert-True ((Split-Path $block -Leaf) -like "01-$label-*") "block folder $block"
+    Start-Sleep -Seconds 2
+}
+
 Test-Case 'screenshot refused when another app is in front' {
     $state = New-FakeState
     $session = New-Session

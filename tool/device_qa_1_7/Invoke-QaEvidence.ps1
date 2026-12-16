@@ -159,9 +159,9 @@ function Stop-Capture($Info) {
 
 switch ($Action) {
     'NewSession' {
-        $name = "$((Get-Date).ToString('yyyy-MM-dd'))-sonus-1-7-device-qa"
-        if ($DryRun) { Write-Host "DRYRUN would create $(Join-Path $SessionRoot $name) (or $name-2, -3...)"; return }
-        $folder = New-SonusUniqueDirectory -Parent $SessionRoot -Name $name
+        $folderName = "$((Get-Date).ToString('yyyy-MM-dd'))-sonus-1-7-device-qa"
+        if ($DryRun) { Write-Host "DRYRUN would create $(Join-Path $SessionRoot $folderName) (or $folderName-2, -3...)"; return }
+        $folder = New-SonusUniqueDirectory -Parent $SessionRoot -Name $folderName
         foreach ($sub in '00-preflight', 'blocks') { New-Item -ItemType Directory -Path (Join-Path $folder $sub) | Out-Null }
         $frozenPresent = Test-Path -LiteralPath $SonusFrozenApk
         Write-SonusJson -Path (Join-Path $folder 'session.json') -Value ([ordered]@{
@@ -185,8 +185,8 @@ switch ($Action) {
         if ($Settings -eq 'crossfade' -and -not $CrossfadeSeconds) { throw 'A crossfade block needs -CrossfadeSeconds.' }
         $epoch = Get-DeviceEpoch
         $pids = @(Get-QaPids)
-        $name = "{0:00}-{1}-{2}" -f [int]$Block, $Label, (Get-SonusStamp)
-        $folder = if ($DryRun) { Join-Path $SessionDir "blocks\$name" } else { New-SonusUniqueDirectory -Parent (Join-Path $SessionDir 'blocks') -Name $name }
+        $folderName = "{0:00}-{1}-{2}" -f [int]$Block, $Label, (Get-SonusStamp)
+        $folder = if ($DryRun) { Join-Path $SessionDir "blocks\$folderName" } else { New-SonusUniqueDirectory -Parent (Join-Path $SessionDir 'blocks') -Name $folderName }
         if (-not $DryRun) { New-Item -ItemType Directory -Path (Join-Path $folder 'screenshots') | Out-Null }
         $state = Save-DeviceState $folder 'start'
 
