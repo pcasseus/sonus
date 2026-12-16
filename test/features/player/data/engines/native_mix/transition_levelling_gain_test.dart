@@ -1,7 +1,6 @@
 // Sonus 1.7 DP9: the native player tells the transition planner the
 // levelling gain it applies to each song, and re-plans when a gain it did
 // not know yet arrives or the levelling mode changes.
-import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
@@ -49,8 +48,7 @@ class _Loudness implements PlaybackLoudnessSource {
   }
 
   @override
-  Future<List<MeasuredLoudness>> albumLoudness(String songId) async =>
-      const [];
+  Future<List<MeasuredLoudness>> albumLoudness(String songId) async => const [];
 }
 
 void main() {

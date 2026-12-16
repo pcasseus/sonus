@@ -71,8 +71,7 @@ void main() {
   setUp(() {
     // A trusted fade-out tail into a song mastered 14 LU quieter: too far
     // apart to blend unless levelling brings them together.
-    facts = _Facts({'a': longFadeOut(), 'b': punchyIntro()})
-      ..lufs['b'] = -28;
+    facts = _Facts({'a': longFadeOut(), 'b': punchyIntro()})..lufs['b'] = -28;
     planner = AnalysisTransitionPlanner(facts: facts);
   });
 
