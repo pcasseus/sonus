@@ -2206,6 +2206,176 @@ Logs are in `C:\Projects\Sonus\test_runs\2026-12-15-pkg7-fusion-d3\`:
 - Kotlin `:app:testProdDebugUnitTest`: 157 passed, 0 failed.
 
 
+## 22. F6-4..F6-6 Fusion intelligence (Development Package 9, 2026-12-16)
+
+Branch `pkg9-fusion-intelligence` (from `70b1bb35`), local commits only. Off-device: pure Dart
+rules and synthetic tests. No device, no APK, no native audio change, no schema change, no new
+dependency. **Nothing here is enabled in normal builds, and nothing here has been listened to.**
+The frozen QA build `7bd5c9e6` (vc 503471) does not contain this work.
+
+### 22.1 What was built
+
+| Piece | File (under `lib/features/player/`) | Role |
+|---|---|---|
+| Musical facts | `domain/transitions/musical_facts.dart` | `TrackRhythmFacts`, `TrackHarmonyFacts`, `TrackVocalFacts`: optional fields on `TrackAnalysisFacts` (`rhythm`, `harmony`, `vocals`); null = unknown |
+| Flags | `domain/transitions/fusion_intelligence.dart` | `FusionIntelligence` (four switches + tunables); default all off; `FusionIntelligence.forBuild` |
+| F6-4 | `domain/transitions/phrase_alignment.dart` | `PhraseAligner`: downbeat/phrase-aligned blend start with a predicted beat-offset check |
+| Harmony | `domain/transitions/harmonic_compatibility.dart` | Krumhansl–Kessler key estimate, Camelot distance, chroma similarity → `compatible` / `clash` / `unknown` |
+| F6-6 | `domain/transitions/vocal_activity.dart` | `VocalActivityFromLyrics` (vocal curve from synced lyrics) and `vocalOverlap` |
+| Planner | `domain/transitions/fusion_planner.dart` | Guards and alignment wired after v1 selection; new `FusionChoice.alignedBlend`, rejections `harmonicClash`, `energyStep`, `vocalClash`, `notSaferThanV1`; diagnostics `alignment`, `harmony` |
+| Cache → facts | `application/services/transitions/transition_analysis_mapper.dart` | `rhythmOf(row)`: cached tempo, beat grid, downbeats and phrases → `TrackRhythmFacts` |
+| Wiring | `application/services/transitions/analysis_transition_planner.dart` | `FusionPlanner(intelligence: FusionIntelligence.forBuild)` |
+
+**Flag.** `--dart-define=SONUS_FUSION_INTELLIGENCE=true` (QA builds only) turns every feature on
+(`FusionIntelligence.experimental()`). Without it — every normal build, and
+`tool/build-release.ps1` does not set it — Fusion is exactly v1. Phrase alignment additionally
+needs cached rhythm, which exists only in builds that also set `SONUS_RHYTHM_ANALYSIS=true`
+(F6 §3.5). Harmony and vocal facts have **no producer in the app yet** (§22.4), so with the flag
+on those two guards are inert on device until a producer is added.
+
+### 22.2 Rules as implemented
+
+**Safety contract (every feature).** Intelligence runs only after v1 has decided, and only when
+v1 chose a `blend`. Fades, cuts, gapless plans, protected pairs (continuous albums, live albums
+in order, unknown boundaries), Repeat One, hard endings and hidden tracks are untouched, because
+v1 never blends them. A guard can only reject blends; after a rejection, an alternative blend is
+taken only if it is **no longer and drops no more** than v1's choice (otherwise
+`notSaferThanV1`), then the v1 fade, then gapless/cut. Alignment can only start v1's blend
+later with the same exit, entry, drop and trims. So no plan ever overlaps longer or drops more
+than v1, and the §7.2 ceilings (Subtle trailing silence only; Balanced min(5 s, 2 %); Bold
+min(10 s, 5 %)) are untouched. D3 accounting is untouched (C is still the curves' crossover of the
+plan's overlap; the engine guard still checks every plan).
+
+**F6-4 phrase alignment.** Gates (each side): tempo confidence ≥ 0.8 (owner gate), beat-grid
+confidence ≥ 0.7, downbeat confidence ≥ 0.6; tempos within ±2 % (1×; no octave matching, no
+time-stretch). The incoming song's first downbeat must come ≤ 4 s after its entry. The blend start
+F is chosen so that downbeat lands on an outgoing downbeat, with F in [v1 start, exit − 4 s];
+an outgoing **phrase** boundary (confidence ≥ 0.5, ±70 ms) is preferred, then the longest
+overlap. Each candidate is checked on the two analysed beat grids over the overlap: ≥ 4 matched
+beats, ≥ 90 % of beats where both grids exist matched within half a beat, predicted |offset|
+median ≤ 10 ms and p95 ≤ 20 ms (the §9 numbers, applied as a prediction). Without
+time-stretching, two tempos 1–2 % apart drift 5–10 ms per beat, so in practice only tempos within
+a few tenths of a percent align over a 4–12 s overlap; the rest keep v1. Every passing plan is
+re-checked by all v1 blend guards and the DP9 guards. Kind stays `blend` (the native engine needs
+no new kind); `beatMix` is expressed as a blend with aligned times.
+
+**Harmonic guard.** Key = best of 24 Krumhansl–Kessler profiles (Pearson) on the outgoing
+song's **outro** chroma and the incoming song's **intro** chroma. A clash needs all of: both
+keys clearly tonal (r ≥ 0.6), ≥ 2 steps apart on the Camelot wheel, chroma cosine ≤ 0.8, and
+fact confidence ≥ 0.6. A clash caps blends at 6 s. Same key, relative key and ±1 fifth are never
+a clash (tested over all 24 × 24 keys).
+
+**Energy guard.** After C (the incoming song is current), the outgoing song heard through its
+levelling gain and fade curve may not stand more than 15 dB above the incoming song, sampled per
+100 ms: a loud tail burying a quiet intro. A loud intro over a faded tail is not counted (the
+usual blend; the same step is heard with a fade or gapless). A first version that also counted
+it rejected the canonical fade-out blend and was dropped before commit.
+
+**Vocal guard (F6-6).** With both vocal curves known at confidence ≥ 0.6: the overlap may hold at
+most 1.5 s where both likelihoods exceed 0.6 (§9's Balanced number, applied to every
+personality); otherwise the blend is rejected. Unknown is "no effect", never "no vocals".
+
+**F6-5 EQ bass-swap: not implemented.** It needs per-deck EQ automation in the native mixer
+(an audio change). No plan field was added: a field the engine ignores would mislead.
+
+### 22.3 Other change: levelling gain through the planner seam (default behaviour)
+
+`AnalysisTransitionPlanner._refOf` built `TransitionTrackRef` without `playbackGainDb`, so with
+volume levelling on, Fusion's loudness gap, mix-dip and peak checks used un-levelled levels.
+Now `TransitionSong.gainDb` carries the engine's known gain (null while it is looked up, planned
+as 0 dB as before); the native player fills it in, and re-plans when a gain it planned without
+arrives or the levelling mode changes (never during an overlap, R-14; an unchanged plan is not
+sent again). **This changes default Fusion output when levelling is on**: e.g. a −14 LUFS fade-out
+into a −28 LUFS song plays a fade without levelling and a blend with +14 dB levelling
+(`transition_gain_seam_test.dart`). With levelling off nothing changes. Session-only analysis,
+Keep silence and Audio Edits are not known to the native player and still pass their defaults.
+Failing first: 5 of 6 new tests failed without the fix (`00-gain-seam-failing-first.log`).
+
+### 22.4 What each feature needs from analysis
+
+| Feature | Needs | Available today |
+|---|---|---|
+| F6-4 | Tempo + confidence, beat grid + confidence, downbeats + confidence, phrases | Cached (v55 reserved columns) **only** with `SONUS_RHYTHM_ANALYSIS=true`; mapped by `TransitionAnalysisMapper.rhythmOf` |
+| Harmony | 12-bin chroma of each song's intro and outro + confidence | Computed during analysis (`OnsetFeatures.chroma`, 10/s) but **not cached**; no column. A producer would summarise it into a few dozen bytes per song (would need a cache field) |
+| Energy | F0-2 energy curve, levelling gain | Yes (and the gain now reaches the planner, §22.3) |
+| Vocals | Vocal-likelihood curve + confidence | No analysis measures voice (mono 11 kHz onset features cannot separate it). `VocalActivityFromLyrics` derives one from synced lyrics; the resolver does not read lyrics yet. The reserved `vocal_likelihood` column stays NULL |
+
+### 22.5 Measured (synthetic only)
+
+- Property test (3,000 seeded random pairs, random flags and facts; half general, half
+  blend-prone): no plan exceeded a ceiling, overlapped longer or dropped more than v1, changed a
+  non-blend v1 plan, overlapped a hard ending, hidden track or protected pair, or failed the
+  engine guard; deterministic. Choices: conservative 729, fade 1,519, blend 399, aligned blend
+  123, protected 178, Repeat One 52; 144 plans shortened against v1.
+- v1 audit (3,000 pairs): every dropped span was below body − 30 dB and ended at the last sound;
+  no hard ending, hidden track or protected pair was overlapped. No v1 defect was found.
+- Alignment evaluation (`fusion_alignment_evaluation_test.dart`: 13 rendered pairs, analysed by
+  the real F6 analysis, read back through the cache mappers, scored against the render's
+  labels):
+
+| Pair | Decision | Overlap | True offset median / p95 | Bars truly aligned |
+|---|---|---|---|---|
+| rock 124 → rock 124 | aligned | 7.7 s | 4.3 / 4.3 ms | yes |
+| rock 140 → rock 140 | aligned | 6.1 s | 3.6 / 3.6 ms | yes |
+| rock 124, 8-bar sections → rock 124 | aligned on a phrase | 7.5 s | 5.3 / 5.3 ms | yes |
+| swing 110 → swing 110 | aligned | 8.0 s | 2.5 / 2.5 ms | yes |
+| rock 124 → rock 124.3 (0.25 %) | aligned | 7.5 s | 6.9 / 15.1 ms | yes |
+| rock 96 → rock 96 | refused (confidence) | – | – | – |
+| rock 120 → 122 (1.7 %) | refused (confidence) | – | – | – |
+| rock 120 → 126 (5 %) | refused (tempo) | – | – | – |
+| rock → syncopated (no downbeats) | refused (confidence) | – | – | – |
+| rock → waltz (3/4) | refused (confidence) | – | – | – |
+| rock drift ±3 % → rock | refused (beats drift) | – | – | – |
+| rock, noise 6 dB → rock | refused (confidence) | – | – | – |
+| click → click (unaccented) | refused (confidence) | – | – | – |
+
+  5 of 13 aligned, all within the §9 numbers against the labels and on a true bar; no mismatched
+  tempo or 3/4 pair aligned. The "true offset" is between the labelled beat times, not a
+  rendered mix: it excludes engine scheduling, decoder latency and the mixer.
+
+### 22.6 Tests and evidence
+
+Logs in `C:\Projects\Sonus\test_runs\2026-12-16-pkg9-fusion-intelligence\`. New tests (59):
+
+| File | Tests |
+|---|---|
+| `test/features/player/domain/transitions/phrase_alignment_test.dart` | 14 |
+| `test/features/player/domain/transitions/harmonic_compatibility_test.dart` | 9 |
+| `test/features/player/domain/transitions/vocal_activity_test.dart` | 5 |
+| `test/features/player/domain/transitions/fusion_intelligence_test.dart` | 18 (off = v1 over 49 profile pairs × 3 personalities, with and without facts; each feature) |
+| `test/features/player/domain/transitions/fusion_intelligence_property_test.dart` | 2 (v1 audit; intelligence invariants) |
+| `test/features/player/domain/transitions/fusion_alignment_evaluation_test.dart` | 1 (the §22.5 table; `--dart-define=F6_REPORT=true` prints it) |
+| `test/features/player/application/services/transitions/transition_rhythm_mapper_test.dart` | 4 |
+| `test/features/player/application/services/transitions/transition_gain_seam_test.dart` | 3 |
+| `test/features/player/data/engines/native_mix/transition_levelling_gain_test.dart` | 3 |
+
+- New and changed files (with the v1 `fusion_planner_test.dart` and
+  `transition_planner_property_test.dart`): 90 passed, 0 failed, three consecutive runs
+  (`06-stability-run-{1,2,3}.log`).
+- `test/features/player`, `test/core/audio` and `test/features/analytics` with
+  `--concurrency=1`: **1,941 passed, 0 failed** (`05-regression-player-audio-analytics.log`);
+  the D3 accounting tests are among them, unchanged. The levelling fix alone, before the rest:
+  engines, transitions, analytics and F4 tests 817 passed (`02-gain-fix-engine-analytics.log`).
+- `flutter analyze`: no issues (`07-flutter-analyze.log`). `dart format`: the files of this
+  package are formatted (`03-dart-format.log` lists 38 older files outside it).
+
+### 22.7 Needs the device and listening (F6-7 stays a gate)
+
+- **Everything musical.** Whether aligned blends sound intentional, whether a 6 s cap on a key
+  clash helps, whether the energy and vocal guards remove bad transitions or good ones: F6-7
+  (§9 Layer 2), per feature, against v1. Each stays off unless it raises its category's median
+  and adds no rating-1 case.
+- **§9 beat-alignment metric on the rendered mix** (median ≤ 10 ms, p95 ≤ 20 ms): needs the
+  native engine to start the overlap at F with sample accuracy; scheduling and decoder latency
+  are unmeasured.
+- **Real-music calibration** of every gate (rhythm confidences, key correlation, energy 15 dB,
+  vocal 0.6 / 1.5 s) on the owner's library (F6 §8 Q4–Q5).
+- **Levelling gain re-plan** (§22.3) on device: that the second plan replaces the first before
+  the overlap, and never during one.
+- **Not built:** F6-5 bass-swap (native EQ automation); harmony and vocal producers (cache field
+  for chroma; lyrics in the resolver); no setting or UI exposes any of this.
+
+
 ## Baseline at audit time (commit 0190dd9)
 
 - `flutter pub get`: OK.

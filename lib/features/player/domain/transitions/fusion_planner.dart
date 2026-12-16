@@ -2,14 +2,18 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'fusion_intelligence.dart';
 import 'fusion_parameters.dart';
 import 'fusion_sides.dart';
+import 'harmonic_compatibility.dart';
+import 'phrase_alignment.dart';
 import 'silence_window_policy.dart';
 import 'transition_curves.dart';
 import 'transition_edges.dart';
 import 'transition_facts.dart';
 import 'transition_plan.dart';
 import 'transition_protection.dart';
+import 'vocal_activity.dart';
 
 /// Why a Fusion candidate was not acceptable.
 enum FusionRejection {
@@ -48,6 +52,20 @@ enum FusionRejection {
 
   /// More content would be dropped than the personality's ceiling.
   dropExceedsCeiling,
+
+  /// DP9 harmonic guard: a confident key clash, and the blend is longer
+  /// than the clash maximum.
+  harmonicClash,
+
+  /// DP9 energy guard: the two songs differ too much while they overlap.
+  energyStep,
+
+  /// DP9 vocal guard (F6-6): both songs likely sing for too long at once.
+  vocalClash,
+
+  /// DP9: once a guard rejected v1's blend, an alternative that overlaps
+  /// longer or drops more than v1's choice is not taken.
+  notSaferThanV1,
 }
 
 /// One concrete transition Fusion considered, with its verdict.
@@ -80,6 +98,10 @@ enum FusionChoice {
   /// The best acceptable blend.
   blend,
 
+  /// The best acceptable blend, started later so the bars line up (F6-4,
+  /// experimental; DP9).
+  alignedBlend,
+
   /// No acceptable blend; the short fade was acceptable.
   fade,
 
@@ -96,6 +118,8 @@ class FusionDecision {
     this.outgoingConfidence = AnalysisConfidence.none,
     this.incomingConfidence = AnalysisConfidence.none,
     this.candidates = const [],
+    this.alignment,
+    this.harmony,
   });
 
   final TransitionPlan plan;
@@ -107,6 +131,13 @@ class FusionDecision {
   /// Every candidate evaluated, in generation order (empty when the pair
   /// was decided before candidates: Repeat One, protected pairs).
   final List<FusionCandidate> candidates;
+
+  /// F6-4 diagnostics: null unless phrase alignment was tried (enabled,
+  /// and v1 chose a blend).
+  final AlignmentResult? alignment;
+
+  /// DP9 diagnostics: null unless the harmonic guard is enabled.
+  final HarmonicAssessment? harmony;
 }
 
 /// App Update 1.7 Audio Lab, F5-1/F5-2: Fusion planner v1.
@@ -116,6 +147,12 @@ class FusionDecision {
 /// Pure and deterministic: the same facts and settings always give the
 /// same plan. A failed guard or low confidence only ever moves towards
 /// fade, cut or gapless.
+///
+/// DP9 musical intelligence ([FusionIntelligence], all off by default and
+/// then exactly v1): harmonic, energy and vocal guards that only reject
+/// blends, and F6-4 phrase alignment that only starts an accepted v1
+/// blend later (same exit, same drop) when both songs' rhythm is
+/// confident at matching tempo and every guard still passes.
 ///
 /// Silence: Fusion leaves out trusted leading and trailing silence under
 /// S-A6's eligibility and protections, even when the listener's "Skip
@@ -128,10 +165,12 @@ class FusionPlanner {
   const FusionPlanner({
     this.policy = const SilenceWindowPolicy(),
     this.parameters = const FusionParameters(),
+    this.intelligence = const FusionIntelligence(),
   });
 
   final SilenceWindowPolicy policy;
   final FusionParameters parameters;
+  final FusionIntelligence intelligence;
 
   static const TransitionOrigin _origin = TransitionOrigin.fusion;
 
@@ -163,6 +202,7 @@ class FusionPlanner {
       edges: _edges(pair, skipSilence: true),
       policy: policy,
       parameters: parameters,
+      intelligence: intelligence,
     ).decide();
   }
 
@@ -185,6 +225,7 @@ class _FusionEvaluation {
     required this.edges,
     required this.policy,
     required this.parameters,
+    required this.intelligence,
   }) : outgoing = FusionOutgoingSide.of(
          pair.current,
          windowEnd: edges.outgoingEnd,
@@ -202,6 +243,7 @@ class _FusionEvaluation {
   final TransitionEdges edges;
   final SilenceWindowPolicy policy;
   final FusionParameters parameters;
+  final FusionIntelligence intelligence;
   final FusionOutgoingSide outgoing;
   final FusionIncomingSide incoming;
 
@@ -212,19 +254,104 @@ class _FusionEvaluation {
       edges.noOverlap(FusionPlanner._origin),
     );
     final fade = _fadeCandidate();
-    final blends = [
+    var blends = [
       for (final length in parameters.blendLengths)
         if (length <= parameters.maximumOverlap(_personality))
           _blendCandidate(length),
     ];
+    var (plan, choice) = _select(conservative, fade, blends);
+    final v1 = plan;
+    if (choice == FusionChoice.blend && _guardsEnabled) {
+      // DP9 guards act only on v1's choice and its alternatives that are
+      // no longer and drop no more: they can only make a plan safer.
+      blends = [for (final blend in blends) _guarded(blend, v1)];
+      (plan, choice) = _select(conservative, fade, blends);
+    }
     final candidates = [conservative, fade, ...blends];
-    final (plan, choice) = _select(conservative, fade, blends);
+    AlignmentResult? alignment;
+    if (choice == FusionChoice.blend && intelligence.phraseAlignment) {
+      alignment = _align(plan);
+      final aligned = alignment.alignment;
+      if (aligned != null) {
+        final candidate = _alignedCandidate(plan, aligned);
+        candidates.add(candidate);
+        if (candidate.accepted) {
+          plan = candidate.plan;
+          choice = FusionChoice.alignedBlend;
+        }
+      }
+    }
     return FusionDecision(
       plan: plan,
       choice: choice,
       outgoingConfidence: outgoing.confidence,
       incomingConfidence: incoming.confidence,
       candidates: List.unmodifiable(candidates),
+      alignment: alignment,
+      harmony: intelligence.harmonicGuard ? _harmony : null,
+    );
+  }
+
+  bool get _guardsEnabled =>
+      intelligence.harmonicGuard ||
+      intelligence.energyGuard ||
+      intelligence.vocalGuard;
+
+  /// [blend] after the DP9 guards: rejected when a guard rejects it, or
+  /// when it would overlap longer or drop more than v1's choice [v1].
+  FusionCandidate _guarded(FusionCandidate blend, TransitionPlan v1) {
+    if (!blend.accepted) return blend;
+    final rejection =
+        _intelligenceRejection(blend.plan) ??
+        (blend.plan.overlap > v1.overlap ||
+                blend.plan.droppedContent > v1.droppedContent
+            ? FusionRejection.notSaferThanV1
+            : null);
+    return rejection == null
+        ? blend
+        : FusionCandidate(
+            blend.plan,
+            rejection: rejection,
+            score: double.negativeInfinity,
+          );
+  }
+
+  // ---- F6-4 phrase alignment (experimental) -----------------------------
+
+  AlignmentResult _align(TransitionPlan blend) =>
+      PhraseAligner(intelligence).align(
+        outgoing: pair.current.analysis?.rhythm,
+        incoming: pair.next.analysis?.rhythm,
+        earliestFadeStart: blend.outgoingFadeStart,
+        exit: blend.outgoingExit,
+        entry: blend.incomingEntry,
+      );
+
+  /// [blend] started at the aligned point: the same exit, entry and drop,
+  /// a shorter (never longer) overlap, re-checked by every blend guard.
+  FusionCandidate _alignedCandidate(
+    TransitionPlan blend,
+    PhraseAlignment alignment,
+  ) {
+    final overlap = blend.outgoingExit - alignment.fadeStart;
+    final plan = TransitionPlan(
+      kind: TransitionKind.blend,
+      origin: FusionPlanner._origin,
+      outgoingFadeStart: alignment.fadeStart,
+      outgoingExit: blend.outgoingExit,
+      incomingEntry: blend.incomingEntry,
+      crossoverOffset: TransitionCurves.crossoverOffset(overlap),
+      droppedContent: blend.droppedContent,
+      trimmedTrailing: blend.trimmedTrailing,
+      trimmedLeading: blend.trimmedLeading,
+    );
+    final rejection =
+        _blendRejection(plan, overlap, plan.outgoingExit) ??
+        _intelligenceRejection(plan);
+    return FusionCandidate(
+      plan,
+      rejection: rejection,
+      score: rejection == null ? _blendScore(plan) : double.negativeInfinity,
     );
   }
 
@@ -364,6 +491,82 @@ class _FusionEvaluation {
     }
     if (!_peakAcceptable(plan)) return FusionRejection.peakTooHigh;
     return null;
+  }
+
+  // ---- DP9 guards (experimental; each can only reject a blend) ----------
+
+  late final HarmonicAssessment _harmony = const HarmonicCompatibility().assess(
+    pair.current.analysis?.harmony,
+    pair.next.analysis?.harmony,
+  );
+
+  FusionRejection? _intelligenceRejection(TransitionPlan plan) {
+    if (intelligence.harmonicGuard &&
+        _harmony.verdict == HarmonicVerdict.clash &&
+        _harmony.confidence >= intelligence.minimumHarmonyConfidence &&
+        plan.overlap > intelligence.harmonicClashMaximumOverlap) {
+      return FusionRejection.harmonicClash;
+    }
+    if (intelligence.energyGuard &&
+        _energyStepDb(plan) > intelligence.maximumEnergyStepDb) {
+      return FusionRejection.energyStep;
+    }
+    if (intelligence.vocalGuard && _vocalsClash(plan)) {
+      return FusionRejection.vocalClash;
+    }
+    return null;
+  }
+
+  /// How far the outgoing song, heard through its gain and curve, stands
+  /// above the incoming song after C (when the incoming song is current
+  /// and credited), sampled every 100 ms: a loud outgoing passage that
+  /// would bury a quiet intro. A loud intro over a quiet tail is not
+  /// counted: the same step is heard with a fade or gapless.
+  double _energyStepDb(TransitionPlan plan) {
+    final outProfile = outgoing.profile!;
+    final inProfile = incoming.profile!;
+    final outGain = pair.current.playbackGainDb;
+    final inGain = pair.next.playbackGainDb;
+    final total = plan.overlap.inMilliseconds;
+    var worst = double.negativeInfinity;
+    for (var ms = plan.crossoverOffset.inMilliseconds; ms <= total; ms += 100) {
+      final t = total == 0 ? 1.0 : ms / total;
+      final step = Duration(milliseconds: ms);
+      final heardOut = _db(
+        _power(
+          outProfile.levelAt(plan.outgoingFadeStart + step) + outGain,
+          TransitionCurves.fadeOutGain(plan.outCurve, t),
+        ),
+      );
+      final heardIn = _db(
+        _power(
+          inProfile.levelAt(plan.incomingEntry + step) + inGain,
+          TransitionCurves.fadeInGain(plan.inCurve, t),
+        ),
+      );
+      worst = math.max(worst, heardOut - heardIn);
+    }
+    return worst;
+  }
+
+  bool _vocalsClash(TransitionPlan plan) {
+    final out = pair.current.analysis?.vocals;
+    final into = pair.next.analysis?.vocals;
+    if (out == null ||
+        into == null ||
+        out.confidence < intelligence.minimumVocalConfidence ||
+        into.confidence < intelligence.minimumVocalConfidence) {
+      return false;
+    }
+    return vocalOverlap(
+          outgoing: out,
+          incoming: into,
+          outgoingStart: plan.outgoingFadeStart,
+          incomingStart: plan.incomingEntry,
+          overlap: plan.overlap,
+          threshold: intelligence.vocalThreshold,
+        ) >
+        intelligence.maximumVocalOverlap;
   }
 
   /// D3 R-13 on what is actually played.
