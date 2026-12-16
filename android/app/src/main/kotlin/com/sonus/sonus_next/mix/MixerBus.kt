@@ -16,6 +16,8 @@ import kotlin.math.pow
  * A deck scheduled to start at frame S takes its first frame at S if its
  * ring already holds audio (pre-roll), so deck alignment is exact in the
  * bus timeline; anything else is measured ([DeckStats.startErrorFrames]).
+ * A start with a [PreRollGate] instead waits, silent, until the ring holds
+ * its pre-roll, and then begins at the block where it opened.
  *
  * Threads: [render] runs on the render thread only. Control threads talk
  * to it through [post]; commands are applied at the start of the next
@@ -60,7 +62,18 @@ class MixerBus(
      */
     private val master = GainSchedule(1f)
 
+    /**
+     * Told on the render thread when a gated start opens: deck, the bus
+     * frame its audio begins at, frames waited, ring frames held then and
+     * why ([PreRollGate.PRE_ROLLED], [PreRollGate.END_OF_STREAM] or
+     * [PreRollGate.TIMEOUT]). Null in production (only the QA capture
+     * listens); it runs once per gated start, never per block.
+     */
+    @Volatile
+    var onGatedStart: ((deck: Int, frame: Long, waitedFrames: Long, ringFrames: Int, reason: String) -> Unit)? = null
+
     fun post(command: MixCommand) {
+        if (command is MixCommand.Start && command.preRoll != null) decks[command.deck].gatesPosted.incrementAndGet()
         commands.add(command)
     }
 
@@ -114,7 +127,10 @@ class MixerBus(
         when (c) {
             is MixCommand.Duck -> Unit
             is MixCommand.At -> apply(c.command)
-            is MixCommand.Start -> deck.scheduleStart(c.atFrame)
+            is MixCommand.Start -> {
+                deck.scheduleStart(c.atFrame, c.preRoll)
+                if (c.preRoll != null) deck.gatesPosted.decrementAndGet()
+            }
             is MixCommand.Stop -> deck.stopAtFrame = c.atFrame
             is MixCommand.Ramp -> deck.gain.add(c.ramp)
             is MixCommand.SetGain -> deck.gain.set(c.gain)
@@ -129,6 +145,7 @@ class MixerBus(
         val from = maxOf(first, deck.startAtFrame)
         val to = minOf(end, deck.stopAtFrame)
         if (deck.startAtFrame == NEVER || from >= to || deck.finished) return
+        if (!deck.started && !openPreRollGate(deck, from)) return
         val count = (to - from).toInt()
         val offset = (from - first).toInt()
 
@@ -174,6 +191,31 @@ class MixerBus(
         deck.loudnessGain = if (kotlin.math.abs(lg - loud) < 1e-7) loud else lg
     }
 
+    /**
+     * A start with a [PreRollGate]: whether the deck may take its first
+     * frame at [from]. Until its ring holds the pre-roll (or its stream has
+     * ended, or the wait times out) the deck renders nothing: silence, not
+     * an underrun, and its ring is not read. When the gate opens later than
+     * planned, the start and every gain ramp from the planned start move to
+     * [from], so the deck's timeline begins where its audio does.
+     */
+    private fun openPreRollGate(deck: MixDeck, from: Long): Boolean {
+        val gate = deck.preRoll ?: return true
+        val waited = from - deck.startAtFrame
+        val reason = when {
+            deck.ring.availableFrames >= minOf(gate.minFrames, deck.ring.capacityFrames) -> PreRollGate.PRE_ROLLED
+            deck.endOfStream -> PreRollGate.END_OF_STREAM
+            waited >= gate.maxWaitFrames -> PreRollGate.TIMEOUT
+            else -> return false
+        }
+        if (waited > 0) deck.gain.shift(deck.startAtFrame, waited)
+        deck.startAtFrame = from
+        deck.preRollWaitFrames = waited
+        deck.preRoll = null
+        onGatedStart?.invoke(deck.index, from, waited, deck.ring.availableFrames, reason)
+        return true
+    }
+
     private fun ensureCapacity(frames: Int) {
         if (scratch.size < frames * 2) scratch = FloatArray(frames * 2)
         if (gains.size < frames) gains = FloatArray(frames)
@@ -188,7 +230,8 @@ class MixerBus(
 
 /** Commands to the render thread; frames are bus frames. */
 sealed class MixCommand(val deck: Int) {
-    class Start(deck: Int, val atFrame: Long) : MixCommand(deck)
+    /** Starts the deck at [atFrame]; with [preRoll], not before its ring is pre-rolled. */
+    class Start(deck: Int, val atFrame: Long, val preRoll: PreRollGate? = null) : MixCommand(deck)
     class Stop(deck: Int, val atFrame: Long) : MixCommand(deck)
     class Ramp(deck: Int, val ramp: GainRamp) : MixCommand(deck)
     class SetGain(deck: Int, val gain: Float) : MixCommand(deck)
@@ -205,6 +248,25 @@ sealed class MixCommand(val deck: Int) {
     class At(val atFrame: Long, val command: MixCommand) : MixCommand(command.deck)
 }
 
+/**
+ * A start that waits for its deck's ring: the deck takes its first frame
+ * only once the ring holds [minFrames] (capped at the ring's capacity), its
+ * stream has ended (a short file), or [maxWaitFrames] bus frames have been
+ * rendered since the planned start (a source that stays slow; it then
+ * starts with what it has, as an ungated start would).
+ */
+data class PreRollGate(val minFrames: Int, val maxWaitFrames: Long) {
+    init {
+        require(minFrames >= 0 && maxWaitFrames >= 0) { "pre-roll gate" }
+    }
+
+    companion object {
+        const val PRE_ROLLED = "preRolled"
+        const val END_OF_STREAM = "endOfStream"
+        const val TIMEOUT = "timeout"
+    }
+}
+
 /** What one deck has done on the bus. */
 data class DeckStats(
     val deck: Int,
@@ -218,6 +280,8 @@ data class DeckStats(
     val finished: Boolean,
     val finishedAtFrame: Long,
     val ringFrames: Int,
+    /** Frames a gated start waited for its pre-roll (0 when it did not wait). */
+    val preRollWaitFrames: Long = 0,
 )
 
 /** One deck's state on the bus. Mutated on the render thread only. */
@@ -250,9 +314,25 @@ class MixDeck(val index: Int, sampleRate: Int, ringFrames: Int) {
     @Volatile internal var finishedAtFrame = -1L
     internal var firstReadIndex = 0L
 
-    internal fun scheduleStart(atFrame: Long) {
+    /** The gate of a start that waits for its pre-roll; null once it opened. */
+    @Volatile internal var preRoll: PreRollGate? = null
+    @Volatile internal var preRollWaitFrames = 0L
+
+    /** Gated starts posted but not yet applied by the render thread. */
+    internal val gatesPosted = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * Whether a gated start is posted or waiting for its pre-roll, so no
+     * frame of the deck has been taken yet: its position does not move and
+     * bus frames computed from it would be early. Any thread.
+     */
+    val awaitingPreRoll: Boolean
+        get() = gatesPosted.get() > 0 || (preRoll != null && !started && startAtFrame != MixerBus.NEVER)
+
+    internal fun scheduleStart(atFrame: Long, gate: PreRollGate? = null) {
         reset()
         startAtFrame = atFrame
+        preRoll = gate
     }
 
     internal fun reset() {
@@ -268,6 +348,8 @@ class MixDeck(val index: Int, sampleRate: Int, ringFrames: Int) {
         underrunFrames = 0
         finished = false
         finishedAtFrame = -1
+        preRoll = null
+        preRollWaitFrames = 0
         loudnessGain = loudnessTarget
     }
 
@@ -283,5 +365,6 @@ class MixDeck(val index: Int, sampleRate: Int, ringFrames: Int) {
         finished = finished,
         finishedAtFrame = finishedAtFrame,
         ringFrames = ring.availableFrames,
+        preRollWaitFrames = preRollWaitFrames,
     )
 }

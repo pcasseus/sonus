@@ -103,6 +103,19 @@ class GainSchedule(initialGain: Float = 1f) {
         ramps.add(ramp.copy(fromGain = from))
     }
 
+    /**
+     * Moves every ramp that starts at or after [fromFrame] [delta] frames
+     * later (a deck whose start was held back keeps its opening ramp on
+     * its first real frame).
+     */
+    fun shift(fromFrame: Long, delta: Long) {
+        if (delta == 0L) return
+        for (i in ramps.indices) {
+            val ramp = ramps[i]
+            if (ramp.startFrame >= fromFrame) ramps[i] = ramp.copy(startFrame = ramp.startFrame + delta)
+        }
+    }
+
     /** Sets the gain immediately and drops all ramps. */
     fun set(gain: Float) {
         ramps.clear()

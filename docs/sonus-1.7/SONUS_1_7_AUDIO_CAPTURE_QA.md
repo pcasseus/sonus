@@ -20,7 +20,9 @@ control events `latencyFrames` = output + limiter latency at that moment):
 
 - Player (`SonusMixPlayer`): `load`, `setNext` (with the plan), `play`, `pause`, `seek`,
   `playbackState`, `mediaItemTransition` (reason 1 = automatic/gapless), `primaryRestart` (the
-  primary deck was flushed and restarted, e.g. a seek or new item), `duck`, `transitionStart`
+  primary deck was flushed and restarted, e.g. a seek or new item), `deckPreRollStart` (the
+  restarted deck took its first frame: `startFrame`, `waitedFrames` since the restart, `ringFrames`
+  then, `reason` = `preRolled`, `endOfStream` or `timeout`), `duck`, `transitionStart`
   (plan: `planKind`, `origin`, fade start/exit/entry/crossover ms, curves, and the scheduled
   `startFrame`/`crossoverFrame`/`exitFrame`, deck gains), `transitionCrossover`,
   `transitionRelease`, `transitionCancel`.
