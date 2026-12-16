@@ -456,6 +456,9 @@ class NativeMixAudioPlayer
   PlaybackTransitionSettings _settings = PlaybackTransitionSettings.off;
   Duration? Function(int index)? _queueDuration;
 
+  /// The item and reason of the last declined transition logged for QA.
+  String? _loggedDeclinedKey;
+
   /// Windows found for entries (by token), while skip silence is on.
   final Map<int, PlaybackWindow> _windows = {};
 
@@ -598,16 +601,21 @@ class NativeMixAudioPlayer
 
     PlaybackWindow? window;
     TransitionPlan? plan;
+    // QA diagnostics: why an enabled transition sends no plan.
+    String? declined;
     if (following != null && _settings.anyEnabled) {
       final currentWindow = await _windowFor(current);
       final followingWindow = await _windowFor(following);
       window = _deckWindowOf(following);
       final outgoing = _songOf(current);
       final incoming = _songOf(following);
-      if (_settings.origin != null &&
-          outgoing != null &&
-          incoming != null &&
-          !_failedIncoming.contains(following.token)) {
+      if (_settings.origin == null) {
+        // Skip silence only: no transition is asked for.
+      } else if (outgoing == null || incoming == null) {
+        declined = 'noSong';
+      } else if (_failedIncoming.contains(following.token)) {
+        declined = 'failedIncoming';
+      } else {
         try {
           plan = await _planner.planFor(
             outgoing: outgoing,
@@ -616,10 +624,15 @@ class NativeMixAudioPlayer
             incomingWindow: followingWindow,
             settings: _settings,
           );
+          if (plan == null) declined = 'planner=null';
         } catch (_) {
           plan = null; // gapless, as today
+          declined = 'planner=threw';
         }
-        if (plan != null && !_playable(plan, outgoing, incoming)) plan = null;
+        if (plan != null) {
+          declined = _unplayableReason(plan, outgoing, incoming);
+          if (declined != null) plan = null;
+        }
       }
     }
     if (generation != _transitionGeneration || _disposed || _overlap != null) {
@@ -627,16 +640,28 @@ class NativeMixAudioPlayer
     }
     // The queue moved on meanwhile: the refresh it caused answers instead.
     if (following?.token != _followingEntry?.token) return;
+    // A declined pair is logged once per item and reason, even when the
+    // deck already holds "no plan" for it (as after every advance).
+    final declinedKey = plan == null && declined != null
+        ? '${following?.token}:$declined'
+        : null;
+    final newlyDeclined =
+        declinedKey != null && declinedKey != _loggedDeclinedKey;
+    _loggedDeclinedKey = declinedKey;
+    if (!newlyDeclined) declined = null;
     if (following?.token == _deckNextToken &&
         plan == _deckPlan &&
         window == _deckNextWindow) {
+      if (declined != null) {
+        _logPlanForQa(null, null, declined: declined, origin: _settings.origin);
+      }
       return;
     }
     _deckNextToken = following?.token;
     _deckPlan = plan;
     _deckNextWindow = window;
     _deckDecorated = plan != null || window != null;
-    _logPlanForQa(plan, window);
+    _logPlanForQa(plan, window, declined: declined, origin: _settings.origin);
     await _platform.setNext(
       following == null ? null : _itemOf(following),
       plan: plan,
@@ -644,20 +669,24 @@ class NativeMixAudioPlayer
   }
 
   /// Only overlapping plans reach the deck (gapless and cut need no second
-  /// deck), and only plans that pass the engine's own D3 checks.
-  bool _playable(
+  /// deck), and only plans that pass the engine's own D3 checks. Null when
+  /// [plan] is played; otherwise why not, for QA diagnostics.
+  String? _unplayableReason(
     TransitionPlan plan,
     TransitionSong outgoing,
     TransitionSong incoming,
-  ) =>
-      plan.overlaps &&
-      TransitionPlanGuard.rejection(
-            plan,
-            settings: _settings,
-            outgoingDuration: outgoing.duration,
-            incomingDuration: incoming.duration,
-          ) ==
-          null;
+  ) {
+    if (!plan.overlaps) return 'notOverlapping:${plan.kind.name}';
+    final rejection = TransitionPlanGuard.rejection(
+      plan,
+      settings: _settings,
+      outgoingDuration: outgoing.duration,
+      incomingDuration: incoming.duration,
+    );
+    return rejection == null
+        ? null
+        : 'guardRejected:${rejection.replaceAll(' ', '_')}';
+  }
 
   /// Next during an overlap, before C: the incoming item becomes current
   /// at once, at its own position; the outgoing one is a skip (§7.1).
@@ -946,10 +975,39 @@ class _Overlap {
 }
 
 /// Device QA diagnostics: the plan sent to the deck, in times and kinds
-/// only (no song data). Not printed in release builds.
-void _logPlanForQa(TransitionPlan? plan, PlaybackWindow? window) {
-  if (kReleaseMode || (plan == null && window == null)) return;
+/// only (no song data). Not printed in release builds. When a transition
+/// was asked for ([origin]) but no plan is sent, the line says so:
+/// `kind=none origin=… reason=…` ([declined]), so a declined pair is
+/// never silent in the log.
+void _logPlanForQa(
+  TransitionPlan? plan,
+  PlaybackWindow? window, {
+  String? declined,
+  TransitionOrigin? origin,
+}) {
+  if (kReleaseMode) return;
+  final line = transitionPlanQaLine(
+    plan,
+    window,
+    declined: declined,
+    origin: origin,
+  );
+  if (line != null) debugPrint(line);
+}
+
+/// The text of [_logPlanForQa]'s line, or null when there is nothing to
+/// say (no plan, no window and nothing declined).
+@visibleForTesting
+String? transitionPlanQaLine(
+  TransitionPlan? plan,
+  PlaybackWindow? window, {
+  String? declined,
+  TransitionOrigin? origin,
+}) {
+  final none = plan == null && declined != null && origin != null;
+  if (plan == null && window == null && !none) return null;
   final parts = <String>[
+    if (none) ...['kind=none', 'origin=${origin.name}', 'reason=$declined'],
     if (plan != null) ...[
       'kind=${plan.kind.name}',
       'origin=${plan.origin.name}',
@@ -963,7 +1021,7 @@ void _logPlanForQa(TransitionPlan? plan, PlaybackWindow? window) {
       'nextWindow=${window.start.inMilliseconds}..'
           '${window.end?.inMilliseconds}/${window.reason.name}',
   ];
-  debugPrint('SONUS_TRANSITION_PLAN ${parts.join(' ')}');
+  return 'SONUS_TRANSITION_PLAN ${parts.join(' ')}';
 }
 
 class _Entry {
