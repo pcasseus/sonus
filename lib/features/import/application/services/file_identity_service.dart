@@ -17,6 +17,7 @@ import '../../domain/models/pending_possible_recording.dart';
 import '../../domain/models/resolved_metadata.dart';
 import '../../domain/services/audio_byte_source.dart';
 import '../../domain/services/range_cached_audio_byte_source.dart';
+import '../identity/audio_identity/file_identity_reading.dart';
 import '../folders/source_folder_key.dart';
 import '../identity/audio_identity/audio_identity_reader.dart';
 import '../identity/audio_identity/tag_fingerprint_reader.dart';
@@ -24,40 +25,6 @@ import '../identity/recording_evidence.dart';
 import 'existing_song_release_mover.dart';
 import 'existing_song_tag_updater.dart';
 import 'metadata_resolver.dart';
-
-/// A file's audio identity and the state it was read in.
-class FileIdentityReading {
-  const FileIdentityReading({
-    required this.identity,
-    required this.fileSizeBytes,
-    required this.modifiedAt,
-    this.failure,
-    this.tagFingerprint,
-  });
-
-  /// The tags' fingerprint (Refinement B); null when the tags could not be
-  /// walked with confidence.
-  final TagFingerprint? tagFingerprint;
-
-  FileIdentityReading withTagFingerprint(TagFingerprint fingerprint) =>
-      FileIdentityReading(
-        identity: identity,
-        fileSizeBytes: fileSizeBytes,
-        modifiedAt: modifiedAt,
-        failure: failure,
-        tagFingerprint: fingerprint,
-      );
-
-  /// Null when the audio could not be read with confidence. Always holds a
-  /// full hash when set.
-  final AudioIdentity? identity;
-
-  /// Why there is no [identity]: the file could not be read now (which says
-  /// nothing about its audio), or its layout is not one the rules accept.
-  final AudioIdentityFailure? failure;
-  final int? fileSizeBytes;
-  final DateTime? modifiedAt;
-}
 
 /// What came of the user's decision on a file in Import Review.
 enum FileReviewDecisionOutcome {
@@ -239,7 +206,7 @@ class FileIdentityService {
         final stored = MediaFileBindingRowMapper.fromRow(row);
         await txn.update(
           DatabaseTables.mediaFileBindings,
-          _identityColumns(reading, stored: stored),
+          reading.identityColumns(stored: stored),
           where: 'id = ?',
           whereArgs: [stored.id],
         );
@@ -310,8 +277,7 @@ class FileIdentityService {
         'last_seen_at': stamp,
         'updated_at': stamp,
         if (reading.identity != null)
-          ..._identityColumns(
-            reading,
+          ...reading.identityColumns(
             stored: songBindings.isEmpty ? null : songBindings.first,
           ),
       };
@@ -642,7 +608,7 @@ class FileIdentityService {
           'is_available': 1,
           'last_seen_at': now.toUtc().toIso8601String(),
           'updated_at': now.toUtc().toIso8601String(),
-          ..._identityColumns(reading, stored: binding),
+          ...reading.identityColumns(stored: binding),
         },
         where: 'id = ?',
         whereArgs: [binding.id],
@@ -805,23 +771,12 @@ class FileIdentityService {
       );
     }
     try {
-      final size = candidate.fileSizeBytes ?? await source.length();
-      final modifiedAt = candidate.modifiedAt ?? await source.modifiedAt();
-      final read = await reader.read(source);
-      final sampled = read.identity;
-      final hash = sampled == null
-          ? null
-          : await reader.fullHash(source, sampled.region);
-      return FileIdentityReading(
-        identity: hash == null ? null : sampled!.withFullHash(hash),
-        failure:
-            read.failure ??
-            (hash == null ? AudioIdentityFailure.unreadable : null),
-        fileSizeBytes: size,
-        modifiedAt: modifiedAt,
-        tagFingerprint: await tagReader.read(
-          RangeCachedAudioByteSource(source, knownLength: size),
-        ),
+      return await FileIdentityReading.read(
+        source,
+        reader: reader,
+        tagReader: tagReader,
+        knownSize: candidate.fileSizeBytes,
+        knownModifiedAt: candidate.modifiedAt,
       );
     } finally {
       await source.close();
@@ -853,59 +808,10 @@ class FileIdentityService {
     FileIdentityReading reading,
   ) => txn.update(
     DatabaseTables.mediaFileBindings,
-    _identityColumns(reading, stored: binding),
+    reading.identityColumns(stored: binding),
     where: 'id = ?',
     whereArgs: [binding.id],
   );
-
-  /// The identity columns of [reading], to write over [stored] (the
-  /// binding's row before this write, if it has one).
-  ///
-  /// A tag fingerprint that could not be read this time (a temporary access
-  /// error, or tags that cannot be walked) proves nothing about the tags,
-  /// so the last trusted one is kept while the file is evidently the one it
-  /// was taken from: the same size, time and audio. It is cleared only when
-  /// the file itself changed, which proves it stale.
-  static Map<String, Object?> _identityColumns(
-    FileIdentityReading reading, {
-    required MediaFileBinding? stored,
-  }) {
-    final identity = reading.identity!;
-    final keepStoredFingerprint =
-        reading.tagFingerprint == null &&
-        stored?.tagFingerprint != null &&
-        _sameFile(stored!, reading);
-    return {
-      'audio_signature': identity.signature,
-      'audio_full_hash': identity.fullHash,
-      'signature_version': identity.version,
-      'file_size_bytes': reading.fileSizeBytes,
-      'modified_at': reading.modifiedAt?.toUtc().toIso8601String(),
-      if (!keepStoredFingerprint)
-        'tag_fingerprint': reading.tagFingerprint?.value,
-    };
-  }
-
-  /// [reading] is of the very file [stored] describes: its size and time
-  /// are unchanged and, where an audio identity of the same rules is
-  /// stored, so is its audio. Without one, size and time are the evidence,
-  /// as for an unchanged file (R1).
-  static bool _sameFile(MediaFileBinding stored, FileIdentityReading reading) {
-    final identity = reading.identity!;
-    final sameSizeAndTime =
-        stored.fileSizeBytes != null &&
-        stored.fileSizeBytes == reading.fileSizeBytes &&
-        stored.modifiedAt != null &&
-        stored.modifiedAt!.toUtc() == reading.modifiedAt?.toUtc();
-    if (!sameSizeAndTime) return false;
-    final comparable =
-        stored.audioSignature != null &&
-        stored.signatureVersion == identity.version;
-    if (!comparable) return true;
-    return stored.audioSignature == identity.signature &&
-        (stored.audioFullHash == null ||
-            stored.audioFullHash == identity.fullHash);
-  }
 
   /// The tags' fingerprint alone: a few small reads, never the audio.
   /// Null when the file cannot be opened or its tags not walked.

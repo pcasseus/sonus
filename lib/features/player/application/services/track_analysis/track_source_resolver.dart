@@ -7,6 +7,7 @@ import '../../../../../core/audio/analysis_cache/audio_content_identity.dart';
 import '../../../../../core/database/app_database.dart';
 import '../../../../../core/database/database_tables.dart';
 import '../../../../import/application/identity/audio_identity/audio_identity_reader.dart';
+import '../../../../import/application/services/binding_identity_baseline.dart';
 import '../../../../import/domain/services/audio_byte_source.dart';
 import 'track_analysis_result.dart';
 
@@ -42,14 +43,25 @@ final class UnavailableTrackSource extends TrackSourceResolution {
 
 /// Finds a queued recording's cache identity from its existing library
 /// binding (F1-1 `AudioContentIdentity.fromBinding`), checked against the
-/// file as it is now. Read-only: it never writes the binding, rescans or
-/// computes a new fingerprint, so a changed file stays uncached until the
-/// library itself rescans it.
+/// file as it is now. It never rescans or replaces an identity, so a
+/// changed file stays uncached until the library itself rescans it.
+///
+/// Read-only unless given a [BindingIdentityBaseline] (the analysis
+/// service's resolver only): then a binding that has no identity at all
+/// (made by Recovery's relink, or not rescanned since version 43) gets one
+/// from its file as it is now, as a library scan's first sight would, so
+/// its analysis can be cached. The planner's and levelling's resolvers
+/// stay read-only and see that identity on their next resolve.
 class TrackSourceResolver {
-  TrackSourceResolver({required this._database, required this._openSource});
+  TrackSourceResolver({
+    required this._database,
+    required this._openSource,
+    this._baseline,
+  });
 
   final AppDatabase _database;
   final AudioByteSourceOpener _openSource;
+  final BindingIdentityBaseline? _baseline;
 
   Future<TrackSourceResolution> resolve(TrackAnalysisRequest request) async {
     if (request.filePath.trim().isEmpty) {
@@ -96,24 +108,18 @@ class TrackSourceResolver {
     // unchanged since its scan.
     if (modifiedAt == null) return null;
     try {
-      final db = await _database.database;
-      final rows = await db.query(
-        DatabaseTables.mediaFileBindings,
-        columns: [
-          'file_path',
-          'audio_signature',
-          'audio_full_hash',
-          'signature_version',
-          'file_size_bytes',
-          'modified_at',
-        ],
-        where: 'song_id = ?',
-        whereArgs: [request.songId],
-      );
-      final binding = rows
-          .where((row) => row['file_path'] == request.filePath)
-          .firstOrNull;
+      var binding = await _binding(request);
       if (binding == null) return null;
+      final baseline = _baseline;
+      if (binding['audio_signature'] == null && baseline != null) {
+        final outcome = await baseline.record(
+          songId: request.songId,
+          filePath: request.filePath,
+        );
+        if (outcome != BindingIdentityBaselineOutcome.recorded) return null;
+        binding = await _binding(request);
+        if (binding == null) return null;
+      }
       final recordedAt = binding['modified_at'];
       return AudioContentIdentity.fromBinding(
         audioSignature: binding['audio_signature'] as String?,
@@ -133,6 +139,27 @@ class TrackSourceResolver {
       _log('reading the binding of $request', error, stackTrace);
       return null;
     }
+  }
+
+  /// The identity columns of [request]'s binding to its file, if any.
+  Future<Map<String, Object?>?> _binding(TrackAnalysisRequest request) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      DatabaseTables.mediaFileBindings,
+      columns: [
+        'file_path',
+        'audio_signature',
+        'audio_full_hash',
+        'signature_version',
+        'file_size_bytes',
+        'modified_at',
+      ],
+      where: 'song_id = ?',
+      whereArgs: [request.songId],
+    );
+    return rows
+        .where((row) => row['file_path'] == request.filePath)
+        .firstOrNull;
   }
 
   static TrackAnalysisUnavailableReason _fileSystemReason(

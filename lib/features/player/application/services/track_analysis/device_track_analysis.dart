@@ -4,6 +4,7 @@ import '../../../../../core/audio/analysis/audio_analysis_service.dart';
 import '../../../../../core/audio/analysis_cache/analysis_cache_repository.dart';
 import '../../../../../core/audio/decoding/method_channel_audio_decoder.dart';
 import '../../../../../core/database/app_database.dart';
+import '../../../../import/application/services/binding_identity_baseline.dart';
 import '../../../../import/data/services/audio_byte_sources.dart';
 import '../../../domain/transitions/playback_transition_planner.dart';
 import '../transitions/analysis_transition_planner.dart';
@@ -19,15 +20,26 @@ typedef TrackAnalysisServiceFactory =
 /// The device's track analysis (F1-2): the native decoder every caller
 /// shares, the F1-1 cache, and the same file and `content://` access the
 /// library import reads with. Android only: the decoder is native.
-TrackAnalysisService deviceTrackAnalysisService(AppDatabase database) =>
-    TrackAnalysisService(
-      analyser: AudioAnalysisService(MethodChannelAudioDecoder.shared),
-      cache: SqliteAnalysisCacheRepository(database),
-      resolver: TrackSourceResolver(
-        database: database,
-        openSource: audioByteSourceOpener(saf: Saf()),
+///
+/// Its resolver alone records the first-sight identity of a played song's
+/// binding that has none (Sonus 1.7 identity repair), so the analysis of
+/// restored and relinked songs is cached; only the current and next songs
+/// are ever asked for, never the library.
+TrackAnalysisService deviceTrackAnalysisService(AppDatabase database) {
+  final openSource = audioByteSourceOpener(saf: Saf());
+  return TrackAnalysisService(
+    analyser: AudioAnalysisService(MethodChannelAudioDecoder.shared),
+    cache: SqliteAnalysisCacheRepository(database),
+    resolver: TrackSourceResolver(
+      database: database,
+      openSource: openSource,
+      baseline: BindingIdentityBaseline(
+        appDatabase: database,
+        openSource: openSource,
       ),
-    );
+    ),
+  );
+}
 
 /// Songs' measured loudness for loudness normalisation (F4-4), from the
 /// same cache and file access as [deviceTrackAnalysisService].
