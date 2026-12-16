@@ -177,10 +177,14 @@ class PeakTests(unittest.TestCase):
 
 
 class EnvelopeTests(unittest.TestCase):
-    def _blend(self, curve_used: str, shift_ms: float = 0.0, curve_planned: str = "equalPower"):
+    def _blend(self, curve_used: str, shift_ms: float = 0.0, curve_planned: str = "equalPower",
+               tail_silence_s: float = 0.0, lead_silence_s: float = 0.0):
         n = 10 * FS
         a, b = noise(10, 0.25, seed=1), noise(10, 0.25, seed=2)
         start, exit_ = 3 * FS, 7 * FS
+        # Silence in the songs themselves: the outgoing song's end, the incoming one's start.
+        a[exit_ - int(tail_silence_s * FS):] = 0
+        b[: start + int(lead_silence_s * FS)] = 0
         s2 = start + int(shift_ms * FS / 1000)
         t = np.clip((np.arange(n) - s2) / (exit_ - start), 0, 1)
         g_out = checks.curve_gain(curve_used, t, 1.0, 0.0)
@@ -197,6 +201,12 @@ class EnvelopeTests(unittest.TestCase):
 
     def test_planned_envelope_passes(self):
         f = checks.check_envelopes(self._blend("equalPower"))
+        self.assertEqual(["pass"], verdicts(f, "transition_envelope"))
+
+    def test_silence_in_the_songs_is_not_a_timing_error(self):
+        # Device QA 2026-12-16: real songs end and start with silence inside the
+        # fade; the deck edges were exact, so the envelope must not fail.
+        f = checks.check_envelopes(self._blend("equalPower", tail_silence_s=2.0, lead_silence_s=1.0))
         self.assertEqual(["pass"], verdicts(f, "transition_envelope"))
 
     def test_wrong_curve_fails(self):

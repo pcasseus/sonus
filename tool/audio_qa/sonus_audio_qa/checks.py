@@ -447,7 +447,7 @@ def measured_envelopes(c: Capture, t: dict) -> dict:
     pad = int(0.5 * c.fs)
     lat = c.mix_latency
     da, dbk = c.decks[out_deck], c.decks[in_deck]
-    centres, ga, gb, res = [], [], [], []
+    centres, ga, gb, res, ha, hb = [], [], [], [], [], []
     lo = max(0, c.index(start) - pad)
     hi = min(c.frames - lat - w, c.index(exit_) + pad)
     for s in range(lo, hi, w):
@@ -459,10 +459,14 @@ def measured_envelopes(c: Capture, t: dict) -> dict:
         b_use = b if lb > MUSIC_DB else np.zeros_like(b)
         x, z, r = _ls_gains(y, a_use, b_use)
         centres.append(s + w // 2)
+        ha.append(la > MUSIC_DB)
+        hb.append(lb > MUSIC_DB)
         ga.append(x)
         gb.append(z)
         res.append(r)
-    return {"centres": np.array(centres), "out": np.array(ga), "in": np.array(gb), "residual": np.array(res), "w": w}
+    return {"centres": np.array(centres), "out": np.array(ga), "in": np.array(gb), "residual": np.array(res), "w": w,
+            # Windows where each deck's own input has music: only there can its gain be seen.
+            "outHasMusic": np.array(ha, dtype=bool), "inHasMusic": np.array(hb, dtype=bool)}
 
 
 def _expected(c: Capture, t: dict, centres: np.ndarray, w: int, incoming: bool) -> np.ndarray:
@@ -508,16 +512,20 @@ def check_envelopes(c: Capture) -> list[Finding]:
         err_in = np.abs(mi - exp_in)[np.isfinite(mi)]
         worst = float(max(err_out.max(initial=0.0), err_in.max(initial=0.0)))
 
-        def first_audible(series: np.ndarray) -> float | None:
-            idx = np.flatnonzero(np.nan_to_num(series) > AUDIBLE_GAIN)
+        # Timing is compared only where the deck's own input has music: silence
+        # inside a song (its fade-out tail, a quiet intro) hides its gain, and is
+        # not an engine timing error. The exact deck start/stop frames below
+        # check the edges independently.
+        def first_audible(series: np.ndarray, has_music: np.ndarray) -> float | None:
+            idx = np.flatnonzero((np.nan_to_num(series) > AUDIBLE_GAIN) & has_music)
             return float(centres[idx[0]]) if idx.size else None
 
-        def last_audible(series: np.ndarray) -> float | None:
-            idx = np.flatnonzero(np.nan_to_num(series) > AUDIBLE_GAIN)
+        def last_audible(series: np.ndarray, has_music: np.ndarray) -> float | None:
+            idx = np.flatnonzero((np.nan_to_num(series) > AUDIBLE_GAIN) & has_music)
             return float(centres[idx[-1]]) if idx.size else None
 
-        dt_in = _diff_ms(c, first_audible(mi), first_audible(exp_in))
-        dt_out = _diff_ms(c, last_audible(mo), last_audible(exp_out))
+        dt_in = _diff_ms(c, first_audible(mi, env["inHasMusic"]), first_audible(exp_in, env["inHasMusic"]))
+        dt_out = _diff_ms(c, last_audible(mo, env["outHasMusic"]), last_audible(exp_out, env["outHasMusic"]))
         timing = max(abs(dt_in or 0.0), abs(dt_out or 0.0))
         resid = float(np.nanmedian(env["residual"])) if np.isfinite(env["residual"]).any() else float("nan")
         exact_start = _deck_start_error(c, int(t.get("inDeck", 1)), int(t["startFrame"]))
