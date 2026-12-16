@@ -74,6 +74,13 @@ class SonusMixPlayer(
     private val render = MixRenderThread(bus, output).also { it.start() }
     private val policy = InterruptionPolicy()
 
+    /**
+     * Sonus 1.7 audio QA: the QA-only PCM capture. Null unless this is a
+     * qa build made with the capture flag; the prod flavor has no capture
+     * code at all (see `PcmCaptureGate` in src/prod and src/qa).
+     */
+    private val capture: PcmCaptureHandle? = PcmCaptureGate.install(appContext, bus, output)
+
     /** Deck 0 always exists; deck 1 only once a transition needs it. */
     private val decks = arrayOfNulls<Deck>(2)
 
@@ -148,6 +155,9 @@ class SonusMixPlayer(
             outputLatencyFrames = { output.latencyFrames() + bus.latencyFrames },
             onPlayingChanged = { onSinkPlaying() },
             onFlush = { onSinkFlush(this) },
+            diagnostics = capture?.let { c ->
+                { kind: String, fields: Map<String, Any?> -> c.event(kind, fields + ("deck" to index)) }
+            },
         )
         val exo: ExoPlayer = buildPlayer(sink, this)
         var appliedGainDb = Double.NaN
@@ -201,6 +211,7 @@ class SonusMixPlayer(
         private val isPrimary: Boolean get() = deck === primary
 
         override fun onPlaybackStateChanged(state: Int) {
+            capture?.event("playbackState", mapOf("deck" to deck.index, "primary" to isPrimary, "state" to state))
             if (!isPrimary) {
                 if (state == Player.STATE_READY) kickDriver()
                 return
@@ -234,6 +245,10 @@ class SonusMixPlayer(
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            capture?.event(
+                "mediaItemTransition",
+                mapOf("deck" to deck.index, "primary" to isPrimary, "reason" to reason, "token" to item?.mediaId),
+            )
             if (!isPrimary) return
             val exo = primary.exo
             val token = item?.mediaId?.toIntOrNull() ?: return
@@ -279,6 +294,7 @@ class SonusMixPlayer(
     /** Loads [current] (and [next] behind it); [done] runs once it is ready or failed. */
     fun load(current: Item, next: Item?, positionMs: Long, playWhenReady: Boolean, done: () -> Unit) {
         finishLoad() // a newer load answers the one before it
+        capture?.event("load", mapOf("token" to current.token, "next" to next?.token, "positionMs" to positionMs))
         dropTransition()
         pendingLoad = done
         // A source that never becomes ready (a stalled provider) must not
@@ -307,6 +323,7 @@ class SonusMixPlayer(
      * playing before C (R-14): Dart re-sends it after C.
      */
     fun setNext(next: Item?, plan: TransitionPlanSpec? = null) {
+        capture?.event("setNext", mapOf("token" to next?.token, "plan" to plan?.let { planFields(it) }))
         val t = transition
         if (t != null && t.scheduled != null && !t.crossed) return
         if (t != null && !t.crossed) dropTransition()
@@ -365,6 +382,7 @@ class SonusMixPlayer(
     }
 
     fun play() {
+        capture?.event("play")
         if (!requestFocus()) {
             emit(mapOf("type" to "interrupted", "reason" to "focusLoss"))
             return
@@ -376,6 +394,7 @@ class SonusMixPlayer(
     }
 
     fun pause() {
+        capture?.event("pause")
         policy.onPause()
         setPlayWhenReady(false)
     }
@@ -391,6 +410,7 @@ class SonusMixPlayer(
     }
 
     fun seek(positionMs: Long) {
+        capture?.event("seek", mapOf("positionMs" to positionMs))
         val t = transition
         if (t != null) {
             if (t.crossed) releaseOutgoing(t) else cancel(t, "seek", appendNext = false)
@@ -424,6 +444,7 @@ class SonusMixPlayer(
         main.removeCallbacks(ticker)
         main.removeCallbacks(driver)
         for (deck in decks) deck?.exo?.release()
+        capture?.release()
         render.shutdown()
         output.release()
     }
@@ -513,6 +534,19 @@ class SonusMixPlayer(
         t.scheduled = scheduled
         scheduled.commands().forEach { bus.post(it) }
         t.deck.exo.playWhenReady = primary.exo.playWhenReady
+        capture?.event(
+            "transitionStart",
+            planFields(t.plan) + mapOf(
+                "outDeck" to scheduled.outDeck,
+                "inDeck" to scheduled.inDeck,
+                "startFrame" to scheduled.startFrame,
+                "crossoverFrame" to scheduled.crossoverFrame,
+                "exitFrame" to scheduled.exitFrame,
+                "preRollFrames" to bus.decks[t.deck.index].ring.availableFrames,
+                "outGainDb" to t.outgoing.appliedGainDb,
+                "inGainDb" to t.deck.appliedGainDb,
+            ),
+        )
         // Device QA diagnostics (times and kinds only, no song data).
         Log.i(
             QA_TAG,
@@ -525,6 +559,7 @@ class SonusMixPlayer(
 
     /** C (or Next before C): the incoming deck is primary from now on. */
     private fun cross(t: Transition, releaseAt: Long) {
+        capture?.event("transitionCrossover", mapOf("releaseFrame" to releaseAt, "inDeck" to t.deck.index))
         t.crossed = true
         t.releaseFrame = releaseAt
         primary = t.deck
@@ -551,6 +586,7 @@ class SonusMixPlayer(
     private fun releaseOutgoing(t: Transition) {
         if (transition === t) transition = null
         val deck = t.outgoing
+        capture?.event("transitionRelease", mapOf("outDeck" to deck.index))
         deck.exo.playWhenReady = false
         deck.exo.stop()
         deck.exo.clearMediaItems()
@@ -579,6 +615,7 @@ class SonusMixPlayer(
             exo.addMediaItem(t.incoming.toMediaItem())
         }
         Log.i(QA_TAG, "cancel reason=$reason armed=${t.armed}")
+        capture?.event("transitionCancel", mapOf("reason" to reason, "armed" to t.armed, "inDeck" to t.deck.index))
         emit(mapOf("type" to "transitionCancelled", "token" to t.incoming.token, "reason" to reason))
     }
 
@@ -639,6 +676,7 @@ class SonusMixPlayer(
 
     /** Ducking is a master gain, so it never disturbs a transition's ramps. */
     private fun duck(to: Float) {
+        capture?.event("duck", mapOf("gain" to to))
         val now = bus.framesRendered
         bus.post(MixCommand.Duck(GainRamp(now, sampleRate / 4L, currentDuck, to, GainCurve.LINEAR)))
         currentDuck = to
@@ -716,6 +754,7 @@ class SonusMixPlayer(
         // a deck that finished must take audio again.
         render.pauseAndFlush()
         val start = bus.framesRendered
+        capture?.event("primaryRestart", mapOf("deck" to deck.index, "startFrame" to start))
         bus.post(MixCommand.Reset(deck.index))
         val edge = edgeInOnFlush
         edgeInOnFlush = null
@@ -725,6 +764,19 @@ class SonusMixPlayer(
     }
 
     // ---- Events -----------------------------------------------------------------
+
+    /** Sonus 1.7 audio QA: a plan as the capture's event log records it. */
+    private fun planFields(plan: TransitionPlanSpec): Map<String, Any?> = mapOf(
+        "planKind" to plan.kind,
+        "origin" to plan.origin,
+        "outgoingFadeStartMs" to plan.outgoingFadeStartMs,
+        "outgoingExitMs" to plan.outgoingExitMs,
+        "incomingEntryMs" to plan.incomingEntryMs,
+        "crossoverOffsetMs" to plan.crossoverOffsetMs,
+        "overlapMs" to plan.overlapMs,
+        "outCurve" to plan.outCurve.key,
+        "inCurve" to plan.inCurve.key,
+    )
 
     private val loadTimeout = Runnable { finishLoad() }
 

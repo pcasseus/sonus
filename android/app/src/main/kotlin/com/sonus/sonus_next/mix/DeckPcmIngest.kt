@@ -56,7 +56,7 @@ class DeckPcmIngest(
     private var endRequested = false
 
     /** The next producer-side output index (ring written + pending). */
-    private val producerIndex: Long get() = ring.writtenFrames + (pendingFrames - pendingOffset)
+    val producerIndex: Long get() = ring.writtenFrames + (pendingFrames - pendingOffset)
 
     val isConfigured: Boolean get() = configured
 

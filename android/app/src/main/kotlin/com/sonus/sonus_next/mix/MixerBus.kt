@@ -44,6 +44,13 @@ class MixerBus(
     @Volatile
     var limiterEnabled: Boolean = true
 
+    /**
+     * Sonus 1.7 audio QA: the QA-only capture's tap while a capture runs.
+     * Always null in production (see [PcmTap]).
+     */
+    @Volatile
+    var tap: PcmTap? = null
+
     private var scratch = FloatArray(0)
     private var gains = FloatArray(0)
 
@@ -73,10 +80,13 @@ class MixerBus(
             timed.removeAll(due)
             due.forEach { apply(it.command) }
         }
+        val tap = this.tap
+        tap?.beginBlock(first, frames)
         java.util.Arrays.fill(out, 0, frames * 2, 0f)
-        for (deck in decks) renderDeck(deck, first, frames, out)
+        for (deck in decks) renderDeck(deck, first, frames, out, tap)
         applyMaster(first, frames, out)
         if (limiterEnabled) limiter.process(out, 0, frames)
+        tap?.endBlock(out, frames)
         framesRendered = first + frames
     }
 
@@ -114,7 +124,7 @@ class MixerBus(
         }
     }
 
-    private fun renderDeck(deck: MixDeck, first: Long, frames: Int, out: FloatArray) {
+    private fun renderDeck(deck: MixDeck, first: Long, frames: Int, out: FloatArray, tap: PcmTap?) {
         val end = first + frames
         val from = maxOf(first, deck.startAtFrame)
         val to = minOf(end, deck.stopAtFrame)
@@ -139,6 +149,7 @@ class MixerBus(
             }
             java.util.Arrays.fill(scratch, got * 2, count * 2, 0f)
         }
+        tap?.deckBlock(deck.index, offset, count, scratch, got, deck.ring.readFrames - got, deck.finished)
         if (got == 0 && deck.finished) return
         if (!deck.audible && got > 0) {
             deck.audible = true

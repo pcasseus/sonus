@@ -36,6 +36,11 @@ class DeckAudioSink(
     private val onPlayingChanged: (Boolean) -> Unit = {},
     /** Told when ExoPlayer flushes this sink (a seek or a new item). */
     private val onFlush: () -> Unit = {},
+    /**
+     * Sonus 1.7 audio QA: sink calls for the QA-only PCM capture's event
+     * log, with the ring index they apply at. Null in production.
+     */
+    private val diagnostics: ((String, Map<String, Any?>) -> Unit)? = null,
 ) : AudioSink {
     val ingest = DeckPcmIngest(deck.ring, busRate)
     private var listener: AudioSink.Listener? = null
@@ -81,23 +86,40 @@ class DeckAudioSink(
             inputFormat.encoderPadding,
         )
         deck.endOfStream = false
+        diagnostics?.invoke(
+            "sinkConfigure",
+            mapOf(
+                "ringIndex" to ingest.producerIndex,
+                "sampleRate" to inputFormat.sampleRate,
+                "channels" to inputFormat.channelCount,
+                "encoding" to encoding.name,
+                "encoderDelay" to inputFormat.encoderDelay,
+                "encoderPadding" to inputFormat.encoderPadding,
+            ),
+        )
     }
 
     override fun play() {
         isPlaying = true
         onPlayingChanged(true)
+        diagnostics?.invoke("sinkPlay", mapOf("ringIndex" to ingest.producerIndex))
     }
 
     override fun handleDiscontinuity() {
         ingest.markDiscontinuity()
+        diagnostics?.invoke("sinkDiscontinuity", mapOf("ringIndex" to ingest.producerIndex))
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean =
         ingest.handleBuffer(buffer, presentationTimeUs)
 
     override fun playToEndOfStream() {
+        val wasWritten = ingest.endOfStreamWritten
         ingest.playToEndOfStream()
         if (ingest.endOfStreamWritten) deck.endOfStream = true
+        if (!wasWritten && ingest.endOfStreamWritten) {
+            diagnostics?.invoke("sinkEndOfStream", mapOf("ringIndex" to ingest.producerIndex))
+        }
     }
 
     override fun isEnded(): Boolean {
@@ -137,9 +159,11 @@ class DeckAudioSink(
     override fun pause() {
         isPlaying = false
         onPlayingChanged(false)
+        diagnostics?.invoke("sinkPause", mapOf("ringIndex" to ingest.producerIndex))
     }
 
     override fun flush() {
+        diagnostics?.invoke("sinkFlush", mapOf("ringIndex" to ingest.producerIndex))
         ingest.flush()
         deck.endOfStream = false
         onFlush()

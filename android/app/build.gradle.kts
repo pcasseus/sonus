@@ -1,7 +1,24 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Sonus 1.7 audio QA: the QA-only PCM capture (docs/sonus-1.7/
+// SONUS_1_7_AUDIO_CAPTURE_QA.md) is compiled in only for the qa flavor and
+// only when asked: `--dart-define=SONUS_PCM_CAPTURE=true` (Flutter passes
+// dart-defines to Gradle base64-encoded) or `-PsonusPcmCapture=true`. The
+// prod flavor's BuildConfig field is always false and its source set has
+// no capture code (src/prod/kotlin/.../PcmCaptureGate.kt).
+val sonusPcmCapture: Boolean = run {
+    val property = project.findProperty("sonusPcmCapture")?.toString() == "true"
+    val defines = project.findProperty("dart-defines")?.toString().orEmpty()
+        .split(",")
+        .filter { it.isNotBlank() }
+        .mapNotNull { define: String -> runCatching { String(Base64.getDecoder().decode(define)) }.getOrNull() }
+    property || "SONUS_PCM_CAPTURE=true" in defines
 }
 
 android {
@@ -54,12 +71,20 @@ android {
         create("prod") {
             dimension = "distribution"
             manifestPlaceholders["appLabel"] = "Sonus"
+            // Never true in prod, whatever the build is asked for.
+            buildConfigField("boolean", "SONUS_PCM_CAPTURE", "false")
         }
         create("qa") {
             dimension = "distribution"
             applicationIdSuffix = ".qa"
             manifestPlaceholders["appLabel"] = "Sonus QA"
+            buildConfigField("boolean", "SONUS_PCM_CAPTURE", sonusPcmCapture.toString())
         }
+    }
+
+    buildFeatures {
+        // For SONUS_PCM_CAPTURE above.
+        buildConfig = true
     }
 
     testOptions {
