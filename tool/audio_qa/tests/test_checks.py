@@ -107,6 +107,22 @@ class GapTests(unittest.TestCase):
         self.assertGreaterEqual(m["sourceSilenceBeforeMs"] + m["sourceSilenceAfterMs"], 1900)
         self.assertGreaterEqual(m["audibleSilenceTotalMs"], 1900)
 
+    def test_stutter_after_a_seek_fails(self):
+        # Device pattern: after a seek the ring runs dry, plays a little, and
+        # runs dry again within the start-up window.
+        n = 2 * FS
+        restart = 20 * BLOCK
+        blocks = blocks_for(n, [{"deck": 0, "start": 0, "end": n, "missing": {20, 24}}])
+        c = capture(sine(2), [sine(2), np.zeros((n, 2))], [
+            {"kind": "primaryRestart", "busFrame": restart, "deck": 0},
+            {"kind": "deckUnderrun", "busFrame": restart, "deck": 0, "frames": BLOCK},
+        ], blocks)
+        f = checks.check_underruns(c)
+        self.assertEqual(["pass"], verdicts(f, "deck_underruns"))  # one clean start-up wait
+        c.events.append({"kind": "deckUnderrun", "busFrame": restart + 4 * BLOCK, "deck": 0, "frames": BLOCK})
+        f = checks.check_underruns(c)
+        self.assertEqual(["fail"], verdicts(f, "deck_underruns"))  # dry again after playing
+
     def test_underrun_events_inside_music_fail(self):
         c = self._gapless(True)
         c.events.append({"kind": "deckRenderStart", "busFrame": 0, "deck": 0})

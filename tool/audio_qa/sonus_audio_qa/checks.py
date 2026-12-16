@@ -149,6 +149,16 @@ def _starts(c: Capture) -> list[int]:
     return [int(e["busFrame"]) for e in c.events_of("deckRenderStart", "deckReadJump", "primaryRestart")]
 
 
+def _played_between(c: Capture, deck, start: int, at: int) -> bool:
+    """Whether [deck] delivered audio in a block that ended in [start, at]."""
+    if deck is None or c.blocks is None:
+        return False
+    b = c.blocks
+    got = b[:, 3 + 5 * int(deck) + 2]
+    ended = b[:, 0] + b[:, 1]
+    return bool(np.any((b[:, 0] >= start) & (ended <= at) & (got > 0)))
+
+
 def check_underruns(c: Capture) -> list[Finding]:
     if c.blocks is None:
         return [Finding("deck_underruns", "skip", "No block records in this capture.")]
@@ -158,8 +168,11 @@ def check_underruns(c: Capture) -> list[Finding]:
     mid, startup = [], []
     for e in c.events_of("deckUnderrun"):
         f = int(e["busFrame"])
-        near_start = any(0 <= f - s <= startup_frames for s in starts)
-        # Before a deck's first audio after a (re)start, silence is waiting for the decoder.
+        # Before a deck's first audio after a (re)start, silence is waiting for
+        # the decoder. Once that deck has played, running dry again is a dropout
+        # (a stutter after a seek), however soon after the start.
+        near_start = any(0 <= f - s <= startup_frames and not _played_between(c, e.get("deck"), s, f)
+                         for s in starts)
         (startup if near_start else mid).append(e)
     m = {"midStreamEvents": len(mid), "midStreamFrames": int(sum(e.get("frames", 0) for e in mid)),
          "startupEvents": len(startup), "startupFrames": int(sum(e.get("frames", 0) for e in startup))}
