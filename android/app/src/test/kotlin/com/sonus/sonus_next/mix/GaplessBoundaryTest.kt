@@ -49,6 +49,27 @@ class GaplessBoundaryTest {
         assertEquals("deck underruns", 0, result.underrunEvents)
         result.writeEvidence("gapless_same_rate_44k1.wav", fs)
     }
+
+    /**
+     * A 44.1 kHz item followed by a 48 kHz one: the resampler is replaced at
+     * the new format. Its last [StreamingResampler] half-filter of input
+     * (about 0.7 ms) must still be played, or the boundary loses audio and
+     * everything after it starts early.
+     */
+    @Test
+    fun `a gapless advance that changes the sample rate loses no audio`() {
+        val a = GaplessFeeder.Stream(44_100, tone, 0.0, 44_100, delay = 576, padding = 1_000)
+        val b = GaplessFeeder.Stream(fs, tone, 1.0, 48_000, delay = 576, padding = 1_000)
+        val result = GaplessFeeder.render(fs, listOf(a, b))
+        assertEquals("frames out", 96_000.0, result.frames.toDouble(), 1.0)
+        // Away from the boundary (where the rate changes, the resampler's
+        // band-limited edge differs from the ideal tone) everything is in place.
+        val boundary = 48_000
+        assertTrue("before", result.maxError(fs, tone, from = 100, to = boundary - 64) < 2e-3)
+        assertTrue("after", result.maxError(fs, tone, from = boundary + 64, to = result.frames) < 2e-3)
+        assertEquals("deck underruns", 0, result.underrunEvents)
+        result.writeEvidence("gapless_rate_change.wav", fs)
+    }
 }
 
 /** Feeds streams through [DeckPcmIngest] into a [MixerBus] as ExoPlayer would. */
