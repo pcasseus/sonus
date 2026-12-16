@@ -97,6 +97,10 @@ class SonusMixPlayer(
     private var edgeOutToken = -1
 
     private var transition: Transition? = null
+
+    /** A "next" with a plan held back while a crossed transition's outgoing deck fades out. */
+    private val nextGate = NextRequestGate<Item>()
+
     private var lastDurationToken = -1
     private var focusRequest: AudioFocusRequest? = null
     private var hasFocus = false
@@ -279,6 +283,7 @@ class SonusMixPlayer(
     /** Loads [current] (and [next] behind it); [done] runs once it is ready or failed. */
     fun load(current: Item, next: Item?, positionMs: Long, playWhenReady: Boolean, done: () -> Unit) {
         finishLoad() // a newer load answers the one before it
+        nextGate.discard()
         dropTransition()
         pendingLoad = done
         // A source that never becomes ready (a stalled provider) must not
@@ -304,26 +309,42 @@ class SonusMixPlayer(
      * What follows the current item, and how (F4-2 / F5): with [plan], the
      * other deck plays [next] as an overlap; without, it follows gaplessly
      * on the primary deck, as before. Ignored while a transition is
-     * playing before C (R-14): Dart re-sends it after C.
+     * playing before C (R-14): Dart re-sends it after C. After C, while the
+     * outgoing deck still fades out, the item follows gaplessly for now and
+     * the plan is applied again once that deck is released ([NextRequestGate]).
      */
     fun setNext(next: Item?, plan: TransitionPlanSpec? = null) {
         val t = transition
-        if (t != null && t.scheduled != null && !t.crossed) return
+        val token = primary.token()
+        val decision = nextGate.decide(next, plan, token, stateOf(t))
+        if (decision == NextRequestGate.Decision.IGNORE) return
         if (t != null && !t.crossed) dropTransition()
         val exo = primary.exo
         val index = exo.currentMediaItemIndex
         val count = exo.mediaItemCount
-        if (count == 0) return
+        if (count == 0) {
+            nextGate.discard()
+            return
+        }
         if (index + 1 < count) exo.removeMediaItems(index + 1, count)
         if (next == null) return
         remember(next)
-        val token = primary.token()
-        if (plan != null && token != null && transition == null) {
+        if (decision == NextRequestGate.Decision.ARM && plan != null && token != null) {
             transition = Transition(plan, primary, token, next, otherDeck())
             kickDriver()
         } else {
+            if (decision == NextRequestGate.Decision.DEFER) {
+                Log.i(QA_TAG, "defer reason=outgoingFading kind=${plan?.kind} origin=${plan?.origin}")
+            }
             exo.addMediaItem(next.toMediaItem())
         }
+    }
+
+    private fun stateOf(t: Transition?): NextRequestGate.TransitionState = when {
+        t == null -> NextRequestGate.TransitionState.NONE
+        t.crossed -> NextRequestGate.TransitionState.CROSSED
+        t.scheduled != null -> NextRequestGate.TransitionState.PLAYING
+        else -> NextRequestGate.TransitionState.PENDING
     }
 
     /**
@@ -405,11 +426,13 @@ class SonusMixPlayer(
     fun setRepeatOne(enabled: Boolean) {
         val t = transition
         if (enabled && t != null && t.scheduled == null) dropTransition()
+        if (enabled != (primary.exo.repeatMode == Player.REPEAT_MODE_ONE)) nextGate.discard()
         primary.exo.repeatMode = if (enabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
     fun stop() {
         policy.onPause()
+        nextGate.discard()
         dropTransition()
         primary.exo.stop()
         unregisterNoisy()
@@ -547,7 +570,11 @@ class SonusMixPlayer(
         kickDriver()
     }
 
-    /** After the exit: the outgoing deck is stopped and its decoder released. */
+    /**
+     * After the exit (or a seek after C): the outgoing deck is stopped and
+     * its decoder released. A plan Dart sent meanwhile is applied now, on
+     * the deck just freed, if the same item is still current.
+     */
     private fun releaseOutgoing(t: Transition) {
         if (transition === t) transition = null
         val deck = t.outgoing
@@ -557,6 +584,10 @@ class SonusMixPlayer(
         deck.appliedGainDb = Double.NaN
         bus.post(MixCommand.Reset(deck.index))
         bus.post(MixCommand.SetGain(deck.index, 1f))
+        if (released) return
+        val request = nextGate.onOutgoingReleased(primary.token()) ?: return
+        Log.i(QA_TAG, "rearm kind=${request.plan.kind} origin=${request.plan.origin}")
+        setNext(request.next, request.plan)
     }
 
     /**
