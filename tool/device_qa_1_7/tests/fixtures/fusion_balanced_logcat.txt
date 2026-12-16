@@ -1,0 +1,12 @@
+--------- beginning of main
+2026-12-20 10:00:01.100  4321  4321 I flutter : SONUS_TRANSITION_PLAN kind=blend origin=fusion overlapMs=8000 crossoverMs=4000 droppedMs=3000 trimTrailMs=0 trimLeadMs=0 nextWindow=0..null/fullFile
+2026-12-20 10:00:01.200  9999  9999 I flutter : SONUS_TRANSITION_PLAN kind=blend origin=fusion overlapMs=1 crossoverMs=1 droppedMs=99999 trimTrailMs=0 trimLeadMs=0
+2026-12-20 10:03:12.000  4321  4400 I SonusTransition: start kind=blend origin=fusion overlapMs=8000 crossoverMs=4000 leadFrames=4410 preRollFrames=8820 rate=44100
+2026-12-20 10:03:16.020  4321  4321 I SonusTransition: crossover heardMs=4030 exitInFrames=176400
+2026-12-20 10:03:17.000  4321  4321 I flutter : SONUS_TRANSITION_PLAN kind=fade origin=fusion overlapMs=6000 crossoverMs=3000 droppedMs=4500 trimTrailMs=0 trimLeadMs=1500 nextWindow=1500..200000/trimmed
+2026-12-20 10:06:30.000  4321  4400 I SonusTransition: start kind=fade origin=fusion overlapMs=6000 crossoverMs=3000 leadFrames=2205 preRollFrames=4410 rate=44100
+2026-12-20 10:06:33.010  4321  4321 I SonusTransition: crossover heardMs=5900 exitInFrames=132300
+2026-12-20 10:06:34.000  4321  4321 I flutter : SONUS_TRANSITION_PLAN kind=fade origin=fusion overlapMs=5000 crossoverMs=2500 droppedMs=0 trimTrailMs=0 trimLeadMs=0 nextWindow=0..null/fullFile
+2026-12-20 10:08:00.000  4321  4400 I SonusTransition: start kind=fade origin=fusion overlapMs=5000 crossoverMs=2500 leadFrames=2205 preRollFrames=4410 rate=44100
+2026-12-20 10:08:01.000  4321  4321 I SonusTransition: cancel reason=seek armed=true
+2026-12-20 10:08:02.000  4321  4321 I flutter : unrelated line
