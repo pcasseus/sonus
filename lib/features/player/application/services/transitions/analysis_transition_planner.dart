@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
 
 import '../../../domain/transitions/crossfade_planner.dart';
+import '../../../domain/transitions/fusion_intelligence.dart';
 import '../../../domain/transitions/fusion_parameters.dart';
 import '../../../domain/transitions/fusion_planner.dart';
 import '../../../domain/transitions/playback_transition_planner.dart';
@@ -25,7 +26,13 @@ class AnalysisTransitionPlanner implements PlaybackTransitionPlanner {
     FusionPlanner? fusion,
   }) : _policy = policy,
        _crossfade = crossfade ?? CrossfadePlanner(policy: policy),
-       _fusion = fusion ?? FusionPlanner(policy: policy);
+       _fusion =
+           fusion ??
+           FusionPlanner(
+             policy: policy,
+             // Off (exactly v1) unless the QA-only build flag is set.
+             intelligence: FusionIntelligence.forBuild,
+           );
 
   final TransitionFactsResolver _facts;
   final SilenceWindowPolicy _policy;

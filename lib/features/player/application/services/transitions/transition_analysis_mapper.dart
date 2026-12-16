@@ -1,3 +1,4 @@
+import '../../../../../core/audio/analysis_cache/analysis_curve_codec.dart';
 import '../../../../../core/audio/analysis_cache/cached_audio_analysis.dart';
 import '../../../domain/transitions/transition_facts.dart';
 
@@ -34,8 +35,44 @@ abstract final class TransitionAnalysisMapper {
       integratedLufs: entry.integratedLufs,
       truePeakDbtp: entry.truePeakDbtp,
       energyDbfs: energy == null ? null : List.unmodifiable(energy),
+      rhythm: rhythmOf(entry),
     );
   }
+
+  /// The F6 rhythm of [entry] (DP9), or null without a tempo and a beat
+  /// grid. Only rows made with the QA-only rhythm analysis carry one, and
+  /// Fusion reads it only with its experimental intelligence on.
+  static TrackRhythmFacts? rhythmOf(CachedAudioAnalysis entry) {
+    final bpm = entry.tempoBpm;
+    final confidence = entry.tempoConfidence;
+    final beats = entry.beats;
+    if (bpm == null || bpm <= 0 || confidence == null || beats == null) {
+      return null;
+    }
+    final downbeats = entry.downbeats;
+    final phrases = entry.phraseBoundaries;
+    return TrackRhythmFacts(
+      tempoBpm: bpm,
+      tempoConfidence: confidence,
+      beats: _times(beats),
+      beatConfidence: beats.confidence,
+      downbeats: downbeats == null ? const [] : _times(downbeats),
+      downbeatConfidence: downbeats?.confidence ?? 0,
+      phrases: phrases == null
+          ? const []
+          : List.unmodifiable([
+              for (var i = 0; i < phrases.length; i++)
+                RhythmPhraseFact(
+                  Duration(milliseconds: phrases.timesMs[i]),
+                  phrases.strengths[i] / 255,
+                ),
+            ]),
+    );
+  }
+
+  static List<Duration> _times(RhythmEventList events) => List.unmodifiable([
+    for (final ms in events.timesMs) Duration(milliseconds: ms),
+  ]);
 
   /// Whether every whole 100 ms energy point inside [from, to) holds no
   /// energy at all (F0-2's -120 dBFS floor): digital silence. Null when no

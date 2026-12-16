@@ -9,6 +9,10 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'musical_facts.dart';
+
+export 'musical_facts.dart';
+
 /// What the analysis of one recording says, reduced to what planning
 /// needs. Built from a cached F1-1 row (or a session-only F1-2 result).
 @immutable
@@ -28,6 +32,9 @@ class TrackAnalysisFacts {
     this.integratedLufs,
     this.truePeakDbtp,
     this.energyDbfs,
+    this.rhythm,
+    this.harmony,
+    this.vocals,
   });
 
   /// The analysis finished with every measurement known (F1-1 `complete`).
@@ -66,6 +73,12 @@ class TrackAnalysisFacts {
   /// F0-2 short-term energy, dBFS, 10 points per second (100 ms each), on
   /// the decoded timeline.
   final List<double>? energyDbfs;
+
+  /// F6 musical facts (DP9). Read by Fusion only when its experimental
+  /// intelligence is enabled; null is unknown.
+  final TrackRhythmFacts? rhythm;
+  final TrackHarmonyFacts? harmony;
+  final TrackVocalFacts? vocals;
 
   /// Where the first sound starts, when the leading silence is known.
   Duration? get firstSound => leadingSilence;
