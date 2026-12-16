@@ -100,6 +100,9 @@ class AnalysisTransitionPlanner implements PlaybackTransitionPlanner {
       songId: song.songId,
       filePath: source,
       duration: song.duration,
+      // Unknown while the lookup runs: planned as unlevelled until the
+      // engine re-plans with the gain.
+      playbackGainDb: song.gainDb ?? 0,
     );
   }
 }

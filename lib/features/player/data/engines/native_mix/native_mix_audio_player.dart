@@ -382,6 +382,8 @@ class NativeMixAudioPlayer
     if (mode == _loudnessMode) return;
     _loudnessMode = mode;
     _resetGains();
+    // Plans made with the old gains are stale (R-14 keeps a started one).
+    unawaited(_refreshTransition());
   }
 
   @override
@@ -438,6 +440,14 @@ class NativeMixAudioPlayer
     if (generation != _gainGeneration || _disposed) return;
     _gains[song] = gain;
     await _platform.setItemGain(entry.token, gain ?? 0);
+    // Fusion plans with the heard levels: re-plan once a gain it used as
+    // unknown arrives (nothing changes during an overlap, R-14, and an
+    // unchanged plan is not sent again).
+    if ((gain ?? 0) != 0 &&
+        (identical(entry, _currentEntry) ||
+            identical(entry, _followingEntry))) {
+      unawaited(_refreshTransition());
+    }
   }
 
   // ---- Transitions (F4-2, F4-3, F5) -----------------------------------------
@@ -552,6 +562,7 @@ class NativeMixAudioPlayer
             duration: _durationOf(entry),
             source: entry.source,
             entry: entry.token,
+            gainDb: _knownGain(entry),
           );
   }
 

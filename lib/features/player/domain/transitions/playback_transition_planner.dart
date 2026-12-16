@@ -8,6 +8,7 @@ class TransitionSong {
     this.duration,
     this.source,
     this.entry,
+    this.gainDb,
   });
 
   final String songId;
@@ -22,16 +23,22 @@ class TransitionSong {
   /// are one entry repeating (a one-song Repeat All queue).
   final int? entry;
 
+  /// The loudness-levelling gain the engine applies to this song (0 when
+  /// levelling is off), or null while it is still being looked up. Fusion
+  /// predicts heard levels with it.
+  final double? gainDb;
+
   @override
   bool operator ==(Object other) =>
       other is TransitionSong &&
       other.songId == songId &&
       other.duration == duration &&
       other.source == source &&
-      other.entry == entry;
+      other.entry == entry &&
+      other.gainDb == gainDb;
 
   @override
-  int get hashCode => Object.hash(songId, duration, source, entry);
+  int get hashCode => Object.hash(songId, duration, source, entry, gainDb);
 }
 
 /// Sonus 1.7: the seam where the planners plug into the native engine
