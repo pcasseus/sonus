@@ -180,6 +180,30 @@ object TransitionTimeline {
         MixCommand.Stop(outDeck, MixerBus.NEVER),
     )
 
+    /**
+     * The primary deck after a flush (a seek, a new item, the first play):
+     * reset, the window's opening ramp, and a start at [startFrame] that
+     * waits for the ring to hold [preRollMs] (see [PreRollGate]) or at most
+     * [maxWaitMs] of rendering. Without the wait the mixer would read the
+     * ring while the decoder is still refilling it after the flush, and
+     * the restart would stutter instead of beginning once, cleanly.
+     */
+    fun restart(
+        deck: Int,
+        startFrame: Long,
+        window: PlaybackWindowSpec?,
+        sampleRate: Int,
+        preRollMs: Long,
+        maxWaitMs: Long,
+    ): List<MixCommand> =
+        listOf(MixCommand.Reset(deck)) +
+            edgeIn(deck, startFrame, window, sampleRate) +
+            MixCommand.Start(
+                deck,
+                startFrame,
+                PreRollGate(msToFrames(preRollMs, sampleRate).toInt(), msToFrames(maxWaitMs, sampleRate)),
+            )
+
     /** A window's opening ramp, for a deck that starts at [startFrame]. */
     fun edgeIn(deck: Int, startFrame: Long, window: PlaybackWindowSpec?, sampleRate: Int): List<MixCommand> {
         val fade = window?.fadeInMs ?: 0

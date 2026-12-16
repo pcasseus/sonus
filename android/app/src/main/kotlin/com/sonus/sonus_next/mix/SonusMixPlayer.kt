@@ -55,7 +55,10 @@ import java.io.File
  * [InterruptionPolicy]); the decks never request focus. The output runs
  * only while ExoPlayer plays the deck (its sink's play/pause), and is
  * flushed whenever the deck is (a seek or a new item), so the old item is
- * never heard after the new one is asked for.
+ * never heard after the new one is asked for. After such a flush the deck
+ * restarts only once its ring holds a short pre-roll
+ * ([RESTART_PRE_ROLL_MS]), so a seek begins with one clean gap rather
+ * than stuttering while the decoder refills.
  *
  * Threads: every method is called on the main thread, which is also
  * ExoPlayer's application looper; events go out on the main thread.
@@ -148,7 +151,22 @@ class SonusMixPlayer(
     init {
         primary = Deck(PRIMARY_DECK).also { decks[PRIMARY_DECK] = it }
         bus.post(MixCommand.SetGain(PRIMARY_DECK, 1f))
-        bus.post(MixCommand.Start(PRIMARY_DECK, 0))
+        TransitionTimeline.restart(PRIMARY_DECK, 0, null, sampleRate, RESTART_PRE_ROLL_MS, RESTART_MAX_WAIT_MS)
+            .forEach { bus.post(it) }
+        capture?.let { c ->
+            bus.onGatedStart = { deck, frame, waited, ring, reason ->
+                c.event(
+                    "deckPreRollStart",
+                    mapOf(
+                        "deck" to deck,
+                        "startFrame" to frame,
+                        "waitedFrames" to waited,
+                        "ringFrames" to ring,
+                        "reason" to reason,
+                    ),
+                )
+            }
+        }
     }
 
     /** One ExoPlayer feeding one bus deck. */
@@ -511,7 +529,7 @@ class SonusMixPlayer(
             if (TransitionTimeline.heard(scheduled.crossoverFrame, now, latency)) cross(t, scheduled.exitFrame)
             return
         }
-        if (!primary.exo.isPlaying) return
+        if (!primary.exo.isPlaying || primaryAwaitingPreRoll()) return
         val position = primary.positionMs()
         val plan = t.plan
         if (!t.armed && position >= plan.outgoingFadeStartMs - ARM_LEAD_MS) arm(t)
@@ -532,6 +550,15 @@ class SonusMixPlayer(
         val due = startFrame - now <= TransitionTimeline.msToFrames(SCHEDULE_LEAD_MS, sampleRate)
         if (preRolled && due) start(t, startFrame)
     }
+
+    /**
+     * While the primary deck waits for its pre-roll after a restart, its
+     * position stands still while bus frames pass, so a frame computed
+     * from the two ([TransitionTimeline.frameAt]) would be early by the
+     * rest of the wait: transitions and window edges are not scheduled
+     * until its audio has begun (the driver polls every 20 ms).
+     */
+    private fun primaryAwaitingPreRoll(): Boolean = bus.decks[primary.index].awaitingPreRoll
 
     /** The item's playable length (its window when it has one), or null. */
     private fun durationMs(deck: Deck): Long? {
@@ -672,7 +699,7 @@ class SonusMixPlayer(
     /** F4-3: the closing ramp at a window's effective end, scheduled ahead. */
     private fun driveWindowEdge() {
         val token = primary.token() ?: return
-        if (edgeOutToken == token || !primary.exo.isPlaying) return
+        if (edgeOutToken == token || !primary.exo.isPlaying || primaryAwaitingPreRoll()) return
         val window = windows[token] ?: return
         val end = window.endMs ?: return
         val position = primary.positionMs()
@@ -788,11 +815,10 @@ class SonusMixPlayer(
         render.pauseAndFlush()
         val start = bus.framesRendered
         capture?.event("primaryRestart", mapOf("deck" to deck.index, "startFrame" to start))
-        bus.post(MixCommand.Reset(deck.index))
         val edge = edgeInOnFlush
         edgeInOnFlush = null
-        TransitionTimeline.edgeIn(deck.index, start, edge, sampleRate).forEach { bus.post(it) }
-        bus.post(MixCommand.Start(deck.index, start))
+        TransitionTimeline.restart(deck.index, start, edge, sampleRate, RESTART_PRE_ROLL_MS, RESTART_MAX_WAIT_MS)
+            .forEach { bus.post(it) }
         if (decks.any { it != null && it.sink.isPlaying }) render.setPaused(false)
     }
 
@@ -883,6 +909,23 @@ class SonusMixPlayer(
 
         /** The incoming ring must hold this much before it is scheduled. */
         const val PRE_ROLL_MS = 250L
+
+        /**
+         * After a flush the primary deck starts only once its ring holds
+         * this much. Phone captures showed 3-5 deck underruns in the first
+         * ~500 ms after every seek and the first play, about 180 ms of
+         * missing audio in all, while the decoder refilled the ring; 250 ms
+         * (the transitions' own pre-roll) covers that with one short,
+         * clean gap instead of chopped audio.
+         */
+        const val RESTART_PRE_ROLL_MS = PRE_ROLL_MS
+
+        /**
+         * ...or once it has waited this long (rendering, not paused): a
+         * source that stays slower than real time then plays what it has,
+         * as before, rather than staying silent.
+         */
+        const val RESTART_MAX_WAIT_MS = 750L
 
         /** A window's closing ramp is scheduled this long ahead. */
         const val EDGE_LEAD_MS = 1_000L
