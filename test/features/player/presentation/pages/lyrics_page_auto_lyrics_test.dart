@@ -684,9 +684,18 @@ void main() {
 
       await _menu(tester, 'regenerate');
       expect(
-        find.text("Replace these generated lyrics? This can't be undone."),
+        find.text(AutoLyricsWording.regenerateLyricsConfirm),
         findsOneWidget,
       );
+      // Each button says what it does; no generic "Replace".
+      expect(
+        find.descendant(
+          of: _key('lyrics-regenerate-confirm-accept'),
+          matching: find.text(AutoLyricsWording.regenerateLyrics),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Replace'), findsNothing);
       await tester.tap(_key('lyrics-regenerate-confirm-cancel'));
       await tester.pumpAndSettle();
       expect(auto.calls, isEmpty);
@@ -714,6 +723,39 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(AutoLyricsWording.regenerateTiming), findsOneWidget);
       expect(find.text(AutoLyricsWording.removeTiming), findsOneWidget);
+
+      await tester.tap(_key('lyrics-menu-regenerate'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(AutoLyricsWording.regenerateTimingConfirm),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _key('lyrics-regenerate-confirm-accept'),
+          matching: find.text(AutoLyricsWording.regenerateTiming),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(_key('lyrics-regenerate-confirm-cancel'));
+      await tester.pumpAndSettle();
+
+      await _menu(tester, 'remove-generated');
+      expect(find.text(AutoLyricsWording.removeTimingConfirm), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _key('lyrics-remove-confirm-accept'),
+          matching: find.text(AutoLyricsWording.removeTiming),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _key('lyrics-remove-confirm-cancel'),
+          matching: find.text(AutoLyricsWording.cancel),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('no Regenerate for lyrics that are not Sonus\'s', (
@@ -746,6 +788,13 @@ void main() {
       final harness = await _open(tester, row: _transcribed);
       await _menu(tester, 'remove-generated');
       expect(find.text(AutoLyricsWording.removeLyricsConfirm), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _key('lyrics-remove-confirm-accept'),
+          matching: find.text(AutoLyricsWording.removeLyrics),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(_key('lyrics-remove-confirm-accept'));
       await tester.pumpAndSettle();
       expect(harness.store.saved, [
@@ -753,6 +802,40 @@ void main() {
         (LyricsTextKind.plain, null),
       ]);
       expect(_key('lyrics-empty'), findsOneWidget);
+    });
+
+    testWidgets('Remove lyrics never clears lyrics the listener edited '
+        'while the dialog was open', (tester) async {
+      final harness = await _open(tester, row: _transcribed);
+      await _menu(tester, 'remove-generated');
+      // The listener's own lyrics replace the draft before confirming.
+      harness.store.rows['song-1'] = {
+        'song_id': 'song-1',
+        'plain_text': 'My own words',
+        'plain_source': 'user',
+        'plain_user_edited_at': '2026-12-15T00:00:00.000Z',
+      };
+      await tester.tap(_key('lyrics-remove-confirm-accept'));
+      await tester.pumpAndSettle();
+      expect(harness.store.saved, isEmpty);
+      expect(find.text(AutoLyricsWording.notChangedAnymore), findsOneWidget);
+    });
+
+    testWidgets('Remove lyrics keeps plain lyrics that are not Sonus\'s', (
+      tester,
+    ) async {
+      final harness = await _open(
+        tester,
+        row: {
+          ..._transcribed,
+          'plain_source': 'user',
+          'plain_user_edited_at': '2026-12-15T00:00:00.000Z',
+        },
+      );
+      await _menu(tester, 'remove-generated');
+      await tester.tap(_key('lyrics-remove-confirm-accept'));
+      await tester.pumpAndSettle();
+      expect(harness.store.saved, [(LyricsTextKind.synced, null)]);
     });
   });
 }

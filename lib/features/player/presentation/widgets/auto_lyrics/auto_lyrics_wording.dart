@@ -35,8 +35,14 @@ abstract final class AutoLyricsWording {
   static const regenerateLyrics = 'Regenerate lyrics';
   static const regenerateTiming = 'Regenerate timing';
   static const removeTiming = 'Remove timing';
-  static const regenerateConfirm =
-      "Replace these generated lyrics? This can't be undone.";
+  // Confirmations name their action on the button (owner, 2026-12-15):
+  // never a generic "Replace".
+  static const regenerateLyricsConfirm =
+      "Regenerate these lyrics? Sonus removes the generated lyrics and makes "
+      "new ones. This can't be undone.";
+  static const regenerateTimingConfirm =
+      "Regenerate the timing? Sonus removes the generated timing and times "
+      "the words again. The words aren't changed. This can't be undone.";
 
   // Labels (approved).
   static const aiGenerated = 'AI-generated · May contain errors';
@@ -113,9 +119,10 @@ abstract final class AutoLyricsWording {
   // Menu and confirmations. **New wording for owner review.**
   static const removeLyrics = 'Remove lyrics';
   static const removeLyricsConfirm = 'Remove these generated lyrics?';
-  static const removeTimingConfirm = 'Remove the generated timing?';
+  static const removeTimingConfirm =
+      'Remove the generated timing? The words are kept.';
   static const remove = 'Remove';
-  static const replace = 'Replace';
+  static const removeModel = 'Remove model';
   static const regenerating = 'Sonus will generate them again.';
   static const notChangedAnymore =
       "These lyrics aren't Sonus's anymore, so they weren't changed.";

@@ -262,7 +262,7 @@ class _ModelTile extends StatelessWidget {
               TextButton(
                 key: const ValueKey<String>('auto-lyrics-remove-model-accept'),
                 onPressed: () => Navigator.of(context).pop(true),
-                child: const Text(AutoLyricsWording.remove),
+                child: const Text(AutoLyricsWording.removeModel),
               ),
             ],
           ),

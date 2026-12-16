@@ -313,3 +313,9 @@ Unchanged but now worth re-reading against the new behaviour (not edited): the a
 line "Sonus makes lyrics while your phone is charging and idle." (still true for automatic work)
 and the draft switch subtitle "…Sonus works while your phone is charging and idle, one song at a
 time." (true for automatic work; Generate now is the exception).
+
+## 10. Round 3 (2026-12-15)
+
+The owner approved the wording in §3.2 and §9 with corrections; see
+`SONUS_1_7_DECISIONS_D3_A6_AL5.md` §9 for the final confirmations (no generic "Replace";
+Remove/Regenerate buttons name their action; Remove re-checks provenance after the dialog).

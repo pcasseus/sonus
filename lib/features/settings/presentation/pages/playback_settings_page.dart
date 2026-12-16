@@ -161,8 +161,10 @@ class _SoundSection extends StatelessWidget {
         key: const ValueKey<String>('playback-fusion'),
         title: const Text('Fusion'),
         subtitle: const Text(
-          'Sonus chooses how each song flows into the next. When Fusion is '
-          'on, it is used instead of crossfade.',
+          // Owner-approved wording (2026-12-15).
+          'Sonus automatically chooses how each song flows into the next. It '
+          'may skip confirmed silence between songs. When Fusion is on, it '
+          'replaces crossfade.',
         ),
         value: transitions.fusionEnabled,
         onChanged: enabled
@@ -208,7 +210,7 @@ class _SoundSection extends StatelessWidget {
   static String _personalityExplanation(FusionPersonality personality) =>
       switch (personality) {
         FusionPersonality.subtle =>
-          'Gentle transitions that never leave out any of a song.',
+          'Gentle transitions that preserve all audible music.',
         FusionPersonality.balanced =>
           'Smooth transitions that may leave out a few seconds at the very '
               'end of a song.',

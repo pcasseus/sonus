@@ -454,3 +454,37 @@ device behaviour are reported as unverified until tested.
    rollback, owner participation). Production Sonus is never touched, and the session starts only
    when the owner confirms the phone is available. Native playback and transition quality come
    before AutoLyrics.
+
+## 9. Owner decisions, round 3 (2026-12-15): wording approved with corrections
+
+Binding. The wording presented for review is approved, with these corrections (as built):
+
+- **Fusion**: "Sonus automatically chooses how each song flows into the next. It may skip
+  confirmed silence between songs. When Fusion is on, it replaces crossfade."
+- **Subtle**: "Gentle transitions that preserve all audible music." Balanced and Bold unchanged.
+  The content-drop limits (§7) are unchanged.
+- Crossfade labels, durations and the Data & privacy line: approved as presented.
+- AutoLyrics settings, model states, consent (including the Hugging Face network-address
+  disclosure), explanations, errors and Lyrics-page status lines: approved as presented,
+  including the round-2 waiting, refusal and failure lines and the existing-library switch.
+- **Confirmations name their action.** No generic "Replace":
+  - Regenerate lyrics: "Regenerate these lyrics? Sonus removes the generated lyrics and makes
+    new ones. This can't be undone." Buttons: Cancel / Regenerate lyrics.
+  - Regenerate timing: "Regenerate the timing? Sonus removes the generated timing and times the
+    words again. The words aren't changed. This can't be undone." Buttons: Cancel / Regenerate
+    timing.
+  - Remove lyrics: "Remove these generated lyrics?" Buttons: Cancel / Remove lyrics.
+  - Remove timing: "Remove the generated timing? The words are kept." Buttons: Cancel / Remove
+    timing.
+  - Remove the lyrics model dialog: Cancel / Remove model.
+  The new confirmation sentences above are narrow corrections made under this decision; they are
+  listed for the owner's information.
+- **User-edited lyrics are never overwritten.** Regenerate is refused by the store when the text is
+  no longer Sonus's. Remove re-reads the stored lyrics after the dialog and clears only texts whose
+  source is still `generated`; if none is, nothing changes and the page says "These lyrics aren't
+  Sonus's anymore, so they weren't changed." (tests: lyrics_page_auto_lyrics_test "never clears
+  lyrics the listener edited while the dialog was open", "keeps plain lyrics that are not Sonus's").
+- Generate now and the existing-library opt-in: approved as implemented (§8). The queued state is
+  visible ("Waiting to generate lyrics" + reason) and cancellable (Cancel).
+- Device QA: the plan is accepted as preparation only. Phone use needs separate explicit
+  authorisation.

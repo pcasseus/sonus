@@ -220,6 +220,13 @@ void main() {
     await tester.tap(_key('auto-lyrics-model-remove'));
     await tester.pumpAndSettle();
     expect(find.text(AutoLyricsWording.removeModelTitle), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _key('auto-lyrics-remove-model-accept'),
+        matching: find.text(AutoLyricsWording.removeModel),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(_key('auto-lyrics-remove-model-cancel'));
     await tester.pumpAndSettle();
     expect(auto.removes, 0);

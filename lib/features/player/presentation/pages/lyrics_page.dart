@@ -178,13 +178,21 @@ class _LyricsPageState extends State<LyricsPage> {
     if (mounted && songId == _statusSongId) await _loadStatus(songId);
   }
 
-  /// "Regenerate", after the listener confirmed.
-  Future<void> _regenerate(AutoLyricsService service) async {
+  /// "Regenerate", after the listener confirmed. The store refuses when
+  /// the lyrics are no longer Sonus's (the listener edited them).
+  Future<void> _regenerate(
+    AutoLyricsService service,
+    GeneratedLyricsKind kind,
+  ) async {
     final confirmed = await _confirm(
       context,
       key: 'lyrics-regenerate-confirm',
-      message: AutoLyricsWording.regenerateConfirm,
-      action: AutoLyricsWording.replace,
+      message: kind.isTimingOnly
+          ? AutoLyricsWording.regenerateTimingConfirm
+          : AutoLyricsWording.regenerateLyricsConfirm,
+      action: kind.isTimingOnly
+          ? AutoLyricsWording.regenerateTiming
+          : AutoLyricsWording.regenerateLyrics,
     );
     if (!confirmed || !mounted) return;
     final songId = _statusSongId;
@@ -217,16 +225,42 @@ class _LyricsPageState extends State<LyricsPage> {
       message: kind.isTimingOnly
           ? AutoLyricsWording.removeTimingConfirm
           : AutoLyricsWording.removeLyricsConfirm,
-      action: AutoLyricsWording.remove,
+      action: kind.isTimingOnly
+          ? AutoLyricsWording.removeTiming
+          : AutoLyricsWording.removeLyrics,
     );
     if (!confirmed || !mounted) return;
-    try {
-      await actions.editing.saveText(
-        actions.songId,
-        LyricsTextKind.synced,
-        null,
+    // Check again after the dialog, against the stored lyrics: only text
+    // that is still Sonus's is cleared, never the listener's own.
+    final controller = context.read<LyricsController?>();
+    await controller?.reload();
+    if (!mounted) return;
+    final state = controller?.state;
+    final current = state?.songId == actions.songId ? state?.lyrics : null;
+    final clearSynced =
+        current != null &&
+        current.hasSyncedLyrics &&
+        current.syncedSource == LyricsSource.generated;
+    final clearPlain =
+        !kind.isTimingOnly &&
+        current != null &&
+        current.hasPlainLyrics &&
+        current.plainSource == LyricsSource.generated;
+    if (!clearSynced && !clearPlain) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text(AutoLyricsWording.notChangedAnymore)),
       );
-      if (!kind.isTimingOnly) {
+      return;
+    }
+    try {
+      if (clearSynced) {
+        await actions.editing.saveText(
+          actions.songId,
+          LyricsTextKind.synced,
+          null,
+        );
+      }
+      if (clearPlain) {
         await actions.editing.saveText(
           actions.songId,
           LyricsTextKind.plain,
@@ -373,7 +407,7 @@ class _LyricsPageState extends State<LyricsPage> {
           label: generated.isTimingOnly
               ? AutoLyricsWording.regenerateTiming
               : AutoLyricsWording.regenerateLyrics,
-          onSelected: (_) => unawaited(_regenerate(autoLyrics)),
+          onSelected: (_) => unawaited(_regenerate(autoLyrics, generated)),
         ),
       if (generated != null && actions != null)
         LyricsMenuExtra(
