@@ -208,7 +208,14 @@ def check_output(c: Capture) -> list[Finding]:
             if not any(abs(f - p) <= near for p in pauses):
                 bad.append((f, float(stall[i])))
         sm = {"stallsOverThreshold": len(bad), "worstMs": round(max((s for _, s in bad), default=0.0), 1)}
-        if bad:
+        if bad and not events:
+            # The AudioTrack's own counter says it never ran dry: the gaps are
+            # the renderer waiting on a full buffer (blocking writes), not stalls.
+            findings.append(Finding("render_stalls", "info",
+                                    f"{len(bad)} render gap(s) > {STALL_REVIEW_MS:.0f} ms, but the AudioTrack "
+                                    f"reported no underrun: buffered writes, not audible.", sm,
+                                    at_s=_sec(c, c.index(bad[0][0]))))
+        elif bad:
             findings.append(Finding("render_stalls", "review",
                                     f"{len(bad)} render stall(s) > {STALL_REVIEW_MS:.0f} ms while playing "
                                     f"(audible only if longer than the AudioTrack buffer).", sm,

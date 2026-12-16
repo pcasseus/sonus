@@ -343,7 +343,9 @@ def build_transitions(events: list[Event]) -> tuple[list[Transition], list[Event
             transitions.append(current)
             continue
         if current is None or current.outcome != "unknown":
-            orphans.append(event)
+            # A plan cancelled before it was armed never logged a start.
+            if not (event.type == "cancel" and event.data["armed"] is False):
+                orphans.append(event)
             continue
         if event.type == "crossover":
             current.outcome, current.crossover = "crossed", event

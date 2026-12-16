@@ -292,6 +292,27 @@ class TransitionTest(unittest.TestCase):
         self.assertEqual(report["verdict"], at.PASS)
 
 
+class OrphanTest(unittest.TestCase):
+    @staticmethod
+    def _events(*messages):
+        lines = [
+            at.parse_logcat_line(f"2026-12-20 10:00:{i:02d}.000 +0000  5  6 I SonusTransition: {m}", 2026)
+            for i, m in enumerate(messages)
+        ]
+        return [at.parse_event(line) for line in lines]
+
+    def test_cancel_of_an_unarmed_plan_is_not_an_orphan(self):
+        # A seek before the fade was armed cancels a plan that never started.
+        events = self._events("cancel reason=seek armed=false")
+        transitions, orphans = at.build_transitions(events)
+        self.assertEqual(([], []), (transitions, orphans))
+
+    def test_armed_cancel_or_crossover_without_a_start_is_an_orphan(self):
+        events = self._events("cancel reason=seek armed=true", "crossover heardMs=3000 exitInFrames=1")
+        _, orphans = at.build_transitions(events)
+        self.assertEqual(["cancel", "crossover"], [e.type for e in orphans])
+
+
 class AccountingTest(unittest.TestCase):
     def checks(self, extract, settings="fusion"):
         return at.check_accounting(extract, settings)

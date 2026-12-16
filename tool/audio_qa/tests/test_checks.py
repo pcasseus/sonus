@@ -118,6 +118,30 @@ class GapTests(unittest.TestCase):
         self.assertEqual(["info"], verdicts(f, "startup_latency"))
 
 
+class RenderPacingTests(unittest.TestCase):
+    def _bursty(self, underrun: bool):
+        # Device pattern: 1024-frame blocks rendered ~2 ms apart until the
+        # AudioTrack buffer is full, then a ~150 ms blocking write.
+        n = 4 * FS
+        blocks = blocks_for(n, [{"deck": 0, "start": 0, "end": n}])
+        t, wall = 0, []
+        for i in range(len(blocks)):
+            wall.append(t)
+            t += 150_000_000 if i % 8 == 7 else 2_000_000
+        blocks[:, 2] = np.array(wall, dtype=np.int64)
+        events = [{"kind": "outputUnderrun", "busFrame": 2 * FS, "delta": 1}] if underrun else []
+        meta = {"outputUnderrunsAtStart": 0, "outputUnderrunsAtEnd": 1 if underrun else 0}
+        return capture(sine(4), [sine(4), np.zeros((n, 2))], events, blocks, meta)
+
+    def test_bursty_writes_without_underruns_are_not_flagged(self):
+        f = checks.check_output(self._bursty(underrun=False))
+        self.assertEqual(["info"], verdicts(f, "render_stalls"))
+
+    def test_long_gaps_with_an_underrun_need_review(self):
+        f = checks.check_output(self._bursty(underrun=True))
+        self.assertEqual(["review"], verdicts(f, "render_stalls"))
+
+
 WIN_MS_TOL = 25.0
 
 
