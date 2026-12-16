@@ -2000,6 +2000,8 @@ no push, PR, merge, install or device use.
 - **Frozen plans (R-14).** After `transitionStarted`, Dart sends nothing to the deck and
   the deck ignores `setNext` until C. A settings change applies from the next
   transition.
+  After C, while the outgoing deck still fades out, a plan for the next pair is held back
+  and applied once that deck is released (§23).
 
 ### 21.2 Planner seam (planners not written here)
 
@@ -2375,6 +2377,39 @@ Logs in `C:\Projects\Sonus\test_runs\2026-12-16-pkg9-fusion-intelligence\`. New 
 - **Not built:** F6-5 bass-swap (native EQ automation); harmony and vocal producers (cache field
   for chroma; lyrics in the resolver); no setting or UI exposes any of this.
 
+## 23. Back-to-back transitions fix (Development Package 11, 2026-12-16)
+
+**Finding (device, reproduced twice).** With Crossfade or Fusion on, every second transition
+in continuous playback played gaplessly with no overlap and no log. Dart sends the plan for
+the next pair right after C (R-14). At that point the crossed transition still exists until its
+outgoing deck finishes the fade (overlap − crossover later). `SonusMixPlayer.setNext` accepted
+a plan only with no transition, so the plan fell through to the gapless append. Dart does not
+send it again.
+
+**Fix (Kotlin only).**
+- `NextRequestGate` (pure, JVM-tested) decides each `setNext`:
+  - *ignore*: the overlap is scheduled and C is not reached yet (R-14, unchanged);
+  - *arm*: there is no transition, or only a pending one (unchanged);
+  - *gapless*: there is no plan (unchanged);
+  - *defer*: there is a plan and a crossed transition.
+- On *defer*, the item is still appended gaplessly as the safe fallback, and the request is
+  held. When the outgoing deck is released (end of the fade, or a seek after C), the request is
+  applied again through `setNext`. This removes the appended item and arms the overlap on the
+  freed deck. The request is applied only if the same item is still current.
+- A held request is dropped by:
+  - a load, including Next during the tail, which reloads;
+  - stop or release;
+  - a repeat-one change;
+  - any newer `setNext`;
+  - a gapless advance to another item.
+- A seek after C keeps it: Dart sends nothing new after a seek of the current item, and the plan
+  is in file time. If the seek passes the fade start, the re-armed plan is cancelled as `late`,
+  and the pair plays gaplessly, as for any late plan.
+- New QA log lines (tag `SonusTransition`, main thread): `defer reason=outgoingFading …` and
+  `rearm …`.
+- Tests: `NextRequestGateTest` (JVM). The deferral test fails with the old decision.
+- Device QA still needed: three or more back-to-back crossfades and Fusion transitions, each
+  showing `defer` → `rearm` → `start`.
 
 ## Baseline at audit time (commit 0190dd9)
 
