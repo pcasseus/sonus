@@ -312,6 +312,16 @@ class AccountingTest(unittest.TestCase):
         extract["endings"][2]["credited_ms"] = 300_000
         self.assertEqual(self.checks(extract)["credited_within_wall_clock"]["status"], at.FAIL)
 
+    def test_open_last_session_does_not_inflate_the_total(self):
+        # Block 2 (2026-12-16): the session still playing when the block
+        # stopped has credit but no end; its time is not part of the span.
+        extract = good_extract()
+        last = extract["sessions"][-1]
+        extract["sessions"].append(
+            session("S9", "Z", last["ended_at"], None, 90_000, 180000)
+        )
+        self.assertEqual(self.checks(extract)["credited_within_wall_clock"]["status"], at.PASS)
+
     def test_ending_credit_must_equal_session(self):
         extract = good_extract()
         extract["endings"][0]["credited_ms"] = 1

@@ -56,7 +56,12 @@ function ConvertTo-UtcIso([long] $Epoch) {
 }
 
 function Get-QaPids {
-    $text = Read-Adb @('shell', 'pidof', $SonusQaPackage)
+    # pidof exits 1 with no output when Sonus QA is not running: no pids, not an error.
+    try { $text = Read-Adb @('shell', 'pidof', $SonusQaPackage) }
+    catch {
+        if ("$_" -match 'pidof \S+ failed \(1\):\s*$') { return @() }
+        throw
+    }
     return @($text -split '\s+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
 }
 

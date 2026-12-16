@@ -7,6 +7,7 @@
 #   qa.db                        bytes for `exec-out run-as ... cat`
 #   logcat.txt                   lines for logcat
 #   install-changes-prod.txt     present: a simulated install also changes production
+#   not-running.txt              present: Sonus QA has no process (pidof exits 1)
 
 $ErrorActionPreference = 'Stop'
 $state = $env:FAKE_ADB_STATE
@@ -29,7 +30,10 @@ switch -Regex ($line) {
     '^shell dumpsys thermalservice$' { Write-Output "IsStatusOverride: false`nThermal Status: 0"; exit 0 }
     '^shell df /data$' { Write-Output "Filesystem     1K-blocks     Used Available Use% Mounted on`n/dev/block/dm-9 113071528 80000000  33071528  71% /data"; exit 0 }
     '^shell dumpsys meminfo ' { Write-Output "Applications Memory Usage`n           TOTAL PSS:   234567            TOTAL RSS:   300000"; exit 0 }
-    '^shell pidof ' { Write-Output '4321'; exit 0 }
+    '^shell pidof ' {
+        if (Test-Path (Join-Path $state 'not-running.txt')) { exit 1 }
+        Write-Output '4321'; exit 0
+    }
     '^shell dumpsys activity activities$' { Write-Output (Out-File-Text 'foreground.txt'); exit 0 }
     '^shell am start ' { Write-Output 'Starting: Intent { cmp=com.sonus.sonus_next.qa/com.sonus.sonus_next.MainActivity }'; exit 0 }
     '^shell pm path com\.sonus\.sonus_next\.qa$' { Write-Output 'package:/data/app/~~abc==/com.sonus.sonus_next.qa-xyz==/base.apk'; exit 0 }

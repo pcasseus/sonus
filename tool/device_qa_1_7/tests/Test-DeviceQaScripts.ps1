@@ -314,6 +314,17 @@ Test-Case 'evidence block: start, screenshot, stop with database extract and ana
     Assert-True ($calls -notmatch 'install|uninstall| clear|force-stop|settings|monkey|input|tar ') "unexpected device command: $calls"
 }
 
+Test-Case 'start block while Sonus QA is not running records no pids' {
+    $state = New-FakeState
+    $session = New-Session
+    [IO.File]::WriteAllText((Join-Path $state 'not-running.txt'), 'x')
+    $block = @(& $evidence -Action StartBlock -Serial FAKE123 -SessionDir $session -Block 1 -Label parity -Settings off -Adb $fake)[-1]
+    $info = Read-SonusJson (Join-Path $block 'block.json')
+    Assert-True (@($info.qa_pids).Count -eq 0) "pids: $(@($info.qa_pids) -join ',')"
+    Assert-True (-not (Test-Path (Join-Path $block 'logcat-app.txt'))) 'no per-pid capture without a pid'
+    Start-Sleep -Seconds 2
+}
+
 Test-Case 'screenshot refused when another app is in front' {
     $state = New-FakeState
     $session = New-Session

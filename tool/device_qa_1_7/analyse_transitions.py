@@ -571,11 +571,14 @@ def check_accounting(extract: dict[str, Any] | None, settings: str | None) -> di
     checks["one_session_at_a_time"] = _check(FAIL if overlaps else PASS, "; ".join(overlaps) or f"{len(sessions)} sessions, none overlap")
 
     # R-3: credited time never above wall-clock time.
+    # A session still open when the block stopped has credit but no end, so
+    # neither its credit nor its time is part of the total-versus-span check.
     over, total_credit = [], 0
     for s in sessions:
         credited = s.get("listened_duration_ms") or 0
-        total_credit += credited
         start, end = parse_time(s.get("started_at")), parse_time(s.get("ended_at"))
+        if end:
+            total_credit += credited
         if start and end and credited > _ms_between(start, end) + WALL_CLOCK_TOLERANCE_MS:
             over.append(f"{s['id']} credited {credited} ms in {_ms_between(start, end)} ms")
     starts = [parse_time(s.get("started_at")) for s in sessions if s.get("started_at")]
