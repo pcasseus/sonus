@@ -1,0 +1,348 @@
+{
+  "generator": "tool/device_qa_1_7/make_fixtures.py",
+  "generator_version": 1,
+  "format": "WAV PCM 16-bit stereo 44100 Hz (identical channels)",
+  "import_note": "Sonus imports only .mp3; convert each WAV to MP3 (CBR 192 kbps or better, with a LAME/Xing gapless header) and set the listed tags before copying to the phone. MP3 coding adds encoder delay/padding; gapless-aware decoders remove it, and the silence tolerances allow for the rest.",
+  "tolerances_ms": {
+    "silence_edge": 60
+  },
+  "tolerances_bpm": 1.0,
+  "fixtures": [
+    {
+      "id": "click-120bpm",
+      "file": "click-120bpm.wav",
+      "title": "SonusQA click 120bpm",
+      "tags": {
+        "title": "SonusQA click 120bpm",
+        "album": "Sonus QA Fixtures",
+        "track": 1
+      },
+      "purpose": "Click track, 120 BPM, accent every 4 beats, digital silence between clicks (tempo, beat grid; trailing silence below the 1 s gap rule).",
+      "qa_blocks": [
+        "3",
+        "F6 rhythm"
+      ],
+      "duration_ms": 90000,
+      "sha256_wav": "ce0248e35426aea60087d281522926bcca9d27d438bc6c074b7714e78e07b8e5",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 470,
+        "internal_gaps_ms": [],
+        "tempo_bpm": 120.0,
+        "model_threshold_dbfs": -60.0
+      },
+      "expected_behaviour": {
+        "skip_silence": "may trim the short tail after the last click only (trusted digital silence)"
+      }
+    },
+    {
+      "id": "click-128bpm-bed",
+      "file": "click-128bpm-bed.wav",
+      "title": "SonusQA click 128bpm bed",
+      "tags": {
+        "title": "SonusQA click 128bpm bed",
+        "album": "Sonus QA Fixtures",
+        "track": 2
+      },
+      "purpose": "Click track, 128 BPM over a constant -30 dBFS bed (no silence anywhere); tempo mismatch partner for click-120bpm.",
+      "qa_blocks": [
+        "3",
+        "F6 rhythm"
+      ],
+      "duration_ms": 90000,
+      "sha256_wav": "2d0f0472dd5285f21d925e441ba740226a5731e2e886f3cd209835acdb2944dc",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 0,
+        "internal_gaps_ms": [],
+        "tempo_bpm": 128.0,
+        "model_threshold_dbfs": -69.99
+      },
+      "expected_behaviour": {
+        "skip_silence": "nothing to trim"
+      }
+    },
+    {
+      "id": "silence-lead2000-trail8000",
+      "file": "silence-lead2000-trail8000.wav",
+      "title": "SonusQA silence lead 2s trail 8s",
+      "tags": {
+        "title": "SonusQA silence lead 2s trail 8s",
+        "album": "Sonus QA Fixtures",
+        "track": 3
+      },
+      "purpose": "2.000 s digital silence, 60 s of music, 8.000 s digital silence.",
+      "qa_blocks": [
+        "3",
+        "4"
+      ],
+      "duration_ms": 70000,
+      "sha256_wav": "40213ce836b971c7f08ad588d218fd2e2212bd801d080b1c62cc57b154b8001a",
+      "expected_analysis": {
+        "leading_silence_ms": 2000,
+        "trailing_silence_ms": 8000,
+        "internal_gaps_ms": [],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -67.19
+      },
+      "expected_behaviour": {
+        "skip_silence": "starts at ~2.0 s and ends at ~62.0 s (window start ~2000 ms, end ~62000 ms)",
+        "fusion_subtle": "may skip the 8 s trailing silence (trimTrailMs ~8000), droppedMs must be 0"
+      }
+    },
+    {
+      "id": "album-continuous-01",
+      "file": "album-continuous-01.wav",
+      "title": "SonusQA continuous part 1",
+      "tags": {
+        "title": "SonusQA continuous part 1",
+        "album": "Sonus QA Fixtures - Continuous",
+        "track": 1,
+        "album_artist": "Sonus QA"
+      },
+      "purpose": "First half of one continuous 120 s piece; ends at full level with no silence or fade.",
+      "qa_blocks": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "duration_ms": 60000,
+      "sha256_wav": "b7f19fc9d5354cfaa184502a1dcda2e4e5b18cdb81ac4127d58c592ff2ff7c4a",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 0,
+        "internal_gaps_ms": [],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -67.19
+      },
+      "expected_behaviour": {
+        "all_settings": "gapless into album-continuous-02 (continuous album protection): no crossfade, no Fusion overlap, no trim"
+      }
+    },
+    {
+      "id": "album-continuous-02",
+      "file": "album-continuous-02.wav",
+      "title": "SonusQA continuous part 2",
+      "tags": {
+        "title": "SonusQA continuous part 2",
+        "album": "Sonus QA Fixtures - Continuous",
+        "track": 2,
+        "album_artist": "Sonus QA"
+      },
+      "purpose": "Second half of the same piece; starts at full level with no silence.",
+      "qa_blocks": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "duration_ms": 60000,
+      "sha256_wav": "f6d8a6c16d4328be19a1d07acd60fc82bff26625dfe139a11404fea73b27721f",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 0,
+        "internal_gaps_ms": [],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -67.19
+      },
+      "expected_behaviour": {
+        "all_settings": "follows part 1 gaplessly, no audible seam"
+      }
+    },
+    {
+      "id": "fade-out-ending",
+      "file": "fade-out-ending.wav",
+      "title": "SonusQA fade-out ending",
+      "tags": {
+        "title": "SonusQA fade-out ending",
+        "album": "Sonus QA Fixtures",
+        "track": 4
+      },
+      "purpose": "75 s of music whose last 12 s fade linearly to zero, then 0.5 s of digital silence.",
+      "qa_blocks": [
+        "3"
+      ],
+      "duration_ms": 75500,
+      "sha256_wav": "03bda078e4befc2c0a237d54ff347a9b7a1b9b0f2413ad31a6d8bbaa6a48a69d",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 570,
+        "internal_gaps_ms": [],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -67.67
+      },
+      "expected_behaviour": {
+        "fusion": "the fade is musical content: Subtle drops none of it; Balanced/Bold within their ceilings"
+      }
+    },
+    {
+      "id": "hard-ending",
+      "file": "hard-ending.wav",
+      "title": "SonusQA hard ending",
+      "tags": {
+        "title": "SonusQA hard ending",
+        "album": "Sonus QA Fixtures",
+        "track": 5
+      },
+      "purpose": "60 s of music that stops abruptly at full level (no fade, no silence).",
+      "qa_blocks": [
+        "2",
+        "3"
+      ],
+      "duration_ms": 60000,
+      "sha256_wav": "b7f19fc9d5354cfaa184502a1dcda2e4e5b18cdb81ac4127d58c592ff2ff7c4a",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 0,
+        "internal_gaps_ms": [],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -67.19
+      },
+      "expected_behaviour": {
+        "fusion": "no content to skip; any overlap ends at the song's end unless content is dropped within the ceiling"
+      }
+    },
+    {
+      "id": "internal-pause",
+      "file": "internal-pause.wav",
+      "title": "SonusQA internal pause",
+      "tags": {
+        "title": "SonusQA internal pause",
+        "album": "Sonus QA Fixtures",
+        "track": 6
+      },
+      "purpose": "30 s music, 4.000 s digital silence, 30 s music (an intentional pause).",
+      "qa_blocks": [
+        "4"
+      ],
+      "duration_ms": 64000,
+      "sha256_wav": "8c74fa82c3e9b9c735358dbdcc72e4f2e4a10aa03de8632cf19303573c99e765",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 0,
+        "internal_gaps_ms": [
+          [
+            30000,
+            34000
+          ]
+        ],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -67.19
+      },
+      "expected_behaviour": {
+        "skip_silence": "the internal pause is played in full (only edges are ever trimmed)"
+      }
+    },
+    {
+      "id": "near-silent",
+      "file": "near-silent.wav",
+      "title": "SonusQA near silent",
+      "tags": {
+        "title": "SonusQA near silent",
+        "album": "Sonus QA Fixtures",
+        "track": 7
+      },
+      "purpose": "60 s of a quiet chord at about -50 dBFS throughout (quiet is not silence).",
+      "qa_blocks": [
+        "4",
+        "5"
+      ],
+      "duration_ms": 60000,
+      "sha256_wav": "6f3bf0b15b8453311dee468726c7ab367c6c6726caf088ac48480384b216afb3",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 0,
+        "internal_gaps_ms": [],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -90.0
+      },
+      "expected_behaviour": {
+        "skip_silence": "nothing trimmed: the threshold follows the recording's own level"
+      }
+    },
+    {
+      "id": "loud",
+      "file": "loud.wav",
+      "title": "SonusQA loud",
+      "tags": {
+        "title": "SonusQA loud",
+        "album": "Sonus QA Fixtures",
+        "track": 8
+      },
+      "purpose": "60 s of music with chords peaking near -4 dBFS.",
+      "qa_blocks": [
+        "3",
+        "5"
+      ],
+      "duration_ms": 60000,
+      "sha256_wav": "9d8a6282e2d4b01d64bc51ac357cf36e5caa11e8f100e91726ead47db4fe20bf",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 0,
+        "internal_gaps_ms": [],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -60.0
+      },
+      "expected_behaviour": {
+        "levelling": "after 'quiet', no audible level step with loudness levelling on"
+      }
+    },
+    {
+      "id": "quiet",
+      "file": "quiet.wav",
+      "title": "SonusQA quiet",
+      "tags": {
+        "title": "SonusQA quiet",
+        "album": "Sonus QA Fixtures",
+        "track": 9
+      },
+      "purpose": "60 s of music about 26 dB below 'loud'.",
+      "qa_blocks": [
+        "3",
+        "5"
+      ],
+      "duration_ms": 60000,
+      "sha256_wav": "f344798cc516ff6b67ba2062f16ce953ce9ef46c0e31744ee3c7773c99a58485",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 0,
+        "internal_gaps_ms": [],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -85.19
+      },
+      "expected_behaviour": {
+        "fusion": "quiet-into-loud pair (quiet then loud)"
+      }
+    },
+    {
+      "id": "short-20s",
+      "file": "short-20s.wav",
+      "title": "SonusQA short 20s",
+      "tags": {
+        "title": "SonusQA short 20s",
+        "album": "Sonus QA Fixtures",
+        "track": 10
+      },
+      "purpose": "20 s of music (shorter than 30 s: never overlapped, R-13; short-track qualification rule).",
+      "qa_blocks": [
+        "2",
+        "3",
+        "4"
+      ],
+      "duration_ms": 20000,
+      "sha256_wav": "6540a3acc2ddeec9003647230bda7d18615dd989acefdfe39b9220c20512ff83",
+      "expected_analysis": {
+        "leading_silence_ms": 0,
+        "trailing_silence_ms": 0,
+        "internal_gaps_ms": [],
+        "tempo_bpm": null,
+        "model_threshold_dbfs": -67.19
+      },
+      "expected_behaviour": {
+        "transitions": "no overlap into or out of it (gapless or cut only)",
+        "accounting": "qualifies after 10 s credited (half of 20 s)"
+      }
+    }
+  ]
+}
