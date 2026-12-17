@@ -123,9 +123,13 @@ class MixerBus(
             master.add(c.ramp)
             return
         }
+        if (c is MixCommand.ResetLimiter) {
+            limiter.reset()
+            return
+        }
         val deck = decks[c.deck]
         when (c) {
-            is MixCommand.Duck -> Unit
+            is MixCommand.Duck, MixCommand.ResetLimiter -> Unit
             is MixCommand.At -> apply(c.command)
             is MixCommand.Start -> {
                 deck.scheduleStart(c.atFrame, c.preRoll)
@@ -243,6 +247,14 @@ sealed class MixCommand(val deck: Int) {
 
     /** Sonus 1.7: a master gain ramp (focus ducking), for every deck at once. */
     class Duck(val ramp: GainRamp) : MixCommand(0)
+
+    /**
+     * Sonus 1.7: empties the master limiter's lookahead. After the output is
+     * flushed (a seek, a new item) the limiter still holds the last few
+     * milliseconds of the old audio; without this they play first, a click
+     * of the old song before the new one (device QA, build 504116).
+     */
+    object ResetLimiter : MixCommand(0)
 
     /** Applies [command] in the render block that contains [atFrame]. */
     class At(val atFrame: Long, val command: MixCommand) : MixCommand(command.deck)
