@@ -235,9 +235,20 @@ object TransitionTimeline {
     }
 
     /**
+     * Where an item ends in its file's own time: a windowed item is clipped,
+     * so the decoder's duration counts from the window start ([windowStartMs]).
+     * Plans are in file time, so the check below must compare against this,
+     * not the clip's length (device QA 2026-12-17: every Skip Silence trim
+     * with a leading window was refused as "exit after the end").
+     */
+    fun fileEndMs(itemDurationMs: Long?, windowStartMs: Long): Long? =
+        itemDurationMs?.let { it + windowStartMs }
+
+    /**
      * The engine's own check of a plan against the songs as the decoder
      * found them (R-13; decision §7.2): null when it may play, otherwise
-     * why not. Unknown durations are not refused here (Dart checked them).
+     * why not. Durations are where each item ends in file time
+     * ([fileEndMs]). Unknown durations are not refused here (Dart checked them).
      */
     fun rejection(plan: TransitionPlanSpec, outgoingDurationMs: Long?, incomingDurationMs: Long?): String? {
         for (duration in listOfNotNull(outgoingDurationMs, incomingDurationMs)) {
