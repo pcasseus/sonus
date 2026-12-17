@@ -6,6 +6,8 @@ import '../../../domain/transitions/crossfade_planner.dart';
 import '../../../domain/transitions/fusion_intelligence.dart';
 import '../../../domain/transitions/fusion_parameters.dart';
 import '../../../domain/transitions/fusion_planner.dart';
+import '../../../domain/transitions/harmonic_compatibility.dart';
+import '../../../domain/transitions/phrase_alignment.dart';
 import '../../../domain/transitions/playback_transition_planner.dart';
 import '../../../domain/transitions/playback_transition_settings.dart';
 import '../../../domain/transitions/silence_window_policy.dart';
@@ -152,7 +154,39 @@ class AnalysisTransitionPlanner implements PlaybackTransitionPlanner {
           '${decision.incomingConfidence.name}',
       'silence=$outgoingSilence/$incomingSilence',
       if (candidates.isNotEmpty) 'candidates=${candidates.join(',')}',
+      if (decision.harmony case final harmony?)
+        'harmony=${_harmonyOf(harmony)}',
+      'alignment=${_alignmentOf(decision.alignment)}',
     ].join(' ');
+  }
+
+  /// The DP9 key assessment: verdict, both keys (Camelot), wheel distance,
+  /// chroma similarity and confidence; `-` where a value is unknown.
+  static String _harmonyOf(HarmonicAssessment h) {
+    String key(KeyEstimate? k) =>
+        k == null ? '-' : '${k.camelot}${k.minor ? 'A' : 'B'}';
+    return [
+      h.verdict.name,
+      '${key(h.outgoingKey)}>${key(h.incomingKey)}',
+      'wd${h.wheelDistance ?? '-'}',
+      'sim${h.similarity?.toStringAsFixed(2) ?? '-'}',
+      'conf${h.confidence.toStringAsFixed(2)}',
+    ].join(':');
+  }
+
+  /// F6-4 phrase alignment: `notTried` (no blend, or alignment off), why it
+  /// was refused, or where it aligned and how well the beat grids agree.
+  static String _alignmentOf(AlignmentResult? result) {
+    if (result == null) return 'notTried';
+    final aligned = result.alignment;
+    if (aligned == null) return 'refused:${result.refusal!.name}';
+    return [
+      'aligned',
+      aligned.onPhrase ? 'phrase' : 'bar',
+      'beats${aligned.matchedBeats}',
+      'medMs${aligned.medianOffset.inMilliseconds}',
+      'p95Ms${aligned.p95Offset.inMilliseconds}',
+    ].join(':');
   }
 
   /// Whether S-A6 (and so Fusion) may leave out [track]'s silence:
