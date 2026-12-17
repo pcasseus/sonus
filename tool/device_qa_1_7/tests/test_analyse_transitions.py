@@ -407,6 +407,18 @@ class AccountingTest(unittest.TestCase):
         self.assertEqual(self.checks(extract, "off")["no_endings_with_settings_off"]["status"], at.PASS)
         self.assertEqual(self.checks(extract, None)["no_endings_with_settings_off"]["status"], at.UNCHECKED)
 
+    def test_settings_off_ignores_sessions_carried_over_from_before_the_block(self):
+        # Device QA 2026-12-17: a session from the previous block (Skip Silence
+        # on) ended by a skip inside the settings-off block.
+        extract = good_extract()
+        since = dt.datetime(2026, 12, 20, 10, 6, 40, tzinfo=dt.timezone.utc)
+        check = at.check_accounting(extract, "off", since=since)["no_endings_with_settings_off"]
+        self.assertEqual(check["status"], at.PASS)
+        self.assertIn("3 carried over", check["detail"])
+        early = dt.datetime(2026, 12, 20, 10, 3, 0, tzinfo=dt.timezone.utc)
+        check = at.check_accounting(extract, "off", since=early)["no_endings_with_settings_off"]
+        self.assertEqual(check["status"], at.FAIL)  # S2 and S3 started inside the block
+
     def test_settings_off_with_transitions_fails(self):
         extract = good_extract()
         extract["endings"] = []

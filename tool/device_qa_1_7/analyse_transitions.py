@@ -553,7 +553,11 @@ def check_transitions(transitions: list[Transition], personality: str | None) ->
                 t.checks[name] = check
 
 
-def check_accounting(extract: dict[str, Any] | None, settings: str | None) -> dict[str, dict[str, Any]]:
+def check_accounting(
+    extract: dict[str, Any] | None,
+    settings: str | None,
+    since: dt.datetime | None = None,
+) -> dict[str, dict[str, Any]]:
     if extract is None:
         return {"accounting": _check(UNCHECKED, "no database extract")}
     sessions = sorted(extract.get("sessions", []), key=lambda s: s.get("started_at") or "")
@@ -645,10 +649,18 @@ def check_accounting(extract: dict[str, Any] | None, settings: str | None) -> di
     checks["handoff_count"] = _check(PASS, f"{len(handoffs)} handoff ending records", count=len(handoffs))
 
     if settings == "off":
-        checks["no_endings_with_settings_off"] = _check(
-            FAIL if endings else PASS,
-            f"{len(endings)} ending records while every transition setting was off (R-12 expects none)",
-        )
+        # A session that began before the block played under the previous
+        # block's settings; a skip inside this block rightly records how it ended.
+        started = {s["id"]: parse_time(s.get("started_at")) for s in sessions}
+        carried = [
+            e for e in endings
+            if since is not None and (started.get(e["playback_session_id"]) or since) < since
+        ]
+        own = [e for e in endings if e not in carried]
+        detail = f"{len(own)} ending records while every transition setting was off (R-12 expects none)"
+        if carried:
+            detail += f"; {len(carried)} carried over from sessions started before the block"
+        checks["no_endings_with_settings_off"] = _check(FAIL if own else PASS, detail)
     elif settings is None:
         checks["no_endings_with_settings_off"] = _check(UNCHECKED, "block settings unknown")
     return checks
@@ -756,7 +768,7 @@ def analyse(
     if extract is not None:
         transitions = match_endings(transitions, extract)
     check_transitions(transitions, personality)
-    block_checks = check_accounting(extract, settings)
+    block_checks = check_accounting(extract, settings, since)
     block_checks.update(check_fixtures(extract, fixtures_manifest))
 
     if origin and settings in ("crossfade", "fusion"):
