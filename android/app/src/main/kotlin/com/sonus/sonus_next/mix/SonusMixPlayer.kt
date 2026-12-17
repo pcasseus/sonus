@@ -540,7 +540,11 @@ class SonusMixPlayer(
             return
         }
         if (t.deck.exo.playbackState != Player.STATE_READY) return
-        val rejection = TransitionTimeline.rejection(plan, durationMs(t.outgoing), durationMs(t.deck))
+        val rejection = TransitionTimeline.rejection(
+            plan,
+            TransitionTimeline.fileEndMs(durationMs(t.outgoing), t.outgoing.offsetMs()),
+            TransitionTimeline.fileEndMs(durationMs(t.deck), t.deck.offsetMs()),
+        )
         if (rejection != null) {
             cancel(t, "rejected", appendNext = true)
             return

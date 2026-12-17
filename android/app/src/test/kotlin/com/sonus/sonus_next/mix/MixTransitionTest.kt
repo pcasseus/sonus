@@ -179,6 +179,31 @@ class MixTransitionTest {
     }
 
     @Test
+    fun `a windowed song is checked in file time, not by its clipped length`() {
+        // Device case: The Beginning (59 898 ms) played from 1 459 ms to 58 758 ms
+        // (leading and trailing silence trimmed); its fade ends at the window end.
+        val p = plan().copy(outgoingFadeStartMs = 52_758, outgoingExitMs = 58_758, incomingEntryMs = 880)
+        val clipLength = 58_758L - 1_459L
+        val incomingClip = 141_610L - 880L
+        // The clip's length alone would refuse it (the defect).
+        assertEquals("exit after the end", TransitionTimeline.rejection(p, clipLength, incomingClip))
+        assertEquals(58_758L, TransitionTimeline.fileEndMs(clipLength, 1_459))
+        assertNull(
+            TransitionTimeline.rejection(
+                p,
+                TransitionTimeline.fileEndMs(clipLength, 1_459),
+                TransitionTimeline.fileEndMs(incomingClip, 880),
+            ),
+        )
+        // A plan past the window's end is still refused.
+        assertEquals(
+            "exit after the end",
+            TransitionTimeline.rejection(p.copy(outgoingExitMs = 59_898), TransitionTimeline.fileEndMs(clipLength, 1_459), null),
+        )
+        assertNull(TransitionTimeline.fileEndMs(null, 1_459))
+    }
+
+    @Test
     fun `window edges ramp at the effective end and into the next item`() {
         val bus = bus(seconds = 2)
         val end = fs.toLong()
