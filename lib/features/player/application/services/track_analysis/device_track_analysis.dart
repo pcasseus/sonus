@@ -1,6 +1,7 @@
 import 'package:saf/saf.dart';
 
 import '../../../../../core/audio/analysis/audio_analysis_service.dart';
+import '../../../../../core/audio/analysis/rhythm/beat_tracker_client.dart';
 import '../../../../../core/audio/analysis_cache/analysis_cache_repository.dart';
 import '../../../../../core/audio/decoding/method_channel_audio_decoder.dart';
 import '../../../../../core/database/app_database.dart';
@@ -28,7 +29,10 @@ typedef TrackAnalysisServiceFactory =
 TrackAnalysisService deviceTrackAnalysisService(AppDatabase database) {
   final openSource = audioByteSourceOpener(saf: Saf());
   return TrackAnalysisService(
-    analyser: AudioAnalysisService(MethodChannelAudioDecoder.shared),
+    analyser: AudioAnalysisService(
+      MethodChannelAudioDecoder.shared,
+      beatTracker: MethodChannelBeatTracker.shared,
+    ),
     cache: SqliteAnalysisCacheRepository(database),
     resolver: TrackSourceResolver(
       database: database,

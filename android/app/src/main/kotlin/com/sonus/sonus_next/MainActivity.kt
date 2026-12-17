@@ -10,6 +10,7 @@ import com.ryanheise.audioservice.SonusForegroundRelease
 import com.sonus.sonus_next.audiodecode.AudioDecodeChannel
 import com.sonus.sonus_next.autolyrics.AutoLyricsAsrChannel
 import com.sonus.sonus_next.autolyrics.DevicePowerChannel
+import com.sonus.sonus_next.beattracker.BeatTrackerChannel
 import com.sonus.sonus_next.mix.MixPlayerChannel
 import com.sonus.sonus_next.mix.MixPocChannel
 import io.flutter.embedding.engine.FlutterEngine
@@ -88,6 +89,7 @@ class MainActivity : AudioServiceActivity() {
         // Sonus 1.7 AL3: the on-device recogniser (AutoLyrics). Nothing runs
         // until Dart asks; like decoding, it needs no activity.
         bindAutoLyricsAsr(flutterEngine.dartExecutor.binaryMessenger)
+        bindBeatTracker(flutterEngine.dartExecutor.binaryMessenger)
         // Sonus 1.7 AL5: charging, power save and thermal status for the
         // AutoLyrics work conditions (O6). Engine-bound like the recogniser.
         bindDevicePower(flutterEngine.dartExecutor.binaryMessenger)
@@ -229,6 +231,15 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun bindBeatTracker(messenger: BinaryMessenger) {
+        synchronized(AudioDecodeBinding) {
+            if (AudioDecodeBinding.beatMessenger === messenger) return
+            AudioDecodeBinding.beat?.dispose()
+            AudioDecodeBinding.beat = BeatTrackerChannel(applicationContext, messenger)
+            AudioDecodeBinding.beatMessenger = messenger
+        }
+    }
+
     private fun bindAutoLyricsAsr(messenger: BinaryMessenger) {
         synchronized(AudioDecodeBinding) {
             if (AudioDecodeBinding.asrMessenger === messenger) return
@@ -264,6 +275,10 @@ class MainActivity : AudioServiceActivity() {
         // AL3: the AutoLyrics recogniser's channel, bound the same way.
         var asrMessenger: BinaryMessenger? = null
         var asr: AutoLyricsAsrChannel? = null
+
+        // Sonus 1.7 Fusion: the beat tracker's channel, bound the same way.
+        var beatMessenger: BinaryMessenger? = null
+        var beat: BeatTrackerChannel? = null
 
         // AL5: the AutoLyrics power reports, bound the same way.
         var powerMessenger: BinaryMessenger? = null

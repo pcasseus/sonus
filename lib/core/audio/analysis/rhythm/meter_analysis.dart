@@ -107,6 +107,20 @@ MeterResult analyseMeter(
   );
 }
 
+/// Phrase boundaries for a four-beat downbeat [grid] found elsewhere (the
+/// on-device beat tracker), with the same cues and rules as above.
+List<PhraseBoundary> phrasesForGrid(
+  RhythmSignal signal,
+  OnsetFeatures features,
+  List<int> beatFrames,
+  DownbeatGrid grid,
+  RhythmParameters p,
+) {
+  final runs = _runs(signal, beatFrames);
+  final cues = _BeatCues.of(signal, features, beatFrames, runs);
+  return _phrases(signal, beatFrames, grid, cues, p);
+}
+
 /// Runs of beats [from, to) inside one active segment.
 List<(int, int)> _runs(RhythmSignal signal, List<int> frames) {
   final out = <(int, int)>[];
