@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/audio/analysis/analysis_parameters.dart';
 import 'package:sonus_next/core/audio/analysis/audio_analysis_models.dart';
 import 'package:sonus_next/core/audio/analysis/audio_analysis_service.dart';
+import 'package:sonus_next/core/audio/analysis/rhythm/beat_tracker_client.dart';
 import 'package:sonus_next/core/audio/analysis/rhythm/rhythm_parameters.dart';
+import 'package:sonus_next/core/audio/analysis/rhythm/tracked_rhythm.dart';
 import 'package:sonus_next/core/audio/decoding/audio_decode_models.dart';
 import 'package:sonus_next/core/audio/decoding/audio_decoder.dart';
 
@@ -91,6 +93,43 @@ class _FakeDecoder implements AudioDecoder {
     );
     jobs.add(job);
     return job;
+  }
+}
+
+/// A beat tracker whose runs the test completes.
+class _FakeBeatTracker implements BeatTracker {
+  final jobs = <_FakeTracking>[];
+
+  @override
+  BeatTrackingJob track(String source) {
+    final job = _FakeTracking(source);
+    jobs.add(job);
+    return job;
+  }
+}
+
+class _FakeTracking implements BeatTrackingJob {
+  _FakeTracking(this.source);
+
+  final String source;
+  final completer = Completer<TrackedBeats?>();
+  bool cancelled = false;
+
+  @override
+  Future<TrackedBeats?> get result => completer.future;
+
+  @override
+  Future<void> cancel() async {
+    cancelled = true;
+    if (!completer.isCompleted) completer.complete(null);
+  }
+}
+
+/// Waits until the analysis has asked [tracker] for beats (after its
+/// decode completed).
+Future<void> _untilTracking(_FakeBeatTracker tracker) async {
+  for (var i = 0; i < 100000 && tracker.jobs.isEmpty; i++) {
+    await Future<void>.delayed(Duration.zero);
   }
 }
 
@@ -470,6 +509,75 @@ void main() {
       ).analyse('/a', parameters: on).result;
       expect(isolate.rhythm!.toJson(), inline.rhythm!.toJson());
       expect(isolate.rhythm!.beats!.times, inline.rhythm!.beats!.times);
+    });
+
+    test('the beat tracker\'s beats replace the heuristic\'s', () async {
+      final tracker = _FakeBeatTracker();
+      final job = AudioAnalysisService(
+        _FakeDecoder(script),
+        runner: runAnalysisInline,
+        beatTracker: tracker,
+      ).analyse('/a', parameters: on);
+      await _untilTracking(tracker);
+      expect(tracker.jobs.single.source, '/a');
+      expect(job.isDone, isFalse);
+      // A grid a little off the true one, so its use is visible.
+      final shifted = [for (final b in track.beats) b + 0.01];
+      final downbeats = [
+        for (var i = 0; i < shifted.length; i += 4) shifted[i],
+      ];
+      tracker.jobs.single.completer.complete(
+        TrackedBeats(beats: shifted, downbeats: downbeats),
+      );
+      final result = await job.result;
+      expect(result.status, AudioAnalysisStatus.complete);
+      expect(result.rhythm!.beats!.times, shifted);
+      expect(result.rhythm!.downbeats!.times, downbeats);
+      expect(result.rhythm!.tempo!.bpm, closeTo(120, 0.1));
+    });
+
+    test('a tracker failure keeps the heuristic\'s beats', () async {
+      final tracker = _FakeBeatTracker();
+      final job = AudioAnalysisService(
+        _FakeDecoder(script),
+        runner: runAnalysisInline,
+        beatTracker: tracker,
+      ).analyse('/a', parameters: on);
+      await _untilTracking(tracker);
+      tracker.jobs.single.completer.complete(null);
+      final result = await job.result;
+      final heuristic = await AudioAnalysisService(
+        _FakeDecoder(script),
+        runner: runAnalysisInline,
+      ).analyse('/a', parameters: on).result;
+      expect(result.status, AudioAnalysisStatus.complete);
+      expect(result.rhythm!.toJson(), heuristic.rhythm!.toJson());
+      expect(result.rhythm!.beats!.times, heuristic.rhythm!.beats!.times);
+    });
+
+    test('cancelling while the tracker runs cancels both', () async {
+      final tracker = _FakeBeatTracker();
+      final job = AudioAnalysisService(
+        _FakeDecoder(script),
+        runner: runAnalysisInline,
+        beatTracker: tracker,
+      ).analyse('/a', parameters: on);
+      await _untilTracking(tracker);
+      await job.cancel();
+      expect(tracker.jobs.single.cancelled, isTrue);
+      final result = await job.result;
+      expect(result.status, AudioAnalysisStatus.cancelled);
+    });
+
+    test('without the rhythm analysis the tracker never runs', () async {
+      final tracker = _FakeBeatTracker();
+      final result = await AudioAnalysisService(
+        _FakeDecoder(script),
+        runner: runAnalysisInline,
+        beatTracker: tracker,
+      ).analyse('/a').result;
+      expect(tracker.jobs, isEmpty);
+      expect(result.rhythm, isNull);
     });
 
     test('a 4 s recording is analysed, with its tempo unknown', () async {

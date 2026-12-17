@@ -43,7 +43,7 @@ void analyseAll(List<String> args) {
         ..sort((a, b) => a.path.compareTo(b.path));
   for (final file in files) {
     final name = file.uri.pathSegments.last.replaceAll('.f32', '');
-    final features = _features(file);
+    final features = onsetFeaturesOf(file);
     final watch = Stopwatch()..start();
     final shipped = computeRhythm(features, _shipped);
     final ms = watch.elapsedMilliseconds;
@@ -62,7 +62,7 @@ void analyseAll(List<String> args) {
   }
 }
 
-OnsetFeatures _features(File file) {
+OnsetFeatures onsetFeaturesOf(File file) {
   final bytes = file.readAsBytesSync();
   final pcm = bytes.buffer.asFloat32List(0, bytes.lengthInBytes ~/ 4);
   final accumulator = OnsetAccumulator(_rate, _shipped);

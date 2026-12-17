@@ -303,9 +303,9 @@ void main() {
         (lookup as AnalysisCacheStale).reason,
         AnalysisCacheStaleReason.otherAlgorithmVersion,
       );
-      // Version 2 only where the rhythm analysis is activated; every
+      // Version 4 (2 to 4) only where the rhythm analysis is activated; every
       // other build keeps version 1 and its existing cache.
-      expect(AudioAnalysis.currentVersion, rhythmAnalysisActivated ? 2 : 1);
+      expect(AudioAnalysis.currentVersion, rhythmAnalysisActivated ? 4 : 1);
     });
   });
 }

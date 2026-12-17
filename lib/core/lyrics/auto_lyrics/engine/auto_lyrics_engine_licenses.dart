@@ -3,7 +3,10 @@ import 'package:flutter/foundation.dart';
 /// Sonus 1.7 AutoLyrics, AL3: the licence notices of the on-device
 /// recogniser, shown on the app's licences page
 /// (docs/sonus-1.7/SONUS_1_7_AUTOLYRICS_LICENSING.md section 4). The model
-/// notice is shown although the model is downloaded separately.
+/// notice is shown although the model is downloaded separately. The same
+/// native library carries the Fusion beat tracker, a port of Beat This!
+/// whose weights ship in the app (docs/sonus-1.7/SONUS_1_7_BEAT_TRACKER.md),
+/// so its notice is here too.
 const String _mitBody = '''
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -23,7 +26,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.''';
 
-/// The three notices: package names, then the full MIT text.
+/// The four notices: package names, then the full MIT text.
 @visibleForTesting
 const List<(List<String>, String)> autoLyricsEngineNotices = [
   (
@@ -38,6 +41,11 @@ const List<(List<String>, String)> autoLyricsEngineNotices = [
     ['ggml YaRN RoPE'],
     'MIT License\n\nCopyright (c) 2023 Jeffrey Quesnelle and Bowen Peng\n\n'
         '$_mitBody',
+  ),
+  (
+    ['Beat This! (beat tracker and model weights)'],
+    'MIT License\n\nCopyright (c) 2024 Institute of Computational '
+        'Perception, JKU Linz, Austria\n\n$_mitBody',
   ),
 ];
 

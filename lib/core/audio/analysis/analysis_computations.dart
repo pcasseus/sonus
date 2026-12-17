@@ -6,6 +6,7 @@ import 'analysis_accumulators.dart';
 import 'analysis_parameters.dart';
 import 'audio_analysis_models.dart';
 import 'harmony/harmony_analysis.dart';
+import 'rhythm/tracked_rhythm.dart';
 import 'rhythm/onset_accumulator.dart';
 import 'rhythm/rhythm_analysis.dart';
 
@@ -377,6 +378,7 @@ class AnalysisSnapshot {
     required this.levels,
     this.onsets,
     this.harmony,
+    this.tracked,
   });
 
   final AnalysisParameters parameters;
@@ -390,6 +392,21 @@ class AnalysisSnapshot {
 
   /// The key-analysis features; null when the rhythm analysis is off.
   final HarmonyFeatures? harmony;
+
+  /// The on-device beat tracker's beats, when it ran and succeeded; the
+  /// rhythm then uses them instead of the F6 heuristic's.
+  final TrackedBeats? tracked;
+
+  AnalysisSnapshot withTracked(TrackedBeats? tracked) => AnalysisSnapshot(
+    parameters: parameters,
+    info: info,
+    stats: stats,
+    windows: windows,
+    levels: levels,
+    onsets: onsets,
+    harmony: harmony,
+    tracked: tracked,
+  );
 }
 
 /// Computes the result of a completed decode.
@@ -477,6 +494,12 @@ AudioAnalysis finaliseAnalysis(AnalysisSnapshot snapshot) {
     waveform: computeWaveform(windows),
     rhythm: snapshot.onsets == null
         ? null
+        : snapshot.tracked != null
+        ? rhythmFromTrackedBeats(
+            snapshot.tracked!,
+            snapshot.onsets!,
+            parameters.rhythm,
+          )
         : computeRhythm(snapshot.onsets!, parameters.rhythm),
     harmony: snapshot.harmony == null
         ? null

@@ -8,6 +8,7 @@ import 'analysis_computations.dart';
 import 'analysis_parameters.dart';
 import 'audio_analysis_models.dart';
 import 'harmony/harmony_analysis.dart';
+import 'rhythm/beat_tracker_client.dart';
 import 'rhythm/onset_accumulator.dart';
 
 /// Runs the final computation of an analysis. The default runs it in a
@@ -41,11 +42,18 @@ Future<AudioAnalysis> runAnalysisInline(
 /// Concurrency: the native decoder runs at most two decodes; further calls
 /// fail with `busy` until one ends. Queueing belongs to the caller (F1-2).
 class AudioAnalysisService {
-  AudioAnalysisService(this._decoder, {AnalysisRunner? runner})
-    : _runner = runner ?? runAnalysisInIsolate;
+  AudioAnalysisService(
+    this._decoder, {
+    AnalysisRunner? runner,
+    this._beatTracker,
+  }) : _runner = runner ?? runAnalysisInIsolate;
 
   final AudioDecoder _decoder;
   final AnalysisRunner _runner;
+
+  /// Sonus 1.7 Fusion: the on-device beat tracker, used only when the
+  /// rhythm analysis runs. Null: the F6 heuristic's beats are kept.
+  final BeatTracker? _beatTracker;
 
   /// Starts analysing [source] (a local path or content:// URI).
   /// [decoderName] is for diagnostics only (see AudioDecoder.decode).
@@ -60,17 +68,32 @@ class AudioAnalysisService {
       measureLevels: parameters.measureLevels,
       decoderName: decoderName,
     );
-    return AudioAnalysisJob._(decode, parameters, _runner).._start();
+    return AudioAnalysisJob._(
+      decode,
+      parameters,
+      _runner,
+      parameters.rhythm.enabled ? _beatTracker : null,
+      source,
+    ).._start();
   }
 }
 
 /// One running analysis.
 class AudioAnalysisJob {
-  AudioAnalysisJob._(this._decode, this._parameters, this._runner);
+  AudioAnalysisJob._(
+    this._decode,
+    this._parameters,
+    this._runner,
+    this._beatTracker,
+    this._source,
+  );
 
   final AudioDecodeJob _decode;
   final AnalysisParameters _parameters;
   final AnalysisRunner _runner;
+  final BeatTracker? _beatTracker;
+  final String _source;
+  BeatTrackingJob? _tracking;
   final Completer<AudioAnalysis> _result = Completer<AudioAnalysis>();
 
   StreamSubscription<AudioDecodeEvent>? _subscription;
@@ -118,6 +141,7 @@ class AudioAnalysisJob {
   Future<void> cancel() async {
     if (_result.isCompleted || _cancelRequested) return;
     _cancelRequested = true;
+    await _tracking?.cancel();
     await _decode.cancel();
   }
 
@@ -213,6 +237,29 @@ class AudioAnalysisJob {
       harmony: harmony?.snapshot(),
     );
     _release();
+    unawaited(_track(snapshot));
+  }
+
+  /// Adds the beat tracker's beats (when it runs) and starts the final
+  /// computation. The tracker decodes the file again at its own rate; a
+  /// failure keeps the F6 heuristic's beats, a cancel ends the analysis.
+  Future<void> _track(AnalysisSnapshot snapshot) async {
+    var complete = snapshot;
+    final tracker = _beatTracker;
+    if (tracker != null && !_cancelRequested) {
+      final tracking = _tracking = tracker.track(_source);
+      final tracked = await tracking.result;
+      _tracking = null;
+      if (_cancelRequested) {
+        _finish(const AudioAnalysis(status: AudioAnalysisStatus.cancelled));
+        return;
+      }
+      complete = snapshot.withTracked(tracked);
+    }
+    _compute(complete);
+  }
+
+  void _compute(AnalysisSnapshot snapshot) {
     final watch = Stopwatch()..start();
     _runner(_computation(snapshot)).then(
       (analysis) {

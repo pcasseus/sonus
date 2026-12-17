@@ -54,7 +54,44 @@ against human labels has not been measured (the corpus has none). Audio band-lim
 (the app's analysis rate) loses a little (0.94 / 0.92), so the tracker gets its own 22050 Hz
 decode.
 
+## In the app
+
+- **Android.** The tracker is built into `libsonus_asr.so` beside whisper.cpp, so the APK has one
+  copy of ggml. The f16 weights (`assets/beat_tracker/beat_this_small0_f16_v1.sbtw`, 4.5 MB) are
+  copied once to no-backup storage and checked by size and SHA-256 before every run; a copy that
+  does not match is deleted. `BeatTrackingRun` decodes the file to 22050 Hz mono in memory
+  (at most 20 minutes) and runs the tracker. Every step can be cancelled. Channel
+  `sonus/beat_tracker` (`track`, `cancel`, `available`) runs one file at a time on a
+  low-priority thread.
+- **Dart.** `MethodChannelBeatTracker` queues runs, because the native side refuses a second as
+  busy. `AudioAnalysisJob` asks it for beats after its own decode, only when the rhythm analysis
+  runs (QA builds with `SONUS_RHYTHM_ANALYSIS`; release builds never). Cancelling the analysis
+  cancels the tracker. If the tracker is unavailable or fails, the F6 heuristic's beats are kept.
+  Analysis version 4 marks the change, so QA caches are analysed again.
+- **Facts kept** (`tracked_rhythm.dart`). The tracker gives times only. Every confidence is
+  measured from the beats; none is calibrated against labelled music.
+  - Tempo: the median of 9-beat least-squares slopes. Its confidence is the share of steady
+    windows (within 3 %) times the share of the music that the beats span.
+  - Beats: confidence is the share of regular intervals (within a factor of 1.33 of the median)
+    times the same coverage.
+  - Downbeats: claimed only when four beats per bar is the most common bar length. Their
+    confidence is the share of bars that hold exactly four beats, gated by the existing 0.6
+    minimum. Other meters are unknown.
+  - Phrases: the F6 phrase rule applied to the tracker's bars.
+- **Licence.** Beat This! (code and weights, MIT, Institute of Computational Perception,
+  JKU Linz) is on the app's licences page with the ggml and Whisper notices.
+
+On the 20 real songs (`research/fusion-eval/results/tracked-rhythm-v0`):
+- 19 get four-beat downbeats; Moon_I_Mean is unknown (not four-beat bars).
+- Downbeat confidence: 15 songs at 0.77 or more, and three borderline at 0.60 to 0.63, which
+  pass the 0.6 gate.
+- Beat confidence is below 0.8 on 5 songs (0.55 to 0.78). These are where the tracker's beats
+  have gaps or doubled beats.
+
 ## Still to verify
 
-Speed, memory and battery on the phone (Fusion checkpoint), and how its confidence is gated
-before Fusion acts on it.
+- Speed, memory and battery on the phone (Fusion checkpoint).
+- Whether the tracker's resampler (the app's `MonoResampler`, cutoff at about 9.9 kHz) costs
+  anything against the research decode.
+- Whether the measured confidences above separate good grids from bad ones. That needs
+  human-labelled music, which the corpus does not have; until then the gates stay conservative.
