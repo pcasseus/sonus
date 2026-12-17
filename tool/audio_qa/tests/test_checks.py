@@ -107,6 +107,16 @@ class GapTests(unittest.TestCase):
         self.assertGreaterEqual(m["sourceSilenceBeforeMs"] + m["sourceSilenceAfterMs"], 1900)
         self.assertGreaterEqual(m["audibleSilenceTotalMs"], 1900)
 
+    def test_a_users_track_change_is_not_a_gapless_boundary(self):
+        # Device QA 2026-12-17 (504246): pause, next, play; the new stream follows on
+        # the ring and its flush read as audio dropped at a gapless boundary.
+        c = self._gapless(True)
+        b = checks.stream_boundaries(c)[0]["busFrame"]
+        c.events.append({"kind": "deckReadJump", "busFrame": b, "deck": 0})
+        self.assertEqual(["fail"], verdicts(checks.check_boundaries(c), "gapless_boundary"))
+        c.events.append({"kind": "load", "busFrame": b})
+        self.assertEqual(["info"], verdicts(checks.check_boundaries(c), "gapless_boundary"))
+
     def test_stutter_after_a_seek_fails(self):
         # Device pattern: after a seek the ring runs dry, plays a little, and
         # runs dry again within the start-up window.
@@ -171,6 +181,25 @@ class DropoutAndClickTests(unittest.TestCase):
         deck = out.copy()  # the same zeros in the source: not the engine's
         self.assertEqual(["info"], verdicts(checks.check_dropouts(capture(out, [deck])), "dropouts"))
 
+    def _restart_into_lead_silence(self, events):
+        # Music, a restart, then the new song's own 0.5 s of lead-in silence. The decks are
+        # shifted by the limiter latency, so the deck shows the 88 frames the limiter held.
+        lat = 88
+        a, b = sine(1.0, 440, amp=0.4), sine(1.0, 330, amp=0.4)
+        lead = np.zeros((FS // 2, 2), np.float32)
+        deck = np.concatenate([a, lead, b])
+        out = np.concatenate([a[:-lat], np.zeros((lat, 2), np.float32), lead, b])
+        out = np.concatenate([np.zeros((lat, 2), np.float32), out])[: len(deck)]
+        return capture(out, [deck], events, None, {"busStartFrame": 0, "mixLatencyFrames": lat})
+
+    def test_lead_silence_after_a_flush_is_the_source(self):
+        f = checks.check_dropouts(self._restart_into_lead_silence([{"kind": "primaryRestart", "busFrame": FS}]))
+        self.assertEqual(["info"], verdicts(f, "dropouts"))
+
+    def test_the_same_silence_without_a_flush_is_an_engine_dropout(self):
+        f = checks.check_dropouts(self._restart_into_lead_silence([]))
+        self.assertEqual(["fail"], verdicts(f, "dropouts"))
+
     def test_click(self):
         x = sine(1.0, 440, amp=0.4)
         out = x.copy()
@@ -180,6 +209,36 @@ class DropoutAndClickTests(unittest.TestCase):
         self.assertAlmostEqual(30_000 / FS, f[0].metrics["engineAtSeconds"][0], delta=0.001)
         self.assertEqual(["pass"], verdicts(checks.check_clicks(capture(x, [x])), "clicks"))
         self.assertEqual(["info"], verdicts(checks.check_clicks(capture(out, [out])), "clicks"))
+
+    def test_cut_at_a_pause_flush_is_not_an_engine_click(self):
+        # Device QA 2026-12-17 (build 504246): pausing and changing track stops
+        # rendering mid-waveform; the capture shows the deck's audio cut to silence
+        # at the flush frame. That is the pause, heard after the capture point.
+        x = sine(1.0, 440, amp=0.4)
+        out = x.copy()
+        cut = FS // 2 + 13  # mid-waveform
+        out[cut + 1 :] = 0
+        ev = [{"kind": "pause", "busFrame": cut}, {"kind": "sinkFlush", "busFrame": cut}]
+        f = checks.check_clicks(capture(out, [x], ev, None, {"busStartFrame": 0}))
+        self.assertEqual(["info"], verdicts(f, "clicks"))
+        self.assertEqual(1, f[0].metrics["flushCuts"])
+
+    def test_stale_audio_after_a_flush_still_fails(self):
+        # Build 504116: 1.8 ms of the previous song (in no deck input) at resume.
+        x = sine(1.0, 440, amp=0.4)
+        out = np.zeros_like(x)
+        out[:88] = x[:88]
+        deck = np.zeros_like(x)
+        ev = [{"kind": "play", "busFrame": 0}, {"kind": "sinkFlush", "busFrame": 0}]
+        f = checks.check_clicks(capture(out, [deck], ev, None, {"busStartFrame": 0}))
+        self.assertEqual(["fail"], verdicts(f, "clicks"))
+
+    def test_a_cut_away_from_any_flush_still_fails(self):
+        x = sine(1.0, 440, amp=0.4)
+        out = x.copy()
+        out[FS // 2 + 14 :] = 0
+        f = checks.check_clicks(capture(out, [x], [], None, {"busStartFrame": 0}))
+        self.assertEqual(["fail"], verdicts(f, "clicks"))
 
     def test_splice_at_a_stream_boundary_needs_review(self):
         # A 34-frame cut at the boundary (as a resampler tail loss would make): in the deck input too.
