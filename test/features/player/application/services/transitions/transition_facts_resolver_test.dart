@@ -16,6 +16,7 @@ import 'package:sonus_next/features/player/application/services/track_analysis/t
 import 'package:sonus_next/features/player/application/services/transitions/transition_analysis_mapper.dart';
 import 'package:sonus_next/features/player/application/services/transitions/transition_facts_resolver.dart';
 import 'package:sonus_next/features/player/domain/transitions/transition_facts.dart';
+import 'package:sonus_next/features/player/domain/transitions/fusion_intelligence.dart';
 
 import '../../../../../support/library_seed.dart';
 import '../track_analysis/track_analysis_test_support.dart';
@@ -403,6 +404,92 @@ void main() {
     await resolver.resolvePair(_ref('s3'), _ref('l1'));
     expect(await snapshotDatabase(db), before);
     expect(cache.writes, 0);
+  });
+
+  group('vocals from synced lyrics (F6-6)', () {
+    const lrc =
+        '[00:10.00]First sung line\n'
+        '[00:14.00]Second sung line\n'
+        '[00:20.00]\n'
+        '[00:40.00]Back after the break\n';
+
+    Future<void> lyrics(
+      String songId, {
+      String? synced = lrc,
+      String? source,
+      double? confidence,
+      int? offsetMs,
+    }) async {
+      final db = await app.database;
+      await db.insert(DatabaseTables.trackLyrics, {
+        'song_id': songId,
+        'plain_text': 'words',
+        'synced_text': synced,
+        'created_at': _stamp,
+        'updated_at': _stamp,
+        'synced_source': source,
+        'synced_user_edited_at': source == 'user' ? _stamp : null,
+        'synced_confidence': confidence,
+        'offset_ms': offsetMs,
+      });
+    }
+
+    Future<TrackVocalFacts?> vocalsOf(String songId) async =>
+        (await resolver.resolveTrack(_ref(songId)))!.analysis!.vocals;
+
+    test('a sung line counts until the next line, or a blank line', () async {
+      await lyrics('s1', source: 'provider');
+      final vocals = (await vocalsOf('s1'))!;
+      expect(vocals.confidence, 0.8);
+      expect(vocals.at(const Duration(seconds: 9)), 0);
+      expect(vocals.at(const Duration(seconds: 12)), 0.9);
+      expect(vocals.at(const Duration(seconds: 19)), 0.9);
+      expect(vocals.at(const Duration(seconds: 30)), 0, reason: 'the break');
+      expect(vocals.at(const Duration(seconds: 45)), 0.9);
+      expect(vocals.at(const Duration(seconds: 49)), 0, reason: 'line cap');
+    });
+
+    test('the listener\'s timing correction is applied', () async {
+      await lyrics('s1', source: 'embedded', offsetMs: 2000);
+      final vocals = (await vocalsOf('s1'))!;
+      expect(vocals.at(const Duration(milliseconds: 8500)), 0.9);
+      expect(vocals.at(const Duration(milliseconds: 7500)), 0);
+    });
+
+    test(
+      'older lyrics with no recorded source are trusted a little less',
+      () async {
+        await lyrics('s1');
+        expect((await vocalsOf('s1'))!.confidence, 0.7);
+      },
+    );
+
+    test('an AutoLyrics draft never reaches the vocal guard', () async {
+      await lyrics('s1', source: 'generated', confidence: 0.95);
+      final vocals = (await vocalsOf('s1'))!;
+      expect(vocals.confidence, 0.5);
+      expect(
+        vocals.confidence,
+        lessThan(
+          const FusionIntelligence.experimental().minimumVocalConfidence,
+        ),
+      );
+    });
+
+    test('no synced lyrics is unknown, never "no vocals"', () async {
+      expect(await vocalsOf('s1'), isNull);
+      await lyrics('s2', synced: null, source: null);
+      expect(await vocalsOf('s2'), isNull);
+      await lyrics('s3', synced: '[00:05.00]\n[00:30.00]\n', source: 'user');
+      expect(await vocalsOf('s3'), isNull, reason: 'no sung line');
+    });
+
+    test('unreadable lyrics fall back to unknown, keeping the rest', () async {
+      await lyrics('s1', synced: 'no timestamps at all', source: 'sidecarLrc');
+      final facts = (await resolver.resolveTrack(_ref('s1')))!;
+      expect(facts.analysis!.vocals, isNull);
+      expect(facts.analysis!.complete, isTrue);
+    });
   });
 
   group('digital silence from the energy curve', () {
