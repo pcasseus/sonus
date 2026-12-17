@@ -186,7 +186,9 @@ object TransitionTimeline {
      * waits for the ring to hold [preRollMs] (see [PreRollGate]) or at most
      * [maxWaitMs] of rendering. Without the wait the mixer would read the
      * ring while the decoder is still refilling it after the flush, and
-     * the restart would stutter instead of beginning once, cleanly.
+     * the restart would stutter instead of beginning once, cleanly. The
+     * output was flushed, so the limiter's lookahead (old audio) is emptied
+     * too ([MixCommand.ResetLimiter]).
      */
     fun restart(
         deck: Int,
@@ -196,7 +198,7 @@ object TransitionTimeline {
         preRollMs: Long,
         maxWaitMs: Long,
     ): List<MixCommand> =
-        listOf(MixCommand.Reset(deck)) +
+        listOf(MixCommand.ResetLimiter, MixCommand.Reset(deck)) +
             edgeIn(deck, startFrame, window, sampleRate) +
             MixCommand.Start(
                 deck,

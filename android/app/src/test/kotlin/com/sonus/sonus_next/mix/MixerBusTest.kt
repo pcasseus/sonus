@@ -406,4 +406,36 @@ class MixerBusTest {
         }
         assertTrue("$label: second difference $worst", worst < 0.08)
     }
+
+    /** Loud audio through the limiter, then the deck is reset as after a flush. */
+    private fun busAfterFlush(vararg flush: MixCommand): FloatArray {
+        val bus = MixerBus(fs, ringFrames = fs)
+        fill(bus.decks[0], MixTestSignals.stereoSine(440.0, fs, fs / 2, amplitude = 0.9))
+        bus.post(MixCommand.Start(0, 0))
+        renderAll(bus, fs / 4, 1024)
+        bus.post(MixCommand.Reset(0))
+        flush.forEach { bus.post(it) }
+        return renderAll(bus, 1024, 1024)
+    }
+
+    @Test
+    fun `without a limiter reset the old audio in its lookahead plays after a flush (the phone's defect)`() {
+        val out = busAfterFlush()
+        val heard = (0 until 1024).count { out[it * 2] != 0f }
+        assertTrue("old frames heard $heard", heard in 1..MixerBus(fs).latencyFrames)
+    }
+
+    @Test
+    fun `after a limiter reset nothing of the old audio is heard`() {
+        val out = busAfterFlush(MixCommand.ResetLimiter)
+        assertTrue(out.all { it == 0f })
+    }
+
+    @Test
+    fun `a primary restart empties the limiter before the deck starts again`() {
+        val commands = TransitionTimeline.restart(1, 4096, null, fs, 250, 750) // deck 1: its ring is empty, as after a flush
+        assertEquals(MixCommand.ResetLimiter, commands.first())
+        val out = busAfterFlush(*commands.toTypedArray())
+        assertTrue(out.all { it == 0f })
+    }
 }
