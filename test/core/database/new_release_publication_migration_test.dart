@@ -56,7 +56,7 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 58);
+      expect(AppDatabase.databaseVersion, 59);
       final columns = {for (final c in await _columns(db)) c['name']: c};
       expect(columns.keys, [
         'song_id',

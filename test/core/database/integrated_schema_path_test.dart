@@ -196,8 +196,8 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 58);
-      expect(await _userVersion(db), 58);
+      expect(AppDatabase.databaseVersion, 59);
+      expect(await _userVersion(db), 59);
       expect(await _checksums(db), before);
       for (final table in _allAdded) {
         expect(await db.query(table), isEmpty, reason: table);
@@ -257,7 +257,7 @@ void main() {
       );
       try {
         final db = await app.database;
-        expect(await _userVersion(db), 58);
+        expect(await _userVersion(db), 59);
         for (final table in _allAdded) {
           expect(await db.query(table), isEmpty, reason: table);
         }

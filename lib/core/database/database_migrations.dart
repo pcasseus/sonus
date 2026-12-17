@@ -691,6 +691,18 @@ abstract final class DatabaseMigrations {
         await PlaybackSessionEndingSchema.create(db);
         return;
 
+      case 59:
+        // Sonus 1.7 Fusion key analysis: one nullable column on the
+        // device-local analysis cache (`audio_analysis.harmony_profile`).
+        // Every existing row keeps its values (the new column is NULL:
+        // unknown, so those recordings are analysed again when queued, by
+        // the analysis version, not by this migration). Never backed up or
+        // synced. No downgrade handler: a version 59 database opened by an
+        // older build is unsupported (install-device.ps1 refuses
+        // downgrades).
+        await AudioAnalysisSchema.addHarmonyProfile(db);
+        return;
+
       default:
         throw UnsupportedError(
           'No Sonus database migration exists for version $targetVersion.',

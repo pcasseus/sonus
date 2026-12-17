@@ -90,6 +90,11 @@ abstract final class BackupCompatibility {
     // same tables as a version 57 one. A build of version 57 or earlier
     // refuses a version 58 backup cleanly.
     58,
+    // Sonus 1.7 Fusion key analysis: adds only a column to the device-local
+    // analysis cache, which backups never carry, so a version 59 backup
+    // holds the same tables as a version 58 one. A build of version 58 or
+    // earlier refuses a version 59 backup cleanly.
+    59,
   };
 
   static bool canRestore(BackupManifest manifest) =>

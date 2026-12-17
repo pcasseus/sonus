@@ -155,8 +155,8 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 58);
-      expect(await _userVersion(db), 58);
+      expect(AppDatabase.databaseVersion, 59);
+      expect(await _userVersion(db), 59);
       for (final table in _newTables) {
         expect(await db.query(table), isEmpty, reason: table);
       }
@@ -194,7 +194,7 @@ void main() {
     );
     try {
       final db = await upgraded.database;
-      expect(await _userVersion(db), 58);
+      expect(await _userVersion(db), 59);
       final after = await _checksums(db);
       for (final table in [
         ..._newTables,
@@ -247,7 +247,7 @@ void main() {
           databasePath: file,
         );
         final reopened = await upgraded.database;
-        expect(await _userVersion(reopened), 58);
+        expect(await _userVersion(reopened), 59);
         expect(await _checksums(reopened), withStyles);
         await upgraded.close();
       }

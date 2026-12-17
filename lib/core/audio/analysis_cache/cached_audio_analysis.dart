@@ -7,6 +7,7 @@ import '../analysis/rhythm/rhythm_models.dart';
 import '../decoding/audio_decode_models.dart';
 import 'analysis_curve_codec.dart';
 import 'audio_content_identity.dart';
+import 'harmony_profile_codec.dart';
 
 /// App Update 1.7 Audio Lab, F1-1: the status of a cached analysis.
 /// Each name is permanent: it is the `status` text in `audio_analysis`.
@@ -96,6 +97,7 @@ class CachedAudioAnalysis {
     this.beats,
     this.downbeats,
     this.phraseBoundaries,
+    this.harmony,
     this.limitations = const [],
     this.reliabilityFlags = const {},
     this.diagnosticsJson,
@@ -155,6 +157,12 @@ class CachedAudioAnalysis {
   final RhythmEventList? beats;
   final RhythmEventList? downbeats;
   final RhythmEventList? phraseBoundaries;
+
+  /// Fusion key evidence (experimental; gate every use on its confidence):
+  /// the opening and closing pitch-class profiles. Dropped, like the
+  /// rhythm, when the mono stream cancelled (it was measured on it). NULL
+  /// means unknown.
+  final CachedHarmony? harmony;
 
   /// F0-2 limitation keys, sorted. Unknown keys from a newer build are kept
   /// as text.
@@ -358,6 +366,7 @@ abstract final class CachedAnalysisMapper {
         phraseBoundaries: timed && rhythm.downbeats != null
             ? phraseEvents(rhythm.phrases, rhythm.downbeats!.confidence)
             : null,
+        harmony: _keptHarmony(analysis, flags),
         limitations: [for (final l in analysis.limitations) l.key]..sort(),
         reliabilityFlags: flags,
         diagnosticsJson: jsonEncode(completeness.toJson()),
@@ -377,6 +386,26 @@ abstract final class CachedAnalysisMapper {
     final tempo = analysis.rhythm?.tempo;
     if (tempo == null || !tempo.bpm.isFinite || tempo.bpm <= 0) return null;
     return analysis.rhythm;
+  }
+
+  /// The harmony worth keeping: none when the mono stream cancelled, or
+  /// when neither side was measured.
+  static CachedHarmony? _keptHarmony(
+    AudioAnalysis analysis,
+    Set<AnalysisReliabilityFlag> flags,
+  ) {
+    final harmony = analysis.harmony;
+    if (harmony == null ||
+        !harmony.isKnown ||
+        flags.contains(AnalysisReliabilityFlag.monoCancellationSuspected)) {
+      return null;
+    }
+    return CachedHarmony(
+      intro: harmony.intro,
+      outro: harmony.outro,
+      introConfidence: _unit(harmony.introConfidence),
+      outroConfidence: _unit(harmony.outroConfidence),
+    );
   }
 
   static RhythmEventList? beatEvents(BeatGrid? beats) => beats == null

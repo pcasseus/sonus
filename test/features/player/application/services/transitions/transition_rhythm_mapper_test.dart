@@ -1,11 +1,12 @@
-// Sonus 1.7 DP9: cached F6 rhythm reaches the transition facts, and a row
-// without rhythm (every normal build) gives none.
+// Sonus 1.7 DP9: cached F6 rhythm and key evidence reach the transition
+// facts, and a row without them (every normal build) gives none.
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonus_next/core/audio/analysis/audio_analysis_models.dart';
 import 'package:sonus_next/core/audio/analysis/rhythm/rhythm_models.dart';
 import 'package:sonus_next/core/audio/analysis_cache/cached_audio_analysis.dart';
+import 'package:sonus_next/core/audio/analysis_cache/harmony_profile_codec.dart';
 import 'package:sonus_next/features/player/application/services/transitions/transition_analysis_mapper.dart';
 
 CachedAudioAnalysis _row({
@@ -14,6 +15,7 @@ CachedAudioAnalysis _row({
   BeatGrid? beats,
   DownbeatGrid? downbeats,
   List<PhraseBoundary>? phrases,
+  CachedHarmony? harmony,
 }) => CachedAudioAnalysis(
   signature: 'sig',
   fullHash: null,
@@ -31,6 +33,7 @@ CachedAudioAnalysis _row({
   phraseBoundaries: phrases == null
       ? null
       : CachedAnalysisMapper.phraseEvents(phrases, downbeats!.confidence),
+  harmony: harmony,
 );
 
 void main() {
@@ -103,5 +106,38 @@ void main() {
     expect(rhythm.downbeats, isEmpty);
     expect(rhythm.downbeatConfidence, 0);
     expect(rhythm.phrases, isEmpty);
+  });
+
+  group('harmony', () {
+    const intro = <double>[1, 0, 0.5, 0, 0.7, 0.4, 0, 0.8, 0, 0.4, 0, 0.3];
+    const outro = <double>[0.4, 0, 0.7, 0, 0.4, 0, 0.4, 1, 0, 0.4, 0, 0.8];
+
+    test('the profiles and each end\'s confidence reach the facts', () {
+      final facts = TransitionAnalysisMapper.harmonyOf(
+        _row(
+          harmony: const CachedHarmony(
+            intro: intro,
+            outro: outro,
+            introConfidence: 0.8,
+            outroConfidence: 0.4,
+          ),
+        ),
+      )!;
+      expect(facts.introChroma, intro);
+      expect(facts.outroChroma, outro);
+      expect(facts.introConfidence, 0.8);
+      expect(facts.outroConfidence, 0.4);
+      expect(facts.confidence, 0.4, reason: 'the lower, for any reader of one');
+    });
+
+    test('no harmony row means no facts, never a guessed key', () {
+      expect(TransitionAnalysisMapper.harmonyOf(_row()), isNull);
+      expect(
+        TransitionAnalysisMapper.harmonyOf(
+          _row(harmony: const CachedHarmony()),
+        ),
+        isNull,
+      );
+    });
   });
 }

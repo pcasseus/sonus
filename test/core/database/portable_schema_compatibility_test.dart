@@ -107,8 +107,11 @@ void main() {
       57,
       // Sonus 1.7 D3: the device-local listening-session endings only.
       58,
+      // Sonus 1.7 Fusion key analysis: a column of the device-local
+      // analysis cache only.
+      59,
     });
-    expect(AppDatabase.databaseVersion, 58);
+    expect(AppDatabase.databaseVersion, 59);
   });
 
   test('the fixture is a real version 31 database', () async {
@@ -171,7 +174,7 @@ void main() {
       expect(await userVersion(v45), 45);
       expect(await userVersion(v46), 46);
       expect(await userVersion(v47), 47);
-      expect(await userVersion(await v48.database), 58);
+      expect(await userVersion(await v48.database), 59);
       // Required tables are identical everywhere; an optional table is
       // identical wherever the version has it, apart from nullable columns
       // added later, which older backups may lack.
@@ -255,7 +258,7 @@ void main() {
       final db = await upgraded.database;
       final rowsAfter = await _allRows(db);
 
-      expect(await userVersion(db), 58);
+      expect(await userVersion(db), 59);
       expect(rowsAfter[DatabaseTables.albumEditionDiscLabels], isEmpty);
       // Migration 47 adds the Single presentations table, empty.
       expect(rowsAfter[DatabaseTables.songSinglePresentations], isEmpty);

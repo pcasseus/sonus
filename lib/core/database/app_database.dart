@@ -42,7 +42,7 @@ class AppDatabase {
        _databasePathOverride = databasePath;
 
   static const String databaseName = 'sonus_next.db';
-  static const int databaseVersion = 58;
+  static const int databaseVersion = 59;
 
   /// Coordinates normal database transactions with recovery.
   final LibraryMutationCoordinator mutationCoordinator;
@@ -126,6 +126,7 @@ class AppDatabase {
     await ChartCorrectionEffectsSchema.create(db);
     await IntelligenceSchema.create(db);
     await AudioAnalysisSchema.create(db);
+    await AudioAnalysisSchema.addHarmonyProfile(db);
     await StudioSchema.create(db);
     await AutoLyricsSchema.create(db);
     await PlaybackSessionEndingSchema.create(db);

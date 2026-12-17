@@ -5,6 +5,7 @@ import '../decoding/audio_decode_models.dart';
 import 'analysis_accumulators.dart';
 import 'analysis_parameters.dart';
 import 'audio_analysis_models.dart';
+import 'harmony/harmony_analysis.dart';
 import 'rhythm/onset_accumulator.dart';
 import 'rhythm/rhythm_analysis.dart';
 
@@ -375,6 +376,7 @@ class AnalysisSnapshot {
     required this.windows,
     required this.levels,
     this.onsets,
+    this.harmony,
   });
 
   final AnalysisParameters parameters;
@@ -385,6 +387,9 @@ class AnalysisSnapshot {
 
   /// The F6 onset features; null when the rhythm analysis is off.
   final OnsetFeatures? onsets;
+
+  /// The key-analysis features; null when the rhythm analysis is off.
+  final HarmonyFeatures? harmony;
 }
 
 /// Computes the result of a completed decode.
@@ -473,6 +478,9 @@ AudioAnalysis finaliseAnalysis(AnalysisSnapshot snapshot) {
     rhythm: snapshot.onsets == null
         ? null
         : computeRhythm(snapshot.onsets!, parameters.rhythm),
+    harmony: snapshot.harmony == null
+        ? null
+        : computeHarmony(snapshot.harmony!),
     limitations: Set.unmodifiable(limitations),
   );
 }

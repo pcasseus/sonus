@@ -1,6 +1,7 @@
 // App Update 1.7 Audio Lab, F1-1, local schema v55: the analysis cache.
 // Disposable in-memory and temporary databases only.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
@@ -62,10 +63,10 @@ void main() {
     );
     try {
       final db = await app.database;
-      expect(AppDatabase.databaseVersion, 58);
+      expect(AppDatabase.databaseVersion, 59);
       expect(
         (await db.rawQuery('PRAGMA user_version')).single['user_version'],
-        58,
+        59,
       );
       expect(await db.query(_table), isEmpty);
       expect(await _schema(db), hasLength(2), reason: 'table and index');
@@ -74,8 +75,9 @@ void main() {
     }
   });
 
-  test('54 to 55 adds exactly what a fresh install has, and running it '
-      'again changes nothing', () async {
+  test('54 to 59 (the cache table at 55, its harmony column at 59) adds '
+      'exactly what a fresh install has, and running it again changes '
+      'nothing', () async {
     final upgraded = await _open();
     final app = AppDatabase(
       databaseFactory: databaseFactoryFfi,
@@ -85,10 +87,11 @@ void main() {
       await DatabaseMigrations.migrate(
         upgraded,
         oldVersion: 54,
-        newVersion: 55,
+        newVersion: 59,
       );
       expect(await _schema(upgraded), await _schema(await app.database));
       await AudioAnalysisSchema.create(upgraded);
+      await AudioAnalysisSchema.addHarmonyProfile(upgraded);
       expect(await _schema(upgraded), await _schema(await app.database));
       expect(await upgraded.query(_table), isEmpty);
     } finally {
@@ -270,6 +273,55 @@ void main() {
       } finally {
         await target.close();
         await dir.delete(recursive: true);
+      }
+    });
+  });
+
+  group('v59 harmony_profile column', () {
+    Future<Database> v58WithRow() async {
+      final db = await _open();
+      await AudioAnalysisSchema.create(db);
+      await db.insert(_table, _row(extra: {'integrated_lufs': -9.5}));
+      return db;
+    }
+
+    test('58 to 59 adds the column, NULL on every existing row, and keeps '
+        'every value', () async {
+      final db = await v58WithRow();
+      try {
+        final before = await db.query(_table);
+        await DatabaseMigrations.migrate(db, oldVersion: 58, newVersion: 59);
+        final after = await db.query(_table);
+        expect(after.single['harmony_profile'], isNull);
+        expect({...after.single}..remove('harmony_profile'), before.single);
+      } finally {
+        await db.close();
+      }
+    });
+
+    test('running it again changes nothing', () async {
+      final db = await v58WithRow();
+      try {
+        await AudioAnalysisSchema.addHarmonyProfile(db);
+        final once = await _schema(db);
+        await AudioAnalysisSchema.addHarmonyProfile(db);
+        expect(await _schema(db), once);
+      } finally {
+        await db.close();
+      }
+    });
+
+    test('the column only takes a 28-byte profile', () async {
+      final db = await v58WithRow();
+      try {
+        await AudioAnalysisSchema.addHarmonyProfile(db);
+        await db.update(_table, {'harmony_profile': Uint8List(28)});
+        await expectLater(
+          db.update(_table, {'harmony_profile': Uint8List(27)}),
+          throwsA(isA<DatabaseException>()),
+        );
+      } finally {
+        await db.close();
       }
     });
   });

@@ -67,7 +67,10 @@ class TrackHarmonyFacts {
     this.introChroma,
     this.outroChroma,
     required this.confidence,
-  });
+    double? introConfidence,
+    double? outroConfidence,
+  }) : introConfidence = introConfidence ?? confidence,
+       outroConfidence = outroConfidence ?? confidence;
 
   /// Mean chroma of the opening (what is heard as the song enters).
   final List<double>? introChroma;
@@ -77,6 +80,12 @@ class TrackHarmonyFacts {
 
   /// 0..1: how reliable the profiles are (enough tonal, audible audio).
   final double confidence;
+
+  /// The same for each end separately (the analysis measures them apart:
+  /// a song can open clearly in one key and fade out over noise). Default
+  /// to [confidence].
+  final double introConfidence;
+  final double outroConfidence;
 }
 
 /// How likely a voice sings at each moment of a recording.
