@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import signal
 
-from . import dsp
+from . import dsp, limiter
 from .capture import STATE_UNDERRUN, Capture
 
 # ---- Thresholds ------------------------------------------------------------------
@@ -467,17 +467,28 @@ def measured_envelopes(c: Capture, t: dict) -> dict:
     pad = int(0.5 * c.fs)
     lat = c.mix_latency
     da, dbk = c.decks[out_deck], c.decks[in_deck]
-    centres, ga, gb, res, ha, hb = [], [], [], [], [], []
+    centres, ga, gb, res, ha, hb, lim = [], [], [], [], [], [], []
     lo = max(0, c.index(start) - pad)
     hi = min(c.frames - lat - w, c.index(exit_) + pad)
+    # The output is taken after the master limiter, the decks before it: when
+    # the planned mix goes over the ceiling the limiter lowers both decks at
+    # once. Model it from the planned mix so that is not read as a fade error.
+    lim_gain = None
+    if c.meta.get("limiterEnabled") and hi > lo:
+        span = np.arange(lo, hi + w)
+        planned = (_planned_gain(c, t, span, incoming=False)[:, None] * da[lo : hi + w]
+                   + _planned_gain(c, t, span, incoming=True)[:, None] * dbk[lo : hi + w])
+        lim_gain = limiter.gain_curve(planned, c.fs)
     for s in range(lo, hi, w):
         a, b = da[s : s + w], dbk[s : s + w]
         y = c.out[s + lat : s + lat + w]
         la = dsp.db(np.sqrt(np.mean(a.astype(np.float64) ** 2) + 1e-20))
         lb = dsp.db(np.sqrt(np.mean(b.astype(np.float64) ** 2) + 1e-20))
-        a_use = a if la > MUSIC_DB else np.zeros_like(a)
-        b_use = b if lb > MUSIC_DB else np.zeros_like(b)
+        lg = lim_gain[s - lo : s - lo + w, None] if lim_gain is not None else 1.0
+        a_use = a * lg if la > MUSIC_DB else np.zeros_like(a)
+        b_use = b * lg if lb > MUSIC_DB else np.zeros_like(b)
         x, z, r = _ls_gains(y, a_use, b_use)
+        lim.append(float(np.min(lg)) if lim_gain is not None else 1.0)
         centres.append(s + w // 2)
         ha.append(la > MUSIC_DB)
         hb.append(lb > MUSIC_DB)
@@ -485,8 +496,19 @@ def measured_envelopes(c: Capture, t: dict) -> dict:
         gb.append(z)
         res.append(r)
     return {"centres": np.array(centres), "out": np.array(ga), "in": np.array(gb), "residual": np.array(res), "w": w,
+            "limiterGain": np.array(lim),
             # Windows where each deck's own input has music: only there can its gain be seen.
             "outHasMusic": np.array(ha, dtype=bool), "inHasMusic": np.array(hb, dtype=bool)}
+
+
+def _planned_gain(c: Capture, t: dict, frames: np.ndarray, incoming: bool) -> np.ndarray:
+    """The planned fade gain of one deck at each capture frame index."""
+    start, exit_ = c.index(int(t["startFrame"])), c.index(int(t["exitFrame"]))
+    length = max(1, exit_ - start)
+    curve = t.get("inCurve" if incoming else "outCurve", "linear")
+    a, b = (0.0, 1.0) if incoming else (1.0, 0.0)
+    g = curve_gain(curve, (frames - start) / length, a, b)
+    return np.where(frames < start, 0.0, g) if incoming else np.where(frames >= exit_, 0.0, g)
 
 
 def _expected(c: Capture, t: dict, centres: np.ndarray, w: int, incoming: bool) -> np.ndarray:
@@ -557,6 +579,7 @@ def check_envelopes(c: Capture) -> list[Finding]:
             "incomingDeckStartErrorFrames": exact_start, "outgoingDeckStopErrorFrames": exact_stop,
             "outgoingReferenceGain": round(ref_out, 4), "incomingReferenceGain": round(ref_in, 4),
             "modelResidual": None if resid != resid else round(resid, 4),
+            "limiterMinGain": round(float(env["limiterGain"].min(initial=1.0)), 4),
         }
         at = _sec(c, start_i)
         if worst > ENVELOPE_REVIEW or timing > TIMING_REVIEW_MS:
@@ -566,6 +589,9 @@ def check_envelopes(c: Capture) -> list[Finding]:
         else:
             verdict = "pass"
         note = " (model residual high: EQ or limiter active; gains approximate)" if resid == resid and resid > 0.2 else ""
+        lim_db = -20 * np.log10(max(m["limiterMinGain"], 1e-6))
+        if lim_db >= 0.1:
+            note += f"; limiter lowered the mix by up to {lim_db:.1f} dB, modelled"
         findings.append(Finding("transition_envelope", verdict,
                                 f"{t.get('origin')}/{t.get('planKind')} at {at:.3f}s: gain error {worst:.3f}, "
                                 f"timing error {timing:.1f} ms{note}.", m, at_s=at))
