@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 
 import 'package:sonus_next/core/audio/analysis/audio_analysis_models.dart';
+import 'package:sonus_next/core/audio/analysis/harmony/harmony_analysis.dart';
 import 'package:sonus_next/core/audio/analysis/rhythm/rhythm_models.dart';
 
 const _source = AnalysedSource(
@@ -84,6 +85,7 @@ AudioAnalysis completeAnalysis({
   PeakAnalysis? peaksValue,
   LoudnessAnalysis? loudnessValue,
   RhythmAnalysis? rhythmValue,
+  HarmonyAnalysis? harmonyValue,
   Set<AnalysisLimitation> limitations = const {},
 }) => AudioAnalysis(
   status: status,
@@ -97,6 +99,7 @@ AudioAnalysis completeAnalysis({
   energy: energy(),
   waveform: waveform(),
   rhythm: rhythmValue,
+  harmony: harmonyValue,
   limitations: limitations,
 );
 

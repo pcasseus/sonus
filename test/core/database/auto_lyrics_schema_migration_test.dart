@@ -78,10 +78,10 @@ void main() {
       );
       try {
         final db = await app.database;
-        expect(AppDatabase.databaseVersion, 58);
+        expect(AppDatabase.databaseVersion, 59);
         expect(
           (await db.rawQuery('PRAGMA user_version')).single['user_version'],
-          58,
+          59,
         );
         expect(await db.query(_table), isEmpty);
         expect(await _schema(db), hasLength(2), reason: 'table and index');
@@ -142,7 +142,7 @@ void main() {
         final udb = await upgraded.database;
         expect(
           (await udb.rawQuery('PRAGMA user_version')).single['user_version'],
-          58,
+          59,
         );
         final after = await snapshotDatabase(udb);
         expect(after.remove(_table), isEmpty);

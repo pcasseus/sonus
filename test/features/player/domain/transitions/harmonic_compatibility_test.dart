@@ -61,6 +61,26 @@ void main() {
       expect(a.confidence, 0.7);
     });
 
+    test('the confidence is the outgoing outro\'s and the incoming '
+        'intro\'s, not the other ends\'', () {
+      final base = harmonyOf(0);
+      final outgoing = TrackHarmonyFacts(
+        introChroma: base.introChroma,
+        outroChroma: base.outroChroma,
+        confidence: 0.2,
+        introConfidence: 0.2,
+        outroConfidence: 0.9,
+      );
+      final incoming = TrackHarmonyFacts(
+        introChroma: harmonyOf(6).introChroma,
+        outroChroma: harmonyOf(6).outroChroma,
+        confidence: 0.3,
+        introConfidence: 0.8,
+        outroConfidence: 0.3,
+      );
+      expect(_h.assess(outgoing, incoming).confidence, 0.8);
+    });
+
     test('a semitone apart is a clash', () {
       expect(verdict(harmonyOf(0), harmonyOf(1)), HarmonicVerdict.clash);
     });

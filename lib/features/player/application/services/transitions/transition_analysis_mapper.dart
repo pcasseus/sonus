@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../../../../core/audio/analysis_cache/analysis_curve_codec.dart';
 import '../../../../../core/audio/analysis_cache/cached_audio_analysis.dart';
 import '../../../domain/transitions/transition_facts.dart';
@@ -36,6 +38,22 @@ abstract final class TransitionAnalysisMapper {
       truePeakDbtp: entry.truePeakDbtp,
       energyDbfs: energy == null ? null : List.unmodifiable(energy),
       rhythm: rhythmOf(entry),
+      harmony: harmonyOf(entry),
+    );
+  }
+
+  /// The key evidence of [entry], or null when none was measured. Only
+  /// rows made with the QA-only rhythm analysis carry it, and Fusion reads
+  /// it only with its experimental intelligence on (the harmonic guard).
+  static TrackHarmonyFacts? harmonyOf(CachedAudioAnalysis entry) {
+    final harmony = entry.harmony;
+    if (harmony == null || harmony.isEmpty) return null;
+    return TrackHarmonyFacts(
+      introChroma: harmony.intro,
+      outroChroma: harmony.outro,
+      confidence: math.min(harmony.introConfidence, harmony.outroConfidence),
+      introConfidence: harmony.introConfidence,
+      outroConfidence: harmony.outroConfidence,
     );
   }
 

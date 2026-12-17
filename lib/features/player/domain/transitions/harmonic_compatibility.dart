@@ -97,7 +97,10 @@ class HarmonicCompatibility {
     }
     final distance = wheelDistance(outKey, inKey);
     final similarity = _cosine(outChroma, inChroma);
-    final confidence = math.min(outgoing!.confidence, incoming!.confidence);
+    final confidence = math.min(
+      outgoing!.outroConfidence,
+      incoming!.introConfidence,
+    );
     final tonal =
         outKey.correlation >= minimumKeyCorrelation &&
         inKey.correlation >= minimumKeyCorrelation;

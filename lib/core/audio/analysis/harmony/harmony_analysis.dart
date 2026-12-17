@@ -239,6 +239,14 @@ class HarmonyAnalysis {
   final double tuningCents;
 
   bool get isKnown => intro != null || outro != null;
+
+  Map<String, Object?> toJson() => {
+    'intro': intro,
+    'outro': outro,
+    'introConfidence': introConfidence,
+    'outroConfidence': outroConfidence,
+    'tuningCents': tuningCents,
+  };
 }
 
 /// Settings for [computeHarmony].

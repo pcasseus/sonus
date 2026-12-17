@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../decoding/audio_decode_models.dart';
+import 'harmony/harmony_analysis.dart';
 import 'rhythm/rhythm_models.dart';
 import 'rhythm/rhythm_parameters.dart';
 
@@ -493,6 +494,7 @@ class AudioAnalysis {
     this.energy,
     this.waveform,
     this.rhythm,
+    this.harmony,
     this.limitations = const {},
     this.failure,
   });
@@ -503,14 +505,16 @@ class AudioAnalysis {
   /// - 1: F0-2 (silence, loudness, peaks, energy, waveform).
   /// - 2: F6-1..F6-3 add the rhythm analysis (tempo, beats, downbeats,
   ///   phrases). Every earlier measurement is computed exactly as in 1.
+  /// - 3: the Fusion key analysis adds the harmony profiles (intro and
+  ///   outro pitch classes). Every earlier measurement is as in 2.
   ///
-  /// Version 2 applies only to builds that activate the rhythm analysis
-  /// ([rhythmAnalysisActivated]); there, cached version-1 rows are stale,
-  /// so each recording is analysed again the next time it is queued (D6:
-  /// current and upcoming tracks only) and gains its rhythm. Every other
-  /// build stays on 1 and keeps its cache exactly as before (owner
-  /// decision, 2026-12-14).
-  static const int currentVersion = rhythmAnalysisActivated ? 2 : 1;
+  /// Versions 2 and 3 apply only to builds that activate the rhythm
+  /// analysis ([rhythmAnalysisActivated]); there, cached rows of an earlier
+  /// version are stale, so each recording is analysed again the next time
+  /// it is queued (D6: current and upcoming tracks only). Every other build
+  /// stays on 1 and keeps its cache exactly as before (owner decision,
+  /// 2026-12-14).
+  static const int currentVersion = rhythmAnalysisActivated ? 3 : 1;
 
   final int version;
   final AudioAnalysisStatus status;
@@ -527,6 +531,10 @@ class AudioAnalysis {
 
   /// F6 rhythm (experimental); null when it was not computed.
   final RhythmAnalysis? rhythm;
+
+  /// Fusion key evidence (experimental, with the rhythm analysis); null
+  /// when it was not computed.
+  final HarmonyAnalysis? harmony;
   final Set<AnalysisLimitation> limitations;
   final AudioAnalysisFailure? failure;
 
@@ -548,6 +556,7 @@ class AudioAnalysis {
     'energy': energy?.toJson(),
     'waveform': waveform?.toJson(),
     'rhythm': rhythm?.toJson(),
+    'harmony': harmony?.toJson(),
     'limitations': [for (final l in limitations) l.key]..sort(),
     'failure': failure?.toJson(),
   };

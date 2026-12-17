@@ -22,6 +22,7 @@ const _chunk = 4096;
 /// gates opened so the raw confidences can be studied.
 const _shipped = RhythmParameters(enabled: true);
 const _open = RhythmParameters(
+  enabled: true,
   downbeatMinConfidence: 0,
   phraseMinConfidence: 0,
 );

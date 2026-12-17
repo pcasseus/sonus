@@ -9,6 +9,7 @@ import '../analysis/audio_analysis_models.dart';
 import 'analysis_curve_codec.dart';
 import 'audio_content_identity.dart';
 import 'cached_audio_analysis.dart';
+import 'harmony_profile_codec.dart';
 
 /// The result of looking an identity up in the analysis cache.
 sealed class AnalysisCacheLookup {
@@ -225,6 +226,9 @@ abstract final class CachedAnalysisRowMapper {
     'beat_grid': _events(entry.beats),
     'downbeat_offsets': _events(entry.downbeats),
     'phrase_boundaries': _events(entry.phraseBoundaries),
+    'harmony_profile': entry.harmony == null
+        ? null
+        : HarmonyProfileCodec.encode(entry.harmony!),
     'limitations': entry.limitations.join(','),
     'reliability_flags': ([
       for (final flag in entry.reliabilityFlags) flag.key,
@@ -287,6 +291,9 @@ abstract final class CachedAnalysisRowMapper {
       beats: beats,
       downbeats: downbeats,
       phraseBoundaries: phrases,
+      harmony: row['harmony_profile'] == null
+          ? null
+          : HarmonyProfileCodec.decode(_bytes(row['harmony_profile']!)),
       limitations: _list(row['limitations']),
       reliabilityFlags: _flags(row['reliability_flags']),
       diagnosticsJson: _string(row, 'diagnostics_json'),
@@ -321,7 +328,8 @@ abstract final class CachedAnalysisRowMapper {
             entry.energyCurve != null ||
             entry.waveform != null ||
             entry.tempoBpm != null ||
-            entry.beats != null)) {
+            entry.beats != null ||
+            entry.harmony != null)) {
       throw const FormatException('A failed result holds measurements.');
     }
     final bpm = entry.tempoBpm;

@@ -162,6 +162,9 @@ void main() {
       57,
       // Sonus 1.7 D3: the device-local listening-session endings only.
       58,
+      // Sonus 1.7 Fusion key analysis: a column of the device-local
+      // analysis cache only.
+      59,
     });
     expect(
       BackupCompatibility.restorableDatabaseVersions,

@@ -7,6 +7,7 @@ import 'analysis_accumulators.dart';
 import 'analysis_computations.dart';
 import 'analysis_parameters.dart';
 import 'audio_analysis_models.dart';
+import 'harmony/harmony_analysis.dart';
 import 'rhythm/onset_accumulator.dart';
 
 /// Runs the final computation of an analysis. The default runs it in a
@@ -77,6 +78,7 @@ class AudioAnalysisJob {
   MonoWindowAccumulator? _windows;
   LevelAccumulator? _levels;
   OnsetAccumulator? _onsets;
+  HarmonyAccumulator? _harmony;
   bool _cancelRequested = false;
 
   /// Set by the decode's terminal event. The decode stream closes right
@@ -158,9 +160,13 @@ class AudioAnalysisJob {
         _onsets = _parameters.rhythm.enabled
             ? OnsetAccumulator(info.targetSampleRate, _parameters.rhythm)
             : null;
+        _harmony = _parameters.rhythm.enabled
+            ? HarmonyAccumulator(info.targetSampleRate)
+            : null;
       case AudioDecodeChunk(:final samples):
         _windows?.add(samples);
         _onsets?.add(samples);
+        _harmony?.add(samples);
       case AudioDecodeLevels():
         _levels?.add(event);
       case AudioDecodeCompleted(:final stats):
@@ -196,6 +202,7 @@ class AudioAnalysisJob {
     }
     windows.finish();
     final onsets = _onsets?..finish();
+    final harmony = _harmony?..finish();
     final snapshot = AnalysisSnapshot(
       parameters: _parameters,
       info: info,
@@ -203,6 +210,7 @@ class AudioAnalysisJob {
       windows: windows.snapshot(),
       levels: _levels?.snapshot(),
       onsets: onsets?.snapshot(),
+      harmony: harmony?.snapshot(),
     );
     _release();
     final watch = Stopwatch()..start();
@@ -236,6 +244,7 @@ class AudioAnalysisJob {
     _windows = null;
     _levels = null;
     _onsets = null;
+    _harmony = null;
   }
 }
 

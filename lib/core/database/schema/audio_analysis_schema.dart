@@ -105,4 +105,28 @@ abstract final class AudioAnalysisSchema {
       ON $table(analysis_version)
     ''');
   }
+
+  /// Local schema v59 (Sonus 1.7 Fusion key analysis): the
+  /// `harmony_profile` column, the opening and closing pitch-class profiles
+  /// with their confidences (`HarmonyProfileCodec`, 28 bytes). NULL means
+  /// unknown; a failed row never holds one (checked on read, as SQLite
+  /// cannot add a cross-column CHECK to an existing table).
+  ///
+  /// Additive and idempotent: it does nothing when the column exists, so a
+  /// fresh install and every upgrade path end with the same table. The
+  /// table is derived, device-local cache data, never backed up or synced.
+  /// Reverting is `ALTER TABLE audio_analysis DROP COLUMN harmony_profile`
+  /// (or dropping the cache, which is rebuilt by analysing again); no other
+  /// row or table depends on it.
+  static Future<void> addHarmonyProfile(DatabaseExecutor db) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    if (columns.any((c) => c['name'] == harmonyProfileColumn)) return;
+    await db.execute(
+      'ALTER TABLE $table ADD COLUMN $harmonyProfileColumn BLOB '
+      'CHECK ($harmonyProfileColumn IS NULL '
+      'OR length($harmonyProfileColumn) = 28)',
+    );
+  }
+
+  static const String harmonyProfileColumn = 'harmony_profile';
 }
