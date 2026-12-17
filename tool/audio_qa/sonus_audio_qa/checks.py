@@ -283,9 +283,18 @@ def check_boundaries(c: Capture) -> list[Finding]:
         return [Finding("gapless_boundary", "skip", "No gapless stream change in this capture.")]
     win = _win(c)
     out_db = dsp.window_rms_db(c.out, win)
-    findings = []
+    findings: list[Finding] = []
     jumps = c.events_of("deckReadJump")
     limit = int(BOUNDARY_WINDOW_S * 1000 / WIN_MS)
+    # A stream change on the frame of a user's load or seek is that item change (its ring is
+    # flushed on purpose), not a gapless boundary; automatic boundaries never carry one.
+    user = [int(e["busFrame"]) for e in c.events_of("load", "seek")]
+    user_changes = [b for b in bounds if any(abs(b["busFrame"] - u) <= USER_CHANGE_FRAMES for u in user)]
+    bounds = [b for b in bounds if b not in user_changes]
+    if user_changes:
+        findings.append(Finding("gapless_boundary", "info",
+                                f"{len(user_changes)} stream change(s) on a user's track change or seek: not gapless "
+                                "boundaries.", {"userChanges": len(user_changes)}))
     for bnd in bounds:
         deck, bus = bnd["deck"], bnd["busFrame"]
         i = c.index(bus)
@@ -339,6 +348,7 @@ def check_dropouts(c: Capture) -> list[Finding]:
     ctx = int(DROPOUT_CONTEXT_MS * c.fs / 1000)
     engine, source = [], []
     decks = [_deck_at_output(c, d) for d in range(len(c.decks))]
+    flushes = [c.index(int(e["busFrame"])) for e in c.events_of("sinkFlush", "primaryRestart") if "busFrame" in e]
     for s, e in dsp.runs(zero):
         if e - s < min_len or s < ctx or e + ctx > len(x):
             continue
@@ -346,7 +356,10 @@ def check_dropouts(c: Capture) -> list[Finding]:
         after = dsp.db(np.sqrt(np.mean(x[e : e + ctx].astype(np.float64) ** 2)))
         if before < MUSIC_DB or after < MUSIC_DB:
             continue  # silence between quiet passages, not a dropout inside music
-        in_source = decks and all(np.all(np.abs(d[s:e]) <= DIGITAL_ZERO) for d in decks)
+        # At a flush the limiter's lookahead (the latency the decks are shifted by) is dropped on
+        # purpose: those deck frames were never meant to be heard.
+        ds = s + c.mix_latency if any(abs(s - f) <= FLUSH_CUT_FRAMES for f in flushes) else s
+        in_source = decks and all(np.all(np.abs(d[ds:e]) <= DIGITAL_ZERO) for d in decks)
         (source if in_source else engine).append((s, e))
     m = {"engineDropouts": len(engine), "sourceDropouts": len(source),
          "longestEngineMs": round(max(((e - s) * 1000 / c.fs for s, e in engine), default=0.0), 3)}
@@ -398,8 +411,16 @@ def check_clicks(c: Capture) -> list[Finding]:
     near = int(BOUNDARY_CLICK_MS * c.fs / 1000)
     bounds = [c.index(b["busFrame"]) + c.mix_latency for b in stream_boundaries(c)] if c.blocks is not None else []
     at_boundary = [f for f in source if any(abs(f - b) <= near for b in bounds)]
+    # A pause or flush stops rendering mid-waveform: the capture (taken before the AudioTrack)
+    # shows the deck's own audio ending in silence at that frame. What is heard there is the
+    # AudioTrack's pause, after the capture point, and audio rendered just before a flush is
+    # dropped unheard. Only a cut of the deck's own audio at a flush frame is cleared this way;
+    # output audio that is in no deck (stale audio) still fails.
+    cuts = [f for f in engine if _is_flush_cut(c, f)]
+    engine = [f for f in engine if f not in cuts]
     m = {"engineClicks": len(engine), "sourceClicks": len(source), "sourceClicksAtStreamBoundaries": len(at_boundary),
-         "engineAtSeconds": [round(f / c.fs, 4) for f in engine[:20]]}
+         "engineAtSeconds": [round(f / c.fs, 4) for f in engine[:20]],
+         "flushCuts": len(cuts), "flushCutAtSeconds": [round(f / c.fs, 4) for f in cuts[:20]]}
     if engine:
         verdict = "fail" if c.decks else "review"
         return [Finding("clicks", verdict,
@@ -410,9 +431,38 @@ def check_clicks(c: Capture) -> list[Finding]:
                         f"{len(at_boundary)} discontinuity(ies) at a gapless stream boundary, also in the deck input: "
                         "made by the source or by the ingest's splice; compare with --source.", m,
                         at_s=at_boundary[0] / c.fs)]
-    if source:
-        return [Finding("clicks", "info", f"{len(source)} sharp transient(s), all in the deck input audio.", m)]
+    if source or cuts:
+        parts = []
+        if source:
+            parts.append(f"{len(source)} sharp transient(s), all in the deck input audio")
+        if cuts:
+            parts.append(f"{len(cuts)} cut(s) to silence at a pause/flush frame (heard through the AudioTrack's "
+                         "pause, after the capture point)")
+        return [Finding("clicks", "info", "; ".join(parts) + ".", m)]
     return [Finding("clicks", "pass", "No click or discontinuity.", m)]
+
+
+FLUSH_CUT_FRAMES = 64  # how close to a pause/flush event a cut must be
+USER_CHANGE_FRAMES = 1024  # a stream change this close to a load/seek is that change
+
+
+def _is_flush_cut(c: Capture, f: int) -> bool:
+    """The output ends in silence at a pause/flush frame, and what it cut was the deck's own audio."""
+    if not c.decks:
+        return False
+    frames = [c.index(int(e["busFrame"])) for e in c.events_of("sinkFlush", "pause", "sinkPause") if "busFrame" in e]
+    if not any(abs(f - x) <= FLUSH_CUT_FRAMES for x in frames):
+        return False
+    after = c.out[f + 1 : f + 1 + 256]
+    if after.size == 0 or np.max(np.abs(after)) > 1e-6:
+        return False
+    lo = max(0, f - 32)
+    before_out = c.out[lo : f + 1].astype(np.float64)
+    decks = sum(_deck_at_output(c, d)[lo : f + 1].astype(np.float64) for d in range(len(c.decks)))
+    # The cut audio was the decks' (up to the gains applied): compare shapes, not levels.
+    num = float(np.sum(before_out * decks))
+    den = float(np.sqrt(np.sum(before_out ** 2) * np.sum(decks ** 2))) + 1e-20
+    return np.max(np.abs(before_out)) > 1e-4 and num / den > 0.9
 
 
 # ---- Clipping and true peak ------------------------------------------------------------
