@@ -9,6 +9,8 @@ import 'package:sonus_next/features/player/application/services/transitions/anal
 import 'package:sonus_next/features/player/domain/transitions/fusion_intelligence.dart';
 import 'package:sonus_next/features/player/domain/transitions/fusion_parameters.dart';
 import 'package:sonus_next/features/player/domain/transitions/fusion_planner.dart';
+import 'package:sonus_next/features/player/domain/transitions/harmonic_compatibility.dart';
+import 'package:sonus_next/features/player/domain/transitions/phrase_alignment.dart';
 import 'package:sonus_next/features/player/domain/transitions/transition_facts.dart';
 import 'package:sonus_next/features/player/domain/transitions/transition_plan.dart';
 
@@ -112,7 +114,9 @@ void main() {
       'confidence=trusted/trusted '
       'silence=unknownAlbumContinuity/unknownAlbumContinuity '
       'candidates=fade3000:hardEnding,blend6000:hardEnding,'
-      'blend8000:hardEnding',
+      'blend8000:hardEnding '
+      // No key facts in these songs; no blend, so no phrase alignment.
+      'harmony=unknown:->-:wd-:sim-:conf0.00 alignment=notTried',
     );
   });
 
@@ -124,5 +128,81 @@ void main() {
       ),
       'SONUS_TRANSITION_DECISION origin=fusion planner=null:noFacts',
     );
+  });
+
+  // Device QA 2026-12-17 (build 504246): the decision line showed which
+  // candidates were rejected but not what the key and phrase checks found,
+  // so a plain fade could not be told from an informed one.
+  group('the QA line shows what the musical checks found', () {
+    FusionDecision withDiagnostics({
+      AlignmentResult? alignment,
+      HarmonicAssessment? harmony,
+    }) {
+      final base = _planner.decide(
+        _pair(_decaying(), _decaying(), AlbumContinuity.notContinuous),
+        _balanced,
+      );
+      return FusionDecision(
+        plan: base.plan,
+        choice: base.choice,
+        candidates: base.candidates,
+        alignment: alignment,
+        harmony: harmony,
+      );
+    }
+
+    test('no blend tried: alignment is notTried, harmony absent', () {
+      final line = _line(withDiagnostics(), 'trimmable');
+      expect(line, contains('alignment=notTried'));
+      expect(line, isNot(contains('harmony=')));
+    });
+
+    test('a refused alignment names its reason', () {
+      final line = _line(
+        withDiagnostics(
+          alignment: const AlignmentResult.refused(
+            AlignmentRefusal.tempoMismatch,
+          ),
+        ),
+        'trimmable',
+      );
+      expect(line, contains('alignment=refused:tempoMismatch'));
+    });
+
+    test('an aligned blend shows its phrase fit and beat agreement', () {
+      final line = _line(
+        withDiagnostics(
+          alignment: const AlignmentResult.aligned(
+            PhraseAlignment(
+              fadeStart: Duration(seconds: 100),
+              outgoingDownbeat: Duration(seconds: 101),
+              onPhrase: true,
+              matchedBeats: 12,
+              medianOffset: Duration(milliseconds: 4),
+              p95Offset: Duration(milliseconds: 15),
+            ),
+          ),
+        ),
+        'trimmable',
+      );
+      expect(line, contains('alignment=aligned:phrase:beats12:medMs4:p95Ms15'));
+    });
+
+    test('the key assessment shows both keys, distance and confidence', () {
+      final line = _line(
+        withDiagnostics(
+          harmony: const HarmonicAssessment(
+            verdict: HarmonicVerdict.compatible,
+            outgoingKey: KeyEstimate(tonic: 0, minor: false, correlation: 0.8),
+            incomingKey: KeyEstimate(tonic: 9, minor: true, correlation: 0.7),
+            wheelDistance: 0,
+            similarity: 0.91,
+            confidence: 0.62,
+          ),
+        ),
+        'trimmable',
+      );
+      expect(line, contains('harmony=compatible:8B>8A:wd0:sim0.91:conf0.62'));
+    });
   });
 }
