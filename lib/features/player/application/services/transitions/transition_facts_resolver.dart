@@ -7,8 +7,11 @@ import '../../../../../core/audio/analysis_cache/analysis_cache_repository.dart'
 import '../../../../../core/database/app_database.dart';
 import '../../../../../core/database/database_tables.dart';
 import '../../../../library/data/daos/edition_track_order.dart';
+import '../../../domain/models/lyric_line.dart';
+import '../../../domain/services/lrc_parser.dart';
 import '../../../domain/transitions/transition_facts.dart';
 import '../../../domain/transitions/transition_protection.dart';
+import '../../../domain/transitions/vocal_activity.dart';
 import '../track_analysis/track_analysis_result.dart';
 import '../track_analysis/track_source_resolver.dart';
 import 'transition_analysis_mapper.dart';
@@ -118,13 +121,16 @@ class TransitionFactsResolver {
   Future<_Resolved?> _resolve(TransitionTrackRef ref) async {
     final song = await _song(ref.songId);
     if (song == null) return null;
-    final analysis = await _analysisOf(
+    final measured = await _analysisOf(
       ref.songId,
       ref.filePath,
       fallback: ref.sessionAnalysis,
     );
-    final duration = _durationOf(ref, analysis, song);
+    final duration = _durationOf(ref, measured, song);
     if (duration == null) return null;
+    final analysis = measured?.withVocals(
+      await _vocalsOf(ref.songId, duration),
+    );
     final edition = song.editionId;
     final order = edition == null ? const <String>[] : await _order(edition);
     final continuity = edition == null
@@ -204,6 +210,71 @@ class TransitionFactsResolver {
       identityVerified: true,
     );
   }
+
+  // ---- Vocals -------------------------------------------------------------
+
+  /// How far each lyrics source's line timing is trusted as a vocal map
+  /// (F6-6). Lyrics written for a release (provider, embedded, a sidecar
+  /// LRC) and the listener's own edits are usually timed to the start of
+  /// each sung line; older rows with no recorded source a little less.
+  static const Map<String?, double> _timingTrust = {
+    'user': 0.8,
+    'provider': 0.8,
+    'embedded': 0.8,
+    'sidecarLrc': 0.8,
+    null: 0.7,
+  };
+
+  /// AutoLyrics drafts never reach the vocal guard's 0.6: their timing
+  /// is unverified, so they may describe vocals but not decide a blend.
+  static const double _generatedTrustCap = 0.5;
+
+  /// The vocal curve from [songId]'s synced lyrics, or null when there are
+  /// none (unknown, never "no vocals").
+  Future<TrackVocalFacts?> _vocalsOf(String songId, Duration duration) async {
+    try {
+      final db = await _database.database;
+      final rows = await db.query(
+        DatabaseTables.trackLyrics,
+        columns: [
+          'synced_text',
+          'synced_source',
+          'synced_confidence',
+          'offset_ms',
+        ],
+        where: 'song_id = ?',
+        whereArgs: [songId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      final row = rows.single;
+      final text = row['synced_text'] as String?;
+      if (text == null || text.trim().isEmpty) return null;
+      final source = row['synced_source'] as String?;
+      final trust = source == 'generated'
+          ? ((row['synced_confidence'] as num?)?.toDouble() ?? 0).clamp(
+              0.0,
+              _generatedTrustCap,
+            )
+          : _timingTrust[source];
+      if (trust == null) return null;
+      final lines = LrcParser.parse(
+        text,
+        offset: Duration(milliseconds: (row['offset_ms'] as int?) ?? 0),
+      );
+      return const VocalActivityFromLyrics().estimate(
+        [for (final LyricLine line in lines) _timed(line)],
+        duration,
+        timingConfidence: trust,
+      );
+    } catch (error, stackTrace) {
+      _log('reading the lyrics vocal map', error, stackTrace);
+      return null;
+    }
+  }
+
+  static TimedLyricLine _timed(LyricLine line) =>
+      (start: line.timestamp, sung: line.text.trim().isNotEmpty);
 
   // ---- Album continuity ---------------------------------------------------
 

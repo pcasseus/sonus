@@ -37,6 +37,28 @@ class TrackAnalysisFacts {
     this.vocals,
   });
 
+  /// These facts with [vocals] in place of the current vocal facts (the
+  /// vocal curve comes from synced lyrics, not from the analysis cache).
+  TrackAnalysisFacts withVocals(TrackVocalFacts? vocals) => TrackAnalysisFacts(
+    complete: complete,
+    silenceTrusted: silenceTrusted,
+    currentVersion: currentVersion,
+    identityVerified: identityVerified,
+    declaredDuration: declaredDuration,
+    decodedDuration: decodedDuration,
+    leadingSilence: leadingSilence,
+    trailingSilence: trailingSilence,
+    leadingDigital: leadingDigital,
+    trailingDigital: trailingDigital,
+    hasReliabilityFlags: hasReliabilityFlags,
+    integratedLufs: integratedLufs,
+    truePeakDbtp: truePeakDbtp,
+    energyDbfs: energyDbfs,
+    rhythm: rhythm,
+    harmony: harmony,
+    vocals: vocals,
+  );
+
   /// The analysis finished with every measurement known (F1-1 `complete`).
   final bool complete;
 
