@@ -17,7 +17,7 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sonus_audio_qa import checks, dsp  # noqa: E402
+from sonus_audio_qa import checks, dsp, limiter  # noqa: E402
 from sonus_audio_qa.capture import Capture, load_capture  # noqa: E402
 from sonus_audio_qa.source import decode  # noqa: E402
 
@@ -218,9 +218,10 @@ class PeakTests(unittest.TestCase):
 
 class EnvelopeTests(unittest.TestCase):
     def _blend(self, curve_used: str, shift_ms: float = 0.0, curve_planned: str = "equalPower",
-               tail_silence_s: float = 0.0, lead_silence_s: float = 0.0):
+               tail_silence_s: float = 0.0, lead_silence_s: float = 0.0, amp: float = 0.25,
+               limited: bool = False):
         n = 10 * FS
-        a, b = noise(10, 0.25, seed=1), noise(10, 0.25, seed=2)
+        a, b = noise(10, amp, seed=1), noise(10, amp, seed=2)
         start, exit_ = 3 * FS, 7 * FS
         # Silence in the songs themselves: the outgoing song's end, the incoming one's start.
         a[exit_ - int(tail_silence_s * FS):] = 0
@@ -234,10 +235,25 @@ class EnvelopeTests(unittest.TestCase):
         da[exit_:] = 0
         dbk[:start] = 0
         out = da * g_out[:, None] + dbk * g_in[:, None]
+        if limited:  # the master limiter after the mix, as on the device
+            out = out * limiter.gain_curve(out, FS)[:, None]
         ev = {"kind": "transitionStart", "busFrame": 0, "startFrame": start, "exitFrame": exit_, "outDeck": 0,
               "inDeck": 1, "outCurve": curve_planned, "inCurve": curve_planned, "planKind": "blend",
               "origin": "fusion", "overlapMs": 4000}
-        return capture(out, [da, dbk], [ev], None, {"busStartFrame": 0})
+        return capture(out, [da, dbk], [ev], None, {"busStartFrame": 0, "limiterEnabled": limited})
+
+    def test_limiter_in_a_loud_overlap_is_not_a_fade_error(self):
+        # Device QA 2026-12-17 (build 504116): two loud masters overlapping
+        # pushed the planned mix over -1 dBTP; the limiter lowered both decks
+        # by up to 2 dB and the envelope check failed a correct fade.
+        f = checks.check_envelopes(self._blend("equalPower", amp=0.8, limited=True))
+        self.assertEqual(["pass"], verdicts(f, "transition_envelope"))
+        self.assertLess(f[0].metrics["limiterMinGain"], 0.9)
+        self.assertIn("limiter lowered the mix", f[0].summary)
+
+    def test_wrong_curve_still_fails_under_the_limiter(self):
+        f = checks.check_envelopes(self._blend("linear", amp=0.8, limited=True))
+        self.assertEqual(["fail"], verdicts(f, "transition_envelope"))
 
     def test_planned_envelope_passes(self):
         f = checks.check_envelopes(self._blend("equalPower"))
@@ -258,6 +274,25 @@ class EnvelopeTests(unittest.TestCase):
         f = checks.check_envelopes(self._blend("equalPower", shift_ms=100))
         self.assertIn(verdicts(f, "transition_envelope")[0], ("fail", "review"))
         self.assertGreater(abs(f[0].metrics["incomingStartErrorMs"]), 60)
+
+
+class LimiterModelTests(unittest.TestCase):
+    def test_below_the_ceiling_is_unity(self):
+        g = limiter.gain_curve(sine(1, amp=0.5), FS)
+        self.assertTrue(np.all(g == 1.0))
+
+    def test_loud_audio_is_held_under_the_ceiling(self):
+        x = sine(1, freq=997, amp=1.4)
+        y = x * limiter.gain_curve(x, FS)[:, None]
+        self.assertLessEqual(dsp.true_peak_db(y), -0.9)
+        self.assertGreater(dsp.true_peak_db(y), -1.5)
+
+    def test_gain_falls_before_a_peak_and_recovers_after(self):
+        x = np.concatenate([sine(0.5, amp=0.3), sine(0.2, amp=1.5), sine(0.5, amp=0.3)])
+        g = limiter.gain_curve(x, FS)
+        burst = int(0.5 * FS)
+        self.assertLess(g[burst], 0.95)  # lookahead: lowered at the burst's first frame
+        self.assertAlmostEqual(float(g[-1]), 1.0, places=2)  # released afterwards
 
 
 class LoudnessTests(unittest.TestCase):
