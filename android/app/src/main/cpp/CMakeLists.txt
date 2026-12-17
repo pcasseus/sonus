@@ -15,7 +15,12 @@ add_compile_options(-O3)
 include(${CMAKE_CURRENT_LIST_DIR}/whisper_build_flags.cmake)
 add_subdirectory(third_party/whisper.cpp whisper.cpp EXCLUDE_FROM_ALL)
 
-add_library(sonus_asr SHARED sonus_asr.cpp sonus_asr_jni.cpp)
+# Sonus 1.7 Fusion: the beat tracker (a ggml port of Beat This!, MIT; see
+# docs/sonus-1.7/SONUS_1_7_BEAT_TRACKER.md) lives in the same library, so the
+# APK carries one copy of ggml.
+add_library(sonus_asr SHARED sonus_asr.cpp sonus_asr_jni.cpp
+    beat_tracker/beat_tracker.cpp beat_tracker/beat_tracker_jni.cpp)
+target_include_directories(sonus_asr PRIVATE beat_tracker)
 target_link_libraries(sonus_asr PRIVATE whisper log)
 # Android 15+ devices with 16 KB memory pages.
 target_link_options(sonus_asr PRIVATE "-Wl,-z,max-page-size=16384")

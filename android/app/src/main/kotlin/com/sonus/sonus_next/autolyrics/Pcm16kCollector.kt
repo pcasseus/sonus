@@ -20,6 +20,8 @@ class Pcm16kCollector(
     private val maxSamples: Long,
     private val onOverflow: () -> Unit,
     private val initialSamples: Int = INITIAL_SAMPLES,
+    /** The decode's target rate; 16 kHz for AutoLyrics (also used at 22.05 kHz by the beat tracker). */
+    private val sampleRate: Int = SAMPLE_RATE,
 ) : DecodeEventSink {
     sealed class Outcome {
         object Pending : Outcome()
@@ -50,7 +52,9 @@ class Pcm16kCollector(
     fun pcm(): FloatBuffer = buffer.duplicate().apply { flip() }
 
     override fun onInfo(jobId: String, info: SourceInfo, targetSampleRate: Int) {
-        check(targetSampleRate == SAMPLE_RATE) { "AutoLyrics needs 16 kHz PCM" }
+        check(targetSampleRate == sampleRate) {
+            if (sampleRate == SAMPLE_RATE) "AutoLyrics needs 16 kHz PCM" else "This collector needs $sampleRate Hz PCM"
+        }
     }
 
     override fun onChunk(jobId: String, index: Int, startFrame: Long, samples: FloatArray) {
