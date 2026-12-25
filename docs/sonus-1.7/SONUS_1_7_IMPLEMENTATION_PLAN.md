@@ -1703,6 +1703,15 @@ builds by owner decision 2026-12-14, see `SONUS_1_7_F6_ANALYSIS.md`)
 18. Once an engine exists: alignment on owner songs that already have SYLT or `.lrc` lyrics,
     phone transcripts compared with the host ones, O3 thresholds recalibrated.
 
+**Playback UI and media session**
+- **SONUS-1.7-MEDIA-SESSION-01** (owner report, 2026-12-24): Android's media controls showed a
+  different Madison Beer song from the one in Sonus's mini-player. The media card showed `SW5`.
+  First confirm which app owned the card (its source app, and a read-only
+  `dumpsys media_session` for the active sessions' packages). Only if Sonus owned it, decide
+  between stale media-session metadata and a UI synchronisation defect. Do not assume Sonus is
+  responsible. Evidence: `C:\Projects\Sonus\test_runs\2026-12-24-media-session-01\`.
+  Preserve the screenshots unchanged.
+
 **Car and automotive** (after F3)
 - Bluetooth car head unit: play, pause, next and previous from the steering wheel; metadata
   and artwork; a transition mid-drive; a navigation prompt during a transition (duck or
