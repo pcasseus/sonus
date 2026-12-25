@@ -49,17 +49,40 @@ data class TransitionPlanSpec(
     val crossoverOffsetMs: Long,
     val outCurve: GainCurve,
     val inCurve: GainCurve,
+    /**
+     * Sonus 1.7 Fusion beat matching: the outgoing song plays at this rate
+     * from [outgoingFadeStartMs] to its exit, after gliding to it from 1
+     * over the [rateGlideMs] of its file before the fade start. 1 and 0
+     * for every other transition.
+     */
+    val outgoingRate: Double = 1.0,
+    val rateGlideMs: Long = 0,
+    /**
+     * Sonus 1.7 Fusion bass swap: heard offset from the overlap start at
+     * which the low band moves from the outgoing song to the incoming one;
+     * null for none (the incoming song plays its low band throughout).
+     */
+    val bassSwapOffsetMs: Long? = null,
 ) {
     init {
         require(kind == KIND_FADE || kind == KIND_BLEND) { "plan kind" }
         require(origin == "crossfade" || origin == "fusion") { "plan origin" }
         require(outgoingFadeStartMs >= 0 && incomingEntryMs >= 0) { "plan times" }
         require(outgoingExitMs > outgoingFadeStartMs) { "plan overlap" }
+        require(outgoingRate in RateSchedule.MIN_RATE..RateSchedule.MAX_RATE) { "plan rate" }
+        require(rateGlideMs in 0..outgoingFadeStartMs && (outgoingRate != 1.0 || rateGlideMs == 0L)) { "plan glide" }
         require(crossoverOffsetMs in 0..overlapMs) { "plan crossover" }
+        require(bassSwapOffsetMs == null || bassSwapOffsetMs in 0..overlapMs) { "plan bass swap" }
     }
 
-    /** Both songs audible together. */
-    val overlapMs: Long get() = outgoingExitMs - outgoingFadeStartMs
+    /** Both songs audible together, in heard (bus) time. */
+    val overlapMs: Long get() = Math.round((outgoingExitMs - outgoingFadeStartMs) / outgoingRate)
+
+    /** Outgoing-file time where the rate glide starts (the fade start without one). */
+    val rateStartMs: Long get() = outgoingFadeStartMs - rateGlideMs
+
+    /** Heard length of the glide: its file span at the mean of 1 and the rate. */
+    val rateGlideHeardMs: Long get() = Math.round(rateGlideMs * 2 / (1 + outgoingRate))
 
     companion object {
         const val KIND_FADE = "fade"
@@ -78,6 +101,9 @@ data class TransitionPlanSpec(
                 crossoverOffsetMs = ms("crossoverOffsetMs"),
                 outCurve = GainCurve.fromKey(raw["outCurve"] as? String) ?: throw IllegalArgumentException("plan outCurve"),
                 inCurve = GainCurve.fromKey(raw["inCurve"] as? String) ?: throw IllegalArgumentException("plan inCurve"),
+                outgoingRate = (raw["outgoingRate"] as? Number)?.toDouble() ?: 1.0,
+                rateGlideMs = (raw["rateGlideMs"] as? Number)?.toLong() ?: 0,
+                bassSwapOffsetMs = (raw["bassSwapOffsetMs"] as? Number)?.toLong(),
             )
         }
     }
@@ -98,15 +124,39 @@ data class ScheduledTransition(
     val exitFrame: Long,
     val outRamp: GainRamp,
     val inRamp: GainRamp,
+    /** The outgoing deck's rate (beat matching); null at the native rate. */
+    val outRate: RateSchedule? = null,
+    /** Bus frame of the bass swap; null for none. */
+    val bassSwapFrame: Long? = null,
+    /** The user's EQ, which a bass swap's low cut is relative to. */
+    val eq: EqGains = EqGains.FLAT,
 ) {
     /** The commands that play it, all at exact bus frames. */
-    fun commands(): List<MixCommand> = listOf(
-        MixCommand.SetGain(inDeck, 0f),
-        MixCommand.Ramp(outDeck, outRamp),
-        MixCommand.Ramp(inDeck, inRamp),
-        MixCommand.Start(inDeck, startFrame),
-        MixCommand.Stop(outDeck, exitFrame),
-    )
+    fun commands(): List<MixCommand> = buildList {
+        add(MixCommand.SetGain(inDeck, 0f))
+        outRate?.let { add(MixCommand.SetRate(outDeck, it)) }
+        if (bassSwapFrame != null) add(eq.withLowCut().command(inDeck))
+        add(MixCommand.Ramp(outDeck, outRamp))
+        add(MixCommand.Ramp(inDeck, inRamp))
+        add(MixCommand.Start(inDeck, startFrame))
+        add(MixCommand.Stop(outDeck, exitFrame))
+        if (bassSwapFrame != null) {
+            add(MixCommand.At(bassSwapFrame, eq.withLowCut().command(outDeck)))
+            add(MixCommand.At(bassSwapFrame, eq.command(inDeck)))
+        }
+    }
+}
+
+/** A deck's three EQ gains (dB): the user's preset, or it with the bass swap's cut. */
+data class EqGains(val lowDb: Double, val midDb: Double, val highDb: Double) {
+    fun command(deck: Int): MixCommand = MixCommand.SetEq(deck, lowDb, midDb, highDb)
+
+    /** The low band killed (a bass swap), whatever the user's low gain. */
+    fun withLowCut(): EqGains = copy(lowDb = -DeckEq.MAX_CUT_DB)
+
+    companion object {
+        val FLAT = EqGains(0.0, 0.0, 0.0)
+    }
 }
 
 /**
@@ -141,8 +191,16 @@ object TransitionTimeline {
         framesRendered - latencyFrames >= frame
 
     /** The overlap of [plan], starting at bus frame [startFrame]. */
-    fun schedule(plan: TransitionPlanSpec, startFrame: Long, outDeck: Int, inDeck: Int, sampleRate: Int): ScheduledTransition {
+    fun schedule(
+        plan: TransitionPlanSpec,
+        startFrame: Long,
+        outDeck: Int,
+        inDeck: Int,
+        sampleRate: Int,
+        eq: EqGains = EqGains.FLAT,
+    ): ScheduledTransition {
         val length = msToFrames(plan.overlapMs, sampleRate)
+        val glide = msToFrames(plan.rateGlideHeardMs, sampleRate)
         return ScheduledTransition(
             outDeck = outDeck,
             inDeck = inDeck,
@@ -151,7 +209,29 @@ object TransitionTimeline {
             exitFrame = startFrame + length,
             outRamp = GainRamp(startFrame, length, 1f, 0f, plan.outCurve),
             inRamp = GainRamp(startFrame, length, 0f, 1f, plan.inCurve),
+            outRate = if (plan.outgoingRate == 1.0) null else RateSchedule(startFrame - glide, startFrame, plan.outgoingRate),
+            bassSwapFrame = plan.bassSwapOffsetMs?.let { startFrame + msToFrames(it, sampleRate) },
+            eq = eq,
         )
+    }
+
+    /**
+     * The bus frame at which the overlap of [plan] starts, from the
+     * outgoing item's heard position [positionMs] now. Before the rate
+     * glide (if any) the outgoing deck plays at its native rate, so its
+     * glide starts at [frameAt] of [TransitionPlanSpec.rateStartMs], and the
+     * overlap the glide's heard length after that. Returns the glide start
+     * and the overlap start (equal without a glide).
+     */
+    fun startFrames(
+        plan: TransitionPlanSpec,
+        positionMs: Long,
+        framesRendered: Long,
+        latencyFrames: Long,
+        sampleRate: Int,
+    ): Pair<Long, Long> {
+        val glideStart = frameAt(plan.rateStartMs, positionMs, framesRendered, latencyFrames, sampleRate)
+        return glideStart to glideStart + msToFrames(plan.rateGlideHeardMs, sampleRate)
     }
 
     /**
@@ -162,22 +242,29 @@ object TransitionTimeline {
     fun promote(transition: ScheduledTransition, nowFrame: Long, sampleRate: Int): Pair<List<MixCommand>, Long> {
         val fade = msToFrames(PROMOTE_FADE_MS, sampleRate)
         val stop = nowFrame + fade
-        return listOf(
-            MixCommand.Ramp(transition.outDeck, GainRamp(nowFrame, fade, 1f, 0f, GainCurve.LINEAR)),
-            MixCommand.Stop(transition.outDeck, stop),
-            MixCommand.Ramp(transition.inDeck, GainRamp(nowFrame, fade, 0f, 1f, GainCurve.LINEAR)),
-        ) to stop
+        return buildList {
+            add(MixCommand.Ramp(transition.outDeck, GainRamp(nowFrame, fade, 1f, 0f, GainCurve.LINEAR)))
+            add(MixCommand.Stop(transition.outDeck, stop))
+            add(MixCommand.Ramp(transition.inDeck, GainRamp(nowFrame, fade, 0f, 1f, GainCurve.LINEAR)))
+            // The incoming song is now the only one: its own low band back.
+            if (transition.bassSwapFrame != null) add(transition.eq.command(transition.inDeck))
+        } to stop
     }
 
     /**
      * Cancelling (Previous, a seek, a failure): the incoming deck is reset
      * and silent; the outgoing deck is back at full gain with no stop.
      */
-    fun cancel(outDeck: Int, inDeck: Int): List<MixCommand> = listOf(
+    fun cancel(outDeck: Int, inDeck: Int, eq: EqGains = EqGains.FLAT): List<MixCommand> = listOf(
         MixCommand.Reset(inDeck),
         MixCommand.SetGain(inDeck, 1f),
         MixCommand.SetGain(outDeck, 1f),
         MixCommand.Stop(outDeck, MixerBus.NEVER),
+        // A beat-matched outgoing song returns to its own speed, and a
+        // bass swap's cut is undone (the user's EQ on both decks).
+        MixCommand.SetRate(outDeck, RateSchedule.NATIVE),
+        eq.command(outDeck),
+        eq.command(inDeck),
     )
 
     /**

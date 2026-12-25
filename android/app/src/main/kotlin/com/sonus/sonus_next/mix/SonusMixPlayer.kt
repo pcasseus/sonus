@@ -411,8 +411,18 @@ class SonusMixPlayer(
     /** F4-5: the EQ (every deck), smoothed by the mixer. */
     fun setEq(lowDb: Double, midDb: Double, highDb: Double) {
         for (db in listOf(lowDb, midDb, highDb)) require(db.isFinite() && db in -12.0..12.0) { "eq" }
-        for (deck in bus.decks.indices) bus.post(MixCommand.SetEq(deck, lowDb, midDb, highDb))
+        eq = EqGains(lowDb, midDb, highDb)
+        // A change during a bass swap applies to the deck playing its own
+        // low band; the cut deck keeps its cut until the swap or the exit.
+        val swap = transition?.scheduled?.takeIf { it.bassSwapFrame != null }
+        for (deck in bus.decks.indices) {
+            val cut = swap != null && deck == (if (bus.framesRendered < swap.bassSwapFrame!!) swap.inDeck else swap.outDeck)
+            bus.post((if (cut) eq.withLowCut() else eq).command(deck))
+        }
     }
+
+    /** The user's EQ (F4-5), which a bass swap's cut is relative to. */
+    private var eq = EqGains.FLAT
 
     private fun applyGain(deck: Deck, token: Int) {
         val gain = gains[token] ?: 0.0
@@ -532,10 +542,12 @@ class SonusMixPlayer(
         if (!primary.exo.isPlaying || primaryAwaitingPreRoll()) return
         val position = primary.positionMs()
         val plan = t.plan
-        if (!t.armed && position >= plan.outgoingFadeStartMs - ARM_LEAD_MS) arm(t)
+        if (!t.armed && position >= plan.rateStartMs - ARM_LEAD_MS) arm(t)
         if (!t.armed) return
-        val startFrame = TransitionTimeline.frameAt(plan.outgoingFadeStartMs, position, now, latency, sampleRate)
-        if (startFrame <= now + TransitionTimeline.msToFrames(MIN_SCHEDULE_LEAD_MS, sampleRate)) {
+        // Beat matching: the outgoing deck glides to its rate before the
+        // overlap, so everything is scheduled from the glide's start.
+        val (rateStartFrame, startFrame) = TransitionTimeline.startFrames(plan, position, now, latency, sampleRate)
+        if (rateStartFrame <= now + TransitionTimeline.msToFrames(MIN_SCHEDULE_LEAD_MS, sampleRate)) {
             cancel(t, if (t.deck.exo.playbackState == Player.STATE_READY) "late" else "notReady", appendNext = true)
             return
         }
@@ -551,7 +563,7 @@ class SonusMixPlayer(
         }
         val preRolled = bus.decks[t.deck.index].ring.availableFrames >=
             TransitionTimeline.msToFrames(PRE_ROLL_MS, sampleRate)
-        val due = startFrame - now <= TransitionTimeline.msToFrames(SCHEDULE_LEAD_MS, sampleRate)
+        val due = rateStartFrame - now <= TransitionTimeline.msToFrames(SCHEDULE_LEAD_MS, sampleRate)
         if (preRolled && due) start(t, startFrame)
     }
 
@@ -576,6 +588,8 @@ class SonusMixPlayer(
         val deck = t.deck
         bus.post(MixCommand.Reset(deck.index))
         bus.post(MixCommand.SetGain(deck.index, 0f))
+        // The deck may carry a bass swap's cut from its last transition.
+        bus.post(eq.command(deck.index))
         applyGain(deck, t.incoming.token)
         val start = t.incoming.window?.startMs ?: 0L
         deck.exo.setMediaItem(t.incoming.toMediaItem(), (t.plan.incomingEntryMs - start).coerceAtLeast(0))
@@ -585,7 +599,7 @@ class SonusMixPlayer(
 
     /** Schedules the overlap at [startFrame]; from here the plan is frozen. */
     private fun start(t: Transition, startFrame: Long) {
-        val scheduled = TransitionTimeline.schedule(t.plan, startFrame, t.outgoing.index, t.deck.index, sampleRate)
+        val scheduled = TransitionTimeline.schedule(t.plan, startFrame, t.outgoing.index, t.deck.index, sampleRate, eq)
         t.scheduled = scheduled
         scheduled.commands().forEach { bus.post(it) }
         t.deck.exo.playWhenReady = primary.exo.playWhenReady
@@ -665,7 +679,7 @@ class SonusMixPlayer(
      */
     private fun cancel(t: Transition, reason: String, appendNext: Boolean) {
         transition = null
-        TransitionTimeline.cancel(t.outgoing.index, t.deck.index).forEach { bus.post(it) }
+        TransitionTimeline.cancel(t.outgoing.index, t.deck.index, eq).forEach { bus.post(it) }
         if (t.armed) {
             t.deck.exo.playWhenReady = false
             t.deck.exo.stop()
@@ -691,7 +705,7 @@ class SonusMixPlayer(
             return
         }
         transition = null
-        TransitionTimeline.cancel(t.outgoing.index, t.deck.index).forEach { bus.post(it) }
+        TransitionTimeline.cancel(t.outgoing.index, t.deck.index, eq).forEach { bus.post(it) }
         if (t.armed) {
             t.deck.exo.playWhenReady = false
             t.deck.exo.stop()
@@ -839,6 +853,9 @@ class SonusMixPlayer(
         "overlapMs" to plan.overlapMs,
         "outCurve" to plan.outCurve.key,
         "inCurve" to plan.inCurve.key,
+        "outgoingRate" to plan.outgoingRate,
+        "rateGlideMs" to plan.rateGlideMs,
+        "bassSwapOffsetMs" to plan.bassSwapOffsetMs,
     )
 
     private val loadTimeout = Runnable { finishLoad() }
