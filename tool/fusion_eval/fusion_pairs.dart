@@ -45,6 +45,36 @@ const Map<String, FusionIntelligence> configs = {
     vocalGuard: true,
   ),
   'beatmatch': FusionIntelligence.experimental(),
+  // Research only: coverage if a time-stretcher allowed ±4 %.
+  'bm4': FusionIntelligence(
+    phraseAlignment: true,
+    harmonicGuard: true,
+    energyGuard: true,
+    vocalGuard: true,
+    beatMatching: true,
+    bassSwap: true,
+    maximumRateDeviation: 0.04,
+  ),
+  // Research only: coverage if a time-stretcher allowed ±6 %.
+  'bm6': FusionIntelligence(
+    phraseAlignment: true,
+    harmonicGuard: true,
+    energyGuard: true,
+    vocalGuard: true,
+    beatMatching: true,
+    bassSwap: true,
+    maximumRateDeviation: 0.06,
+  ),
+  // Research only: coverage if a time-stretcher allowed ±8 %.
+  'bm8': FusionIntelligence(
+    phraseAlignment: true,
+    harmonicGuard: true,
+    energyGuard: true,
+    vocalGuard: true,
+    beatMatching: true,
+    bassSwap: true,
+    maximumRateDeviation: 0.08,
+  ),
   // Research only: beat gates relaxed so near misses are planned and their
   // real alignment can be measured from the audio.
   'loose': FusionIntelligence(

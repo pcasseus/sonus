@@ -23,8 +23,16 @@ enum BeatMatchRefusal {
   /// No outgoing downbeat gives an overlap and exit inside the bounds.
   noPlacement,
 
+  /// The outgoing beats near the window are not steady enough to fit a
+  /// tempo.
+  outgoingIrregular,
+
   /// Every placement needs a rate beyond the varispeed limit.
   tempoMismatch,
+
+  /// The outgoing beats stop inside every placement's overlap (an outro
+  /// or ring-out longer than the music the personality may drop).
+  outgoingBeatsEnd,
 
   /// Every placement in range predicts beat offsets above the §9 bar.
   beatsDrift,
@@ -162,21 +170,31 @@ class BeatMatcher {
     final longest = _seconds(bounds.maximumOverlap);
     final shortest = _seconds(bounds.minimumOverlap);
     final latest = _seconds(bounds.latestExit);
+    // The incoming tempo from its first downbeat: a beatless lead-in
+    // before it is not irregular beats.
     final inPeriod = _fitPeriod(
       incoming.beats,
-      _seconds(entry),
-      _seconds(entry) + longest,
+      _seconds(anchor) - 0.01,
+      _seconds(entry) + longest + 1,
     );
     if (inPeriod == null) {
       return const BeatMatchResult.refused(BeatMatchRefusal.incomingIrregular);
     }
     final incomingOnPhrase = _onPhrase(incoming, anchor);
     final matches = <BeatMatch>[];
-    var placed = false;
-    var inRange = false;
+    // How far the best placement got: 1 out of bounds, 2 irregular
+    // outgoing beats near the window, 3 rate beyond the limit, 4 outgoing beats end in the overlap,
+    // 5 beats do not agree.
+    var stage = 0;
+    final earliest = _seconds(bounds.earliestExit - _exitSnap);
     for (final downbeat in outgoing.downbeats.reversed) {
       final dOut = _seconds(downbeat);
       if (dOut >= latest) continue;
+      // Earlier downbeats can only exit earlier still.
+      if (dOut - lead + longest * (1 + settings.maximumRateDeviation) <
+          earliest) {
+        break;
+      }
       // The outgoing tempo where it plays: from just before the anchor to
       // the exit (the rate is not known yet, so the span is approximate).
       final outPeriod = _fitPeriod(
@@ -186,6 +204,7 @@ class BeatMatcher {
       );
       if (outPeriod == null) {
         trace?.call('${dOut.toStringAsFixed(2)} outgoing irregular');
+        stage = math.max(stage, 2);
         continue;
       }
       // A fitted rate this close to 1 is the same tempo: native speed, no
@@ -205,16 +224,16 @@ class BeatMatcher {
           '${dOut.toStringAsFixed(2)} out of bounds: L ${length.toStringAsFixed(2)} '
           'exit ${exit.toStringAsFixed(2)}',
         );
+        stage = math.max(stage, 1);
         continue;
       }
-      placed = true;
       if ((rate - 1).abs() > settings.maximumRateDeviation) {
         trace?.call(
           '${dOut.toStringAsFixed(2)} rate ${rate.toStringAsFixed(4)}',
         );
+        stage = math.max(stage, 3);
         continue;
       }
-      inRange = true;
       final fit = _fit(
         outgoing,
         incoming,
@@ -222,6 +241,7 @@ class BeatMatcher {
         rate,
         length,
         entry,
+        onFailure: (coverage) => stage = math.max(stage, coverage ? 4 : 5),
         trace: trace == null
             ? null
             : (n, of, median, p95) => trace(
@@ -268,13 +288,13 @@ class BeatMatcher {
       );
     }
     if (matches.isEmpty) {
-      return BeatMatchResult.refused(
-        !placed
-            ? BeatMatchRefusal.noPlacement
-            : !inRange
-            ? BeatMatchRefusal.tempoMismatch
-            : BeatMatchRefusal.beatsDrift,
-      );
+      return BeatMatchResult.refused(switch (stage) {
+        0 || 1 => BeatMatchRefusal.noPlacement,
+        2 => BeatMatchRefusal.outgoingIrregular,
+        3 => BeatMatchRefusal.tempoMismatch,
+        4 => BeatMatchRefusal.outgoingBeatsEnd,
+        _ => BeatMatchRefusal.beatsDrift,
+      });
     }
     matches.sort(_byPreference);
     return BeatMatchResult.matched(List.unmodifiable(matches));
@@ -347,6 +367,7 @@ class BeatMatcher {
     double rate,
     double length,
     Duration entry, {
+    required void Function(bool coverage) onFailure,
     void Function(int matched, int considered, double median, double p95)?
     trace,
   }) {
@@ -371,16 +392,23 @@ class BeatMatcher {
     }
     // The outgoing beats must run through the overlap: beats that stop
     // half way (an outro, a ring-out) leave nothing to match.
+    if (considered < heard * settings.minimumMatchedShare) {
+      onFailure(true);
+      return null;
+    }
     if (signedOffsets.length < settings.minimumMatchedBeats ||
-        signedOffsets.length < considered * settings.minimumMatchedShare ||
-        considered < heard * settings.minimumMatchedShare) {
+        signedOffsets.length < considered * settings.minimumMatchedShare) {
+      onFailure(false);
       return null;
     }
     // Moving the incoming song by the median offset (file time) lines the
     // two up as well as one shift can; more than a tenth of a beat means
     // the anchor was on the wrong beat, not that it needs a nudge.
     final phase = _quantile([...signedOffsets]..sort(), 0.5);
-    if (phase.abs() > _maximumPhaseShare * 2 * halfPeriod) return null;
+    if (phase.abs() > _maximumPhaseShare * 2 * halfPeriod) {
+      onFailure(false);
+      return null;
+    }
     final offsets = [for (final o in signedOffsets) (o - phase).abs() / rate]
       ..sort();
     if (trace != null && offsets.isNotEmpty) {
@@ -395,6 +423,7 @@ class BeatMatcher {
     final p95 = _duration(_quantile(offsets, 0.95));
     if (median > settings.maximumMedianOffset ||
         p95 > settings.maximumP95Offset) {
+      onFailure(false);
       return null;
     }
     return (offsets.length, median, p95, phase);
@@ -422,18 +451,33 @@ double? _fitPeriod(List<Duration> beats, double from, double to) {
   ]..sort();
   final median = intervals[intervals.length ~/ 2];
   if (median <= 0) return null;
-  final xs = <double>[];
-  final ys = <double>[];
-  var last = -1;
-  for (final t in times) {
-    final k = ((t - times.first) / median).round();
-    final off = (t - times.first - k * median).abs();
-    if (off > median / 4 || k == last) continue;
-    xs.add(k.toDouble());
-    ys.add(t);
-    last = k;
+  // The grid's phase from whichever of the first beats has the most
+  // others on it, so one stray beat cannot push every real beat off.
+  var xs = <double>[];
+  var ys = <double>[];
+  for (final origin in times.take(4)) {
+    final gx = <double>[];
+    final gy = <double>[];
+    var last = -1 << 30;
+    for (final t in times) {
+      final k = ((t - origin) / median).round();
+      final off = (t - origin - k * median).abs();
+      if (off > median / 4 || k == last) continue;
+      gx.add(k.toDouble());
+      gy.add(t);
+      last = k;
+    }
+    if (gx.length > xs.length) {
+      xs = gx;
+      ys = gy;
+    }
   }
-  if (xs.length < 6 || xs.last - xs.first < 5) return null;
+  // A stray beat or two may be left out; most of them may not.
+  if (xs.length < 6 ||
+      xs.length < times.length * 0.75 ||
+      xs.last - xs.first < 5) {
+    return null;
+  }
   final n = xs.length;
   var sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
   for (var i = 0; i < n; i++) {

@@ -293,6 +293,49 @@ void main() {
       expect(r.refusal, BeatMatchRefusal.noPlacement);
     });
 
+    test('one stray beat before the first incoming downbeat does not '
+        'make its tempo irregular', () {
+      final grid = rhythmOf(bpm: 120, start: 3, end: 200);
+      final into = TrackRhythmFacts(
+        tempoBpm: 120,
+        tempoConfidence: 0.95,
+        beats: [seconds(1.3), ...grid.beats],
+        beatConfidence: 0.9,
+        downbeats: grid.downbeats,
+        downbeatConfidence: 0.8,
+        phrases: grid.phrases,
+      );
+      final r = _matcher.match(
+        outgoing: rhythmOf(bpm: 120, start: 0.3, end: 200),
+        incoming: into,
+        bounds: _bounds(entry: 1),
+      );
+      expect(r.refusal, isNull);
+    });
+
+    test('outgoing beats that wander near the window', () {
+      final steady = rhythmOf(bpm: 120, start: 0.3, end: 200);
+      final beats = [
+        for (final (i, b) in steady.beats.indexed)
+          b.inMilliseconds < 170000 ? b : b + seconds(0.09 * math.sin(i / 1.7)),
+      ];
+      final out = TrackRhythmFacts(
+        tempoBpm: 120,
+        tempoConfidence: 0.95,
+        beats: beats,
+        beatConfidence: 0.9,
+        downbeats: [for (var i = 0; i < beats.length; i += 4) beats[i]],
+        downbeatConfidence: 0.8,
+        phrases: const [],
+      );
+      final r = _matcher.match(
+        outgoing: out,
+        incoming: rhythmOf(bpm: 120, end: 200),
+        bounds: _bounds(),
+      );
+      expect(r.refusal, BeatMatchRefusal.outgoingIrregular);
+    });
+
     test('outgoing beats that stop part way through the overlap', () {
       // Beats end at 190 s; the song (and the window) runs to 200 s.
       final r = _matcher.match(
@@ -300,7 +343,7 @@ void main() {
         incoming: rhythmOf(bpm: 120, end: 200),
         bounds: _bounds(earliestExit: 197),
       );
-      expect(r.refusal, BeatMatchRefusal.beatsDrift);
+      expect(r.refusal, BeatMatchRefusal.outgoingBeatsEnd);
     });
 
     test('never exits before the earliest exit or after the latest', () {
