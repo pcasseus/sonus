@@ -139,6 +139,14 @@ class MixerBus(
             is MixCommand.Ramp -> deck.gain.add(c.ramp)
             is MixCommand.SetGain -> deck.gain.set(c.gain)
             is MixCommand.SetEq -> deck.eq.setGains(c.lowDb, c.midDb, c.highDb)
+            is MixCommand.SetRate -> when {
+                // Native rate on a deck reading directly: nothing to do.
+                c.schedule == RateSchedule.NATIVE && !deck.varispeed.engaged -> deck.rate = null
+                else -> {
+                    deck.rate = c.schedule
+                    if (deck.started && !deck.varispeed.engaged) deck.varispeed.engage(deck.history, MixDeck.HISTORY_FRAMES)
+                }
+            }
             is MixCommand.SetLoudness -> deck.loudnessTarget = dbToGain(c.gainDb)
             is MixCommand.Reset -> deck.reset()
         }
@@ -158,8 +166,16 @@ class MixerBus(
             deck.firstReadIndex = deck.ring.nextReadIndex()
             deck.startedAtFrame = from
             deck.startErrorFrames = from - deck.startAtFrame
+            // A deck begins at its EQ targets (a bass swap's cut included),
+            // not on a ramp from whatever it last played with.
+            deck.eq.settle()
+            if (deck.rate != null && !deck.varispeed.engaged) deck.varispeed.engage(deck.history, 0)
         }
-        val got = deck.ring.read(scratch, 0, count)
+        val got = if (deck.varispeed.engaged) {
+            deck.varispeed.read(deck.ring, deck.rate ?: RateSchedule.NATIVE, from, scratch, 0, count)
+        } else {
+            deck.ring.read(scratch, 0, count).also { deck.remember(scratch, it) }
+        }
         if (got < count) {
             if (deck.endOfStream && deck.ring.availableFrames == 0) {
                 deck.finished = true
@@ -241,6 +257,12 @@ sealed class MixCommand(val deck: Int) {
     class SetGain(deck: Int, val gain: Float) : MixCommand(deck)
     class SetEq(deck: Int, val lowDb: Double, val midDb: Double, val highDb: Double) : MixCommand(deck)
     class SetLoudness(deck: Int, val gainDb: Double) : MixCommand(deck)
+    /**
+     * Sonus 1.7 Fusion: the deck's playback rate (varispeed) from now on;
+     * cleared by [Reset]. Once set, the deck reads through its
+     * [VarispeedReader] until it is reset.
+     */
+    class SetRate(deck: Int, val schedule: RateSchedule) : MixCommand(deck)
 
     /** Unschedules the deck and clears its stats (its ring is the producer's). */
     class Reset(deck: Int) : MixCommand(deck)
@@ -301,6 +323,19 @@ class MixDeck(val index: Int, sampleRate: Int, ringFrames: Int) {
     val ring = PcmRing(ringFrames)
     val gain = GainSchedule(1f)
     val eq = DeckEq(sampleRate)
+    /** Sonus 1.7 Fusion beat matching; null plays at the native rate. */
+    internal var rate: RateSchedule? = null
+    internal val varispeed = VarispeedReader()
+    /** The last [HISTORY_FRAMES] frames read directly, for engaging [varispeed]. */
+    internal val history = FloatArray(HISTORY_FRAMES * 2)
+    internal fun remember(frames: FloatArray, count: Int) {
+        if (count >= HISTORY_FRAMES) {
+            System.arraycopy(frames, (count - HISTORY_FRAMES) * 2, history, 0, HISTORY_FRAMES * 2)
+        } else if (count > 0) {
+            System.arraycopy(history, count * 2, history, 0, (HISTORY_FRAMES - count) * 2)
+            System.arraycopy(frames, 0, history, (HISTORY_FRAMES - count) * 2, count * 2)
+        }
+    }
 
     /** Set by the producer when its stream has ended (all frames written). */
     @Volatile
@@ -363,6 +398,9 @@ class MixDeck(val index: Int, sampleRate: Int, ringFrames: Int) {
         preRoll = null
         preRollWaitFrames = 0
         loudnessGain = loudnessTarget
+        rate = null
+        varispeed.reset()
+        java.util.Arrays.fill(history, 0f)
     }
 
     fun stats() = DeckStats(
@@ -379,4 +417,8 @@ class MixDeck(val index: Int, sampleRate: Int, ringFrames: Int) {
         ringFrames = ring.availableFrames,
         preRollWaitFrames = preRollWaitFrames,
     )
+
+    companion object {
+        const val HISTORY_FRAMES = 16
+    }
 }

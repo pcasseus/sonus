@@ -1,7 +1,7 @@
 // Sonus 1.7 Fusion: host harness for the beat tracker port.
 //
 // usage: beat_tracker_host <weights.sbtw> <spect.f32> <frames> <out_dir> [threads] [--stages]
-//        beat_tracker_host track <weights.sbtw> <pcm22050.f32> <out.json> [threads]
+//        beat_tracker_host track <weights.sbtw> <pcm22050.f32> <out.json> [threads] [--no-refine]
 //        beat_tracker_host spect <weights.sbtw> <pcm22050.f32> <out.f32>
 // Reads frames x 128 float32 (time-major), writes <out_dir>/beat.f32,
 // downbeat.f32 and, with --stages, one <stage>.f32 per debug stage. Prints
@@ -52,7 +52,8 @@ static int whole_song(int argc, char** argv) {
     } else {
         sonus_beat::Track t;
         const int threads = argc > 5 ? std::atoi(argv[5]) : 1;
-        if (!sonus_beat::track(model, pcm.data(), pcm.size(), threads, nullptr, &t, &error)) {
+        const bool refine = !(argc > 6 && std::strcmp(argv[6], "--no-refine") == 0);
+        if (!sonus_beat::track(model, pcm.data(), pcm.size(), threads, nullptr, &t, &error, refine)) {
             status = 70;
         } else {
             const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(

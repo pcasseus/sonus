@@ -24,6 +24,12 @@ class FusionIntelligence {
     this.harmonicGuard = false,
     this.energyGuard = false,
     this.vocalGuard = false,
+    this.beatMatching = false,
+    this.bassSwap = false,
+    this.maximumRateDeviation = 0.02,
+    this.glidePerRateDeviation = const Duration(seconds: 200),
+    this.minimumGlide = const Duration(seconds: 2),
+    this.maximumGlide = const Duration(seconds: 6),
     this.minimumTempoConfidence = 0.8,
     this.minimumBeatConfidence = 0.7,
     this.minimumDownbeatConfidence = 0.6,
@@ -51,6 +57,8 @@ class FusionIntelligence {
         harmonicGuard: true,
         energyGuard: true,
         vocalGuard: true,
+        beatMatching: true,
+        bassSwap: true,
       );
 
   /// What this build uses: [FusionIntelligence.experimental] with the QA
@@ -78,8 +86,38 @@ class FusionIntelligence {
   /// likely singing.
   final bool vocalGuard;
 
+  /// Sonus 1.7 Fusion beat matching: a blend whose outgoing song glides
+  /// (varispeed) to the incoming song's tempo, within
+  /// [maximumRateDeviation], with the incoming song's first downbeat on an
+  /// outgoing downbeat (a phrase boundary when one fits). Unlike
+  /// [phraseAlignment] it may choose its own overlap and exit, within every
+  /// v1 blend rule and the personality's drop ceiling.
+  final bool beatMatching;
+
+  /// Sonus 1.7 Fusion: in a beat-matched blend, the low band moves from the
+  /// outgoing song to the incoming one at the incoming downbeat nearest C
+  /// (EQ bass swap), so the two kick drums and bass lines never sum.
+  final bool bassSwap;
+
   bool get anyEnabled =>
-      phraseAlignment || harmonicGuard || energyGuard || vocalGuard;
+      phraseAlignment ||
+      harmonicGuard ||
+      energyGuard ||
+      vocalGuard ||
+      beatMatching;
+
+  // ---- Beat matching ----------------------------------------------------
+
+  /// Varispeed changes pitch with tempo: ±2 % is about ±34 cents, on a
+  /// song that is fading out. Wider differences need time-stretching.
+  final double maximumRateDeviation;
+
+  /// The glide to the matched rate, in heard time: this much per unit of
+  /// rate deviation (200 s: 4 s for 2 %), within [minimumGlide] and
+  /// [maximumGlide], so the pitch moves at most about 9 cents a second.
+  final Duration glidePerRateDeviation;
+  final Duration minimumGlide;
+  final Duration maximumGlide;
 
   // ---- Phrase alignment (F6-4) ---------------------------------------
 

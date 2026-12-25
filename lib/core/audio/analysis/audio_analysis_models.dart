@@ -511,14 +511,17 @@ class AudioAnalysis {
   ///   the on-device beat tracker (a Beat This! port) when it ran; when it
   ///   is unavailable or fails, from the F6 heuristic as in 3. Everything
   ///   else is as in 3.
+  /// - 5: the tracker's beat and downbeat times are refined below its
+  ///   20 ms frame (a parabola through each peak's logits), for beat
+  ///   matching. Everything else is as in 4.
   ///
-  /// Versions 2 to 4 apply only to builds that activate the rhythm
+  /// Versions 2 to 5 apply only to builds that activate the rhythm
   /// analysis ([rhythmAnalysisActivated]); there, cached rows of an earlier
   /// version are stale, so each recording is analysed again the next time
   /// it is queued (D6: current and upcoming tracks only). Every other build
   /// stays on 1 and keeps its cache exactly as before (owner decision,
   /// 2026-12-14).
-  static const int currentVersion = rhythmAnalysisActivated ? 4 : 1;
+  static const int currentVersion = rhythmAnalysisActivated ? 5 : 1;
 
   final int version;
   final AudioAnalysisStatus status;

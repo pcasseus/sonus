@@ -36,6 +36,9 @@ downbeats.
 - Whole song: 30 s chunks with 6-frame borders, earlier chunk wins; peaks above probability 0.5
   within +/-70 ms; downbeats moved to the nearest beat (Beat This! "minimal" post-processing,
   no DBN).
+- Sonus addition, for beat matching: each single-frame peak is moved to the vertex of the
+  parabola through its logit and its two neighbours (at most half a frame), so times are not
+  on the 20 ms grid. The host tool's `--no-refine` gives the unrefined times.
 
 ## Verification (development computer)
 
@@ -46,6 +49,7 @@ downbeats.
 | Whole-song beats/downbeats vs PyTorch, 20 real songs, f32 | F 1.000 / 1.000 on every song |
 | Same, f16 weights | mean 1.000 / 1.000, lowest 0.997 / 0.995 |
 | Speed, 1 thread (PC) | 6 % of real time (about 14 s for a 4 min song) |
+| Sub-frame refinement, 12 synthetic clips delayed 0/5/10/15 ms (5,285 beats) | jitter around each clip's own offset: p95 20.0 ms unrefined, 11.3 ms refined; RMS 7.7 to 5.9 ms. A constant +11 ms offset to the labels remains in both; it is the same on both decks of a mix, so it cancels |
 
 Model quality (research results, `research/fusion-eval/results/beat-this-v0/FINDINGS.md`): on a
 12-clip synthetic set with exact labels, beats F 0.96 and downbeats F 0.94; on real songs the
@@ -67,7 +71,8 @@ decode.
   busy. `AudioAnalysisJob` asks it for beats after its own decode, only when the rhythm analysis
   runs (QA builds with `SONUS_RHYTHM_ANALYSIS`; release builds never). Cancelling the analysis
   cancels the tracker. If the tracker is unavailable or fails, the F6 heuristic's beats are kept.
-  Analysis version 4 marks the change, so QA caches are analysed again.
+  Analysis version 4 marks the change, so QA caches are analysed again; version 5 marks the
+  refined beat times.
 - **Facts kept** (`tracked_rhythm.dart`). The tracker gives times only. Every confidence is
   measured from the beats; none is calibrated against labelled music.
   - Tempo: the median of 9-beat least-squares slopes. Its confidence is the share of steady
