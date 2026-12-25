@@ -56,7 +56,11 @@ class AutoLyricsBackgroundWorker(context: Context, params: WorkerParameters) :
         if (outcome.heldTheGate) BackgroundProcessState.notifyResults()
         return when (val next = BackgroundNext.after(outcome)) {
             is BackgroundNext.Chain -> {
-                if (!isStopped) AutoLyricsBackgroundScheduler.chain(context, next.delayMs)
+                // Only while AutoLyrics is still on with a runnable plan,
+                // decided under the same lock as "off" (BackgroundLock).
+                if (!isStopped) {
+                    step.continueIfPlanned { AutoLyricsBackgroundScheduler.chain(context, next.delayMs) }
+                }
                 Result.success()
             }
             BackgroundNext.Retry -> Result.retry()
@@ -150,7 +154,14 @@ object AutoLyricsBackgroundScheduler {
     const val UNIQUE_NAME = "sonus.autolyrics.background"
     private const val BACKOFF_MINUTES = 15L
 
-    private fun request(delayMs: Long): OneTimeWorkRequest =
+    /**
+     * Charging, battery not low, storage not low; never a network
+     * constraint (the work uses no network). Not expedited and never a
+     * foreground service. Idle (no Sonus activity resumed, O6) and the
+     * other O6 conditions are checked by the worker itself
+     * ([BackgroundGate]), before and during every run. Visible for tests.
+     */
+    internal fun request(delayMs: Long): OneTimeWorkRequest =
         OneTimeWorkRequest.Builder(AutoLyricsBackgroundWorker::class.java)
             .setConstraints(
                 Constraints.Builder()

@@ -106,7 +106,34 @@ class BackgroundWorkStep(
     private val gate: AsrRunGate = AsrRunGate.process,
     private val clock: () -> Long = System::currentTimeMillis,
     private val monitorMs: Long = 1_000L,
+    private val lock: Any = BackgroundLock,
 ) {
+    /**
+     * Whether [song] may still be recognised under [plan]: the stored plan
+     * is still runnable, with the same model and settings, and still holds
+     * the song (same file and signature). Read again before the run, every
+     * [monitorMs] during it, and before storing; so AutoLyrics turned off,
+     * the model removed or replaced, the song cancelled or taken out of the
+     * plan (for example the existing library no longer included) all stop
+     * a run, also one WorkManager restored after a reboot.
+     */
+    private fun stillPlanned(song: BackgroundPlanSong, plan: BackgroundPlan): Boolean {
+        val current = plans() ?: return false
+        return current.isRunnable && current.model == plan.model &&
+            current.optionsKey == plan.optionsKey && song in current.songs
+    }
+
+    /**
+     * Runs [chain] (scheduling the next run) only while the stored plan is
+     * still runnable, under [lock]. True when it ran.
+     */
+    fun continueIfPlanned(chain: () -> Unit): Boolean = synchronized(lock) {
+        val current = plans()
+        if (current == null || !current.isRunnable) return false
+        chain()
+        true
+    }
+
     fun execute(isStopped: () -> Boolean): BackgroundStepOutcome {
         val plan = plans() ?: return BackgroundStepOutcome.NothingToDo
         if (!plan.isRunnable) return BackgroundStepOutcome.NothingToDo
@@ -125,6 +152,10 @@ class BackgroundWorkStep(
             stopWith(BackgroundStop.CANCELLED)
         } ?: return BackgroundStepOutcome.Busy
 
+        if (!stillPlanned(song, plan)) {
+            lease.release()
+            return BackgroundStepOutcome.Dropped(song.songId, 0L)
+        }
         val startedAt = clock()
         val outcome: AsrRunOutcome
         val monitor = Thread({
@@ -132,6 +163,7 @@ class BackgroundWorkStep(
                 while (!Thread.currentThread().isInterrupted && stop.get() == null) {
                     val reason = when {
                         isStopped() -> BackgroundStop.SYSTEM
+                        !stillPlanned(song, plan) -> BackgroundStop.CANCELLED
                         BackgroundGate.blockOf(conditions()) != null -> BackgroundStop.CONDITIONS
                         clock() - startedAt >= plan.perSongMs -> BackgroundStop.TIME_LIMIT
                         else -> null
@@ -211,12 +243,17 @@ class BackgroundWorkStep(
             outcome = outcome,
             createdAtMs = clock(),
         )
-        return try {
-            results.write(BackgroundResult.keyOf(song, plan), result)
-            BackgroundStepOutcome.Stored(song.songId, restMs)
-        } catch (error: IOException) {
-            // No room or no folder: nothing stored, nothing blamed on the song.
-            BackgroundStepOutcome.EngineUnavailable
+        return synchronized(lock) {
+            // AutoLyrics may have been turned off, or the song taken away,
+            // while the engine ran: then nothing is kept.
+            if (!stillPlanned(song, plan)) return BackgroundStepOutcome.Dropped(song.songId, restMs)
+            try {
+                results.write(BackgroundResult.keyOf(song, plan), result)
+                BackgroundStepOutcome.Stored(song.songId, restMs)
+            } catch (error: IOException) {
+                // No room or no folder: nothing stored, nothing blamed on the song.
+                BackgroundStepOutcome.EngineUnavailable
+            }
         }
     }
 }

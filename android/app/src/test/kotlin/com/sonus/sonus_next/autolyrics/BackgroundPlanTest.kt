@@ -101,4 +101,16 @@ class BackgroundPlanTest {
         assertNull(BackgroundPlan.decode(ByteArray(0)))
         assertNull(BackgroundPlan.decode("not a plan at all, honestly".toByteArray()))
     }
+
+    @Test
+    fun aPlanOfAnotherVersionIsNeverRun() {
+        // As after an app update that changed the format: the app publishes
+        // a new plan at its next start.
+        val bytes = BackgroundPlan.encode(BackgroundPlan.fromChannel(args())!!)
+        val body = bytes.copyOfRange(0, bytes.size - 8)
+        body[7] = 2 // version 1 -> 2 (big-endian int at offset 4)
+        val crc = java.util.zip.CRC32().apply { update(body) }.value
+        val other = body + java.nio.ByteBuffer.allocate(8).putLong(crc).array()
+        assertNull(BackgroundPlan.decode(other))
+    }
 }

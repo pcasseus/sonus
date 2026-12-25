@@ -251,6 +251,15 @@ class BackgroundPlanStore(private val directory: File) {
     }
 }
 
+/**
+ * Held while the plan or the results change, and while the worker decides
+ * to store a result or to schedule its next run, so "AutoLyrics off" (plan
+ * deleted, results cleared, work cancelled) and a finishing run can never
+ * interleave: either the run stores and chains first and is then undone, or
+ * it sees the plan gone and does neither.
+ */
+object BackgroundLock
+
 /** Writes a whole file or nothing: a reader never sees half of one. */
 object AtomicFiles {
     fun write(target: File, bytes: ByteArray) {

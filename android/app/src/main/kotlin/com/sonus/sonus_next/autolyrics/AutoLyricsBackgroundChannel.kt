@@ -60,10 +60,12 @@ class AutoLyricsBackgroundChannel(
                 result.success(songId != null && gate.cancelBackground { it == songId })
             }
             "stopAll" -> background(result) {
-                AutoLyricsBackgroundScheduler.cancel(appContext)
+                synchronized(BackgroundLock) {
+                    BackgroundFiles.plans(appContext).delete()
+                    BackgroundFiles.results(appContext).clear()
+                    AutoLyricsBackgroundScheduler.cancel(appContext)
+                }
                 gate.cancelBackground { true }
-                BackgroundFiles.plans(appContext).delete()
-                BackgroundFiles.results(appContext).clear()
                 true
             }
             "reportPlaying" -> {
@@ -75,14 +77,16 @@ class AutoLyricsBackgroundChannel(
     }
 
     private fun update(plan: BackgroundPlan): Boolean {
-        BackgroundFiles.plans(appContext).write(plan)
+        synchronized(BackgroundLock) {
+            BackgroundFiles.plans(appContext).write(plan)
+            if (plan.isRunnable) {
+                AutoLyricsBackgroundScheduler.ensureScheduled(appContext)
+            } else {
+                AutoLyricsBackgroundScheduler.cancel(appContext)
+            }
+        }
         val songs = plan.songs.map { it.songId }.toSet()
         gate.cancelBackground { !plan.isRunnable || it !in songs }
-        if (plan.isRunnable) {
-            AutoLyricsBackgroundScheduler.ensureScheduled(appContext)
-        } else {
-            AutoLyricsBackgroundScheduler.cancel(appContext)
-        }
         return plan.isRunnable
     }
 

@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 class BackgroundWorkStepTest {
     @get:Rule
@@ -258,5 +259,96 @@ class BackgroundWorkStepTest {
             BackgroundNext.after(BackgroundStepOutcome.Interrupted(BackgroundStop.CONDITIONS)),
         )
         assertEquals(BackgroundNext.Chain(7), BackgroundNext.after(BackgroundStepOutcome.Dropped("a", 7)))
+    }
+
+    // Owner safeguards (2026-12-24): AutoLyrics off, a removed model, a song
+    // taken out of the plan, or a stale plan restored after a reboot never
+    // lead to a run or a kept result.
+
+    @Test
+    fun autoLyricsTurnedOffMidRunStopsAndKeepsNothing() {
+        val current = AtomicReference<BackgroundPlan?>(plan)
+        val run = FakeRecognition(blocking = true)
+        val thread = Thread {
+            run.started.await()
+            current.set(null) // stopAll deleted the plan
+        }.apply { start() }
+        val outcome = step(recognition = { run }, currentPlan = { current.get() }).execute { false }
+        thread.join()
+        assertTrue(outcome is BackgroundStepOutcome.Dropped)
+        assertTrue(run.wasCancelled.get())
+        assertFalse(results.has(BackgroundResult.keyOf(songA, plan)))
+    }
+
+    @Test
+    fun aSongTakenOutOfThePlanOrAChangedModelStopsTheRun() {
+        for (next in listOf(
+            plan.copy(songs = listOf(songB)),
+            plan.copy(model = plan.model!!.copy(sha256 = "e".repeat(64))),
+            plan.copy(enabled = false),
+        )) {
+            val current = AtomicReference(plan)
+            val run = FakeRecognition(blocking = true)
+            val thread = Thread {
+                run.started.await()
+                current.set(next)
+            }.apply { start() }
+            val outcome = step(recognition = { run }, currentPlan = { current.get() }).execute { false }
+            thread.join()
+            assertEquals(BackgroundStepOutcome.Dropped("a", plan.cooldownMs), outcome)
+            assertFalse(results.has(BackgroundResult.keyOf(songA, plan)))
+        }
+    }
+
+    @Test
+    fun turnedOffAsTheEngineFinishesKeepsNothing() {
+        var current: BackgroundPlan? = plan
+        val finishing = object : BackgroundRecognition {
+            override fun run(): AsrRunOutcome {
+                current = null
+                return AsrRunOutcome.Completed("""{"segments":[]}""")
+            }
+
+            override fun cancel() = Unit
+        }
+        val outcome = BackgroundWorkStep(
+            plans = { current },
+            results = results,
+            conditions = { allowed },
+            recognise = { _, _ -> finishing },
+            engineLabel = { "e" },
+            gate = AsrRunGate(),
+            monitorMs = 60_000,
+        ).execute { false }
+        assertTrue(outcome is BackgroundStepOutcome.Dropped)
+        assertFalse(results.directory.exists() && results.directory.list()!!.isNotEmpty())
+    }
+
+    @Test
+    fun aPlanThatChangedBeforeTheRunStartsRunsNothing() {
+        // As a job restored after a reboot that finds AutoLyrics now off:
+        // the first read still saw the old plan.
+        var reads = 0
+        val run = FakeRecognition()
+        val outcome = step(
+            recognition = { run },
+            currentPlan = { if (reads++ == 0) plan else plan.copy(enabled = false) },
+        ).execute { false }
+        assertEquals(BackgroundStepOutcome.Dropped("a", 0L), outcome)
+        assertEquals(1L, run.started.count)
+        assertFalse(results.has(BackgroundResult.keyOf(songA, plan)))
+    }
+
+    @Test
+    fun theNextRunIsScheduledOnlyWhileThePlanIsRunnable() {
+        var current: BackgroundPlan? = plan
+        var chained = 0
+        val step = step(currentPlan = { current })
+        assertTrue(step.continueIfPlanned { chained++ })
+        current = plan.copy(enabled = false)
+        assertFalse(step.continueIfPlanned { chained++ })
+        current = null
+        assertFalse(step.continueIfPlanned { chained++ })
+        assertEquals(1, chained)
     }
 }

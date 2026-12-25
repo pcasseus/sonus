@@ -52,6 +52,9 @@ final _engine = AutoLyricsBackgroundEngine(
   beamSize: 5,
 );
 
+/// What happened, in order: plans handed over, stops, settings written.
+final _events = <String>[];
+
 class _FakeScheduler implements AutoLyricsBackgroundScheduler {
   final plans = <AutoLyricsBackgroundPlan>[];
   final cancelled = <String>[];
@@ -62,14 +65,19 @@ class _FakeScheduler implements AutoLyricsBackgroundScheduler {
   void resultStored() => _results.add(null);
 
   @override
-  Future<void> updatePlan(AutoLyricsBackgroundPlan plan) async =>
-      plans.add(plan);
+  Future<void> updatePlan(AutoLyricsBackgroundPlan plan) async {
+    plans.add(plan);
+    _events.add('plan:${plan.songs.map((s) => s.songId).join(',')}');
+  }
 
   @override
   Future<void> cancelSong(String songId) async => cancelled.add(songId);
 
   @override
-  Future<void> stopAll() async => stops++;
+  Future<void> stopAll() async {
+    stops++;
+    _events.add('stopAll');
+  }
 
   @override
   Future<void> reportPlaying(bool playing) async => this.playing.add(playing);
@@ -98,6 +106,7 @@ void main() {
 
   setUp(() async {
     built = null;
+    _events.clear();
     app = AppDatabase(
       databaseFactory: databaseFactoryFfi,
       databasePath: inMemoryDatabasePath,
@@ -135,7 +144,10 @@ void main() {
     statusStore: statusStore,
     preferences: AutoLyricsPreferences.forTesting(
       getBool: (key) async => prefs[key] as bool?,
-      setBool: (key, value) async => prefs[key] = value,
+      setBool: (key, value) async {
+        _events.add('$key=$value');
+        prefs[key] = value;
+      },
       getString: (key) async => prefs[key] as String?,
       setString: (key, value) async => prefs[key] = value,
     ),
@@ -459,5 +471,93 @@ void main() {
     expect(bindings.keys, ['song-a']);
     expect(bindings['song-a']!.path, '/device/music/a.mp3');
     expect(await statusStore.audioBindings(const []), isEmpty);
+  });
+
+  // Owner safeguards (2026-12-24).
+
+  test('turning AutoLyrics off stops the background work before "off" is '
+      'remembered', () async {
+    includeExistingLibrary();
+    make();
+    await service.start();
+    inUseOnBattery();
+    await service.setEnabled(true);
+    await settle();
+    _events.clear();
+
+    await service.setEnabled(false);
+    await settle();
+    final stop = _events.indexOf('stopAll');
+    expect(stop, isNonNegative);
+    expect(stop, lessThan(_events.indexOf('autolyrics.enabled=false')));
+  });
+
+  test('no longer including the existing library takes it out of the plan '
+      'before the choice is remembered', () async {
+    includeExistingLibrary();
+    prefs[AutoLyricsPreferences.existingCutoffKey] = '2026-12-01T00:00:00.000Z';
+    make();
+    await service.start();
+    inUseOnBattery();
+    await service.setEnabled(true);
+    await settle();
+    expect(scheduler.plans.last.songs, isNotEmpty);
+    _events.clear();
+
+    await service.setIncludeExisting(false);
+    await settle();
+    final emptied = _events.indexOf('plan:');
+    expect(emptied, isNonNegative);
+    expect(
+      emptied,
+      lessThan(_events.indexOf('autolyrics.include_existing=false')),
+    );
+    expect(scheduler.plans.last.songs, isEmpty);
+  });
+
+  test('without the opt-in an existing song is never handed over, however '
+      'it was queued; a song added later is', () async {
+    prefs[AutoLyricsPreferences.enabledKey] = true;
+    prefs[AutoLyricsPreferences.existingCutoffKey] = '2026-12-01T00:00:00.000Z';
+    final db = await app.database;
+    await seedConnectedLibrary(db, key: 'd', week: 3);
+    await seedMediaBinding(db, key: 'd');
+    await db.update(
+      'songs',
+      {'created_at': '2026-12-20T00:00:00.000Z'},
+      where: 'id = ?',
+      whereArgs: ['song-d'],
+    );
+    await statusStore.detect(['song-d']);
+    make();
+    await service.start();
+    inUseOnBattery();
+    await settle();
+    // An existing song in the queue all the same (for example Regenerate).
+    await service.queue.enqueue('song-a');
+    service.signals.update(thermalThrottled: true);
+    await settle();
+
+    expect(service.queue.waiting, containsAll(['song-a', 'song-d']));
+    expect(scheduler.plans.last.songs.map((s) => s.songId), ['song-d']);
+  });
+
+  test('an open Lyrics page is told when a kept result is stored', () async {
+    includeExistingLibrary();
+    prefs[AutoLyricsPreferences.enabledKey] = true;
+    make();
+    final changed = <String>[];
+    final subscription = service.songChanges.listen(changed.add);
+    await service.start();
+    inUseOnBattery();
+    await settle();
+    changed.clear();
+
+    await keep('song-b');
+    scheduler.resultStored();
+    await settle();
+    expect(changed, contains('song-b'));
+    expect(await state('song-b'), AutoLyricsState.withheld);
+    await subscription.cancel();
   });
 }

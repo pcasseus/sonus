@@ -248,6 +248,13 @@ class AutoLyricsService extends ChangeNotifier {
     _enabled = enabled;
     signals.update(enabled: enabled);
     _notify();
+    if (!enabled) {
+      // The background work is stopped before "off" is remembered: if Sonus
+      // dies in between, the setting is still on and nothing ran unasked,
+      // rather than off with a job WorkManager would restore.
+      _lastPlan = null;
+      await _guard(background.stopAll, fallback: null);
+    }
     await preferences.writeEnabled(enabled);
     if (enabled) {
       await _recordExistingCutoff();
@@ -257,8 +264,6 @@ class AutoLyricsService extends ChangeNotifier {
     } else {
       _scanTimer?.cancel();
       _scanTimer = null;
-      _lastPlan = null;
-      await _guard(background.stopAll, fallback: null);
       await queue.cancelAll();
     }
   }
@@ -271,6 +276,12 @@ class AutoLyricsService extends ChangeNotifier {
     if (_disposed || include == _includeExisting) return;
     _includeExisting = include;
     _notify();
+    if (!include) {
+      // As for "off": the background plan loses the existing songs before
+      // the choice is remembered.
+      _publishPlan();
+      await planPublished;
+    }
     await preferences.writeIncludeExisting(include);
     // A refill that began under the other setting ends first (it stops
     // early when it sees the change).
@@ -619,7 +630,22 @@ class AutoLyricsService extends ChangeNotifier {
     var songs = const <AutoLyricsBackgroundSong>[];
     if (engine != null) {
       final running = queue.runningIsRequested ? null : queue.runningSongId;
-      final ids = [?running, ...queue.waiting].take(backgroundPlanSize);
+      var ids = [?running, ...queue.waiting].take(backgroundPlanSize).toList();
+      if (!_includeExisting) {
+        // The existing library needs its own opt-in (§8.2): whatever put an
+        // existing song in the queue, it is never handed to the background.
+        final cutoff = _existingCutoff;
+        final added = cutoff == null
+            ? const <String>{}
+            : await _guard(
+                () => statusStore.songsAddedAfter(ids, cutoff),
+                fallback: const <String>{},
+              );
+        ids = [
+          for (final id in ids)
+            if (added.contains(id)) id,
+        ];
+      }
       final bindings = await _guard(
         () => statusStore.audioBindings(ids),
         fallback: const <String, AutoLyricsAudioBinding>{},

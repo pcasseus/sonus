@@ -512,3 +512,34 @@ Results: section 11.10.
   (`06-dart-targeted.log`): **421 passed, 0 failed** (49 new).
 - `flutter analyze` (whole project): no issues.
 - The full suite was not run (targeted only). Nothing ran on the phone; no APK was built.
+
+### 11.11 Owner approval and safeguards (2026-12-24)
+
+The owner approved `androidx.work` with its reboot permission, saving a finished background result
+whenever AutoLyrics is on and Sonus is not playing (charging and idle apply to recognition, not to
+the commit), and no foreground service or notification. Safeguards checked on the branch:
+
+- **Off means off.** The background work is stopped (plan deleted, results cleared, work cancelled)
+  *before* "off" is remembered, so a crash in between can only leave AutoLyrics on with nothing
+  queued, never off with a job WorkManager would restore. A worker re-reads the plan before it
+  starts, every second while it runs and before it stores, so a job already running, or one
+  restored after a reboot, stops and keeps nothing once the plan is gone, no longer runnable, has
+  another model, or no longer holds its song (`BackgroundWorkStep.stillPlanned`). Deleting the plan
+  and clearing the results happen under the same lock (`BackgroundLock`) as a run's decision to
+  store and to schedule the next run, so a finishing run can never store or re-schedule after
+  "off".
+- **Existing library.** Whatever put an existing song in the queue (for example Regenerate), the
+  plan never holds it without the opt-in; turning the opt-in off takes the songs out of the plan
+  before the choice is remembered.
+- **Saving.** Kept results are saved through the unchanged jobs: ownership and provenance are read
+  again inside the write transaction (`LyricsRows.merge`, the detection re-check); listener,
+  provider and cleared lyrics are never touched; withheld and failed results store no text; the
+  draft marker, confidence and tier are kept. Playback starting, Cancel, or AutoLyrics off before
+  the commit defers or stops it at the job's last check (after the kept result is read, before
+  the transaction); a deferred song keeps its result and is saved when playback stops. The commit
+  itself is one short SQLite transaction (no engine); the Lyrics page is told through the existing
+  `songChanges`.
+- **Idle.** "Idle" is O6's definition (no Sonus activity in the foreground), checked by the worker
+  before and during every run. WorkManager's device-idle constraint is not used: it is a different,
+  much stricter notion (screen off and unused for a long time), and WorkManager does not allow a
+  back-off policy together with it.
