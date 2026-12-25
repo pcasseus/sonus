@@ -176,4 +176,23 @@ class AutoLyricsWorkPolicy {
         ? const AutoLyricsWorkDecision.allowed()
         : AutoLyricsWorkDecision.blocked(block);
   }
+
+  /// Using a result the background work already recognised
+  /// (SONUS_1_7_AUTOLYRICS_AL5.md §11): no engine runs, only the gate, the
+  /// alignment and one database write, so it needs neither charging nor
+  /// idle, and it is not the heavy work battery saver and thermal limits
+  /// protect against. It still never runs while AutoLyrics is off or while
+  /// Sonus plays, so playback never competes with it. The recognition
+  /// itself ran under the full O6 conditions in the background.
+  AutoLyricsWorkDecision decideIngest(AutoLyricsWorkConditions conditions) {
+    final block = switch (conditions) {
+      AutoLyricsWorkConditions(enabled: false) =>
+        AutoLyricsWorkBlock.notEnabled,
+      AutoLyricsWorkConditions(playing: true) => AutoLyricsWorkBlock.playing,
+      _ => null,
+    };
+    return block == null
+        ? const AutoLyricsWorkDecision.allowed()
+        : AutoLyricsWorkDecision.blocked(block);
+  }
 }

@@ -55,6 +55,15 @@ class AutoLyricsDetectionPage {
   final AutoLyricsDetectionSummary summary;
 }
 
+/// The audio file AutoLyrics would read for a song: the newest available
+/// media binding, as the alignment and transcription jobs choose it.
+class AutoLyricsAudioBinding {
+  const AutoLyricsAudioBinding({required this.path, this.signature});
+
+  final String path;
+  final String? signature;
+}
+
 /// The `auto_lyrics_status` table (Sonus 1.7 AutoLyrics, AL1). Writes go
 /// through [AppDatabase.transaction], so they wait for a restore.
 class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
@@ -357,6 +366,39 @@ class SqliteAutoLyricsStatusStore implements MissingLyricsDetection {
       ],
     );
     return [for (final row in rows) row['song_id']! as String];
+  }
+
+  /// The audio file of each of [songIds] that has one available, chosen
+  /// as the jobs choose it (newest `updated_at`, then `id`). Read only.
+  Future<Map<String, AutoLyricsAudioBinding>> audioBindings(
+    Iterable<String> songIds,
+  ) async {
+    final ids = songIds.toSet().toList();
+    if (ids.isEmpty) return const {};
+    final db = await appDatabase.database;
+    final bindings = <String, AutoLyricsAudioBinding>{};
+    for (var i = 0; i < ids.length; i += 500) {
+      final chunk = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
+      final rows = await db.query(
+        DatabaseTables.mediaFileBindings,
+        columns: ['song_id', 'file_path', 'audio_signature'],
+        where:
+            'song_id IN (${List.filled(chunk.length, '?').join(', ')}) '
+            'AND is_available = 1',
+        whereArgs: chunk,
+        orderBy: 'song_id, updated_at DESC, id',
+      );
+      for (final row in rows) {
+        bindings.putIfAbsent(
+          row['song_id']! as String,
+          () => AutoLyricsAudioBinding(
+            path: row['file_path']! as String,
+            signature: row['audio_signature'] as String?,
+          ),
+        );
+      }
+    }
+    return bindings;
   }
 
   /// Which of [songIds] were added to the library after [stamp] (a UTC

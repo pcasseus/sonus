@@ -97,6 +97,7 @@ class AutoLyricsAlignmentJob {
         AsrRequest(
           songId: songId,
           audioPath: binding.single['file_path']! as String,
+          audioSignature: signature,
           shouldStop: stopping,
         ),
       );

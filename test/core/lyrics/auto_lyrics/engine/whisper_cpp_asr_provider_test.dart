@@ -134,6 +134,39 @@ void main() {
     });
   });
 
+  group('background work (AL5 §11)', () {
+    test('hands the background work the same model and settings as its '
+        'own runs, only once available', () async {
+      final asr = provider();
+      expect(await asr.backgroundEngine(), isNull);
+      await installModel();
+      await asr.refresh();
+      final engine = (await asr.backgroundEngine())!;
+      expect(engine.modelPath, (await store.fileFor(_model)).path);
+      expect(engine.modelSizeBytes, _model.sizeBytes);
+      expect(engine.modelSha256, _model.sha256);
+      expect(engine.modelLabel, _model.label);
+      expect(engine.optionsKey, 'threads=4;language=en;dtw=small.en;beam=5');
+      expect(asr.engineLabel, 'whisper.cpp v1.9.6');
+    });
+
+    test('song failure codes are the same for both sides', () {
+      expect(
+        WhisperCppAsrProvider.songFailureCodeOf('audio_unavailable'),
+        'audioUnavailable',
+      );
+      expect(
+        WhisperCppAsrProvider.songFailureCodeOf('time_limit'),
+        'timeLimit',
+      );
+      expect(
+        WhisperCppAsrProvider.songFailureCodeOf('internal'),
+        'engineError',
+      );
+      expect(WhisperCppAsrProvider.songFailureCodeOf(null), 'engineError');
+    });
+  });
+
   group('a run', () {
     late WhisperCppAsrProvider asr;
 

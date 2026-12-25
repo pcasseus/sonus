@@ -19,6 +19,9 @@ import '../../../../../core/lyrics/auto_lyrics/transcription/auto_lyrics_transcr
 import '../../../../../core/lyrics/auto_lyrics/work/auto_lyrics_alignment_work.dart';
 import '../../../../../core/lyrics/auto_lyrics/work/auto_lyrics_device_signals.dart';
 import '../../../../../core/lyrics/auto_lyrics/work/auto_lyrics_transcription_work.dart';
+import '../../../../../core/lyrics/auto_lyrics/work/background/auto_lyrics_background_results.dart';
+import '../../../../../core/lyrics/auto_lyrics/work/background/auto_lyrics_background_scheduler.dart';
+import '../../../../../core/lyrics/auto_lyrics/work/background/background_transcript_provider.dart';
 import '../../../../../core/lyrics/auto_lyrics/work/device_power_source.dart';
 import '../../../../recovery/application/services/storage_space_probe.dart';
 import '../../../domain/models/playback_state.dart';
@@ -32,6 +35,11 @@ typedef AutoLyricsServiceFactory =
 /// configured hosting (Hugging Face at a pinned revision by default), and
 /// the AL2 alignment and AL3 transcription jobs under the O6 queue.
 /// Android only: the recogniser and the power reports are native.
+///
+/// Background work (SONUS_1_7_AUTOLYRICS_AL5.md §11): the automatic songs
+/// are also handed to a WorkManager job, and every job first uses what that
+/// job kept for the song ([BackgroundTranscriptProvider]); the ingest jobs
+/// use only that, never the engine.
 AutoLyricsService deviceAutoLyricsService(AppDatabase database) {
   final store = AsrModelStore(
     supportDirectory: getApplicationSupportDirectory,
@@ -54,7 +62,20 @@ AutoLyricsService deviceAutoLyricsService(AppDatabase database) {
           links.contains(ConnectivityResult.ethernet);
     },
   );
-  final asr = WhisperCppAsrProvider(store: store);
+  final whisper = WhisperCppAsrProvider(store: store);
+  final background = PlatformAutoLyricsBackgroundScheduler();
+  final results = AutoLyricsBackgroundResults(
+    directory: background.resultsDirectory,
+  );
+  final asr = BackgroundTranscriptProvider(
+    results: results,
+    engine: whisper.backgroundEngine,
+    fallback: whisper,
+  );
+  final keptOnly = BackgroundTranscriptProvider(
+    results: results,
+    engine: whisper.backgroundEngine,
+  );
   final statusStore = SqliteAutoLyricsStatusStore(appDatabase: database);
   return AutoLyricsService(
     statusStore: statusStore,
@@ -65,7 +86,18 @@ AutoLyricsService deviceAutoLyricsService(AppDatabase database) {
       progressStore: AutoLyricsScanProgressStore(),
     ),
     signals: AutoLyricsDeviceSignals(),
-    refreshEngine: asr.refresh,
+    refreshEngine: whisper.refresh,
+    background: background,
+    backgroundResults: results,
+    backgroundEngine: whisper.backgroundEngine,
+    ingestJobs: {
+      AutoLyricsNeed.timing: AutoLyricsAlignmentWork(
+        AutoLyricsAlignmentJob(appDatabase: database, asr: keptOnly),
+      ),
+      AutoLyricsNeed.transcription: AutoLyricsTranscriptionWork(
+        AutoLyricsTranscriptionJob(appDatabase: database, asr: keptOnly),
+      ),
+    },
     jobs: {
       AutoLyricsNeed.timing: AutoLyricsAlignmentWork(
         AutoLyricsAlignmentJob(appDatabase: database, asr: asr),

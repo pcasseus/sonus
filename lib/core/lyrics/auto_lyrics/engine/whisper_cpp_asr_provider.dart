@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../alignment/asr_word_timestamps.dart';
+import '../work/background/auto_lyrics_background_scheduler.dart';
 import 'asr_model.dart';
 import 'asr_model_store.dart';
 
@@ -37,6 +38,9 @@ class WhisperCppAsrProvider implements AsrWordTimestampProvider {
 
   static const String channelName = 'sonus/autolyrics_asr';
 
+  /// The beam search width of every run (AL0's settings).
+  static const int beamSize = 5;
+
   final AsrModelStore store;
   final AsrModelDescriptor model;
   final int threads;
@@ -49,6 +53,26 @@ class WhisperCppAsrProvider implements AsrWordTimestampProvider {
 
   @override
   bool get isAvailable => _available;
+
+  /// The engine label the native layer reported ("whisper.cpp v1.9.6").
+  String get engineLabel => _engineLabel;
+
+  /// The model and settings the background work must use, so its results
+  /// are the same as this provider's own runs; null unless [isAvailable].
+  Future<AutoLyricsBackgroundEngine?> backgroundEngine() async {
+    if (!_available) return null;
+    final file = await store.fileFor(model);
+    return AutoLyricsBackgroundEngine(
+      modelPath: file.path,
+      modelSizeBytes: model.sizeBytes,
+      modelSha256: model.sha256,
+      modelLabel: model.label,
+      threads: threads,
+      language: model.language,
+      dtwPreset: model.dtwPreset,
+      beamSize: beamSize,
+    );
+  }
 
   /// Checks the native engine and the model file, and updates
   /// [isAvailable]. Never throws.
@@ -100,7 +124,7 @@ class WhisperCppAsrProvider implements AsrWordTimestampProvider {
         'threads': threads,
         'language': model.language,
         'dtwPreset': model.dtwPreset,
-        'beamSize': 5,
+        'beamSize': beamSize,
       });
     } on PlatformException {
       throw const AsrEngineFailure('engineError');
@@ -142,16 +166,22 @@ class WhisperCppAsrProvider implements AsrWordTimestampProvider {
         return const AsrEngineUnavailable();
       case 'busy':
         return const AsrEngineUnavailable();
-      case 'audio_unavailable':
-        return const AsrEngineFailure('audioUnavailable');
-      case 'audio_undecodable':
-        return const AsrEngineFailure('audioUndecodable');
-      case 'audio_too_long':
-        return const AsrEngineFailure('audioTooLong');
       default:
-        return const AsrEngineFailure('engineError');
+        return AsrEngineFailure(songFailureCodeOf(code));
     }
   }
+
+  /// The `failure_code` recorded for a failure of one song, from its wire
+  /// code: the same for the app's own runs and for a result kept by the
+  /// background work. `time_limit` (background only) is the queue's
+  /// retryable `timeLimit`.
+  static String songFailureCodeOf(Object? code) => switch (code) {
+    'audio_unavailable' => 'audioUnavailable',
+    'audio_undecodable' => 'audioUndecodable',
+    'audio_too_long' => 'audioTooLong',
+    'time_limit' => 'timeLimit',
+    _ => 'engineError',
+  };
 }
 
 /// Reads the native layer's transcript JSON (sonus_asr.cpp):

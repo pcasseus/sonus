@@ -80,6 +80,7 @@ class AsrRequest {
   const AsrRequest({
     required this.songId,
     required this.audioPath,
+    this.audioSignature,
     this.languageHint = 'en',
     this.shouldStop,
   });
@@ -89,6 +90,10 @@ class AsrRequest {
   /// The bound audio file (a path or a content URI), as the media binding
   /// records it.
   final String audioPath;
+
+  /// The media binding's audio signature, when it has one. A recognition
+  /// kept from the background work is used only for the same signature.
+  final String? audioSignature;
   final String languageHint;
 
   /// Cooperative cancellation. An engine must ask this between its units

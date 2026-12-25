@@ -33,10 +33,18 @@
 /// - Turning it off stops all work and returns unfinished songs to
 ///   waiting; lyrics already made stay.
 ///
-/// **Not verified on a phone:** whether work runs while Sonus is in the
-/// background. Android may suspend a backgrounded app that is not playing,
-/// so in practice work may only run while the process is kept alive. No
-/// WorkManager job exists. Device QA has to establish this.
+/// - **Background work** (SONUS_1_7_AUTOLYRICS_AL5.md §11): the automatic
+///   songs the queue holds are also handed to Android as a plan
+///   ([AutoLyricsBackgroundScheduler.updatePlan]), so a WorkManager job can
+///   recognise them under the same O6 conditions after Sonus went to the
+///   background or was closed. What it recognised is kept on the device
+///   and used here ([AutoLyricsWorkQueue.ingest]) through the same gate,
+///   alignment and store; nothing is recognised twice. Requests ("Generate
+///   now") stay in memory and are never handed over. Turning AutoLyrics off
+///   cancels the background work and deletes what it kept.
+///
+/// **Not verified on a phone:** when Android actually runs the background
+/// work (standby buckets, OEM restrictions), and its speed, memory and heat.
 library;
 
 import 'dart:async';
@@ -54,6 +62,8 @@ import 'work/auto_lyrics_device_signals.dart';
 import 'work/auto_lyrics_work_budget.dart';
 import 'work/auto_lyrics_work_policy.dart';
 import 'work/auto_lyrics_work_queue.dart';
+import 'work/background/auto_lyrics_background_results.dart';
+import 'work/background/auto_lyrics_background_scheduler.dart';
 
 /// The answer to "Generate now" or "Try again".
 enum AutoLyricsRequestResult {
@@ -96,7 +106,11 @@ class AutoLyricsService extends ChangeNotifier {
     required this.signals,
     required Map<AutoLyricsNeed, AutoLyricsWorkJob> jobs,
     required this._refreshEngine,
-    AutoLyricsWorkBudget budget = const AutoLyricsWorkBudget(),
+    Map<AutoLyricsNeed, AutoLyricsWorkJob> ingestJobs = const {},
+    this.background = const NoAutoLyricsBackgroundScheduler(),
+    this.backgroundResults,
+    this._backgroundEngine,
+    this.budget = const AutoLyricsWorkBudget(),
     this.refillSize = 20,
     this.scanDelay = const Duration(seconds: 10),
     Timer Function(Duration, void Function())? timer,
@@ -114,6 +128,10 @@ class AutoLyricsService extends ChangeNotifier {
         for (final entry in jobs.entries)
           entry.key: _ObservedJob(entry.value, this),
       },
+      ingestJobs: {
+        for (final entry in ingestJobs.entries)
+          entry.key: _ObservedJob(entry.value, this),
+      },
     );
     model.addListener(_modelChanged);
   }
@@ -123,6 +141,22 @@ class AutoLyricsService extends ChangeNotifier {
   final AsrModelController model;
   final AutoLyricsInventoryScan scan;
   final AutoLyricsDeviceSignals signals;
+
+  /// The Android background work (none in tests unless given).
+  final AutoLyricsBackgroundScheduler background;
+
+  /// What the background work kept; null when there is none to use.
+  final AutoLyricsBackgroundResults? backgroundResults;
+
+  /// The run budget, also handed to the background work.
+  final AutoLyricsWorkBudget budget;
+
+  /// The verified model and settings for the background work; null when
+  /// none is ready.
+  final Future<AutoLyricsBackgroundEngine?> Function()? _backgroundEngine;
+
+  /// The most songs handed to the background work at once.
+  static const int backgroundPlanSize = 50;
 
   /// Songs handed to the queue at a time.
   final int refillSize;
@@ -137,6 +171,11 @@ class AutoLyricsService extends ChangeNotifier {
 
   final _songChanges = StreamController<String>.broadcast();
   StreamSubscription<Object?>? _signalSubscription;
+  StreamSubscription<void>? _backgroundSubscription;
+  Future<void>? _publishing;
+  bool _publishAgain = false;
+  bool? _reportedPlaying;
+  AutoLyricsBackgroundPlan? _lastPlan;
   Timer? _scanTimer;
   Future<void>? _refilling;
   bool _enabled = false;
@@ -181,15 +220,24 @@ class AutoLyricsService extends ChangeNotifier {
     if (model.isReady) await _guard(_refreshEngine, fallback: false);
     if (_disposed) return;
     _signalSubscription = signals.changes.listen((_) {
+      _reportPlaying();
       _refill();
       // A request waiting for playback (or refused by the device) shows
       // why on the Lyrics page.
       if (queue.requested.isNotEmpty) _notify();
     });
+    _backgroundSubscription = background.resultsChanged.listen((_) {
+      unawaited(_offerResults());
+      queue.wake();
+    });
+    _reportPlaying();
     queue.start();
     if (_enabled) {
       _scheduleScan();
+      await _offerResults();
       _refill();
+    } else {
+      _publishPlan();
     }
     _notify();
   }
@@ -209,6 +257,8 @@ class AutoLyricsService extends ChangeNotifier {
     } else {
       _scanTimer?.cancel();
       _scanTimer = null;
+      _lastPlan = null;
+      await _guard(background.stopAll, fallback: null);
       await queue.cancelAll();
     }
   }
@@ -226,7 +276,7 @@ class AutoLyricsService extends ChangeNotifier {
     // early when it sees the change).
     await _refilling;
     if (!include) {
-      final held = {...queue.waiting, ?queue.runningSongId};
+      final held = {...queue.waiting, ...queue.ingesting, ?queue.runningSongId};
       final cutoff = _existingCutoff;
       final added = cutoff == null
           ? const <String>{}
@@ -237,6 +287,7 @@ class AutoLyricsService extends ChangeNotifier {
       await queue.releaseAutomatic(held.difference(added));
     }
     _refill();
+    _publishPlan();
   }
 
   /// Records when AutoLyrics was first turned on, once. A library scanned
@@ -292,6 +343,8 @@ class AutoLyricsService extends ChangeNotifier {
     final queued = await queue.request(songId);
     _emit(songId);
     _notify();
+    // A requested song is never handed to the background work.
+    _publishPlan();
     return queued
         ? AutoLyricsRequestResult.accepted
         : AutoLyricsRequestResult.unavailable;
@@ -311,7 +364,11 @@ class AutoLyricsService extends ChangeNotifier {
   /// ("Generating was stopped."), so it is not started again until the
   /// listener asks.
   Future<void> cancel(String songId) async {
-    if (queue.runningSongId == songId || queue.waiting.contains(songId)) {
+    await _guard(() => background.cancelSong(songId), fallback: null);
+    await _discardBackground(songId);
+    if (queue.runningSongId == songId ||
+        queue.waiting.contains(songId) ||
+        queue.ingesting.contains(songId)) {
       await queue.cancel(songId);
     } else {
       final status = await statusStore.read(songId);
@@ -329,6 +386,7 @@ class AutoLyricsService extends ChangeNotifier {
       }
     }
     _emit(songId);
+    _publishPlan();
   }
 
   /// "Try again" after a failure (a time limit included): the explicit
@@ -338,6 +396,8 @@ class AutoLyricsService extends ChangeNotifier {
     final refusal = _refusal();
     if (refusal != null) return refusal;
     final retried = await statusStore.requestRetry(songId);
+    // Try again means a new run, never a kept one.
+    if (retried) await _discardBackground(songId);
     if (!retried) {
       _emit(songId);
       return AutoLyricsRequestResult.unavailable;
@@ -350,6 +410,7 @@ class AutoLyricsService extends ChangeNotifier {
   /// False when the lyrics are no longer Sonus's own.
   Future<bool> regenerate(String songId) async {
     final requested = await statusStore.requestRegeneration(songId);
+    if (requested) await _discardBackground(songId);
     if (requested && _enabled) await queue.enqueue(songId, first: true);
     _emit(songId);
     return requested;
@@ -370,6 +431,7 @@ class AutoLyricsService extends ChangeNotifier {
     } finally {
       await _guard(_refreshEngine, fallback: false);
       queue.resume();
+      _publishPlan();
     }
   }
 
@@ -377,11 +439,16 @@ class AutoLyricsService extends ChangeNotifier {
     final ready = model.isReady;
     if (ready == _modelWasReady) return;
     _modelWasReady = ready;
-    if (!ready || !_started) return;
+    if (!_started) return;
+    if (!ready) {
+      _publishPlan();
+      return;
+    }
     unawaited(() async {
       await _guard(_refreshEngine, fallback: false);
       if (_disposed) return;
       queue.resume();
+      await _offerResults();
       _refill();
     }());
   }
@@ -410,6 +477,14 @@ class AutoLyricsService extends ChangeNotifier {
   }
 
   Future<void> _refillOnce() async {
+    try {
+      await _fillQueue();
+    } finally {
+      _publishPlan();
+    }
+  }
+
+  Future<void> _fillQueue() async {
     if (_disposed || !_enabled || !model.isReady) return;
     if (queue.waiting.isNotEmpty) return;
     final cutoff = _existingCutoff;
@@ -445,7 +520,130 @@ class AutoLyricsService extends ChangeNotifier {
   void _jobEnded(String songId) {
     _emit(songId);
     _notify();
+    unawaited(_settleBackground(songId));
     _refill();
+  }
+
+  /// Uses what the background work kept: each song with a result that
+  /// still waits goes to the queue's ingest list (the existing-library rule
+  /// applies as for automatic work); results of songs that no longer wait
+  /// are deleted.
+  Future<void> _offerResults() async {
+    final results = backgroundResults;
+    if (results == null || _disposed || !_enabled || !model.isReady) return;
+    final ids = await _guard(results.songIds, fallback: const <String>{});
+    if (ids.isEmpty) return;
+    final cutoff = _existingCutoff;
+    final allowed = _includeExisting
+        ? ids
+        : cutoff == null
+        ? const <String>{}
+        : await _guard(
+            () => statusStore.songsAddedAfter(ids, cutoff),
+            fallback: const <String>{},
+          );
+    for (final id in ids) {
+      if (_disposed || !_enabled) return;
+      if (!allowed.contains(id)) {
+        // An existing song the listener has not included: kept for when
+        // it is included or asked for, unless it no longer waits.
+        final status = await _guard(() => statusStore.read(id), fallback: null);
+        if (status == null || status.state.isOutcome) {
+          await _discardBackground(id);
+        }
+        continue;
+      }
+      final queued = await _guard(() => queue.ingest(id), fallback: false);
+      if (!queued) await _discardBackground(id);
+    }
+  }
+
+  Future<void> _settleBackground(String songId) async {
+    if (backgroundResults != null) {
+      final status = await _guard(
+        () => statusStore.read(songId),
+        fallback: null,
+      );
+      if (status == null || status.state.isOutcome) {
+        await _discardBackground(songId);
+      }
+    }
+    _publishPlan();
+  }
+
+  Future<void> _discardBackground(String songId) async {
+    final results = backgroundResults;
+    if (results == null) return;
+    await _guard(() => results.discard(songId), fallback: null);
+  }
+
+  void _reportPlaying() {
+    final playing = signals.current.playing;
+    if (playing == _reportedPlaying) return;
+    _reportedPlaying = playing;
+    unawaited(_guard(() => background.reportPlaying(playing), fallback: null));
+  }
+
+  /// Hands the automatic songs the queue holds (the running one first) to
+  /// the background work, or nothing when AutoLyrics is off or no model is
+  /// ready. One publish at a time; a change while one runs publishes again.
+  void _publishPlan() {
+    if (_disposed) return;
+    if (_publishing != null) {
+      _publishAgain = true;
+      return;
+    }
+    _publishing = _publishPlanOnce().whenComplete(() {
+      _publishing = null;
+      if (_publishAgain) {
+        _publishAgain = false;
+        _publishPlan();
+      }
+    });
+  }
+
+  /// Completes when the last plan was handed over (tests).
+  @visibleForTesting
+  Future<void> get planPublished async {
+    while (_publishing != null) {
+      await _publishing;
+    }
+  }
+
+  Future<void> _publishPlanOnce() async {
+    final engineOf = _backgroundEngine;
+    final engine = _enabled && model.isReady && engineOf != null
+        ? await _guard(engineOf, fallback: null)
+        : null;
+    if (_disposed) return;
+    var songs = const <AutoLyricsBackgroundSong>[];
+    if (engine != null) {
+      final running = queue.runningIsRequested ? null : queue.runningSongId;
+      final ids = [?running, ...queue.waiting].take(backgroundPlanSize);
+      final bindings = await _guard(
+        () => statusStore.audioBindings(ids),
+        fallback: const <String, AutoLyricsAudioBinding>{},
+      );
+      songs = [
+        for (final id in ids)
+          if (bindings[id] case final binding?)
+            AutoLyricsBackgroundSong(
+              songId: id,
+              audioPath: binding.path,
+              audioSignature: binding.signature,
+            ),
+      ];
+    }
+    final plan = AutoLyricsBackgroundPlan(
+      engine: engine,
+      songs: songs,
+      perSong: budget.perSong,
+      cooldown: budget.cooldown,
+      cooldownAfterTimeLimit: budget.cooldownAfterTimeLimit,
+    );
+    if (_disposed || plan == _lastPlan) return;
+    _lastPlan = plan;
+    await _guard(() => background.updatePlan(plan), fallback: null);
   }
 
   Future<T> _guard<T>(
@@ -481,6 +679,8 @@ class AutoLyricsService extends ChangeNotifier {
     _scanTimer?.cancel();
     model.removeListener(_modelChanged);
     await _signalSubscription?.cancel();
+    await _backgroundSubscription?.cancel();
+    // The background work is left as it is: it goes on after Sonus closes.
     await queue.dispose();
     await signals.dispose();
     await _songChanges.close();
