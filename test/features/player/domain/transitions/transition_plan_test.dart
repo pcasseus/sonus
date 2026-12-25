@@ -65,6 +65,29 @@ void main() {
     expect(plan.crossoverInIncoming, const Duration(milliseconds: 4300));
   });
 
+  test('beat-matched geometry: the overlap is heard time, the outgoing '
+      'file advances by the rate', () {
+    const plan = TransitionPlan(
+      kind: TransitionKind.blend,
+      origin: TransitionOrigin.fusion,
+      outgoingFadeStart: Duration(seconds: 172),
+      outgoingExit: Duration(milliseconds: 180160),
+      incomingEntry: Duration.zero,
+      crossoverOffset: Duration(seconds: 4),
+      planVersion: 2,
+      outgoingRate: 1.02,
+      rateGlide: Duration(seconds: 4),
+    );
+    expect(plan.beatMatched, isTrue);
+    expect(plan.outgoingSpan, const Duration(milliseconds: 8160));
+    expect(plan.overlap, const Duration(seconds: 8));
+    expect(
+      plan.outgoingAt(const Duration(seconds: 4)),
+      const Duration(milliseconds: 176080),
+    );
+    expect(plan.crossoverInOutgoing, const Duration(milliseconds: 176080));
+  });
+
   test('stored enum names are permanent', () {
     expect(TransitionKind.values.map((k) => k.name), [
       'gapless',

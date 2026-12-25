@@ -138,7 +138,12 @@ class TransitionPlan {
     this.trimmedTrailing = Duration.zero,
     this.trimmedLeading = Duration.zero,
     this.planVersion = 1,
-  });
+    this.outgoingRate = 1,
+    this.rateGlide = Duration.zero,
+    this.bassSwapOffset,
+  }) : assert(outgoingRate > 0);
+  // A glide at native rate is meaningless; a const constructor cannot
+  // compare Durations, so the native side (TransitionPlanSpec) refuses it.
 
   final TransitionKind kind;
   final TransitionOrigin origin;
@@ -168,13 +173,45 @@ class TransitionPlan {
   /// Bumped when planning rules change (diagnostics only).
   final int planVersion;
 
-  /// Both songs audible together.
-  Duration get overlap => outgoingExit - outgoingFadeStart;
+  /// Sonus 1.7 Fusion beat matching: the outgoing song plays at this rate
+  /// (varispeed) from [outgoingFadeStart] to [outgoingExit], so its beats
+  /// meet the incoming song's. It glides there from 1 over the
+  /// [rateGlide] of its file before [outgoingFadeStart] and never returns:
+  /// it is released at the exit. The incoming song always plays at its own
+  /// speed. 1 and zero for every other transition.
+  final double outgoingRate;
+  final Duration rateGlide;
+
+  /// Sonus 1.7 Fusion bass swap: the heard time after the overlap start at
+  /// which the low band moves from the outgoing song to the incoming one
+  /// (until then the incoming song's is cut). Null for none.
+  final Duration? bassSwapOffset;
+
+  bool get beatMatched => outgoingRate != 1;
+
+  /// The outgoing file span the overlap plays.
+  Duration get outgoingSpan => outgoingExit - outgoingFadeStart;
+
+  /// Both songs audible together, in heard time: the outgoing span at the
+  /// outgoing rate (the span itself at rate 1).
+  Duration get overlap => outgoingRate == 1
+      ? outgoingSpan
+      : Duration(
+          milliseconds: (outgoingSpan.inMilliseconds / outgoingRate).round(),
+        );
 
   bool get overlaps => overlap > Duration.zero;
 
+  /// Outgoing-file time [heard] after the overlap start.
+  Duration outgoingAt(Duration heard) => outgoingRate == 1
+      ? outgoingFadeStart + heard
+      : outgoingFadeStart +
+            Duration(
+              microseconds: (heard.inMicroseconds * outgoingRate).round(),
+            );
+
   /// Outgoing-file time of C.
-  Duration get crossoverInOutgoing => outgoingFadeStart + crossoverOffset;
+  Duration get crossoverInOutgoing => outgoingAt(crossoverOffset);
 
   /// Incoming-file time of C.
   Duration get crossoverInIncoming => incomingEntry + crossoverOffset;
@@ -193,7 +230,10 @@ class TransitionPlan {
       other.droppedContent == droppedContent &&
       other.trimmedTrailing == trimmedTrailing &&
       other.trimmedLeading == trimmedLeading &&
-      other.planVersion == planVersion;
+      other.planVersion == planVersion &&
+      other.outgoingRate == outgoingRate &&
+      other.rateGlide == rateGlide &&
+      other.bassSwapOffset == bassSwapOffset;
 
   @override
   int get hashCode => Object.hash(
@@ -209,6 +249,9 @@ class TransitionPlan {
     trimmedTrailing,
     trimmedLeading,
     planVersion,
+    outgoingRate,
+    rateGlide,
+    bassSwapOffset,
   );
 
   @override
@@ -216,7 +259,9 @@ class TransitionPlan {
       'TransitionPlan(${kind.name}/${origin.name}, '
       'out ${outgoingFadeStart.inMilliseconds}..${outgoingExit.inMilliseconds}, '
       'in @${incomingEntry.inMilliseconds}, C +${crossoverOffset.inMilliseconds}, '
-      'dropped ${droppedContent.inMilliseconds})';
+      'dropped ${droppedContent.inMilliseconds}'
+      '${beatMatched ? ', rate ${outgoingRate.toStringAsFixed(4)} glide ${rateGlide.inMilliseconds}' : ''}'
+      '${bassSwapOffset != null ? ', bass swap +${bassSwapOffset!.inMilliseconds}' : ''})';
 }
 
 /// How Fusion behaves (owner wording "personality").

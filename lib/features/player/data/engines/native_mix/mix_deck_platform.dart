@@ -61,6 +61,10 @@ class MixDeckItem {
     'crossoverOffsetMs': plan.crossoverOffset.inMilliseconds,
     'outCurve': plan.outCurve.name,
     'inCurve': plan.inCurve.name,
+    if (plan.beatMatched) 'outgoingRate': plan.outgoingRate,
+    if (plan.beatMatched) 'rateGlideMs': plan.rateGlide.inMilliseconds,
+    if (plan.bassSwapOffset case final swap?)
+      'bassSwapOffsetMs': swap.inMilliseconds,
   };
 
   @override

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'beat_match.dart';
 import 'fusion_intelligence.dart';
 import 'fusion_parameters.dart';
 import 'fusion_sides.dart';
@@ -66,6 +67,10 @@ enum FusionRejection {
   /// DP9: once a guard rejected v1's blend, an alternative that overlaps
   /// longer or drops more than v1's choice is not taken.
   notSaferThanV1,
+
+  /// Beat matching: the outgoing song would be inaudible for most of the
+  /// way to C (what v1's exit rule keeps a blend from).
+  outgoingFadesTooEarly,
 }
 
 /// One concrete transition Fusion considered, with its verdict.
@@ -102,6 +107,10 @@ enum FusionChoice {
   /// experimental; DP9).
   alignedBlend,
 
+  /// Sonus 1.7: a blend with the outgoing song's tempo matched to the
+  /// incoming one's and their downbeats aligned (experimental).
+  beatMatchedBlend,
+
   /// No acceptable blend; the short fade was acceptable.
   fade,
 
@@ -120,6 +129,7 @@ class FusionDecision {
     this.candidates = const [],
     this.alignment,
     this.harmony,
+    this.beatMatch,
   });
 
   final TransitionPlan plan;
@@ -138,6 +148,9 @@ class FusionDecision {
 
   /// DP9 diagnostics: null unless the harmonic guard is enabled.
   final HarmonicAssessment? harmony;
+
+  /// Beat matching diagnostics: null unless it was tried.
+  final BeatMatchResult? beatMatch;
 }
 
 /// App Update 1.7 Audio Lab, F5-1/F5-2: Fusion planner v1.
@@ -281,6 +294,24 @@ class _FusionEvaluation {
         }
       }
     }
+    BeatMatchResult? beatMatch;
+    if (intelligence.beatMatching &&
+        (choice == FusionChoice.blend ||
+            choice == FusionChoice.alignedBlend ||
+            choice == FusionChoice.fade)) {
+      beatMatch = _beatMatch();
+      final matched = [for (final m in beatMatch.matches) _beatMatched(m)];
+      candidates.addAll(matched);
+      final accepted = [
+        for (final c in matched)
+          if (c.accepted) c,
+      ];
+      if (accepted.isNotEmpty) {
+        // The matcher's order is the preference (phrase, exit, offsets).
+        plan = accepted.first.plan;
+        choice = FusionChoice.beatMatchedBlend;
+      }
+    }
     return FusionDecision(
       plan: plan,
       choice: choice,
@@ -289,7 +320,74 @@ class _FusionEvaluation {
       candidates: List.unmodifiable(candidates),
       alignment: alignment,
       harmony: intelligence.harmonicGuard ? _harmony : null,
+      beatMatch: beatMatch,
     );
+  }
+
+  // ---- Beat matching (experimental) -------------------------------------
+
+  BeatMatchResult _beatMatch() {
+    final ceiling = _dropCeiling;
+    final lastSound = outgoing.lastSound;
+    // With no ceiling the exit is the window end (nothing skipped).
+    final earliestExit = ceiling == Duration.zero
+        ? edges.outgoingEnd
+        : (lastSound - ceiling > edges.outgoingWindow.start
+              ? lastSound - ceiling
+              : edges.outgoingWindow.start);
+    return BeatMatcher(intelligence).match(
+      outgoing: pair.current.analysis?.rhythm,
+      incoming: pair.next.analysis?.rhythm,
+      bounds: BeatMatchBounds(
+        earliestGlideStart: edges.outgoingWindow.start,
+        earliestExit: earliestExit,
+        latestExit: edges.outgoingEnd,
+        entry: edges.incomingStart,
+        minimumOverlap: parameters.blendLengths.reduce((a, b) => a < b ? a : b),
+        maximumOverlap: _overlapCap,
+      ),
+    );
+  }
+
+  /// [m] as a plan, checked by every blend rule and DP9 guard.
+  FusionCandidate _beatMatched(BeatMatch m) {
+    final rate = (m.rate - 1).abs() < nativeRateTolerance ? 1.0 : m.rate;
+    final plan = TransitionPlan(
+      kind: TransitionKind.blend,
+      origin: FusionPlanner._origin,
+      outgoingFadeStart: m.fadeStart,
+      outgoingExit: m.exit,
+      incomingEntry: edges.incomingStart,
+      crossoverOffset: TransitionCurves.crossoverOffset(m.overlap),
+      droppedContent: _droppedBy(m.exit),
+      trimmedTrailing: _silenceNotPlayed(m.exit),
+      trimmedLeading: edges.trimmedLeading,
+      planVersion: 2,
+      outgoingRate: rate,
+      rateGlide: rate == 1 ? Duration.zero : m.glide,
+      bassSwapOffset: intelligence.bassSwap ? m.swapOffset : null,
+    );
+    final rejection =
+        _blendRejection(plan, plan.overlap, plan.outgoingExit) ??
+        _intelligenceRejection(plan) ??
+        (_audibleTowardsCrossover(plan)
+            ? null
+            : FusionRejection.outgoingFadesTooEarly);
+    return FusionCandidate(
+      plan,
+      rejection: rejection,
+      score: rejection == null ? _blendScore(plan) : double.negativeInfinity,
+    );
+  }
+
+  /// v1's exit rule ([_blendExit]) for a placement it did not choose: the
+  /// outgoing song stays audible for [FusionParameters.audibleBeforeCrossover]
+  /// of the way to C.
+  bool _audibleTowardsCrossover(TransitionPlan plan) {
+    final audible = outgoing.audibleUntil;
+    if (audible == null) return false;
+    final lead = plan.crossoverOffset * parameters.audibleBeforeCrossover;
+    return audible >= plan.outgoingAt(lead);
   }
 
   bool get _guardsEnabled =>
@@ -534,7 +632,7 @@ class _FusionEvaluation {
       final step = Duration(milliseconds: ms);
       final heardOut = _db(
         _power(
-          outProfile.levelAt(plan.outgoingFadeStart + step) + outGain,
+          outProfile.levelAt(plan.outgoingAt(step)) + outGain,
           TransitionCurves.fadeOutGain(plan.outCurve, t),
         ),
       );
@@ -687,7 +785,7 @@ class _FusionEvaluation {
       final t = total == 0 ? 1.0 : ms / total;
       final step = Duration(milliseconds: ms);
       final out = _power(
-        outProfile.levelAt(plan.outgoingFadeStart + step) + outGain,
+        outProfile.levelAt(plan.outgoingAt(step)) + outGain,
         TransitionCurves.fadeOutGain(plan.outCurve, t),
       );
       final into = _power(
@@ -725,9 +823,7 @@ class _FusionEvaluation {
       final step = Duration(milliseconds: ms);
       final out =
           _linear(
-            outPeak +
-                outProfile.levelAt(plan.outgoingFadeStart + step) -
-                outMax,
+            outPeak + outProfile.levelAt(plan.outgoingAt(step)) - outMax,
           ) *
           TransitionCurves.fadeOutGain(plan.outCurve, t);
       final into =

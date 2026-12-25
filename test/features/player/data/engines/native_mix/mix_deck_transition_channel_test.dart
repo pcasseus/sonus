@@ -102,6 +102,34 @@ void main() {
     expect(calls[2].arguments, {'next': null});
   });
 
+  test('a beat-matched plan adds its rate, glide and bass swap; a plain '
+      'plan carries none of them', () {
+    const matched = TransitionPlan(
+      kind: TransitionKind.blend,
+      origin: TransitionOrigin.fusion,
+      outgoingFadeStart: Duration(seconds: 172),
+      outgoingExit: Duration(milliseconds: 180080),
+      incomingEntry: Duration(milliseconds: 1200),
+      crossoverOffset: Duration(seconds: 4),
+      planVersion: 2,
+      outgoingRate: 1.01,
+      rateGlide: Duration(milliseconds: 2010),
+      bassSwapOffset: Duration(milliseconds: 3960),
+    );
+    final map = MixDeckItem.planMap(matched);
+    expect(map['outgoingRate'], 1.01);
+    expect(map['rateGlideMs'], 2010);
+    expect(map['bassSwapOffsetMs'], 3960);
+    expect(map['outgoingExitMs'], 180080);
+    final plain = MixDeckItem.planMap(_plan);
+    expect(
+      plain.keys,
+      isNot(
+        anyElement(isIn(['outgoingRate', 'rateGlideMs', 'bassSwapOffsetMs'])),
+      ),
+    );
+  });
+
   test('promoteIncoming returns the incoming position, or null', () async {
     final platform = MethodChannelMixDeckPlatform();
     answer = 4100;
