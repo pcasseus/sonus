@@ -55,9 +55,12 @@ struct Track {
 // 6-frame borders (the earlier chunk wins where they overlap), peaks above
 // probability 0.5 within +/-70 ms, downbeats moved to their nearest beat.
 // Checks [cancel] between chunks; a cancelled run returns false with
-// error "cancelled".
+// error "cancelled". With [refine] (Sonus's addition to Beat This!), each
+// single-frame peak moves by a parabola through its logit and its two
+// neighbours (at most half a frame), so times are not on the 20 ms grid.
 bool track(Model* model, const float* pcm, size_t samples, int threads,
-           const std::atomic<bool>* cancel, Track* out, std::string* error);
+           const std::atomic<bool>* cancel, Track* out, std::string* error,
+           bool refine = true);
 
 // Runs one chunk of [frames] (1..kChunkFrames) frames of [spect]
 // (frames x kMelBands, time-major). False with [error] set on failure.

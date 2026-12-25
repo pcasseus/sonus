@@ -366,6 +366,22 @@ std::vector<int> peaks(const std::vector<float>& logits) {
     return out;
 }
 
+// Sub-frame peak times: a single-frame peak (an integer position) moves to
+// the vertex of the parabola through its logit and its neighbours, by at
+// most half a frame. Merged runs (half-integer positions) stay as they are.
+void refine_peaks(const std::vector<float>& logits, std::vector<double>* positions) {
+    const int n = static_cast<int>(logits.size());
+    for (double& p : *positions) {
+        const int i = static_cast<int>(p);
+        if (i != p || i <= 0 || i >= n - 1) continue;
+        const double a = logits[i - 1], b = logits[i], c = logits[i + 1];
+        const double curvature = a - 2 * b + c;
+        if (!(curvature < 0)) continue;
+        const double shift = 0.5 * (a - c) / curvature;
+        p += std::max(-0.5, std::min(0.5, shift));
+    }
+}
+
 }  // namespace
 
 bool spectrogram(const Model* model, const float* pcm, size_t samples,
@@ -404,7 +420,8 @@ bool spectrogram(const Model* model, const float* pcm, size_t samples,
 }
 
 bool track(Model* model, const float* pcm, size_t samples, int threads,
-           const std::atomic<bool>* cancel, Track* out, std::string* error) {
+           const std::atomic<bool>* cancel, Track* out, std::string* error,
+           bool refine) {
     std::vector<float> spect;
     if (!spectrogram(model, pcm, samples, &spect, error)) return false;
     const int total = static_cast<int>(spect.size() / kMelBands);
@@ -443,6 +460,10 @@ bool track(Model* model, const float* pcm, size_t samples, int threads,
 
     std::vector<double> beats = deduplicate(peaks(beat));
     std::vector<double> downs = deduplicate(peaks(downbeat));
+    if (refine) {
+        refine_peaks(beat, &beats);
+        refine_peaks(downbeat, &downs);
+    }
     for (double& b : beats) b /= kFramesPerSecond;
     for (double& d : downs) {
         d /= kFramesPerSecond;
