@@ -24,11 +24,14 @@ import java.util.concurrent.Executors
  * - `cancel {jobId}` stops that run.
  *
  * Audio and model are read on the device. Nothing is uploaded or written.
+ * The run also holds the process-wide [AsrRunGate]: while the background
+ * worker recognises a song, a run asked for here is refused (`busy`).
  */
 class AutoLyricsAsrChannel(
     context: Context,
     messenger: BinaryMessenger,
     private val engine: AsrEngine = WhisperNative,
+    private val gate: AsrRunGate = AsrRunGate.process,
 ) : MethodChannel.MethodCallHandler {
     private val appContext = context.applicationContext
     private val channel = MethodChannel(messenger, CHANNEL)
@@ -100,10 +103,13 @@ class AutoLyricsAsrChannel(
             verifier = verifier,
             sourceFactory = { MediaCodecPcmSource(appContext, source) },
         )
+        val lease: AsrRunGate.Lease
         synchronized(this) {
             if (current != null) {
                 return reply(result, failed(AsrErrorCode.BUSY, "A recognition is already running."))
             }
+            lease = gate.tryAcquire(AsrRunGate.Owner.FOREGROUND, null) { run.cancel() }
+                ?: return reply(result, failed(AsrErrorCode.BUSY, "A recognition is already running."))
             current = jobId to run
         }
         try {
@@ -119,11 +125,13 @@ class AutoLyricsAsrChannel(
                     )
                 } finally {
                     synchronized(this) { current = null }
+                    lease.release()
                 }
                 main.post { reply(result, outcome) }
             }
         } catch (error: Exception) {
             synchronized(this) { current = null }
+            lease.release()
             reply(result, failed(AsrErrorCode.INTERNAL, "The recognition could not be started."))
         }
     }

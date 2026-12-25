@@ -125,4 +125,11 @@ dependencies {
     // against Media3 directly. Pinned to the 1.4.1 that just_audio already
     // ships in this build, so no new library enters the APK.
     implementation("androidx.media3:media3-exoplayer:1.4.1")
+
+    // Sonus 1.7 AutoLyrics: automatic recognition that survives the app
+    // being closed (SONUS_1_7_AUTOLYRICS_AL5.md §11). WorkManager is
+    // Apache-2.0 and the platform's supported way to run deferrable work
+    // under charging/storage constraints; it needs no network, notification
+    // or runtime permission. Plain Worker only (no -ktx/coroutines).
+    implementation("androidx.work:work-runtime:2.9.1")
 }

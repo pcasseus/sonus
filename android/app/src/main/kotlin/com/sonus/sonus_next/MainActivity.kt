@@ -9,6 +9,8 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import com.ryanheise.audioservice.SonusForegroundRelease
 import com.sonus.sonus_next.audiodecode.AudioDecodeChannel
 import com.sonus.sonus_next.autolyrics.AutoLyricsAsrChannel
+import com.sonus.sonus_next.autolyrics.AutoLyricsBackgroundChannel
+import com.sonus.sonus_next.autolyrics.BackgroundProcessState
 import com.sonus.sonus_next.autolyrics.DevicePowerChannel
 import com.sonus.sonus_next.beattracker.BeatTrackerChannel
 import com.sonus.sonus_next.mix.MixPlayerChannel
@@ -43,6 +45,18 @@ class MainActivity : AudioServiceActivity() {
         }
 
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    // Sonus 1.7 AutoLyrics: the background worker runs only while no Sonus
+    // activity is in the foreground (O6 "idle").
+    override fun onResume() {
+        super.onResume()
+        BackgroundProcessState.sonusResumed = true
+    }
+
+    override fun onPause() {
+        BackgroundProcessState.sonusResumed = false
+        super.onPause()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -93,6 +107,9 @@ class MainActivity : AudioServiceActivity() {
         // Sonus 1.7 AL5: charging, power save and thermal status for the
         // AutoLyrics work conditions (O6). Engine-bound like the recogniser.
         bindDevicePower(flutterEngine.dartExecutor.binaryMessenger)
+        // Sonus 1.7 AutoLyrics: the background work's plan and results
+        // (WorkManager). Engine-bound like the recogniser.
+        bindAutoLyricsBackground(flutterEngine.dartExecutor.binaryMessenger)
 
         // Uses no activity, so it is deliberately left registered in
         // cleanUpFlutterEngine: a session can end while no activity exists.
@@ -258,6 +275,15 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun bindAutoLyricsBackground(messenger: BinaryMessenger) {
+        synchronized(AudioDecodeBinding) {
+            if (AudioDecodeBinding.backgroundMessenger === messenger) return
+            AudioDecodeBinding.background?.dispose()
+            AudioDecodeBinding.background = AutoLyricsBackgroundChannel(applicationContext, messenger)
+            AudioDecodeBinding.backgroundMessenger = messenger
+        }
+    }
+
     /**
      * The one audio decode channel of the process, and the engine messenger
      * it serves. A new activity on the same engine keeps it (and its running
@@ -283,5 +309,9 @@ class MainActivity : AudioServiceActivity() {
         // AL5: the AutoLyrics power reports, bound the same way.
         var powerMessenger: BinaryMessenger? = null
         var power: DevicePowerChannel? = null
+
+        // AutoLyrics background work, bound the same way.
+        var backgroundMessenger: BinaryMessenger? = null
+        var background: AutoLyricsBackgroundChannel? = null
     }
 }
