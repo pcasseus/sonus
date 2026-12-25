@@ -149,6 +149,8 @@ pages/`, `…/scopes/`, the lyrics controller, track lyrics, `test/features/play
 - **Background reliability.** Work runs only while the Sonus process is alive and not in the
   foreground. Android may freeze or kill a backgrounded app that is not playing, so work may in
   practice rarely run; there is no WorkManager job or foreground service for AutoLyrics. Unverified.
+  **Addressed in section 11** (WorkManager background recognition, 2026-12-24); its behaviour on the
+  phone is still unverified.
 - That `sonus/device_power` reports arrive (charging, power save, thermal) on the phone, including
   in the background.
 - The real download from Hugging Face (never performed; all tests use fakes), its speed, and the
@@ -319,3 +321,194 @@ time." (true for automatic work; Generate now is the exception).
 The owner approved the wording in §3.2 and §9 with corrections; see
 `SONUS_1_7_DECISIONS_D3_A6_AL5.md` §9 for the final confirmations (no generic "Replace";
 Remove/Regenerate buttons name their action; Remove re-checks provenance after the dialog).
+
+## 11. Background execution: resumable and cancellable (2026-12-24)
+
+Built on branch `pkg23-autolyrics-background` (from `4fea0ecb`). **Host tests only; nothing ran on
+the phone.** No threshold, gate or accuracy rule changed (`TranscriptionGate` v1,
+`LyricsAlignmentThresholds.v1`); no schema change; no network use; nothing is uploaded.
+
+### 11.1 The gap
+
+Section 7: AutoLyrics worked only inside the running Sonus process, under O6 (charging, Sonus not in
+the foreground, not playing, no battery saver, not too warm). Those are exactly the moments Android
+freezes or kills a backgrounded app that is not playing, so in practice the O6 queue would rarely
+get CPU time, and a run cut off by process death was simply lost.
+
+### 11.2 Mechanisms considered
+
+The app targets SDK 36 with minimum SDK 24 (Flutter defaults, `android/app/build.gradle.kts`).
+Recognition is native already (`AsrTranscriptionRun`: model check, MediaCodec decode to 16 kHz,
+whisper.cpp); the gate, the alignment and every write live in Dart over SQLite. The model is about
+190 MB on disk and several hundred MB in memory while it runs.
+
+| Option | Why not (or why) |
+|---|---|
+| Foreground service (`dataSync`, or `mediaProcessing` on Android 15+) | Needs a visible, persistent notification, which on Android 13+ needs the `POST_NOTIFICATIONS` runtime prompt: a user-visible change the owner has not seen. Cannot be started from the background on Android 12+ (the background-start restriction), which is when O6 work would start. Android 15 limits `dataSync` and `mediaProcessing` to 6 hours per 24. Play policy asks for a justification of each type. Rejected for now; listed as an owner option (11.9). |
+| WorkManager long-running worker (`setForeground`) | Is a foreground service underneath: the same notification, prompt and background-start problems. Rejected. |
+| WorkManager expedited work | Quota-limited and meant for short, user-initiated tasks; before Android 12 it runs as a foreground service with a notification. Rejected. |
+| WorkManager worker that boots a headless `FlutterEngine` and runs the Dart queue | Would reuse the Dart code as-is, but: every plugin registers again in a second engine (`audio_service` is not designed for two engines; `sqflite` would open the same database file from two engines in one process); Dart start-up spends part of the job window and adds memory next to a several-hundred-MB model; the app's `main` is not a headless entry point. Hard to make safe without the phone. Rejected. |
+| **WorkManager worker running the existing Kotlin recognition, keeping its result for Dart** | **Chosen.** A plain JobScheduler job: no notification, no runtime permission, survives process death and reboot, runs under charging and storage constraints. Only the recognition (the heavy part) runs in the job; the gate, alignment and store stay in Dart, unchanged, so results are exactly as consistent as the app's own runs. |
+
+### 11.3 Design
+
+```
+Dart AutoLyricsService ──updatePlan──▶ AutoLyricsBackgroundChannel ──▶ plan.bin (no-backup)
+                                                    │                    │
+                                   WorkManager unique chain ◀────────────┘
+                                                    ▼
+                         AutoLyricsBackgroundWorker → BackgroundWorkStep
+                           (O6 check, process gate, AsrTranscriptionRun, watchdog)
+                                                    ▼
+                                    results/<sha256 key>.json (no-backup)
+                                                    ▼
+ Dart ingest lane ◀── BackgroundTranscriptProvider ◀── AutoLyricsBackgroundResults
+ (same jobs: gate, alignment, store)
+```
+
+- **The plan (Dart decides).** Whenever the queue changes, the service hands Android the automatic
+  songs it holds (the running automatic song first, then the waiting ones; at most 50), each with
+  its audio file and audio signature as the jobs choose it (`audioBindings`), plus the verified
+  model (path, size, SHA-256), the recognition settings and the O6 budget. So the existing-library
+  rule (§8.2), the model gate and the queue's order apply unchanged. Songs the listener asked for
+  ("Generate now") are never handed over: requests stay in memory, as decided in §8.1. An unchanged
+  plan is not sent again. Kotlin validates every field and stores the plan versioned and
+  CRC-checked (`BackgroundPlan`, written atomically). AutoLyrics off, or no ready model, sends an
+  empty plan, which cancels the work.
+- **The work.** One unique WorkManager chain (`sonus.autolyrics.background`), constraints: charging,
+  battery not low, storage not low; no network. Each run handles **one song** and then schedules
+  the next run after the O6 cool-down (2 minutes, 15 after a time limit), which also keeps every run
+  well inside JobScheduler's 10-minute window. When the O6 conditions do not hold, the run
+  schedules a fresh check in 15 minutes (only while charging) rather than piling up back-off.
+- **O6 in the worker** (`BackgroundGate`, same order as `AutoLyricsWorkPolicy.decide`): charging;
+  idle = no Sonus activity resumed (`MainActivity.onResume/onPause`); battery saver off; nothing
+  playing (Sonus's own playing-or-loading state, reported by the app, **and** any app's music,
+  `AudioManager.isMusicActive`, which is stricter than the app); thermal status below Android's
+  "moderate" (Android 10+). Unknown power or audio state counts as "not allowed". The conditions are
+  read before the run and every second during it; losing any stops the run at once.
+- **Budget and cancellation.** The per-song budget (5 minutes) is enforced by the watchdog; a run
+  that uses it up is kept as a `time_limit` failure, which Dart records as the existing retryable
+  `timeLimit` (never retried automatically). A run stopped by the system, by a lost condition, by
+  the app's **Cancel** (`cancelSong`), by the song leaving the plan, or by AutoLyrics being turned
+  off (`stopAll`) keeps nothing; `AsrTranscriptionRun` stops hashing, decoding or the engine
+  through the existing cancel paths. Turning AutoLyrics off also deletes the plan and every kept
+  result.
+- **One recognition per process** (`AsrRunGate`): the app's own runs (through
+  `AutoLyricsAsrChannel`) and the worker share one gate, so the model is never loaded twice. The
+  loser is refused at once (`busy`), never queued, so the Dart queue's time limit never ticks while
+  waiting; when the worker releases the gate the app is told (`resultsChanged`) and its queue goes
+  on (`AutoLyricsWorkQueue.wake`). The app's run is never stopped by the worker.
+- **Results.** One JSON file per song in `noBackupFilesDir/auto_lyrics/background/results/`, named by
+  the SHA-256 of (song, audio path, audio signature, model SHA-256, settings), written atomically
+  (temporary file, `fsync`, rename). It holds either the engine's transcript JSON with its SHA-256,
+  or a failure of the song itself (audio unavailable, undecodable, too long, engine error, time
+  limit). Engine or model problems keep nothing and blame no song, as in the app.
+- **Using results (Dart).** `AutoLyricsBackgroundResults` accepts a result only if its version, song,
+  audio path, audio signature, model SHA-256, settings and transcript SHA-256 all match; anything
+  else is deleted and the song is recognised again. `BackgroundTranscriptProvider` sits in front of
+  the whisper.cpp provider: every job (automatic, request, alignment or transcription) first uses a
+  matching kept result, so **a song finished in the background is never recognised twice**, and
+  the job then runs the **same** gate, alignment and store as always.
+- **The ingest lane** (`AutoLyricsWorkQueue.ingest`, `AutoLyricsWorkPolicy.decideIngest`). At start,
+  when the model becomes ready, and whenever the worker stores a result while the app runs, songs
+  with a kept result that still wait go to a third list. Using a kept result runs no engine (gate,
+  alignment, one database write), so it needs only AutoLyrics on and **nothing playing**; it needs
+  no rest and starts none, and runs after requests and before automatic songs. The existing-library
+  rule applies here too (an existing song's kept result is not used unless the library is included
+  or the listener asks for that song). A kept result that turns out unusable sends the song back to
+  automatic work without holding the queue. A result is deleted once its song has an outcome, and
+  **Try again** and **Regenerate** delete it first, so they always make a new run.
+
+### 11.4 Resume semantics
+
+- **Per song.** The unit of resumption is one song: a recognition interrupted mid-song (unplugged,
+  Sonus opened, music started, process killed, job window over) is redone from the start next time.
+  whisper.cpp cannot checkpoint a decode, so nothing partial is kept, consistent with "nothing
+  partial stored as complete" (AL3 §5).
+- **Finished recognitions are never redone**: a stored result survives process death and reboot,
+  and the worker skips any plan song that already has one.
+- **The plan survives** the app being closed; WorkManager keeps the chain across reboots.
+
+### 11.5 Files
+
+Kotlin (`android/app/src/main/kotlin/com/sonus/sonus_next/autolyrics/`): `AsrRunGate.kt`,
+`BackgroundPlan.kt`, `BackgroundResult.kt`, `BackgroundWorkStep.kt` (pure JVM, unit-tested);
+`AutoLyricsBackgroundWorker.kt` (worker, Android conditions, scheduler), `AutoLyricsBackgroundChannel.kt`;
+`AutoLyricsAsrChannel.kt` (holds the gate); `MainActivity.kt` (binding, resumed flag).
+Gradle: `androidx.work:work-runtime:2.9.1`.
+
+Dart (`lib/core/lyrics/auto_lyrics/`): `work/background/auto_lyrics_background_scheduler.dart`,
+`work/background/auto_lyrics_background_results.dart`,
+`work/background/background_transcript_provider.dart`; `work/auto_lyrics_work_queue.dart` (ingest
+lane, `wake`), `work/auto_lyrics_work_policy.dart` (`decideIngest`), `auto_lyrics_service.dart`
+(plan, results, cancel/off), `sqlite_auto_lyrics_status_store.dart` (`audioBindings`, read only),
+`engine/whisper_cpp_asr_provider.dart` (`backgroundEngine`, shared failure codes),
+`alignment/asr_word_timestamps.dart` (`AsrRequest.audioSignature`), both jobs (pass the signature);
+`lib/features/player/application/services/auto_lyrics/device_auto_lyrics.dart` (wiring).
+
+### 11.6 Dependency and manifest
+
+`androidx.work:work-runtime` 2.9.1, Apache-2.0 (with its AndroidX dependencies: Room, SQLite
+framework, Startup, Lifecycle; all Apache-2.0). Plain `Worker`, no `-ktx`. Its manifest adds, through
+the normal merge (the app's own `AndroidManifest.xml` is unchanged): the `androidx.startup`
+initializer, WorkManager's job service and receivers, and the install-time permission
+`RECEIVE_BOOT_COMPLETED` (so scheduled work survives a reboot; no prompt). It also declares its
+`SystemForegroundService`, which Sonus never starts (no worker calls `setForeground`).
+`ACCESS_NETWORK_STATE` was already present. WorkManager keeps its own small database in no-backup
+storage.
+
+### 11.7 Tests (Windows host, targeted)
+
+Logs: `C:\Projects\Sonus\test_runs\2026-12-24-pkg23-autolyrics-background\`.
+
+| File | What |
+|---|---|
+| Kotlin `BackgroundPlanTest` | Valid plan, not runnable without model/songs/setting, every field range-checked, file round trip and replace, torn/foreign files refused |
+| Kotlin `BackgroundResultTest` | Exact contract file (also parsed by the Dart test), escaping, failures, key depends on file/signature/model/settings, atomic store, clear |
+| Kotlin `BackgroundWorkStepTest` | First song without a result, then the next, never twice; nothing without a runnable plan; each O6 condition blocks; condition lost mid-run stops and keeps nothing, same song next; system stop → retry; budget → `time_limit` + long rest; app cancel → dropped; yields to the app's run; song failure kept; engine/model problems blame no song; crash releases the gate; chaining without back-off |
+| Kotlin `AsrRunGateTest` | One run at a time; old lease never releases a newer run; only the matching background run is cancelled, never the app's |
+| `work/background/auto_lyrics_background_results_test.dart` | Reads the Kotlin contract file; same settings key; refuses damaged/foreign/other-version/hash-mismatch; deletes results for another file/signature/model/settings; leaves temporary files; discard; the provider uses a kept transcript or failure (time limit → `timeLimit`), falls back to the engine otherwise, honours a stop, kept-only mode |
+| `work/background/auto_lyrics_background_scheduler_test.dart` | Channel arguments match the keys Kotlin reads; empty plan; cancel/stop/playing/folder; failures not thrown; `resultsChanged`; plan equality |
+| `work/auto_lyrics_work_queue_ingest_test.dart` | `decideIngest`; ingest runs not charging/not idle while automatic songs wait; no rest before or after; waits for playback; stopped mid-run by playback then resumes; unusable result → automatic, queue not held; requests first; outcomes never ingested; cancel / cancel all / release include the list; `wake` |
+| `auto_lyrics_service_background_test.dart` | Plan with audio files and budget; nothing while off; off → `stopAll`; no model → nothing; requests never handed over; playback reported; kept result stored at start without charging or the engine, then deleted; result stored while running used at once; nothing used during playback; existing library not included → result not used, kept; outcome → deleted; Cancel → `cancelSong` + deleted; Try again never uses a kept result; unchanged plan not resent; `audioBindings` |
+| `engine/whisper_cpp_asr_provider_test.dart` (2 added) | Background engine spec only when available; shared failure codes |
+
+Results: section 11.10.
+
+### 11.8 Not verified (needs the phone)
+
+- That WorkManager actually runs the job while charging with Sonus closed, how often, and after a
+  reboot; the effect of app standby buckets and of OEM battery managers (some kill or defer jobs of
+  apps that were swiped away).
+- Recognition speed, memory and heat inside a job (AL3 §8 still applies), and whether one song fits
+  the job window on the phone (5-minute budget inside a 10-minute window).
+- That `onResume`/`onPause`, `isMusicActive` and the thermal status behave as assumed on the phone,
+  and that a frozen app process is woken correctly when its job runs.
+- That results stored while Sonus was closed appear on the Lyrics page at the next start.
+
+### 11.9 Owner decisions
+
+1. **Dependency and permission**: `androidx.work` (Apache-2.0) and the install-time
+   `RECEIVE_BOOT_COMPLETED` it brings (no prompt, no notification). Needed for work that survives
+   the app being closed.
+2. **Using kept results outside O6**: a result recognised under O6 in the background is stored
+   when the app runs and nothing plays, even on battery or with Sonus open, so the Lyrics page can
+   change from "Waiting to generate lyrics" to the generated draft while the listener uses Sonus.
+   The alternative (store only under O6 too) would make background results appear rarely.
+3. **Stricter "playing"** in the worker: music from any app blocks background recognition.
+4. **No foreground service.** If the owner wants faster progress (for example a "Generating
+   lyrics…" notification while charging overnight), that is a separate decision: it needs the
+   notification permission prompt on Android 13+, its own wording, and is limited to 6 hours a day on
+   Android 15.
+5. No new wording; the approved line "Sonus makes lyrics while your phone is charging and idle."
+   stays true.
+
+### 11.10 Results
+
+- Kotlin `:app:testProdDebugUnitTest --tests 'com.sonus.sonus_next.autolyrics.*'` (`04-kotlin.log`):
+  **51 passed, 0 failed** (26 new: plan 5, result 6, step 12, gate 3).
+- Dart, `--concurrency=1`, `test/core/lyrics/`, `test/features/player/presentation/scopes/`,
+  `lyrics_page_auto_lyrics_test.dart`, `auto_lyrics_settings_page_test.dart`
+  (`06-dart-targeted.log`): **421 passed, 0 failed** (49 new).
+- `flutter analyze` (whole project): no issues.
+- The full suite was not run (targeted only). Nothing ran on the phone; no APK was built.
